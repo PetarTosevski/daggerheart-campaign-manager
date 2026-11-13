@@ -367,3 +367,9 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | B5 | dcm-5rhs.12 | Split | Two steps: tap marks the point, then "Split here"; never at a run's end | wall-tools.tsx |
 | B6 | dcm-5rhs.12 | Opening tools | Only Add door / Add window; secret door, low wall, one-way by changing a run's kind | wall-tools.tsx |
 | B7 | dcm-5rhs.12 | Corner handles | Only on selected runs; grab radius 8/10/20 px mouse/pen/touch, at least 0.3 squares | wall-model.ts |
+| C1 | dcm-5rhs.13 | Round brush radius meaning | Radius n = disc 2n-1 squares across; Square brush kept up to 5 | edit-model.ts |
+| C2 | dcm-5rhs.13 | Soft brush rim | Random per stroke | edit-model.ts |
+| C3 | dcm-5rhs.13 | Does Fill stop at drawn walls? | No, only at a different terrain/texture | edit-model.ts |
+| C4 | dcm-5rhs.13 | Path and River presets | Path = path terrain width 2; River = water width 3, no deep-water channel; points snap to half squares | terrain-tools.tsx |
+| C5 | dcm-5rhs.13 | Which terrains blend at edges (Classic) | Soft terrains only; walls, void, wood, walled stone stay hard | painter.ts |
+| C6 | dcm-5rhs.13 | Rubber band while drawing a polygon/line | None | terrain-tools.tsx |
