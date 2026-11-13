@@ -388,3 +388,11 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | G2 | dcm-5rhs.7 | Generate into the draft: walls, fog | Draft's wall runs stay; fog/explored untouched (Publish recuts) | convex/combatMapGenerate.ts |
 | G3 | dcm-5rhs.7 | Generate into the draft on an uploaded-image map | Refused (INVALID) | convex/combatMapGenerate.ts |
 | G4 | dcm-5rhs.4 | Huge preset size | 64 x 48 | convex/lib/combatMaps.ts |
+| H1 | dcm-5rhs.15 | AI furnishing floor | Plain terrain only (no textures), even on Sprites maps | src/lib/combat-map/furnish.ts |
+| H2 | dcm-5rhs.15 | Inner walls Claude may add | wall, door, window, low wall (no secret/one-way); max 16 runs x 16 points, 40 objects | furnish.ts |
+| H3 | dcm-5rhs.15 | Setting UI | Two checkboxes "Floor" and "Whole room"; Whole room ticks and locks Floor; objects always placed | settings/furnish-setting.tsx |
+| H4 | dcm-5rhs.15 | Furnish on uploaded-image maps | Refused (INVALID) | convex/combatMapFurnish.ts |
+| I1 | dcm-7njn | Phone camera quality | Same as picker (0.88), no edit step | apps/mobile/.../photo-import/flow.tsx |
+| J1 | dcm-5rhs.21 | Path/border width range | 0.25-16 squares; buttons step 0.5, handle snaps 0.25 | area-tools.tsx |
+| J2 | dcm-5rhs.21 | Add point with nothing picked | Splits the longest side | area-model.ts |
+| J3 | dcm-5rhs.23 | Huge keyword-map density | Measured against 30 x 20; dungeon rooms cap 16 | fallback-layout.ts |
