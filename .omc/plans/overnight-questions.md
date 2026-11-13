@@ -346,3 +346,10 @@ Defaults taken while the user was asleep; each is reversible. Confirm or change 
 - AD14 gap: a suspended account must be turned away at the sign-in screen for password sign-in too (user: yes, block at sign-in).
 - Journal defaults (17) confirmed 2026-11-05 except these CHANGES: (1) players' Log & recap shows everything incl. the session tally and spotlight counts; (6) 'adversaries defeated' counts every adversary defeated during the session, also in fights started earlier; (7) Hope lost to a scar closing a slot does NOT count as Hope spent; (9) log roll icons by roll type, social rolls get a mouth icon (dialogue); (10) show the milestone under 'After the session'; (12) '+ Add scene' asks the scene type first (gold ring stays for any type); (15) dates always '2 Nov' (day month), not browser locale. Kept: 2,3,4,5,8,11,13,14,16,17.
 - Lorekeeper (2026-11-05): decided limit requests expire a year after the decision (add by_status_decidedAt, widen-migrate-narrow); players keep the deployment-cap message past 120% under 'GMs only' (fix doc); keep the 45k/120k bookings and re-measure after real use incl. 2-3 search runs.
+
+## Afk 2026-11-13 (user away; defaults taken, ask later as multiple choice)
+
+Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
+
+| # | Bead | Question | Default taken | Where |
+|---|------|----------|---------------|-------|
