@@ -5,7 +5,7 @@ import type { OptimisticLocalStore } from "convex/browser";
 
 import { errorMessage } from "@/lib/convex-errors";
 import { openingParts, type WallView } from "../../../../convex/lib/combatMapWalls";
-import type { ObjectLight, SightMode, SpriteRef } from "../../../../convex/lib/validators/combatMaps";
+import type { CombatArea, ObjectLight, SightMode, SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -509,6 +509,18 @@ export function useEditMutations(campaignId: Id<"campaigns">, mapId: Id<"combatM
     paintTexture(squares: number[], texture: SpriteRef, label?: string) {
       if (squares.length === 0) return;
       perform(label ?? "Paint texture", [{ op: "paint", squares, paint: { layer: "texture", texture } }]);
+    },
+    /**
+     * A Terrain polygon or line stored as layout areas (MF4): each inserted on top of the paint order, and the painted
+     * squares in `erase` (they would hide it) erased, all in one undo step. Returns the areas' history names.
+     */
+    addAreas(areas: readonly CombatArea[], label: string, erase: readonly number[]): string[] {
+      if (!layout || areas.length === 0) return [];
+      const refs = areas.map(() => newRef());
+      const intents: Intent[] = areas.map((area, i) => ({ op: "area", call: { fn: "insert", area: { ...area, id: refs[i]! }, index: layout.areas.length + i } }));
+      if (erase.length > 0) intents.push({ op: "paint", squares: [...erase], paint: "eraseTerrain" });
+      perform(label, intents);
+      return refs;
     },
     clearPaint(layer: "terrain" | "block") {
       perform(layer === "terrain" ? "Undo all painting" : "Clear all sight blockers", [{ op: "clearPaint", layer }]);

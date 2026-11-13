@@ -6,7 +6,7 @@
  * per square. A stroke rewrites only the tiles it touches; a tile left fully unpainted is deleted.
  */
 
-import { TEXTURE_CODES, type SpriteRef as ConvexSpriteRef } from "../../../../convex/lib/validators/combatMaps";
+import { TEXTURE_CODES, type CombatArea, type SpriteRef as ConvexSpriteRef } from "../../../../convex/lib/validators/combatMaps";
 import { givesLight, type LightSubject } from "../../../lib/domain/combat-map/light";
 import type { ObjectKind, Terrain } from "../../../lib/domain/combat-map/spec";
 import { catalogEntry } from "../../../lib/sprite-packs/catalog/index";
@@ -294,6 +294,49 @@ export const minShapePoints = (shape: "poly" | "line"): number => (shape === "po
 /** The squares a finished polygon or line covers. */
 export function shapeSquares(shape: "poly" | "line", points: readonly ShapePoint[], width: number, w: number, h: number): number[] {
   return shape === "poly" ? polygonSquares(points, w, h) : lineSquares(points, width, w, h);
+}
+
+// ---------------------------------------------------------------- shapes stored as areas (MF4)
+
+/** A water line at least this wide (squares) gets a deep-water channel down its middle (MF4). */
+export const RIVER_CHANNEL_MIN_WIDTH = 3;
+
+/**
+ * The layout areas a finished Terrain polygon or line is stored as (map editor MF4, bead dcm-5rhs.19), so the Areas
+ * tool can later select and reshape it: a polygon is a "poly" area, a line a "path" area `width` squares wide (the
+ * generator's own rules, so it covers exactly `shapeSquares`). A water line `RIVER_CHANNEL_MIN_WIDTH` or wider (the
+ * River preset) adds a deep-water path on the same points, two squares narrower, painted above it. Empty when the
+ * shape has too few points.
+ */
+export function shapeAreas(shape: "poly" | "line", points: readonly ShapePoint[], width: number, terrain: Terrain): CombatArea[] {
+  if (points.length < minShapePoints(shape)) return [];
+  const pts = points.slice(0, MAX_SHAPE_POINTS).map(([x, y]) => [x, y]);
+  if (shape === "poly") return [{ terrain, shape: "poly", points: pts }];
+  const out: CombatArea[] = [{ terrain, shape: "path", points: pts, width }];
+  if (terrain === "water" && width >= RIVER_CHANNEL_MIN_WIDTH) {
+    out.push({ terrain: "deep", shape: "path", points: pts.map((p) => [...p]), width: width - 2 });
+  }
+  return out;
+}
+
+/**
+ * The squares among `squares` that hold painted terrain or a painted texture. Painted squares are drawn over every
+ * area (`raster.ts` `rasterize`), so a shape stored as an area erases them in the same step to show (MF4).
+ */
+export function paintedAmong(
+  squares: readonly number[],
+  cells: readonly CellTile[],
+  textureTiles: readonly { readonly tile: number; readonly cells: string }[] | undefined,
+  w: number,
+): number[] {
+  const painted = (tiles: readonly { readonly tile: number; readonly cells: string }[], s: number) => {
+    const y = Math.floor(s / w);
+    const row = tiles.find((t) => t.tile === tileOf(y));
+    const code = row?.cells[(y - tileOf(y) * CELL_TILE_ROWS) * w + (s % w)];
+    return code !== undefined && code !== CELL_UNPAINTED;
+  };
+  const terrain = cells.filter((t) => t.layer === "terrain");
+  return squares.filter((s) => painted(terrain, s) || painted(textureTiles ?? [], s));
 }
 
 /** A second tap this close (squares) to the last point, this soon (ms), finishes the shape (a double-click / tap). */

@@ -13,7 +13,9 @@ import {
   fillKeys,
   fillRegion,
   minShapePoints,
+  paintedAmong,
   rectSquares,
+  shapeAreas,
   shapePoint,
   shapeSquares,
   shapeTap,
@@ -29,9 +31,11 @@ import type { EditMutations } from "./use-edit-mutations";
 /**
  * Terrain tools (map editor ME9, bead dcm-5rhs.13): brushes (square, round, soft; size 1-5), the fill bucket, the
  * rectangle, the polygon and the line (paths, rivers) for every paint tool: Terrain, Block sight, Erase terrain and
- * Clear sight (the fill bucket for Terrain only). Whatever the shape, the result is the squares it covers, sent as one
- * `paintCells` intent (`useEditMutations().paint`), so a fill or a shape is one undo step and movement still reads one
- * terrain per square. The pure geometry lives in `edit-model.ts`.
+ * Clear sight (the fill bucket for Terrain only). A brush stroke, fill or rectangle is the squares it covers, sent as
+ * one `paintCells` intent (`useEditMutations().paint`), so it is one undo step and movement still reads one terrain per
+ * square. MF4 (bead dcm-5rhs.19): a Terrain polygon or line (Path, River) is stored as a layout area instead
+ * (`combatMapAreaEdit.insert`, one undo step, undone by `remove`), so the Areas tool can select and reshape it; the
+ * erasers, Block sight and texture shapes stay painted squares. The pure geometry lives in `edit-model.ts`.
  */
 
 type Editor = ReturnType<typeof useEditor>;
@@ -50,6 +54,11 @@ export function paintFor(tool: EditTool, editor: Pick<Editor, "terrain" | "textu
   if (tool === "terrain") return spritesActive && editor.texture !== null ? { layer: "texture", texture: editor.texture } : editor.terrain;
   return tool as PaintValue;
 }
+
+/** The edits the terrain tools send. */
+export type TerrainEdits = Pick<EditMutations, "paint" | "paintTexture" | "addAreas">;
+/** What the terrain tools read of the map: its size and painted layers (to erase what would hide a new area). */
+type ShapeLayout = Pick<CombatMapLayout, "w" | "h" | "cells" | "textureCells">;
 
 /** The undo step's name of a fill or shape. */
 function shapeLabel(shape: PaintShape, paint: StrokePaint): string | undefined {
@@ -73,6 +82,27 @@ export function commitPaint(edits: Pick<EditMutations, "paint" | "paintTexture">
   const label = shapeLabel(shape, paint);
   if (typeof paint === "string") edits.paint(squares, paint, label);
   else edits.paintTexture(squares, paint.texture, label);
+}
+
+/** A plain terrain (not an eraser, a sight blocker or a texture): what a layout area can carry. */
+const isAreaTerrain = (paint: StrokePaint): paint is Terrain => typeof paint === "string" && paint !== "block" && paint !== "eraseTerrain" && paint !== "eraseBlock";
+
+/**
+ * Sends a finished polygon or line (MF4). A plain terrain becomes layout areas (`shapeAreas`: a polygon, a path, and a
+ * River's deep channel), with the painted squares under it erased (they are drawn over areas), in one undo step.
+ * Anything else (an eraser, Block sight, a texture) stays the squares it covers, one `paintCells` intent.
+ */
+export function commitShape(edits: TerrainEdits, paint: StrokePaint, shape: "poly" | "line", points: readonly ShapePoint[], width: number, layout: ShapeLayout): void {
+  const squares = shapeSquares(shape, points, width, layout.w, layout.h);
+  if (squares.length === 0) return;
+  if (isAreaTerrain(paint)) {
+    const areas = shapeAreas(shape, points, width, paint);
+    if (areas.length > 0) {
+      edits.addAreas(areas, shapeLabel(shape, paint)!, paintedAmong(squares, layout.cells, layout.textureCells, layout.w));
+      return;
+    }
+  }
+  commitPaint(edits, paint, squares, shape);
 }
 
 // ---------------------------------------------------------------- the panel
@@ -106,8 +136,8 @@ export function TerrainToolOptions({
 }: {
   tool: EditTool;
   editor: Editor;
-  edits: Pick<EditMutations, "paint" | "paintTexture">;
-  layout: Pick<CombatMapLayout, "w" | "h">;
+  edits: TerrainEdits;
+  layout: ShapeLayout;
   spritesActive: boolean;
 }) {
   const mode = editor.paintMode;
@@ -126,6 +156,9 @@ export function TerrainToolOptions({
         ))}
       </div>
       <span className="cm-muted cm-ed-note">{SHAPE_HINT[shape]}</span>
+      {(shape === "poly" || shape === "line") && isAreaTerrain(paintFor(tool, editor, spritesActive)) ? (
+        <span className="cm-muted cm-ed-note">It becomes a terrain area: reshape it later with ⬠ Areas.</span>
+      ) : null}
       {shape === "brush" ? (
         <div className="cm-row cm-ed-brushes" role="group" aria-label="Brush shape">
           <span className="cm-lbl">Tip</span>
@@ -200,15 +233,15 @@ export function TerrainToolOptions({
 function finishShape(
   tool: EditTool,
   editor: Editor,
-  edits: Pick<EditMutations, "paint" | "paintTexture">,
-  layout: Pick<CombatMapLayout, "w" | "h">,
+  edits: TerrainEdits,
+  layout: ShapeLayout,
   spritesActive: boolean,
 ): boolean {
   const mode = editor.paintMode;
   const shape = shapeFor(tool, mode.shape);
   if ((shape !== "poly" && shape !== "line") || mode.points.length < minShapePoints(shape)) return false;
   const paint = paintFor(tool, editor, spritesActive);
-  commitPaint(edits, paint, shapeSquares(shape, mode.points, editor.brush, layout.w, layout.h), shape);
+  commitShape(edits, paint, shape, mode.points, editor.brush, layout);
   editor.setPaintMode({ ...mode, points: [] });
   return true;
 }
@@ -288,8 +321,8 @@ export function useTerrainStroke({
 }: {
   tool: EditTool;
   editor: Editor;
-  edits: Pick<EditMutations, "paint" | "paintTexture">;
-  layout: Pick<CombatMapLayout, "w" | "h" | "base" | "areas" | "textureCells">;
+  edits: TerrainEdits;
+  layout: Pick<CombatMapLayout, "w" | "h" | "base" | "areas" | "cells" | "textureCells">;
   /** Painted terrain by square key (the map view's decoded cells). */
   cells: { paint: Readonly<Record<string, string>> };
   spritesActive: boolean;

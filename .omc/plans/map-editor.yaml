@@ -391,3 +391,15 @@ waves:
           - tests/convex/**
           - tests/unit/**
           - docs/tasks/TASK-MF3.md
+      - id: MF4
+        bead: dcm-5rhs.19
+        goal: "Polygon, Line, Path and River from the Terrain tool become layout areas (poly / path, river deep channel), one undo step; painted squares under them erased in the same step."
+        depends_on: [MF3]
+        owns:
+          - src/components/combat-map/editor/terrain-tools.tsx
+          - src/components/combat-map/editor/edit-model.ts
+          - src/components/combat-map/editor/area-model.ts
+          - src/components/combat-map/editor/use-edit-mutations.ts
+          - tests/unit/terrain-tools*.test.ts
+          - tests/convex/combat-map-area-edit*.test.ts
+          - docs/tasks/TASK-MF4.md
