@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { draftEnded, draftEpoch } from "../../src/components/combat-map/editor/history";
 import { errorCode, imageBlob, key, setupWithCampaign, useAllowlist } from "./helpers";
 
 // Generate on a map with an open draft (plan map-editor, tracer MF2, bead dcm-5rhs.7; user 2026-11-13): the GM chooses
@@ -152,6 +153,21 @@ describe("combat map generation with a draft (MF2)", () => {
     expect(published).toMatchObject({ base: "stone", source: "generated" });
     expect(published.objects.map((o) => o.kind).sort()).toEqual(["pillar", "pillar", "statue"]);
     expect(await f.t.run((c) => c.db.get("combatMapObjects", f.crate))).toBeNull();
+  });
+
+  it("MF3: Generate into the draft stamps generatedAt (the editor's history ends) and clears the resize shift", async () => {
+    const f = await withMap();
+    await f.startDraft();
+    await f.gm.mutation(api.combatMapAreaEdit.resize, { campaignId: f.campaignId, mapId: f.mapId, left: 3, top: 2, right: 0, bottom: 0 });
+    const before = (await f.status())!;
+    expect(before.generatedAt).toBeUndefined();
+    expect((await f.draftRows())!.draft.draftShift).toEqual({ x: 3, y: 2 });
+    await f.generate({ target: "draft" });
+    const after = (await f.status())!;
+    expect(after.draftId).toBe(before.draftId);
+    expect(after.generatedAt).toEqual(expect.any(Number));
+    expect(draftEnded(draftEpoch(before), draftEpoch(after))).toBe(true);
+    expect((await f.draftRows())!.draft.draftShift).toBeUndefined();
   });
 
   it("Generate into the draft on a map without one starts the draft", async () => {

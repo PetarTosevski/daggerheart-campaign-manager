@@ -9,11 +9,14 @@ import {
   createHistoryRunner,
   createHistoryStore,
   draftEnded,
+  draftEpoch,
   HISTORY_LIMIT,
   inverseOf,
   needsMoveAfterAdd,
   newRef,
+  originalOf,
   pairDraftIds,
+  recordOriginal,
   resolveId,
   specOf,
   stepOf,
@@ -574,5 +577,31 @@ describe("resolveId", () => {
     expect(resolveId({ a: "b", b: "c" }, "a")).toBe("c");
     expect(resolveId({}, "a")).toBe("a");
     expect(resolveId({ a: "b", b: "a" }, "a")).toMatch(/^[ab]$/); // a loop never hangs
+  });
+});
+
+describe("MF3: the history ends after Generate into the draft; deleted copies come back as copies", () => {
+  it("draftEpoch: a new generatedAt on the same draft ends the history, the draft appearing does not", () => {
+    const first = draftEpoch({ draftId: "d1" });
+    expect(draftEnded(null, first)).toBe(false);
+    expect(draftEnded(first, draftEpoch({ draftId: "d1" }))).toBe(false);
+    expect(draftEnded(first, draftEpoch({ draftId: "d1", generatedAt: 5 }))).toBe(true);
+    expect(draftEnded(draftEpoch({ draftId: "d1", generatedAt: 5 }), draftEpoch({ draftId: "d1", generatedAt: 5 }))).toBe(false);
+  });
+
+  it("recordOriginal / originalOf: what a delete returned, never followed on to the copy's alias; else the name", () => {
+    const store = createHistoryStore();
+    const ids = { resolve: (id: string) => resolveId(store.get().aliases, id), alias: (from: string, to: string) => store.set((s) => ({ ...s, aliases: { ...s.aliases, [from]: to } })) };
+    // The published p1 was aliased to its draft copy d1; the copy was deleted, the server answered p1.
+    ids.alias("p1", "d1");
+    recordOriginal(ids, "d1", "p1");
+    expect(originalOf(ids, "d1")).toBe("p1");
+    // Nothing recorded: a server id stands for itself, a row the history made has none.
+    expect(originalOf(ids, "d9")).toBe("d9");
+    expect(originalOf(ids, "new:3")).toBeUndefined();
+    recordOriginal(ids, "new:4", null);
+    expect(originalOf(ids, "new:4")).toBeUndefined();
+    // The aliases the history uses for ids are unchanged.
+    expect(resolveId(store.get().aliases, "p1")).toBe("d1");
   });
 });

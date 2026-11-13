@@ -69,9 +69,13 @@ export const MAP_W_MIN = 12;
 export const MAP_W_MAX = 64;
 export const MAP_H_MIN = 10;
 export const MAP_H_MAX = 64;
-export const MAX_AREAS = 60;
+/**
+ * Terrain areas per layout and points per area, path or hull: 150 and 64 (plan map-editor header, raised in MF3 from
+ * 60 and 40: drawn areas join the generated ones). The server's MAX_COMBAT_AREAS / MAX_AREA_POINTS are these.
+ */
+export const MAX_AREAS = 150;
 export const MAX_OBJECTS = 300;
-export const MAX_POINTS = 40;
+export const MAX_POINTS = 64;
 export const MAX_TITLE = 80;
 export const OBJECT_R_MIN = 0.3;
 export const OBJECT_R_MAX = 4;

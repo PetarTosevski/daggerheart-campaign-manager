@@ -450,7 +450,13 @@ export const toggleLight = campaignMutation({
       if (!inReach(viewers, vision, (viewer) => viewerSeesLight(scene, viewer, object), ruleMode(ctx.campaign, "definedRanges"))) throw appError("COMBAT_OUT_OF_REACH");
       await exploreObject(ctx, scene, viewers, vision);
     }
-    if ((object.lit !== false) !== lit) await ctx.db.patch("combatMapObjects", object._id, { lit });
+    // The light and its twin (draft copy or published original) switch together when the twin is the same light, as
+    // doors do (MF1): the editor shows it and Publish keeps it (map editor MF3).
+    const twin = await objectTwin(ctx, object, map);
+    const same = twin !== null && twin.kind === object.kind && JSON.stringify(twin.sprite ?? null) === JSON.stringify(object.sprite ?? null);
+    for (const row of same ? [object, twin] : [object]) {
+      if ((row.lit !== false) !== lit) await ctx.db.patch("combatMapObjects", row._id, { lit });
+    }
     return { lit };
   },
 });

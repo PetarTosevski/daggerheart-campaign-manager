@@ -39,6 +39,19 @@ export const combatMapTables = {
      * it over its map and deletes it, Discard deletes it, deleting its map deletes it (convex/lib/combatMapDraft.ts).
      */
     draftOf: v.optional(v.id("combatMaps")),
+    /**
+     * Map editor MF3 (dcm-5rhs.20; widened, absent = no shift): on a draft, how far (whole squares) its resizes have
+     * moved the old map's content, summed (`combatMapAreaEdit.resize` adds its `left`, `top`; an undo adds them back
+     * off). Publish moves tokens, fog marks and explored areas by it (convex/lib/combatMapDraft.ts `publishDraft`). It
+     * ends with the draft (Publish, Discard); never set on a published map.
+     */
+    draftShift: v.optional(v.object({ x: v.number(), y: v.number() })),
+    /**
+     * Map editor MF3 (dcm-5rhs.23; widened, absent = never): on a draft, when Generate last wrote a layout into it
+     * (`combatMapGenerate`, target "draft"). `combatMapDraft.status` returns it, so the editor's undo history, which
+     * names the draft's old rows, ends then as at Publish. Never set on a published map.
+     */
+    generatedAt: v.optional(v.number()),
   })
     .index("by_campaign_updated", ["campaignId", "updatedAt"])
     .index("by_campaign_live", ["campaignId", "live"])

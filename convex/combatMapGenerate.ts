@@ -68,7 +68,7 @@ import { campaignAccess } from "./lib/permissions";
  * keyword layout is drawn as today and, on a Sprites map, mapped to the setting (`spriteFallback`).
  */
 
-/** Room for 90 objects and 60 areas of JSON. */
+/** Room for 90 objects and the areas of a typical layout (the cap is 150) of JSON. */
 const MAX_TOKENS = 16_000;
 /** A reply with fewer areas plus objects than this is treated as unusable (the board's rule). */
 const MIN_PARTS = 3;
@@ -399,6 +399,8 @@ async function deleteImage(ctx: MutationCtx, map: Doc<"combatMaps">): Promise<vo
  * setting are live (ME5): the resolved setting goes to the map and its draft together. `source` and `prompt`, which
  * Publish leaves alone and players never draw, go to the published map now (the Scene card reads them there). The
  * `seed` goes to the draft only: it varies the painted terrain, so the published map keeps its own; the name stays.
+ * MF3: the draft's resize shift is cleared (the new layout does not move tokens or fog) and `generatedAt` is stamped,
+ * which `combatMapDraft.status` returns so the editor ends its undo history (it names the draft's replaced rows).
  */
 async function saveIntoDraft(
   ctx: MutationCtx,
@@ -420,6 +422,9 @@ async function saveIntoDraft(
     setting,
     settingPicked,
     updatedAt: stamp,
+    // MF3: a new layout replaces what earlier resizes moved, so their shift goes; the editor's history ends (status).
+    draftShift: undefined,
+    generatedAt: stamp,
   });
   await ctx.db.patch("combatMaps", map._id, { source: "generated", prompt, setting, settingPicked, updatedAt: stamp });
 }

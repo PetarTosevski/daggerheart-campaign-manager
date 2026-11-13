@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { CombatMapLayout } from "../../convex/combatMaps";
-import { MAX_COMBAT_AREAS } from "../../convex/lib/combatMaps";
+import { MAX_AREA_POINTS, MAX_COMBAT_AREAS } from "../../convex/lib/combatMaps";
 import type { CombatArea } from "../../convex/lib/validators/combatMaps";
 import { movedArea } from "../../src/components/combat-map/editor/area-model";
 import { inverseOf, snapshotOf, type Intent } from "../../src/components/combat-map/editor/history";
@@ -209,7 +209,7 @@ describe("resize", () => {
   it("crops on the right: what falls outside is removed and counted", async () => {
     const f = await withMap();
     const { gm, campaignId, mapId } = f;
-    expect(await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: 0, top: 0, right: -5, bottom: 0 })).toEqual({ objects: 1, walls: 1, areas: 1 });
+    expect(await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: 0, top: 0, right: -5, bottom: 0 })).toMatchObject({ objects: 1, walls: 1, areas: 1 });
     const after = await f.draft();
     expect([after.w, after.h]).toEqual([25, 20]);
     expect(after.objects.map((o) => o.kind)).toEqual(["tree"]);
@@ -270,5 +270,91 @@ describe("resize", () => {
     await run(f, grow, aliases);
     for (const intent of undo) await run(f, intent, aliases);
     expect(shape(await f.draft(), await f.walls())).toEqual(before);
+  });
+});
+
+describe("MF3: points, width, new areas and the 150-area cap", () => {
+  it("insertVertex / removeVertex change one polygon's or path's points; their inverses undo them", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId } = f;
+    await gm.mutation(api.combatMapAreaEdit.insertVertex, { campaignId, mapId, areaId: "a3", index: 1, x: 4, y: 1 });
+    expect((await f.area("a3"))!.points).toEqual([[2, 2], [4, 1], [6, 2], [6, 6]]);
+    await gm.mutation(api.combatMapAreaEdit.insertVertex, { campaignId, mapId, areaId: "a4", index: 2, x: 14, y: 16 });
+    expect((await f.area("a4"))!.points).toEqual([[0, 15], [12, 15], [14, 16]]);
+    // Undo through the editor's inverse: removeVertex at the same index.
+    const layout = await f.draft();
+    const remove: Intent = { op: "area", call: { fn: "removeVertex", areaId: "a3", index: 1 } };
+    expect(inverseOf(remove, snapshotOf(layout, []))).toEqual([{ op: "area", call: { fn: "insertVertex", areaId: "a3", index: 1, x: 4, y: 1 } }]);
+    await gm.mutation(api.combatMapAreaEdit.removeVertex, { campaignId, mapId, areaId: "a3", index: 1 });
+    expect((await f.area("a3"))!.points).toEqual(AREAS[2]!.points);
+    // The published map keeps its areas until Publish.
+    expect((await f.published()).areas).toEqual(AREAS);
+  });
+
+  it("refuses a point on a rectangle, past the end, below the fewest points and past the cap", async () => {
+    const f = await withMap();
+    const { t, gm, campaignId, mapId } = f;
+    expect(await code(gm.mutation(api.combatMapAreaEdit.insertVertex, { campaignId, mapId, areaId: "a1", index: 0, x: 1, y: 1 }))).toBe("INVALID");
+    expect(await code(gm.mutation(api.combatMapAreaEdit.insertVertex, { campaignId, mapId, areaId: "a3", index: 9, x: 1, y: 1 }))).toBe("INVALID");
+    expect(await code(gm.mutation(api.combatMapAreaEdit.insertVertex, { campaignId, mapId, areaId: "a3", index: 0, x: 1000, y: 1 }))).toBe("INVALID");
+    // A triangle keeps 3 points, a path 2.
+    expect(await code(gm.mutation(api.combatMapAreaEdit.removeVertex, { campaignId, mapId, areaId: "a3", index: 0 }))).toBe("INVALID");
+    expect(await code(gm.mutation(api.combatMapAreaEdit.removeVertex, { campaignId, mapId, areaId: "a4", index: 0 }))).toBe("INVALID");
+    expect(await code(gm.mutation(api.combatMapAreaEdit.removeVertex, { campaignId, mapId, areaId: "a99", index: 0 }))).toBe("COMBAT_AREA_NOT_FOUND");
+    // 64 points is the most (MF3, was 40).
+    await gm.mutation(api.combatMapAreaEdit.setTerrain, { campaignId, mapId, areaId: "a3", terrain: "stone" });
+    const draftId = await t.run(async (c) => (await c.db.query("combatMaps").withIndex("by_campaign_draft", (q) => q.eq("campaignId", campaignId).eq("draftOf", mapId as Id<"combatMaps">)).first())!._id);
+    const full = Array.from({ length: MAX_AREA_POINTS - 1 }, (_, i): number[] => [i * 0.25, (i % 2) * 2]);
+    await t.run((c) => c.db.patch("combatMaps", draftId, { areas: [{ ...AREAS[2]!, points: full }] }));
+    await gm.mutation(api.combatMapAreaEdit.insertVertex, { campaignId, mapId, areaId: "a3", index: 0, x: 0, y: 5 });
+    expect((await f.area("a3"))!.points).toHaveLength(MAX_AREA_POINTS);
+    expect(await code(gm.mutation(api.combatMapAreaEdit.insertVertex, { campaignId, mapId, areaId: "a3", index: 0, x: 0, y: 6 }))).toBe("INVALID");
+  });
+
+  it("setWidth sets a path's or border's width, null drops it; other shapes and out-of-bounds widths are INVALID", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId } = f;
+    await gm.mutation(api.combatMapAreaEdit.setWidth, { campaignId, mapId, areaId: "a4", width: 3.5 });
+    expect((await f.area("a4"))!.width).toBe(3.5);
+    await gm.mutation(api.combatMapAreaEdit.setWidth, { campaignId, mapId, areaId: "a5", width: 2 });
+    expect((await f.area("a5"))!.width).toBe(2);
+    await gm.mutation(api.combatMapAreaEdit.setWidth, { campaignId, mapId, areaId: "a5", width: null });
+    expect(await f.area("a5")).toEqual({ id: "a5", terrain: "wall", shape: "border" });
+    expect(await code(gm.mutation(api.combatMapAreaEdit.setWidth, { campaignId, mapId, areaId: "a1", width: 2 }))).toBe("INVALID");
+    expect(await code(gm.mutation(api.combatMapAreaEdit.setWidth, { campaignId, mapId, areaId: "a4", width: 0 }))).toBe("INVALID");
+    expect(await code(gm.mutation(api.combatMapAreaEdit.setWidth, { campaignId, mapId, areaId: "a4", width: 99 }))).toBe("INVALID");
+    // Undo: the old width, or null where none was set.
+    const layout = await f.draft();
+    expect(inverseOf({ op: "area", call: { fn: "width", areaId: "a4", width: 1 } }, snapshotOf(layout, []))).toEqual([
+      { op: "area", call: { fn: "width", areaId: "a4", width: 3.5 } },
+    ]);
+    expect(inverseOf({ op: "area", call: { fn: "width", areaId: "a5", width: 1 } }, snapshotOf(layout, []))).toEqual([
+      { op: "area", call: { fn: "width", areaId: "a5", width: null } },
+    ]);
+  });
+
+  it("a new area (no id) is numbered and put on top; a polygon needs 3 points; the cap is 150", async () => {
+    const f = await withMap();
+    const { t, gm, campaignId, mapId } = f;
+    const drawn: CombatArea = { id: "", terrain: "lava", shape: "ellipse", x: 15, y: 10, rx: 2, ry: 1.5 };
+    expect(await gm.mutation(api.combatMapAreaEdit.insert, { campaignId, mapId, area: drawn, index: AREAS.length })).toEqual({ areaId: "a6" });
+    expect((await f.draft()).areas.at(-1)).toEqual({ ...drawn, id: "a6" });
+    const flat: CombatArea = { terrain: "stone", shape: "poly", points: [[1, 1], [2, 2]] };
+    expect(await code(gm.mutation(api.combatMapAreaEdit.insert, { campaignId, mapId, area: flat, index: 0 }))).toBe("INVALID");
+    expect(MAX_COMBAT_AREAS).toBe(150);
+    const draftId = await t.run(async (c) => (await c.db.query("combatMaps").withIndex("by_campaign_draft", (q) => q.eq("campaignId", campaignId).eq("draftOf", mapId as Id<"combatMaps">)).first())!._id);
+    const almost = Array.from({ length: MAX_COMBAT_AREAS - 1 }, (_, i): CombatArea => ({ id: `a${i + 1}`, terrain: "grass", shape: "rect", x: 1, y: 1, w: 1, h: 1 }));
+    await t.run((c) => c.db.patch("combatMaps", draftId, { areas: almost }));
+    expect(await code(gm.mutation(api.combatMapAreaEdit.insert, { campaignId, mapId, area: drawn, index: 0 }))).toBe("ok");
+    expect(await code(gm.mutation(api.combatMapAreaEdit.insert, { campaignId, mapId, area: drawn, index: 0 }))).toBe("COMBAT_AREA_LIMIT");
+  });
+
+  it("resize returns the published rows a crop's removed draft copies stood for", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId } = f;
+    const crate = (await f.published()).objects.find((o) => o.kind === "crate")!._id;
+    const run = (await gm.query(api.combatMapWalls.list, { campaignId, mapId }))!.walls.find((w) => w.kind === "wall")!._id;
+    const out = await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: 0, top: 0, right: -5, bottom: 0 });
+    expect(out.originals?.map((o) => o.original).sort()).toEqual([crate, run].sort());
   });
 });

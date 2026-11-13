@@ -12,6 +12,8 @@ import {
 } from "./combatMaps";
 import { MAX_CHARACTERS_PER_CAMPAIGN } from "./characterSheet";
 import { CELL_LAYERS } from "./validators/combatMaps";
+import { resizeTiles, type Resize } from "../../src/components/combat-map/editor/area-model";
+import { SAMPLES_PER_SQUARE, decodeExplored, encodeExplored, exploredLength } from "../../src/lib/domain/combat-map/index";
 
 /**
  * Drafts of combat maps (plan map-editor, tracer ME5; docs/tasks/TASK-ME5.md). Players keep the published map until
@@ -226,6 +228,48 @@ export function recutTile(cells: string, tile: number, fromW: number, w: number,
   return [...out].every((c) => c === CELL_UNPAINTED) ? null : out;
 }
 
+/** The sides (`Resize`) that turn a `from` map into a `to` map with its content moved by `shift`. */
+function shiftSides(from: { w: number; h: number }, to: { w: number; h: number }, shift: { x: number; y: number }): Resize {
+  return { left: shift.x, top: shift.y, right: to.w - from.w - shift.x, bottom: to.h - from.h - shift.y };
+}
+
+/**
+ * An explored bitmap (C1's codec) of a map `fromW` x `fromH` for a map `w` x `h` whose content moved by `shift` whole
+ * squares (MF3): every sample moved, samples outside dropped. Null when nothing explored is left, or when the row was
+ * written for another size (unreadable square by square, as `storedExplored` reads it).
+ */
+export function shiftExplored(bits: string, fromW: number, fromH: number, w: number, h: number, shift: { x: number; y: number }): string | null {
+  const fromLength = exploredLength(fromW, fromH);
+  if (bits.length !== Math.ceil(fromLength / 6)) return null;
+  const from = decodeExplored(bits, fromLength);
+  const S = SAMPLES_PER_SQUARE;
+  const fsw = fromW * S;
+  const fsh = fromH * S;
+  const sw = w * S;
+  const sh = h * S;
+  const out = new Uint8Array(exploredLength(w, h));
+  let any = false;
+  for (let sy = 0; sy < fsh; sy++) {
+    const ny = sy + shift.y * S;
+    if (ny < 0 || ny >= sh) continue;
+    for (let sx = 0; sx < fsw; sx++) {
+      const nx = sx + shift.x * S;
+      if (from[sy * fsw + sx] !== 1 || nx < 0 || nx >= sw) continue;
+      out[ny * sw + nx] = 1;
+      any = true;
+    }
+  }
+  return any ? encodeExplored(out) : null;
+}
+
+/** Adds a resize's move of the content (`left`, `top`) to the draft's summed shift (MF3); zero is stored as absent. */
+export async function addDraftShift(ctx: MutationCtx, draft: Doc<"combatMaps">, dx: number, dy: number): Promise<void> {
+  if (dx === 0 && dy === 0) return;
+  const x = (draft.draftShift?.x ?? 0) + dx;
+  const y = (draft.draftShift?.y ?? 0) + dy;
+  await ctx.db.patch("combatMaps", draft._id, { draftShift: x === 0 && y === 0 ? undefined : { x, y } });
+}
+
 /**
  * Copies the draft over its map in this one mutation, then deletes the draft:
  * - the map's layout fields (PUBLISHED_FIELDS; a field the draft lacks is removed from the map);
@@ -234,8 +278,10 @@ export function recutTile(cells: string, tile: number, fromW: number, w: number,
  *   returned stays valid); an original whose copy was removed is deleted. The ids of the copies themselves end with
  *   the draft (the editor's undo history ends at Publish). A door's `open` and a secret door's `revealed` are live
  *   play: the original's are kept (the GM reveals and players open doors while the draft is open);
- * - painted cells: every layer but fog is replaced by the draft's. Fog marks stay; on a new size they are recut;
- * - tokens stay, moved inside a smaller map; explored areas stay unless the size changed (their bitmap is per size).
+ * - painted cells: every layer but fog is replaced by the draft's. Fog marks stay (moved and recut, below);
+ * - tokens, fog marks and explored areas move by the draft's summed resize shift (`draftShift`, MF3: a resize anchored
+ *   anywhere but the top-left moves the content); then tokens are kept inside a smaller map, and fog and explored
+ *   areas are recut for a new size (explored bitmaps are per size; one left empty, or stored for another size, goes).
  * Returns `deleteDraftRows`'s answer: true when the caller must schedule the rest of the draft's child rows.
  */
 export async function publishDraft(ctx: MutationCtx, map: Doc<"combatMaps">, draft: Doc<"combatMaps">): Promise<boolean> {
@@ -287,14 +333,26 @@ export async function publishDraft(ctx: MutationCtx, map: Doc<"combatMaps">, dra
   // Painted cells: the draft's layers replace the map's; fog stays (recut on a new size).
   // A tile both hold is rewritten in place (only when it differs), so an unchanged tile is not written at all.
   const resized = draft.w !== map.w || draft.h !== map.h;
+  const shift = draft.draftShift ?? { x: 0, y: 0 };
+  const shifted = shift.x !== 0 || shift.y !== 0;
   const liveTiles = new Map<string, Doc<"combatMapCells">>();
+  const fog: Doc<"combatMapCells">[] = [];
   for (const row of await cellsOf(ctx, map._id)) {
     if (row.layer !== "fog") {
       liveTiles.set(`${row.layer}:${row.tile}`, row);
+    } else if (shifted) {
+      fog.push(row);
     } else if (resized) {
       const cells = recutTile(row.cells, row.tile, map.w, draft.w, draft.h);
       if (cells === null) await ctx.db.delete("combatMapCells", row._id);
       else if (cells !== row.cells) await ctx.db.patch("combatMapCells", row._id, { cells });
+    }
+  }
+  if (fog.length > 0) {
+    // Fog marks move with the content (MF3): the layer is rebuilt for the new size, shifted by the draft's resizes.
+    for (const row of fog) await ctx.db.delete("combatMapCells", row._id);
+    for (const t of resizeTiles(fog, map.w, map.h, shiftSides(map, draft, shift))) {
+      await ctx.db.insert("combatMapCells", { mapId: map._id, layer: "fog", tile: t.tile, cells: t.cells });
     }
   }
   for (const row of await cellsOf(ctx, draft._id)) {
@@ -311,19 +369,23 @@ export async function publishDraft(ctx: MutationCtx, map: Doc<"combatMaps">, dra
   }
   for (const row of liveTiles.values()) await ctx.db.delete("combatMapCells", row._id);
 
-  if (resized) {
-    // Tokens a smaller map left outside move onto its edge (a token keeps its size).
+  if (resized || shifted) {
+    // Tokens move with the content (MF3), then a smaller map's edge keeps them on it (a token keeps its size).
     for (const token of await tokensOnMap(ctx, map._id)) {
-      const x = Math.max(0, Math.min(draft.w - token.size, token.x));
-      const y = Math.max(0, Math.min(draft.h - token.size, token.y));
+      const x = Math.max(0, Math.min(draft.w - token.size, token.x + shift.x));
+      const y = Math.max(0, Math.min(draft.h - token.size, token.y + shift.y));
       if (x !== token.x || y !== token.y) await ctx.db.patch("combatTokens", token._id, { x, y });
     }
-    // Explored bitmaps are per map size: a new size starts them over.
+    // Explored bitmaps are per map size: each is moved and recut for the new size (MF3); an emptied one goes.
     const explored = await ctx.db
       .query("combatExplored")
       .withIndex("by_map_character", (q) => q.eq("mapId", map._id))
       .take(MAX_EXPLORED_ROWS);
-    for (const row of explored) await ctx.db.delete("combatExplored", row._id);
+    for (const row of explored) {
+      const bits = shiftExplored(row.bits, map.w, map.h, draft.w, draft.h, shift);
+      if (bits === null) await ctx.db.delete("combatExplored", row._id);
+      else if (bits !== row.bits) await ctx.db.patch("combatExplored", row._id, { bits });
+    }
   }
 
   return deleteDraftRows(ctx, draft);

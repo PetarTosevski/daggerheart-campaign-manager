@@ -7,6 +7,8 @@
 //   - Optional keys are omitted instead of set to undefined, and every number is finite, so the result passes
 //     C1's spec schema as it is.
 //   - The caller may fix the height as well as the width (the app's sizes are 22x15, 30x20, 40x27 and 64x48).
+//   - Counts follow the map's area (map editor MF3): scattered objects, swamp pools, dungeon rooms and cave chambers
+//     grow with `fallbackDensity` (1 up to the board's 30 x 20), so a Huge map is as full as a medium one.
 
 import { MAP_H_MAX, MAP_H_MIN, MAP_W_MAX, MAP_W_MIN, MAX_AREAS } from "../domain/combat-map/spec-constants";
 import { rasterize, rng, type TerrainId } from "./raster";
@@ -91,6 +93,17 @@ export function withAreaIds<A extends { id?: string }>(areas: readonly A[]): (A 
   return areas.map((a, i) => (keep[i] ? (a as A & { id: string }) : { ...a, id: `${AREA_ID_PREFIX}${next++}` }));
 }
 
+/** The board's map area (30 x 20 squares), what its counts were tuned for. */
+const BASE_AREA = 30 * 20;
+/** Dungeon rooms at most, however big the map (rooms are 6..11 x 5..8 squares). */
+const MAX_ROOMS = 16;
+
+/**
+ * How many times fuller a map of `w` x `h` squares is drawn than the board's 30 x 20 (MF3): its area over that one,
+ * never below 1, so maps up to 30 x 20 keep the board's counts (and the same layout for a seed).
+ */
+export const fallbackDensity = (w: number, h: number): number => Math.max(1, (w * h) / BASE_AREA);
+
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -106,9 +119,13 @@ export const generateFallbackLayout = (prompt: string, opts: FallbackOptions = {
   const O = (o: LayoutObject) => { spec.objects.push(o); };
   const rx = (a: number, b: number) => a + R() * (b - a);
   const free = (x: number, y: number, r: number) => spec.objects.every((o) => Math.hypot(o.x - x, o.y - y) > (o.r || 1) + r);
-  const scatter = (kind: LayoutObjectKind, n: number, extra: { r: number; variant?: string }, inside?: (x: number, y: number) => boolean) => {
+  const density = fallbackDensity(W, H);
+  /** A count for the board's map, scaled to this map's area (MF3). */
+  const many = (n: number) => Math.round(n * density);
+  const scatter = (kind: LayoutObjectKind, count: number, extra: { r: number; variant?: string }, inside?: (x: number, y: number) => boolean) => {
+    let n = many(count);
     let tries = 0;
-    while (n > 0 && tries++ < 400) {
+    while (n > 0 && tries++ < 400 * density) {
       const x = rx(1, W - 1), y = rx(1, H - 1);
       if (inside && !inside(x, y)) continue;
       if (!free(x, y, extra.r * 0.8)) continue;
@@ -142,8 +159,9 @@ export const generateFallbackLayout = (prompt: string, opts: FallbackOptions = {
     spec.base = "wall";
     let x = 2, y = H / 2;
     const chambers: [number, number, number][] = [];
-    for (let i = 0; i < 5; i++) {
-      const nx = 3 + ((W - 6) * (i + 1)) / 5, ny = rx(3, H - 3);
+    const nChambers = Math.round(5 * Math.sqrt(density));
+    for (let i = 0; i < nChambers; i++) {
+      const nx = 3 + ((W - 6) * (i + 1)) / nChambers, ny = rx(3, H - 3);
       A({ terrain: "cave", shape: "path", points: [[x, y], [nx, ny]], width: rx(2.4, 3.6) });
       const r = rx(2.2, 4);
       A({ terrain: "cave", shape: "ellipse", x: nx, y: ny, rx: r * 1.2, ry: r });
@@ -167,7 +185,7 @@ export const generateFallbackLayout = (prompt: string, opts: FallbackOptions = {
     const ruin = has(/ruin|overgrown|shrine/);
     spec.base = ruin ? "grass" : "wall";
     const rooms: [number, number, number, number][] = [];
-    const n = ruin ? 2 : 3 + Math.floor(R() * 2);
+    const n = Math.min(MAX_ROOMS, many(ruin ? 2 : 3 + Math.floor(R() * 2)));
     for (let i = 0; i < n; i++) {
       const w = rx(6, 11), h = rx(5, 8);
       const x = rx(1.5, W - w - 1.5), y = rx(1.5, H - h - 1.5);
@@ -217,7 +235,7 @@ export const generateFallbackLayout = (prompt: string, opts: FallbackOptions = {
     }
   }
   if (has(/\b(pond|lake|pool|spring)\b/)) A({ terrain: "water", shape: "ellipse", x: rx(6, W - 6), y: rx(5, H - 5), rx: rx(3, 5), ry: rx(2.5, 4) });
-  if (spec.base === "swamp") for (let i = 0; i < 6; i++) A({ terrain: "water", shape: "ellipse", x: rx(2, W - 2), y: rx(2, H - 2), rx: rx(1.2, 3), ry: rx(1, 2.4) });
+  if (spec.base === "swamp") for (let i = 0; i < many(6); i++) A({ terrain: "water", shape: "ellipse", x: rx(2, W - 2), y: rx(2, H - 2), rx: rx(1.2, 3), ry: rx(1, 2.4) });
   if (has(/\b(road|path|trail)\b/)) A({ terrain: "path", shape: "path", points: [[-1, rx(3, H - 3)], [cx, cy], [W + 1, rx(3, H - 3)]], width: 2.2 });
   const clearing = has(/\b(clearing|glade|camp|campsite|camping|tents?|campfire|ambush|meadow)\b/) || !has(/\b(dense|deep)\b/);
   if (clearing && spec.base === "grass") A({ terrain: "dirt", shape: "ellipse", x: cx, y: cy, rx: rx(3, 4.5), ry: rx(2.2, 3.4) });

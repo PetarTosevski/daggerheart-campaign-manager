@@ -5,6 +5,7 @@ import {
   applyAreaCall,
   areaCoordsOk,
   isNoResize,
+  MIN_VERTICES,
   planResize,
   resizeTiles,
   resizedSize,
@@ -15,7 +16,7 @@ import { withAreaIds } from "../src/lib/combat-map/fallback-layout";
 import { appError } from "../src/lib/errors/app-error";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import { editDraft } from "./lib/combatMapDraft";
+import { addDraftShift, editDraft } from "./lib/combatMapDraft";
 import { wallsOnMap } from "./lib/combatMapWalls";
 import { CELL_TILE_ROWS, MAX_AREA_POINTS, MAX_MAP_H, assertAreaCount, assertMapSize, objectsOnMap } from "./lib/combatMaps";
 import { gmMutation } from "./lib/functions";
@@ -23,6 +24,8 @@ import { CELL_LAYERS, combatAreaValidator, combatTerrainValidator, spriteRefVali
 
 /**
  * Editing a generated map's terrain areas and resizing a map by hand (plan map-editor ME10; docs/tasks/TASK-ME10.md).
+ * MF3 adds `insertVertex`, `removeVertex` (a polygon's or path's points) and `setWidth` (a path's or border's width);
+ * `insert` also takes the editor's new areas (New area: a rectangle, ellipse or polygon).
  * Every function is GM-only (gm wrappers: a player gets FORBIDDEN, an outsider NOT_FOUND) and writes the map's draft,
  * created by the first edit (ME5, `editDraft`); players keep the published map until the GM publishes.
  *
@@ -132,6 +135,43 @@ export const setTexture = gmMutation({
   },
 });
 
+/**
+ * GM: adds a point at `index` of a polygon or path (map editor MF3, "Add point"; the points from `index` on move up
+ * one). INVALID for another shape, an index outside 0..points, or an area at MAX_AREA_POINTS.
+ */
+export const insertVertex = gmMutation({
+  args: { ...areaArgs, index: v.number(), x: v.number(), y: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { mapId, areaId, index, x, y }) => {
+    assertCoords(x, y);
+    await applyToDraft(ctx, ctx.campaign._id, mapId, { fn: "insertVertex", areaId, index, x, y });
+    return null;
+  },
+});
+
+/** GM: removes point `index` of a polygon (3 stay) or path (2 stay) (MF3, "Remove point"); INVALID otherwise. */
+export const removeVertex = gmMutation({
+  args: { ...areaArgs, index: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { mapId, areaId, index }) => {
+    await applyToDraft(ctx, ctx.campaign._id, mapId, { fn: "removeVertex", areaId, index });
+    return null;
+  },
+});
+
+/**
+ * GM: a path's or border's width in squares (MF3, the width handle), MIN_AREA_WIDTH..MAX_AREA_WIDTH; null drops it (the
+ * painters' default, the undo of a width first set here). INVALID for another shape or a width out of bounds.
+ */
+export const setWidth = gmMutation({
+  args: { ...areaArgs, width: v.union(v.number(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { mapId, areaId, width }) => {
+    await applyToDraft(ctx, ctx.campaign._id, mapId, { fn: "width", areaId, width });
+    return null;
+  },
+});
+
 /** GM: removes one area. */
 export const remove = gmMutation({
   args: areaArgs,
@@ -152,6 +192,10 @@ export const insert = gmMutation({
   returns: v.object({ areaId: v.string() }),
   handler: async (ctx, { mapId, area, index }) => {
     if (!Number.isFinite(index) || !areaCoordsOk(area, MAX_AREA_POINTS)) throw appError("INVALID", "That area isn't valid.");
+    // MF3: a drawn area too (New area): a polygon keeps 3 points, a path 2, as the generator's `clean` does.
+    if ((area.shape === "poly" || area.shape === "path") && (area.points ?? []).length < MIN_VERTICES[area.shape]) {
+      throw appError("INVALID", "That area needs more points.");
+    }
     const { map, areas } = await draftAreas(ctx, ctx.campaign._id, mapId);
     assertAreaCount(areas.length + 1);
     if (area.texture !== undefined) {
@@ -181,12 +225,19 @@ async function paintedTiles(ctx: MutationCtx, mapId: Id<"combatMaps">): Promise<
  * (left, top). A crop removes what it leaves outside: objects whose centre falls outside, runs with a point outside,
  * areas with no part inside, painted squares outside. COMBAT_MAP_SIZE outside the size bounds; INVALID on an uploaded
  * image (its grid is the picture's) or for a side that is not a whole number. Returns how many rows it removed.
- * Tokens, fog and explored areas are live play: Publish clamps tokens into a smaller map and starts explored areas
- * over on a new size (ME5).
+ * Tokens, fog and explored areas are live play, outside the draft: the draft sums how far its resizes moved the
+ * content (`draftShift`, MF3; an undo, the opposite resize, takes it back off) and Publish moves them by it, then keeps
+ * tokens inside a smaller map and recuts fog and explored areas (ME5, convex/lib/combatMapDraft.ts `publishDraft`).
  */
 export const resize = gmMutation({
   args: { mapId: v.string(), left: v.number(), top: v.number(), right: v.number(), bottom: v.number() },
-  returns: v.object({ objects: v.number(), walls: v.number(), areas: v.number() }),
+  returns: v.object({
+    objects: v.number(),
+    walls: v.number(),
+    areas: v.number(),
+    /** MF3: each removed draft copy and the published row it stood for, so the editor's undo re-creates it as that copy. */
+    originals: v.optional(v.array(v.object({ id: v.string(), original: v.string() }))),
+  }),
   handler: async (ctx, { mapId, left, top, right, bottom }) => {
     const sides = { left, top, right, bottom };
     if (!Object.values(sides).every((n) => Number.isInteger(n) && Math.abs(n) <= MAX_SIDE_CHANGE)) {
@@ -203,6 +254,8 @@ export const resize = gmMutation({
     const plan = planResize(map.w, map.h, sides, { objects, walls, areas });
 
     await ctx.db.patch("combatMaps", map._id, { w: size.w, h: size.h, areas: plan.areas.kept });
+    // Tokens, fog and explored areas are live play: Publish moves them by the summed shift (MF3).
+    await addDraftShift(ctx, map, left, top);
     for (const row of plan.objects.removed) await ctx.db.delete("combatMapObjects", row._id);
     for (const { row, x, y, points } of plan.objects.kept) {
       await ctx.db.patch("combatMapObjects", row._id, { x, y, ...(points === undefined ? {} : { points }) });
@@ -218,6 +271,12 @@ export const resize = gmMutation({
       for (const row of own) await ctx.db.delete("combatMapCells", row._id);
       for (const t of resizeTiles(own, map.w, map.h, sides)) await ctx.db.insert("combatMapCells", { mapId: map._id, layer, tile: t.tile, cells: t.cells });
     }
-    return { objects: plan.objects.removed.length, walls: plan.walls.removed.length, areas: plan.areas.removed.length };
+    const originals = [...plan.objects.removed, ...plan.walls.removed].flatMap((row) => (row.copyOf === undefined ? [] : [{ id: row._id, original: row.copyOf }]));
+    return {
+      objects: plan.objects.removed.length,
+      walls: plan.walls.removed.length,
+      areas: plan.areas.removed.length,
+      ...(originals.length === 0 ? {} : { originals }),
+    };
   },
 });

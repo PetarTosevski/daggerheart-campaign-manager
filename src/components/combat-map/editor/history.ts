@@ -7,7 +7,8 @@
  * - History is client side and lasts while the editor is open: HISTORY_LIMIT steps per map, ended by Publish and
  *   Discard, in this tab or another (the draft's copy ids end with the draft, ME5; MF1 `draftEnded`).
  * - Ids. Undoing a delete puts the object back with a new id (`combatMapEdit.restoreObject`, every field as it was;
- *   a wall run with `combatMapWalls.add`); undoing a split or an opening rewrites the run's points
+ *   a wall run with `combatMapWalls.add`), as the copy of the published row the deleted one stood for (MF3,
+ *   `recordOriginal` / `originalOf`); undoing a split or an opening rewrites the run's points
  *   (`combatMapWalls.setPoints`, MF1), so the run keeps its id; and the first edit of a map makes a draft whose copies
  *   have new ids (ME5). The history therefore names an object or wall run by the id it had when the step was recorded
  *   (or by a `new:<n>` handle for one the step itself creates), and `aliases` maps each name to the id that now holds
@@ -390,6 +391,32 @@ export function addAlias(state: HistoryState, from: string, to: string): History
   return { ...state, aliases: { ...state.aliases, [from]: to } };
 }
 
+/** Where `recordOriginal` keeps a name's published original in `aliases`, and the mark that stops `resolveId` there. */
+const ORIGINAL_KEY = "original:";
+const ORIGINAL_VALUE = "published=";
+
+type Ids = { resolve: (id: string) => string; alias: (from: string, to: string) => void };
+
+/**
+ * Records the published object or run a deleted draft copy stood for (MF3: what `removeObject` / `combatMapWalls.remove`
+ * return), so undoing the delete re-creates it as that copy (`originalOf`) however the history named it. Kept in the
+ * aliases under `original:<name>`; the value is marked so `resolveId` never follows it on to the copy's id.
+ */
+export function recordOriginal(ids: Ids, name: string, original: string | null): void {
+  if (original !== null) ids.alias(ORIGINAL_KEY + name, ORIGINAL_VALUE + original);
+}
+
+/**
+ * The `original` an undo of a delete sends (`restoreObject`, `combatMapWalls.add`): what `recordOriginal` kept, else
+ * the name itself when it is a server id (a published id when the GM named the row before the draft existed; the
+ * server ignores anything that is not a published row free to copy), else nothing (a row the history created).
+ */
+export function originalOf(ids: Ids, name: string): string | undefined {
+  const kept = ids.resolve(ORIGINAL_KEY + name);
+  if (kept.startsWith(ORIGINAL_VALUE)) return kept.slice(ORIGINAL_VALUE.length);
+  return name.startsWith("new:") ? undefined : name;
+}
+
 /** Ends the history (Publish, Discard). */
 export const resetHistory = (mapId: string | null): HistoryState => ({ ...EMPTY_HISTORY, mapId });
 
@@ -398,6 +425,12 @@ export const resetHistory = (mapId: string | null): HistoryState => ({ ...EMPTY_
  * another (Publish or Discard, in this tab or another). A draft appearing (the first edit) ends nothing.
  */
 export const draftEnded = (before: string | null, now: string | null): boolean => before !== null && before !== now;
+
+/**
+ * What `draftEnded` compares (MF3): the draft's id, and when Generate last wrote a layout into it. Generating into the
+ * draft replaces the rows the history names, so it ends the history as Publish does; the draft appearing does not.
+ */
+export const draftEpoch = (status: { draftId: string; generatedAt?: number }): string => `${status.draftId}:${status.generatedAt ?? 0}`;
 
 // ---------------------------------------------------------------- running steps
 

@@ -1,4 +1,4 @@
-import { MAP_H_MAX, MAP_H_MIN, MAP_W_MAX, MAP_W_MIN } from "../../src/lib/domain/combat-map/spec-constants";
+import { MAP_H_MAX, MAP_H_MIN, MAP_W_MAX, MAP_W_MIN, MAX_AREAS, MAX_POINTS } from "../../src/lib/domain/combat-map/spec-constants";
 import { appError } from "../../src/lib/errors/app-error";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -21,10 +21,10 @@ export const MAX_COMBAT_MAPS = 30;
 export const MAX_COMBAT_TOKENS = 80;
 /** Objects per map (also the layout's cap, board `CMAP.clean`). */
 export const MAX_COMBAT_OBJECTS = 300;
-/** Terrain areas per layout (board `CMAP.clean`). */
-export const MAX_COMBAT_AREAS = 60;
-/** Points per area, path or hull (board `CMAP.clean`). */
-export const MAX_AREA_POINTS = 40;
+/** Terrain areas per layout: 150 (map editor MF3, was 60; spec-constants `MAX_AREAS`, shared with the generator). */
+export const MAX_COMBAT_AREAS = MAX_AREAS;
+/** Points per area, path or hull: 64 (MF3, was 40; spec-constants `MAX_POINTS`). */
+export const MAX_AREA_POINTS = MAX_POINTS;
 /** Characters a token can be revealed to (R10): every character a campaign can hold. */
 export const MAX_COMBAT_REVEALS = MAX_CHARACTERS_PER_CAMPAIGN;
 

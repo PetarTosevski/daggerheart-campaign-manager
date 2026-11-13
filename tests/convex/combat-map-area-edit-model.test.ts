@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_MAP_H, MAX_MAP_W, MIN_MAP_H, MIN_MAP_W } from "../../convex/lib/combatMaps";
+import { MAX_AREA_POINTS, MAX_MAP_H, MAX_MAP_W, MIN_MAP_H, MIN_MAP_W } from "../../convex/lib/combatMaps";
 import type { CombatArea } from "../../convex/lib/validators/combatMaps";
 import {
   ANCHORS,
+  areaFromBox,
+  areaFromPoints,
+  MAX_AREA_VERTICES,
+  MAX_AREA_WIDTH,
+  MIN_AREA_WIDTH,
+  vertexInsertion,
+  widthAt,
+  widthHandle,
+  withVertexInserted,
+  withVertexRemoved,
+  withWidth,
+  type AreaCall,
   applyAreaCall,
   areaAt,
   areaHandles,
@@ -194,5 +206,84 @@ describe("undo", () => {
   it("the snapshot of a layout carries its areas", () => {
     const layout = { w: 30, h: 20, objects: [], cells: [], areas: [rect] } as unknown as Parameters<typeof snapshotOf>[0];
     expect(snapshotOf(layout, []).areas).toEqual([rect]);
+  });
+});
+
+describe("MF3: points, width and new areas", () => {
+  const poly: CombatArea = { id: "p", terrain: "stone", shape: "poly", points: [[0, 0], [4, 0], [4, 2]] };
+  const path: CombatArea = { id: "r", terrain: "water", shape: "path", points: [[0, 5], [10, 5]], width: 2 };
+  const border: CombatArea = { id: "b", terrain: "wall", shape: "border" };
+
+  it("withVertexInserted / withVertexRemoved keep 3 polygon and 2 path points and stop at MAX_AREA_VERTICES", () => {
+    expect(withVertexInserted(poly, 1, 2, -1)?.points).toEqual([[0, 0], [2, -1], [4, 0], [4, 2]]);
+    expect(withVertexInserted(poly, 3, 1, 1)?.points).toEqual([[0, 0], [4, 0], [4, 2], [1, 1]]);
+    expect(withVertexInserted(poly, 4, 1, 1)).toBeNull();
+    expect(withVertexInserted({ ...poly, shape: "rect" }, 0, 1, 1)).toBeNull();
+    const full = { ...poly, points: Array.from({ length: MAX_AREA_VERTICES }, (_, i) => [i, 0]) };
+    expect(withVertexInserted(full, 0, 1, 1)).toBeNull();
+    expect(withVertexRemoved(poly, 0)).toBeNull();
+    expect(withVertexRemoved(path, 0)).toBeNull();
+    expect(withVertexRemoved({ ...path, points: [[0, 5], [5, 5], [10, 5]] }, 1)?.points).toEqual([[0, 5], [10, 5]]);
+    expect(MAX_AREA_VERTICES).toBe(MAX_AREA_POINTS);
+  });
+
+  it("withWidth: paths and borders only, within the bounds; null drops it", () => {
+    expect(withWidth(path, 3)?.width).toBe(3);
+    expect(withWidth(border, MAX_AREA_WIDTH)?.width).toBe(MAX_AREA_WIDTH);
+    expect(withWidth(path, null)).toEqual({ id: "r", terrain: "water", shape: "path", points: [[0, 5], [10, 5]] });
+    expect(withWidth(path, MIN_AREA_WIDTH - 0.01)).toBeNull();
+    expect(withWidth(poly, 2)).toBeNull();
+  });
+
+  it("the width handle sits half the width beside a path's first segment (a border's on its inner edge), and dragging it sets the width", () => {
+    expect(widthHandle(path, 20)).toEqual([5, 6]);
+    expect(widthHandle(border, 20)).toEqual([1, 10]);
+    expect(widthHandle(poly, 20)).toBeNull();
+    expect(widthAt(path, 5, 8)).toBe(6);
+    expect(widthAt(path, 5, 2)).toBe(6);
+    expect(widthAt(path, 5, 5)).toBe(MIN_AREA_WIDTH);
+    expect(widthAt(border, 3, 7)).toBe(3);
+    expect(widthAt(path, 5, 500)).toBe(MAX_AREA_WIDTH);
+  });
+
+  it("vertexInsertion: halfway after the picked point (a path's last point uses the side before), else on the longest side", () => {
+    expect(vertexInsertion(poly, 0)).toEqual({ index: 1, x: 2, y: 0 });
+    // The polygon's last point closes back to the first.
+    expect(vertexInsertion(poly, 2)).toEqual({ index: 3, x: 2, y: 1 });
+    expect(vertexInsertion(path, 1)).toEqual({ index: 1, x: 5, y: 5 });
+    // Longest side of the triangle: (4, 2) -> (0, 0).
+    expect(vertexInsertion(poly, null)).toEqual({ index: 3, x: 2, y: 1 });
+    expect(vertexInsertion(border, null)).toBeNull();
+  });
+
+  it("new areas: a box makes a rectangle or the ellipse inside it; a polygon needs 3 corners", () => {
+    expect(areaFromBox("rect", "sand", 5, 4, 2, 1)).toEqual({ terrain: "sand", shape: "rect", x: 2, y: 1, w: 3, h: 3 });
+    expect(areaFromBox("ellipse", "water", 2, 1, 6, 3)).toEqual({ terrain: "water", shape: "ellipse", x: 4, y: 2, rx: 2, ry: 1 });
+    expect(areaFromBox("rect", "sand", 1, 1, 1.2, 4)).toBeNull();
+    expect(areaFromPoints("dirt", [[0, 0], [1, 0]])).toBeNull();
+    expect(areaFromPoints("dirt", [[0, 0], [1, 0], [1, 1]])).toEqual({ terrain: "dirt", shape: "poly", points: [[0, 0], [1, 0], [1, 1]] });
+  });
+
+  it("applyAreaCall and the history: each MF3 call changes one area and its inverse puts it back", () => {
+    const quad: CombatArea = { id: "q", terrain: "dirt", shape: "poly", points: [[0, 0], [2, 0], [2, 2], [0, 2]] };
+    const areas = [poly, path, border, quad];
+    const freshId = () => "x";
+    const snap: Snapshot = { w: 20, h: 20, objects: [], walls: [], cells: [], textureCells: [], texturePalette: [], areas };
+    const calls: Exclude<AreaCall, { fn: "resize" }>[] = [
+      { fn: "insertVertex", areaId: "p", index: 1, x: 2, y: -1 },
+      { fn: "removeVertex", areaId: "q", index: 2 },
+      { fn: "width", areaId: "r", width: 4 },
+      { fn: "width", areaId: "b", width: 2 },
+    ];
+    for (const call of calls) {
+      const after = applyAreaCall(areas, call, freshId)!.areas;
+      expect(after).not.toEqual(areas);
+      const undo = inverseOf({ op: "area", call }, snap)!;
+      let back = after;
+      for (const i of undo) if (i.op === "area" && i.call.fn !== "resize") back = applyAreaCall(back, i.call, freshId)!.areas;
+      expect(back).toEqual(areas);
+    }
+    // A new area's undo removes it by the history's name.
+    expect(inverseOf({ op: "area", call: { fn: "insert", area: { ...poly, id: "new:7" }, index: 3 } }, snap)).toEqual([{ op: "area", call: { fn: "remove", areaId: "new:7" } }]);
   });
 });

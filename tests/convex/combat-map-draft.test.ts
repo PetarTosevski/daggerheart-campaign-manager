@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_COMBAT_MAPS } from "../../convex/lib/combatMaps";
-import { recutTile } from "../../convex/lib/combatMapDraft";
+import { recutTile, shiftExplored } from "../../convex/lib/combatMapDraft";
+import { decodeExplored, encodeExplored, exploredLength } from "../../src/lib/domain/combat-map/index";
 import { decodeCells } from "../../src/components/combat-map/map-view/cells";
 import { ANCESTRIES, ARMOR, COMMUNITIES, cardsForDomains, getClass, subclassesForClass, WEAPONS } from "../../src/lib/srd/index";
 import { errorCode, key, setupWithCampaign } from "./helpers";
@@ -319,7 +320,7 @@ describe("combat map drafts: Discard, delete and Publish's edges", () => {
     expect(await gm.query(api.combatMaps.get, { campaignId, mapId: draftId, draft: true })).toBeNull();
   });
 
-  it("Publish of a smaller draft clamps tokens inside it, recuts the fog and restarts explored areas", async () => {
+  it("Publish of a smaller draft clamps tokens inside it, recuts the fog and drops emptied explored areas", async () => {
     const f = await withMap();
     const { gm, campaignId, mapId, t } = f;
     await f.place(f.goblin, 28, 18);
@@ -519,5 +520,125 @@ describe("combat map drafts: MF1 follow-ups", () => {
     expect((await f.rowsOn(draft._id)).objects.find((o) => o.copyOf === lamp)?.light).toBe("torch");
     await f.publish();
     expect((await t.run((c) => c.db.get("combatMapObjects", lamp)))?.light).toBe("torch");
+  });
+});
+
+describe("combat map drafts: MF3 follow-ups", () => {
+  /** An explored mask of a w x h map with the given half-square samples set. */
+  const mask = (w: number, h: number, samples: [number, number][]) => {
+    const out = new Uint8Array(exploredLength(w, h));
+    for (const [sx, sy] of samples) out[sy * w * 2 + sx] = 1;
+    return encodeExplored(out);
+  };
+  const setSamples = (bits: string, w: number, h: number) => {
+    const m = decodeExplored(bits, exploredLength(w, h));
+    const out: [number, number][] = [];
+    m.forEach((v, i) => {
+      if (v === 1) out.push([i % (w * 2), Math.floor(i / (w * 2))]);
+    });
+    return out;
+  };
+
+  it("a resize anchored bottom-right moves tokens, fog marks and explored areas with the map at Publish", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t } = f;
+    await gm.mutation(api.combatVision.paintFog, { campaignId, mapId, squares: [0, 30 * 12 + 3], mark: "hide" });
+    const characterId = await t.run(async (c) => (await c.db.query("characters").first())!._id);
+    await t.run((c) => c.db.insert("combatExplored", { mapId, characterId, bits: mask(30, 20, [[0, 0], [11, 21]]), updatedAt: 0 }));
+    // 30 x 20 -> 34 x 22, the old map at the bottom right: everything moves 4 right and 2 down.
+    await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: 4, top: 2, right: 0, bottom: 0 });
+    expect((await f.draftRow())!.draftShift).toEqual({ x: 4, y: 2 });
+    // Live play is untouched until Publish.
+    expect((await t.run((c) => c.db.get("combatTokens", f.ash)))).toMatchObject({ x: 5, y: 10 });
+    await f.publish();
+    expect(await t.run((c) => c.db.get("combatTokens", f.ash))).toMatchObject({ x: 9, y: 12 });
+    expect(await t.run((c) => c.db.get("combatTokens", f.goblin))).toMatchObject({ x: 19, y: 12 });
+    const map = (await gm.query(api.combatMaps.get, { campaignId, mapId }))!;
+    expect([map.w, map.h]).toEqual([34, 22]);
+    expect(decodeCells(map.cells, map.w, map.h).fog).toEqual({ "4,2": "hide", "7,14": "hide" });
+    const row = await t.run(async (c) => (await c.db.query("combatExplored").withIndex("by_map_character", (q) => q.eq("mapId", mapId)).collect())[0]!);
+    expect(setSamples(row.bits, 34, 22)).toEqual([
+      [8, 4],
+      [19, 25],
+    ]);
+  });
+
+  it("undoing a resize (the opposite resize) takes the shift back off; a crop from the left moves tokens then clamps them", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t } = f;
+    await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: 4, top: 2, right: 0, bottom: 0 });
+    await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: -4, top: -2, right: 0, bottom: 0 });
+    expect((await f.draftRow())!.draftShift).toBeUndefined();
+    // Crop 8 columns on the left: Ash (5, 10) would be at -3, so it stops on the edge; the Goblin moves to 7.
+    await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: -8, top: 0, right: 0, bottom: 0 });
+    expect((await f.draftRow())!.draftShift).toEqual({ x: -8, y: 0 });
+    await gm.mutation(api.combatVision.paintFog, { campaignId, mapId, squares: [2, 12], mark: "reveal" });
+    await f.publish();
+    expect(await t.run((c) => c.db.get("combatTokens", f.ash))).toMatchObject({ x: 0, y: 10 });
+    expect(await t.run((c) => c.db.get("combatTokens", f.goblin))).toMatchObject({ x: 7, y: 10 });
+    const map = (await gm.query(api.combatMaps.get, { campaignId, mapId }))!;
+    // The fog mark at column 2 was cropped; the one at 12 is at 4.
+    expect(decodeCells(map.cells, map.w, map.h).fog).toEqual({ "4,0": "reveal" });
+    // A Discard after this draws nothing: the shift ended with the draft.
+    await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: 2, top: 0, right: 0, bottom: 0 });
+    await f.discard();
+    expect(await f.draftRow()).toBeNull();
+    expect(await t.run((c) => c.db.get("combatTokens", f.goblin))).toMatchObject({ x: 7, y: 10 });
+  });
+
+  it("shiftExplored moves samples, drops those outside, and drops a row stored for another size", () => {
+    expect(setSamples(shiftExplored(mask(12, 10, [[0, 0], [23, 19]]), 12, 10, 12, 10, { x: 1, y: 0 })!, 12, 10)).toEqual([[2, 0]]);
+    expect(shiftExplored(mask(12, 10, [[0, 0]]), 12, 10, 12, 10, { x: -1, y: 0 })).toBeNull();
+    expect(shiftExplored("AAA", 12, 10, 12, 10, { x: 0, y: 0 })).toBeNull();
+  });
+
+  it("a deleted wall run's undo re-adds it as the copy of its published run (remove returns it, add takes it)", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t, seeded } = f;
+    // Delete after the draft exists, naming the draft copy (the editor holds the draft's ids then).
+    await gm.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: [0], paint: "sand" });
+    const draft = (await f.draftRow())!;
+    const copy = (await f.rowsOn(draft._id)).walls.find((w) => w.copyOf === seeded.secret)!;
+    expect(await gm.mutation(api.combatMapWalls.remove, { campaignId, wallId: copy._id })).toEqual({ original: seeded.secret });
+    const { wallId } = await gm.mutation(api.combatMapWalls.add, { campaignId, mapId, kind: "secret", points: [[1, 18], [3, 18]], original: seeded.secret });
+    expect((await t.run((c) => c.db.get("combatMapWalls", wallId)))?.copyOf).toBe(seeded.secret);
+    // Not twice, and never a run of another map or a draft run.
+    const { wallId: again } = await gm.mutation(api.combatMapWalls.add, { campaignId, mapId, kind: "wall", points: [[5, 5], [6, 5]], original: seeded.secret });
+    expect((await t.run((c) => c.db.get("combatMapWalls", again)))?.copyOf).toBeUndefined();
+    const { wallId: other } = await gm.mutation(api.combatMapWalls.add, { campaignId, mapId, kind: "wall", points: [[5, 6], [6, 6]], original: wallId });
+    expect((await t.run((c) => c.db.get("combatMapWalls", other)))?.copyOf).toBeUndefined();
+    expect(await gm.mutation(api.combatMapWalls.remove, { campaignId, wallId: other })).toEqual({ original: null });
+    await f.publish();
+    // Publish rewrites the published run in place: same id.
+    expect((await gm.query(api.combatMapWalls.list, { campaignId, mapId }))!.walls.map((w) => w._id)).toContain(seeded.secret);
+  });
+
+  it("removeObject returns the published original of a deleted copy, so its restore keeps the id at Publish", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t, seeded } = f;
+    await gm.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: [0], paint: "sand" });
+    const draft = (await f.draftRow())!;
+    const copy = (await f.rowsOn(draft._id)).objects.find((o) => o.copyOf === seeded.crate)!;
+    expect(await gm.mutation(api.combatMapEdit.removeObject, { campaignId, objectId: copy._id })).toEqual({ original: seeded.crate });
+    const { objectId } = await gm.mutation(api.combatMapEdit.restoreObject, { campaignId, mapId, object: { kind: "crate", x: 20, y: 3, r: 0.5, rot: 0 }, original: seeded.crate });
+    expect((await t.run((c) => c.db.get("combatMapObjects", objectId)))?.copyOf).toBe(seeded.crate);
+    const { objectId: placed } = await gm.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "barrel", x: 8, y: 8 });
+    expect(await gm.mutation(api.combatMapEdit.removeObject, { campaignId, objectId: placed })).toEqual({ original: null });
+    await f.publish();
+    expect((await gm.query(api.combatMaps.get, { campaignId, mapId }))!.objects.map((o) => o._id)).toContain(seeded.crate);
+  });
+
+  it("toggleLight (live play) switches the light's draft copy too, so Publish keeps it", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t } = f;
+    const fire = await t.run((c) => c.db.insert("combatMapObjects", { mapId, kind: "campfire", x: 12, y: 12, r: 1, rot: 0 }));
+    await gm.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: [0], paint: "sand" });
+    const draft = (await f.draftRow())!;
+    const copyOf = async () => (await f.rowsOn(draft._id)).objects.find((o) => o.copyOf === fire)!;
+    expect(await gm.mutation(api.combatVision.toggleLight, { campaignId, objectId: fire, lit: false })).toEqual({ lit: false });
+    expect((await t.run((c) => c.db.get("combatMapObjects", fire)))?.lit).toBe(false);
+    expect((await copyOf()).lit).toBe(false);
+    await f.publish();
+    expect((await t.run((c) => c.db.get("combatMapObjects", fire)))?.lit).toBe(false);
   });
 });

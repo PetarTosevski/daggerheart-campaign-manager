@@ -179,12 +179,12 @@ const expectValidLayout = (s: FallbackLayout) => {
   expect(TERRAIN_IDS).toContain(s.base);
   expect(s.title.length).toBeGreaterThan(0);
   expect(s.title.length).toBeLessThanOrEqual(80);
-  expect(s.areas.length).toBeLessThanOrEqual(60);
+  expect(s.areas.length).toBeLessThanOrEqual(150);
   expect(s.objects.length).toBeLessThanOrEqual(300);
   for (const a of s.areas) {
     expect(TERRAIN_IDS).toContain(a.terrain);
     expect(SHAPES.has(a.shape)).toBe(true);
-    expect(a.points?.length ?? 0).toBeLessThanOrEqual(40);
+    expect(a.points?.length ?? 0).toBeLessThanOrEqual(64);
   }
   for (const o of s.objects) {
     expect(KINDS.has(o.kind)).toBe(true);
@@ -268,7 +268,7 @@ describe("generateFallbackLayout", () => {
     const big = generateFallbackLayout("forest", { w: 40, h: 27 });
     expect([big.w, big.h]).toEqual([40, 27]);
     const clamped = generateFallbackLayout("forest", { w: 100, h: 2 });
-    expect([clamped.w, clamped.h]).toEqual([44, 10]);
+    expect([clamped.w, clamped.h]).toEqual([64, 10]);
   });
 
   it("returns a layout the painter accepts (structural PaintSpec)", () => {

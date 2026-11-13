@@ -89,6 +89,9 @@ export const list = campaignQuery({
  * GM: draws a wall run. `points` are clamped onto the map; 2 to MAX_WALL_POINTS of them (INVALID otherwise).
  * `side` matters for one-way walls only, `open` for doors and secret doors, `revealed` for secret doors (so the
  * editor's undo of a delete restores the run in one call). COMBAT_WALL_LIMIT past MAX_WALL_RUNS.
+ * `original` (optional, map editor MF3, as `combatMapEdit.restoreObject`): the published run a deleted draft copy stood
+ * for (what `remove` returned); when it is still on the published map and no other draft run copies it, the new run
+ * copies it again (`copyOf`), so Publish rewrites it in place under its id. Ignored otherwise.
  */
 export const add = gmMutation({
   args: {
@@ -99,17 +102,25 @@ export const add = gmMutation({
     side: v.optional(wallSideValidator),
     open: v.optional(v.boolean()),
     revealed: v.optional(v.boolean()),
+    original: v.optional(v.string()),
   },
   returns: v.object({ wallId: v.id("combatMapWalls") }),
-  handler: async (ctx, { mapId, kind, points, style, side, open, revealed }) => {
+  handler: async (ctx, { mapId, kind, points, style, side, open, revealed, original }) => {
     const map = await editDraft(ctx, ctx.campaign._id, mapId);
     const clean = wallPoints(points, map.w, map.h);
     await assertCanAddWalls(ctx, map._id);
+    let copyOf: Id<"combatMapWalls"> | undefined;
+    const originalId = original === undefined || map.draftOf === undefined ? null : ctx.db.normalizeId("combatMapWalls", original);
+    if (originalId !== null) {
+      const row = await ctx.db.get("combatMapWalls", originalId);
+      const taken = (await wallsOnMap(ctx, map._id)).some((w) => w.copyOf === originalId);
+      if (row !== null && row.mapId === map.draftOf && !taken) copyOf = originalId;
+    }
     const wallId = await ctx.db.insert("combatMapWalls", {
       mapId: map._id,
       kind,
       points: clean,
-      ...defined({ ...kindFields(kind, { side, open, revealed }), style }),
+      ...defined({ ...kindFields(kind, { side, open, revealed }), style, copyOf }),
     });
     return { wallId };
   },
@@ -269,14 +280,15 @@ export const setPoints = gmMutation({
   },
 });
 
-/** GM: deletes a run. */
+/** GM: deletes a run; returns the published run it was a draft copy of (MF3), so an undo can re-add it as that copy. */
 export const remove = gmMutation({
   args: { wallId: v.string() },
-  returns: v.null(),
+  // MF3: the published run the deleted draft copy stood for (null: drawn in the draft), for the editor's undo (`add`).
+  returns: v.object({ original: v.union(v.id("combatMapWalls"), v.null()) }),
   handler: async (ctx, { wallId }) => {
     const { wall } = await editWall(ctx, ctx.campaign._id, wallId);
     await ctx.db.delete("combatMapWalls", wall._id);
-    return null;
+    return { original: wall.copyOf ?? null };
   },
 });
 

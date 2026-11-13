@@ -378,3 +378,16 @@ waves:
           - src/lib/errors/refusals.ts
           - tests/unit/combat-map-spec.test.ts
           - src/components/combat-map/scene/**
+      - id: MF3
+        bead: dcm-5rhs.20
+        goal: "Resize shift reaches tokens/fog/explored on Publish (draftShift); area caps 150 / 64 with New area, Add/Remove point, width handle; small gaps (dcm-5rhs.21, .23)."
+        depends_on: [ME10, MF1, MF2]
+        owns:
+          - convex/**
+          - src/lib/domain/combat-map/**
+          - src/lib/errors/combatMap.ts
+          - src/lib/combat-map/fallback-layout.ts
+          - src/components/combat-map/**
+          - tests/convex/**
+          - tests/unit/**
+          - docs/tasks/TASK-MF3.md

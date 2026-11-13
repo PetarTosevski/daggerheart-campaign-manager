@@ -31,7 +31,21 @@ import {
 } from "./edit-model";
 import { useAreaExecutor } from "./area-tools";
 import { useEditHistory, useEditor, useRegisterExecutor, type Clipboard, type EditTarget, type TargetExecutor } from "./editor-state";
-import { isOptimisticId, needsMoveAfterAdd, newRef, pairDraftIds, snapshotOf, specOf, stepOf, wallSpecOf, type Intent, type ObjectSpec, type WallSpec } from "./history";
+import {
+  isOptimisticId,
+  needsMoveAfterAdd,
+  newRef,
+  originalOf,
+  pairDraftIds,
+  recordOriginal,
+  snapshotOf,
+  specOf,
+  stepOf,
+  wallSpecOf,
+  type Intent,
+  type ObjectSpec,
+  type WallSpec,
+} from "./history";
 import { selectedIds, type Selection, type SelectionItem } from "./selection";
 
 type LayoutObject = CombatMapLayout["objects"][number];
@@ -319,10 +333,10 @@ export function useEditExecutor(): TargetExecutor {
         break;
       }
       case "restoreObject": {
-        // `original`: the history name, a published object's id when the GM deleted it before the draft existed or
-        // named it by that id; the server keeps it as the copy's original only when it is one (MF1).
-        const original = intent.ref.startsWith("new:") ? {} : { original: intent.ref };
-        const { objectId } = await restoreObject({ campaignId, mapId, object: intent.object, ...original });
+        // `original`: the published object the deleted copy stood for (MF3, kept when it was deleted), else the history
+        // name when it is a server id; the server keeps it as the copy's original only when it is one (MF1).
+        const original = originalOf({ resolve, alias }, intent.ref);
+        const { objectId } = await restoreObject({ campaignId, mapId, object: intent.object, ...(original === undefined ? {} : { original }) });
         alias(intent.ref, objectId);
         added.push(objectId);
         break;
@@ -333,7 +347,8 @@ export function useEditExecutor(): TargetExecutor {
       case "removeObject": {
         const objectId = resolve(intent.id);
         removed.push(objectId);
-        await removeObject({ campaignId, objectId });
+        const { original } = await removeObject({ campaignId, objectId });
+        recordOriginal({ resolve, alias }, intent.id, original);
         break;
       }
       case "updateObject": {
@@ -349,7 +364,9 @@ export function useEditExecutor(): TargetExecutor {
         await setObjectLight({ campaignId, objectId: resolve(intent.id), light: intent.light });
         break;
       case "addWall": {
-        const { wallId } = await addWall({ campaignId, mapId, ...intent.wall });
+        // MF3: an undo of a delete re-adds the run as the copy of the published run it stood for (`originalOf`).
+        const original = originalOf({ resolve, alias }, intent.ref);
+        const { wallId } = await addWall({ campaignId, mapId, ...intent.wall, ...(original === undefined ? {} : { original }) });
         alias(intent.ref, wallId);
         added.push(wallId);
         break;
@@ -357,7 +374,8 @@ export function useEditExecutor(): TargetExecutor {
       case "removeWall": {
         const wallId = resolve(intent.id);
         removed.push(wallId);
-        await removeWall({ campaignId, wallId });
+        const { original } = await removeWall({ campaignId, wallId });
+        recordOriginal({ resolve, alias }, intent.id, original);
         break;
       }
       case "updateWall": {

@@ -318,14 +318,17 @@ export const moveObject = gmMutation({
   },
 });
 
-/** GM: removes an object. */
+/**
+ * GM: removes an object. Returns the published object the deleted draft copy stood for (MF3; null: placed in the
+ * draft), which the editor's undo passes to `restoreObject` as `original` however the history named the object.
+ */
 export const removeObject = gmMutation({
   args: { objectId: v.string() },
-  returns: v.null(),
+  returns: v.object({ original: v.union(v.id("combatMapObjects"), v.null()) }),
   handler: async (ctx, { objectId }) => {
     const { object } = await editObject(ctx, ctx.campaign._id, objectId);
     await ctx.db.delete("combatMapObjects", object._id);
-    return null;
+    return { original: object.copyOf ?? null };
   },
 });
 

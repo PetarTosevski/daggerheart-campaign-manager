@@ -10,7 +10,7 @@ import { errorMessage } from "@/lib/convex-errors";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useEditor, type EditHistory } from "./editor-state";
-import { draftEnded } from "./history";
+import { draftEnded, draftEpoch } from "./history";
 
 /**
  * The draft bar (plan map-editor ME6, on ME5's drafts): while the map has a draft, "Draft: players still see the
@@ -31,9 +31,10 @@ export function DraftBar({ campaignId, mapId, history }: { campaignId: Id<"campa
   const publish = useMutation(api.combatMapDraft.publish).withOptimisticUpdate(clearStatus);
   const discard = useMutation(api.combatMapDraft.discard).withOptimisticUpdate(clearStatus);
 
-  // The history names the draft's rows: when that draft ends (here or in another tab) the history ends with it. The
-  // history store is outside React, so this effect synchronises it with the server's draft id.
-  const draftId = status === undefined ? undefined : (status?.draftId ?? null);
+  // The history names the draft's rows: when that draft ends (here or in another tab) the history ends with it, and so
+  // when Generate writes a new layout into it (MF3: `generatedAt` changes, its rows are replaced). The history store is
+  // outside React, so this effect synchronises it with the server's draft.
+  const draftId = status === undefined ? undefined : status === null ? null : draftEpoch(status);
   const seen = useRef<{ mapId: string; draftId: string | null } | null>(null);
   useEffect(() => {
     if (draftId === undefined) return;

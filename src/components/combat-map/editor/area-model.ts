@@ -9,12 +9,15 @@
  * - Handles: a rectangle's four corners (top-left, top-right, bottom-right, bottom-left), an ellipse's right and bottom
  *   handles (its radii), a polygon's or path's points. A border (it follows the map's edge) has none and cannot move.
  *   A corner never passes the opposite corner (sizes stay >= MIN_AREA_SIZE), so moving a handle back is an exact undo.
+ * - MF3: a point added to or removed from a polygon or path, a path's or border's width, and new areas drawn as a
+ *   rectangle, an ellipse or a polygon (inserted on top of the paint order).
  * - Resize adds or removes whole rows and columns on each side (`Resize`: positive extends, negative crops). Content is
  *   shifted by (left, top); what a crop leaves outside is removed: objects whose centre falls outside, wall runs with a
  *   point outside, areas with no part inside, painted squares outside.
  */
 
 import type { CombatArea, CombatTerrain, SpriteRef } from "../../../../convex/lib/validators/combatMaps";
+import { MAX_POINTS } from "../../../lib/domain/combat-map/spec-constants";
 import { CELL_TILE_ROWS, CELL_UNPAINTED } from "../map-view/cells";
 import type { Intent, Snapshot } from "./history";
 
@@ -28,6 +31,12 @@ export type AreaCall =
   | { fn: "texture"; areaId: string; texture: SpriteRef | null }
   | { fn: "remove"; areaId: string }
   | { fn: "insert"; area: CombatArea & { id: string }; index: number }
+  /** MF3: a new point at `index` of a polygon or path (the points from `index` on move up one). */
+  | { fn: "insertVertex"; areaId: string; index: number; x: number; y: number }
+  /** MF3: removes point `index` of a polygon (3 stay) or path (2 stay). */
+  | { fn: "removeVertex"; areaId: string; index: number }
+  /** MF3: a path's or border's width in squares; null drops it (the painter's default). */
+  | { fn: "width"; areaId: string; width: number | null }
   | { fn: "resize"; sides: Resize };
 
 /** Smallest rectangle side (squares) a corner drag leaves. */
@@ -36,6 +45,13 @@ export const MIN_AREA_SIZE = 0.5;
 export const MIN_AREA_RADIUS = 0.25;
 /** How far (squares) an area coordinate may lie outside the largest map: generated shapes overhang the edge a little. */
 export const AREA_COORD_LIMIT = 128;
+/** Points per area: spec-constants `MAX_POINTS` (64, MF3), the server's MAX_AREA_POINTS. */
+export const MAX_AREA_VERTICES = MAX_POINTS;
+/** Fewest points a polygon and a path keep (the generator's `clean` drops shorter ones). */
+export const MIN_VERTICES: Readonly<Record<"poly" | "path", number>> = { poly: 3, path: 2 };
+/** A path's or border's width bounds (squares) for the width handle (MF3). */
+export const MIN_AREA_WIDTH = 0.25;
+export const MAX_AREA_WIDTH = 16;
 
 export const AREA_SHAPE_LABEL: Readonly<Record<CombatArea["shape"], string>> = {
   rect: "Rectangle",
@@ -106,6 +122,127 @@ export function withHandleAt<A extends CombatArea>(area: A, index: number, x: nu
     case "border":
       return null;
   }
+}
+
+/**
+ * A polygon or path with a new point at `index` (0..points, the points from it on move up one); null for another
+ * shape, an index out of range, or a full area (MAX_AREA_VERTICES).
+ */
+export function withVertexInserted<A extends CombatArea>(area: A, index: number, x: number, y: number): A | null {
+  if (area.shape !== "poly" && area.shape !== "path") return null;
+  const points = area.points ?? [];
+  if (!Number.isInteger(index) || index < 0 || index > points.length || points.length >= MAX_AREA_VERTICES) return null;
+  return { ...area, points: [...points.slice(0, index), [x, y], ...points.slice(index)] };
+}
+
+/** A polygon or path without point `index`; null for another shape, a missing point, or one at its fewest points. */
+export function withVertexRemoved<A extends CombatArea>(area: A, index: number): A | null {
+  if (area.shape !== "poly" && area.shape !== "path") return null;
+  const points = area.points ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= points.length || points.length <= MIN_VERTICES[area.shape]) return null;
+  return { ...area, points: points.filter((_, i) => i !== index) };
+}
+
+/** A path or border with a new width (null: none set); null for another shape or a width out of bounds. */
+export function withWidth<A extends CombatArea>(area: A, width: number | null): A | null {
+  if (area.shape !== "path" && area.shape !== "border") return null;
+  if (width === null) {
+    const { width: dropped, ...rest } = area;
+    void dropped;
+    return rest as A;
+  }
+  if (!finite(width) || width < MIN_AREA_WIDTH || width > MAX_AREA_WIDTH) return null;
+  return { ...area, width };
+}
+
+/** The width a path or border draws with when none is set (`areaContains`). */
+export const DEFAULT_AREA_WIDTH = 1;
+
+/**
+ * The width handle of a path (beside the middle of its first segment, half its width out) or a border (on its inner
+ * edge, halfway down the left side); null for other shapes (MF3).
+ */
+export function widthHandle(area: CombatArea, mapH: number): Pt | null {
+  const width = area.width ?? DEFAULT_AREA_WIDTH;
+  if (area.shape === "border") return [width, mapH / 2];
+  if (area.shape !== "path") return null;
+  const frame = pathFrame(areaHandles(area));
+  if (frame === null) return null;
+  return [frame.mid[0] + (frame.normal[0] * width) / 2, frame.mid[1] + (frame.normal[1] * width) / 2];
+}
+
+/** The middle of a path's first segment of some length and its unit normal; null when every point coincides. */
+function pathFrame(pts: readonly Pt[]): { mid: Pt; normal: Pt } | null {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, ay] = pts[i]!;
+    const [bx, by] = pts[i + 1]!;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len > 0) return { mid: [(ax + bx) / 2, (ay + by) / 2], normal: [-(by - ay) / len, (bx - ax) / len] };
+  }
+  return null;
+}
+
+/** The width a drag of the width handle to (x, y) gives (clamped to the bounds); null for a shape without one. */
+export function widthAt(area: CombatArea, x: number, y: number): number | null {
+  const clampWidth = (n: number) => Math.min(MAX_AREA_WIDTH, Math.max(MIN_AREA_WIDTH, n));
+  if (area.shape === "border") return clampWidth(x);
+  if (area.shape !== "path") return null;
+  const frame = pathFrame(areaHandles(area));
+  if (frame === null) return null;
+  return clampWidth(2 * Math.abs((x - frame.mid[0]) * frame.normal[0] + (y - frame.mid[1]) * frame.normal[1]));
+}
+
+/**
+ * Where "Add point" puts a new point (MF3): halfway along the segment after point `after` (a polygon's last point
+ * closes back to its first; a path's last point uses the segment before it), or, with no point picked, the longest
+ * segment. Returns the new point's index and position; null for another shape or a full area.
+ */
+export function vertexInsertion(area: CombatArea, after: number | null): { index: number; x: number; y: number } | null {
+  if ((area.shape !== "poly" && area.shape !== "path") || (area.points ?? []).length >= MAX_AREA_VERTICES) return null;
+  const pts = areaHandles(area);
+  const closed = area.shape === "poly";
+  const segments = closed ? pts.length : pts.length - 1;
+  if (segments < 1) return null;
+  let from: number;
+  if (after !== null && after >= 0 && after < pts.length) from = !closed && after === pts.length - 1 ? after - 1 : after;
+  else {
+    from = 0;
+    let best = -1;
+    for (let i = 0; i < segments; i++) {
+      const [ax, ay] = pts[i]!;
+      const [bx, by] = pts[(i + 1) % pts.length]!;
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len > best) {
+        best = len;
+        from = i;
+      }
+    }
+  }
+  const [ax, ay] = pts[from]!;
+  const [bx, by] = pts[(from + 1) % pts.length]!;
+  return { index: from + 1, x: (ax + bx) / 2, y: (ay + by) / 2 };
+}
+
+/** The shapes "New area" draws (MF3). */
+export type NewAreaShape = "rect" | "ellipse" | "poly";
+
+/**
+ * A new area from a drag between two corners (a rectangle, or the ellipse inside that box); null when the box is
+ * thinner than MIN_AREA_SIZE.
+ */
+export function areaFromBox(shape: "rect" | "ellipse", terrain: CombatTerrain, x0: number, y0: number, x1: number, y1: number): CombatArea | null {
+  const left = Math.min(x0, x1);
+  const top = Math.min(y0, y1);
+  const w = Math.abs(x1 - x0);
+  const h = Math.abs(y1 - y0);
+  if (w < MIN_AREA_SIZE || h < MIN_AREA_SIZE) return null;
+  return shape === "rect" ? { terrain, shape, x: left, y: top, w, h } : { terrain, shape, x: left + w / 2, y: top + h / 2, rx: w / 2, ry: h / 2 };
+}
+
+/** A new polygon from the points the GM placed (at most MAX_AREA_VERTICES; null with fewer than 3). */
+export function areaFromPoints(terrain: CombatTerrain, points: readonly Pt[]): CombatArea | null {
+  if (points.length < MIN_VERTICES.poly) return null;
+  return { terrain, shape: "poly", points: points.slice(0, MAX_AREA_VERTICES).map(([x, y]) => [x, y]) };
 }
 
 /** The area moved by (dx, dy); a border follows the map's edge and stays. */
@@ -260,6 +397,15 @@ export function applyAreaCall<A extends CombatArea>(
     }
     case "remove":
       return { areas: [...areas.slice(0, i), ...areas.slice(i + 1)], areaId: call.areaId };
+    case "insertVertex":
+      next = withVertexInserted(area, call.index, call.x, call.y);
+      break;
+    case "removeVertex":
+      next = withVertexRemoved(area, call.index);
+      break;
+    case "width":
+      next = withWidth(area, call.width);
+      break;
   }
   if (next === null) return null;
   return { areas: areas.map((a, j) => (j === i ? next! : a)), areaId: call.areaId };
@@ -459,6 +605,17 @@ export function areaInverse(
     }
     case "insert":
       return one({ fn: "remove", areaId: call.area.id });
+    case "insertVertex":
+      return area(call.areaId) ? one({ fn: "removeVertex", areaId: call.areaId, index: call.index }) : [];
+    case "removeVertex": {
+      const found = area(call.areaId);
+      const p = found ? areaHandles(found.area)[call.index] : undefined;
+      return p ? one({ fn: "insertVertex", areaId: call.areaId, index: call.index, x: p[0], y: p[1] }) : [];
+    }
+    case "width": {
+      const found = area(call.areaId);
+      return found ? one({ fn: "width", areaId: call.areaId, width: found.area.width ?? null }) : [];
+    }
     case "resize": {
       const plan = planResize(snap.w, snap.h, call.sides, { objects: snap.objects, walls: snap.walls, areas });
       const out: Intent[] = one({ fn: "resize", sides: inverseResize(call.sides) });

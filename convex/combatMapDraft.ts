@@ -18,14 +18,22 @@ import { gmMutation, gmQuery } from "./lib/functions";
  * `combatMapWalls.list` and `combatMapStyle.spriteSources` given `draft: true`.
  */
 
-/** GM: the map's draft, or null (no draft, or the map is gone): its id and when the GM's first edit created it. */
+/**
+ * GM: the map's draft, or null (no draft, or the map is gone): its id, when the GM's first edit created it and (MF3)
+ * when Generate last wrote a layout into it (`generatedAt`, absent: never). The editor's undo history ends when the
+ * draft ends or a layout is generated into it.
+ */
 export const status = gmQuery({
   args: { mapId: v.string() },
-  returns: v.union(v.null(), v.object({ draftId: v.id("combatMaps"), mapId: v.id("combatMaps"), since: v.number() })),
+  returns: v.union(
+    v.null(),
+    v.object({ draftId: v.id("combatMaps"), mapId: v.id("combatMaps"), since: v.number(), generatedAt: v.optional(v.number()) }),
+  ),
   handler: async (ctx, { mapId }) => {
     const found = await findMapAndDraft(ctx, ctx.campaign._id, mapId);
     if (found?.draft == null) return null;
-    return { draftId: found.draft._id, mapId: found.map._id, since: found.draft._creationTime };
+    const { draft, map } = found;
+    return { draftId: draft._id, mapId: map._id, since: draft._creationTime, ...(draft.generatedAt === undefined ? {} : { generatedAt: draft.generatedAt }) };
   },
 });
 

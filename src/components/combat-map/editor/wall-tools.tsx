@@ -35,7 +35,6 @@ import {
   WALL_KIND_LABEL,
   WALL_KIND_ORDER,
   WALL_STYLE_OPTIONS,
-  type Pt,
   type VertexGrab,
   type WallEnv,
   type WallMode,
@@ -167,9 +166,6 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
   const pointer = useRef<PointerKind>("mouse");
   /** The pointer over the map (squares) and whether Shift was held. */
   const hovered = useRef<{ x: number; y: number; shift: boolean } | null>(null);
-  /** Openings sent but not settled yet, drawn as they will look. */
-  const pending = useRef<{ key: number; points: [Pt, Pt]; kind: "door" | "window" }[]>([]);
-  const pendingKey = useRef(0);
   const look: WallLook = layout.source !== "image" && layout.style === "sprites" ? "sprites" : "classic";
   const mapId = layout._id;
 
@@ -181,18 +177,9 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
     setWall(() => next);
   }
 
-  function run(step: Step | null, opening: { points: [Pt, Pt]; kind: "door" | "window" } | null) {
-    if (step === null) return;
-    if (opening === null) {
-      void edits.perform(step);
-      return;
-    }
-    const key = ++pendingKey.current;
-    pending.current = [...pending.current, { key, ...opening }];
-    void edits.perform(step).finally(() => {
-      pending.current = pending.current.filter((p) => p.key !== key);
-      redraw();
-    });
+  // An opening shows at once through `insertOpening`'s optimistic update (MF1), so no preview of its own is drawn (MF3).
+  function run(step: Step | null) {
+    if (step !== null) void edits.perform(step);
   }
 
   function effect(fx: GestureEffect): boolean {
@@ -206,14 +193,7 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
     grab.current = out.grab;
     setTool(out.tool);
     if (out.select !== null) select(out.select);
-    let opening: { points: [Pt, Pt]; kind: "door" | "window" } | null = null;
-    if (out.step !== null && (current.mode === "door" || current.mode === "window") && (fx.type === "click" || fx.type === "longpress")) {
-      const p = toSquares(fx.x, fx.y);
-      const target = wallAt(walls, p.x, p.y, pickTolerance(pointer.current, pxPerSquare));
-      const points = target ? openingPreview(target, p.x, p.y, current.mode, snapOn(current.snap, fx.type === "click" && fx.additive)) : null;
-      if (points) opening = { points, kind: current.mode };
-    }
-    run(out.step, opening);
+    run(out.step);
     if (grabbed || out.step !== null) redraw();
     return out.handled;
   }
@@ -221,7 +201,7 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
   function finish() {
     const done = finishRun(live.current, mapId, newRef);
     setTool(done.tool);
-    run(done.step, null);
+    run(done.step);
     if (done.ref !== null) select([{ type: "wall", id: done.ref }]);
   }
 
@@ -278,11 +258,6 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
         ctx.setLineDash([]);
       };
       ctx.save();
-      for (const p of pending.current) {
-        ctx.globalAlpha = 0.85;
-        paintWalls(ctx, [{ kind: p.kind, points: p.points }], { cell, look });
-        ctx.globalAlpha = 1;
-      }
       const hov = hovered.current;
       if (current.mode === "draw") {
         const points = drawnPoints(current, mapId);
@@ -331,7 +306,7 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
       }
       ctx.restore();
     },
-    // `live`, `pending`, `hovered` and `grab` are refs: a change to them redraws through `redraw` (`tool` renews it).
+    // `live`, `hovered` and `grab` are refs: a change to them redraws through `redraw` (`tool` renews it).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `tool` is read through `live`, which is fresher
     [tool, mapId, layout.w, layout.h, look, walls, selection, pxPerSquare],
   );

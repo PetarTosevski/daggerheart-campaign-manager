@@ -81,15 +81,15 @@ describe("clean (port of the board's CMAP.clean)", () => {
     expect(mapSpecSchema.safeParse(spec).success).toBe(true);
   });
 
-  it("caps areas at 60, objects at 300 and points at 40", () => {
+  it("caps areas at 150, objects at 300 and points at 64", () => {
     const spec = clean({
-      areas: Array.from({ length: 90 }, () => ({ terrain: "dirt", shape: "rect", x: 1, y: 1, w: 1, h: 1 })),
+      areas: Array.from({ length: 200 }, () => ({ terrain: "dirt", shape: "rect", x: 1, y: 1, w: 1, h: 1 })),
       objects: Array.from({ length: 400 }, (_, i) => ({ kind: "rock", x: i % 30, y: 3 })),
     });
-    expect(spec?.areas).toHaveLength(60);
+    expect(spec?.areas).toHaveLength(150);
     expect(spec?.objects).toHaveLength(300);
     const path = clean({ areas: [{ terrain: "path", shape: "path", points: Array.from({ length: 80 }, (_, i) => [i, 2]) }] });
-    expect(path?.areas[0].points).toHaveLength(40);
+    expect(path?.areas[0].points).toHaveLength(64);
   });
 
   it("clamps coordinates near the map and radius to 0.3..4", () => {

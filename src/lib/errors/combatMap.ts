@@ -25,7 +25,7 @@ export const combatMapMessages = {
   /** MAX_COMBAT_OBJECTS per map. */
   COMBAT_OBJECT_LIMIT: "This map already has 300 objects. Remove one first.",
   /** MAX_COMBAT_AREAS per map. */
-  COMBAT_AREA_LIMIT: "This map already has 60 terrain areas.",
+  COMBAT_AREA_LIMIT: "This map already has 150 terrain areas.",
   /** A player moving, turning or lighting a token that is not their own PC's (R4, Q3). */
   COMBAT_NOT_YOUR_TOKEN: "You can only move and turn your own character's token.",
   /** A player with no character on this map asking for their view (C7). */
