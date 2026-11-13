@@ -353,3 +353,10 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 
 | # | Bead | Question | Default taken | Where |
 |---|------|----------|---------------|-------|
+| A1 | dcm-d5tz.2 | Tier no longer reachable after lowering the level, but still ticked? | Stays visible with "untick these" | src/components/party/import/advancement-grid.tsx |
+| A2 | dcm-d5tz.2 | Chosen card out of class/level reach? | Stays listed "out of reach: untick it"; multiclass domain cards listed at Book reach | review.tsx |
+| A3 | dcm-d5tz.2 | Level 2+ draft missing achievement Experiences? | Empty row per missing one; Save waits | review.tsx |
+| A4 | dcm-d5tz.2 | Same trait in two "traits" boxes of one tier? | Disabled in the other box's chooser | advancement-grid.tsx |
+| A5 | dcm-d5tz.2 | Removing an Experience targeted by an "experiences" tick? | Dropped from the tick's targets; later positions shift | review.tsx |
+| A6 | dcm-d5tz.2 | When is the multiclass set? | Once class, domain and foundation card are chosen; Spellcast trait asked only when both subclasses have one | advancement-grid.tsx |
+| A7 | dcm-d5tz.2 | Camera details | Touch = (pointer: coarse); JPEG max 2000 px; own native dialog; Take photo disabled when list full; chosen + taken photos share one list with Remove, new choices append | camera-capture.tsx, flow.tsx |
