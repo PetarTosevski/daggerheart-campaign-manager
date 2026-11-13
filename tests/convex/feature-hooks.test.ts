@@ -175,6 +175,15 @@ describe("scene end (SD8, Q7)", () => {
     expect(await status()).toEqual(["ended", "ended"]);
   });
 
+  it("dcm-9z28: a GM-owned area (no caster) is not ended by a PC's rest", async () => {
+    const env = await setup();
+    const area = await areaMaker(env);
+    const rest = await area("rest");
+    await env.t.run((ctx) => ctx.db.patch("combatAreas", rest, { characterId: undefined }));
+    await env.rest("long");
+    expect(await env.t.run(async (ctx) => (await ctx.db.get("combatAreas", rest))?.status)).toBe("active");
+  });
+
   it("ending the running encounter ends the scene too", async () => {
     const env = await setup();
     await sceneState(env);

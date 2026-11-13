@@ -68,7 +68,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { attachResultPanel, logAction, newGroupId } from "./actionLog";
 import { parseChoices, type CardChoice, type ParsedChoices } from "./cardChoices";
-import { adversaryBefore, cardPromptValidator, endAdversaryConditionsForCaster, endAdversaryConditionsOnRoll, endForCasterOnInstances, endForCasterOnSheets, endOnDefeat, endOnInstance, endOnSheet, gmLines, holdsSource, instanceEffectSource, instanceWrites, lastHpNotes, promptsOf, srdUses, writeInstances, type CardPrompt, type InstanceWrite, type SourceLookup } from "./cardRows";
+import { adversaryBefore, cardPromptValidator, endAdversaryConditionsForCaster, endAdversaryConditionsOnRoll, endForCasterOnInstances, endForCasterOnSheets, endOnDefeat, endOnInstance, endOnSheet, gmLines, holdsSource, instanceEffectSource, instanceWrites, lastHpNotes, MARKED_FOR_DEATH_EFFECT, promptsOf, srdUses, withEffectTarget, writeInstances, type CardPrompt, type InstanceWrite, type SourceLookup } from "./cardRows";
 import { adversaryState, blockOf as adversaryBlockOf, riderStepsText } from "./adversaryFeatures";
 import { activeAreasOnMap, memberConditionsFor, observerConditions } from "./combatAreas";
 import {
@@ -91,6 +91,7 @@ import {
   runCard,
   withoutCondition,
   type BuiltRun,
+  type Creatures,
   type HostRoll,
   type RiderPart,
   type UsePick,
@@ -1234,6 +1235,11 @@ export type RiderEnv = {
    */
   hostDice?: { hope: number; fear: number };
   /**
+   * dcm-gfi0: the host attack's roll once rolled, the roll a feature rider's delegated D5 step acts on (Marked for Death,
+   * HF p.8: "make a successful weapon attack"; D5 refuses without a successful action roll). Set with `hostDice`.
+   */
+  hostRecord?: RollRecord;
+  /**
    * Plan rule-switches ODR3: GM-only questions ("Elemental Incarnation: who is within Very Close range?") for what a rider
    * would have picked by range with Defined Ranges off; the caller posts them as `definedRanges` notes in its group.
    */
@@ -1308,6 +1314,25 @@ export async function riderFacts(env: Pick<RiderEnv, "ctx" | "campaign" | "scene
   };
 }
 
+/** The Assassin's Marked for Death feature (src/lib/srd/feature-effects/assassin-brawler.ts). */
+const MARKED_FOR_DEATH_FEATURE = "class:assassin:marked-for-death";
+
+/**
+ * Plan lanes-2 wave 10, E6.4 (dcm-gfi0, dcm-qxb6; HF p.8 "the current adversary Marked for Death is defeated"): the
+ * Marked for Death rider stamps its assassin and the instance its tag went on onto the D5 effect (`withEffectTarget`),
+ * so that instance's defeat ends only this assassin's mark (`endOnDefeat`) and ending the effect lifts the tag there.
+ * Any other feature, or a run whose tag went on no instance, leaves the sheet as it is.
+ */
+export function withMarkedTarget(sheet: CharacterSheet, featureId: string, plan: RunPlan, creatures: Creatures, casterId: Id<"characters">): CharacterSheet {
+  if (featureId !== MARKED_FOR_DEATH_FEATURE) return sheet;
+  for (const step of plan.steps) {
+    if (step.kind !== "condition") continue;
+    const c = creatures.get(step.targetId);
+    if (c?.kind === "enemy") return withEffectTarget(sheet, MARKED_FOR_DEATH_EFFECT, casterId, c.instance._id);
+  }
+  return sheet;
+}
+
 /** `whole`: the full use with its move gates bound (a damage-phase rider runs once, after the damage). */
 type RunPart = RiderPart | "whole";
 
@@ -1322,7 +1347,7 @@ export async function runRiderPart(env: RiderEnv, rider: PickedRider, sheet: Cha
   try {
     let pick: UsePick;
     if (rider.source === "feature") {
-      pick = pickFeature({ sheet, campaign: env.campaign, featureId: rider.id, useId: rider.useId, times: 1, rollUsedExperience: env.rollUsedExperience, party: [], transform, extraFacts: await riderFacts(env, target, subject) });
+      pick = pickFeature({ sheet, campaign: env.campaign, featureId: rider.id, useId: rider.useId, times: 1, rollUsedExperience: env.rollUsedExperience, party: [], transform, extraFacts: await riderFacts(env, target, subject), ...(roll !== null && env.hostRecord !== undefined ? { delegateRoll: env.hostRecord } : {}) });
     } else {
       const base = pickCard(sheet, rider.id, rider.useId);
       const use = transform(base.use);
@@ -1356,7 +1381,8 @@ export async function runRiderPart(env: RiderEnv, rider: PickedRider, sheet: Cha
     const outcome = runCard(built, pick, env.rng);
     if (outcome.kind === "needsChoice") throw appError("INVALID", `${rider.name}: ${outcome.asks.map((a) => a.label).join(", ")}.`);
     const start = outcome.delegated?.sheet ?? built.paidSheet;
-    return { rider, plan: outcome.plan, built, name: pick.name, sheet: actorSheetAfter(start, outcome.plan, built.context.actor.id, pick.name) };
+    const after = actorSheetAfter(start, outcome.plan, built.context.actor.id, pick.name);
+    return { rider, plan: outcome.plan, built, name: pick.name, sheet: rider.source === "feature" ? withMarkedTarget(after, rider.id, outcome.plan, built.creatures, env.character._id) : after };
   } catch (e) {
     if (rider.auto && e instanceof ConvexError) return null;
     throw e;
@@ -2608,6 +2634,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   const hostRoll = hostRollOf(roll, hits);
   // Plan lanes-2, E1 (dcm-n0dv): the riders on the result read the roll's Hope and Fear Die (Midnight-Touched).
   env.hostDice = { hope: roll.dice.find((d) => d.role === "hope")?.value ?? 0, fear: roll.dice.find((d) => d.role === "fear")?.value ?? 0 };
+  env.hostRecord = roll;
 
   // ---- riders on the result (Hold Them Off, Kick, Tusks) and the automatic ones (First Strike, Face Your Fear)
   const hitIds = () => allTargets.filter((_, i) => hits[i]!.hit).map((t) => t.token._id);

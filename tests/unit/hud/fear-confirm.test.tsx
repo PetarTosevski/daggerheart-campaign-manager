@@ -38,6 +38,7 @@ vi.mock("next/navigation", () => ({ useParams: () => ({ campaignId: "c1" }) }));
 const { FearConfirm, fearAfterSpend, fearReasonsText } = await import("../../../src/components/combat-map/hud/fear");
 const { HudEndScene, sceneEndText } = await import("../../../src/components/combat-map/hud/scene/end");
 const { HudAreas, areaLine, setAreasOpen } = await import("../../../src/components/combat-map/hud/areas");
+const { drawOwner, GM_OWNER, ownerArg } = await import("../../../src/components/combat-map/map-view/area-overlay");
 
 const CAMPAIGN = "c1" as Id<"campaigns">;
 const MAP = { _id: "m1" as Id<"combatMaps">, name: "Forest Camp", live: true, source: "generated", w: 30, h: 20 } as CombatPageState["map"];
@@ -293,13 +294,24 @@ describe("Areas on the map", () => {
     expect(screen.queryByRole("dialog", { name: "Areas" })).toBeNull();
   });
 
-  it("says when the map has no area or no PC token", () => {
+  it("says when the map has no area; with no PC token the area belongs to the GM (dcm-9z28)", () => {
     results["combatAreas:list"] = [];
     results["combatTokensReads:list"] = [];
     act(() => setAreasOpen(true));
     render(createElement(HudAreas, { state: state("gm") }));
     expect(screen.getByText("No live area on this map.")).toBeInTheDocument();
-    expect(screen.getByText("Add a PC token first: an area belongs to a character.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Pick on the map" })).toBeDisabled();
+    expect(screen.getByLabelText("Belongs to")).toHaveValue(GM_OWNER);
+    expect(screen.getByRole("button", { name: "Pick on the map" })).toBeEnabled();
+  });
+
+  it("the owner the draw form sends: a PC's id, or none for the GM (dcm-9z28)", () => {
+    expect(drawOwner("", ["c1", "c2"])).toBe("c1");
+    expect(drawOwner("c2", ["c1", "c2"])).toBe("c2");
+    expect(drawOwner("gone", ["c1"])).toBe("c1");
+    expect(drawOwner(GM_OWNER, ["c1"])).toBe(GM_OWNER);
+    expect(drawOwner("", [])).toBe(GM_OWNER);
+    expect(ownerArg(GM_OWNER)).toEqual({});
+    expect(ownerArg("c1")).toEqual({ characterId: "c1" });
+    expect(areaLine(WALL as never, "GM")).toBe("Wall · GM");
   });
 });

@@ -346,8 +346,11 @@ export const combatAreaFields = {
   /** The feature that drew it (`<source>:<owner>:<slug>`) and the use (`CardUse.id`). */
   featureId: v.string(),
   useId: v.optional(v.string()),
-  /** The caster. */
-  characterId: v.id("characters"),
+  /**
+   * The caster. dcm-9z28 (widened to optional, user 2026-10-31): absent on an area the GM drew by hand with no PC owner
+   * (an environment hazard); caster-tied ends (a rest, the owner leaving it, the caster's own redraw) skip it.
+   */
+  characterId: v.optional(v.id("characters")),
   /** The map's label for it ("Circle of Power"). */
   label: v.string(),
   /** Plan lanes-2 E4 (dcm-3p7s (1), widened): `wall` is a line between `wall.a` and `wall.b`; `centre` is then `a`. */

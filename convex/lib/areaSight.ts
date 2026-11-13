@@ -12,7 +12,7 @@ import type { Scene } from "./combatVision";
 export type SightDisc = { kind: string; x: number; y: number; r: number; sight: "block" };
 
 /** One sight-blocking area's discs, with who sees through it (`AreaSpec.seeThrough`; dcm-o44e). */
-export type AreaSightBlock = { areaId: Id<"combatAreas">; characterId: Id<"characters">; seeThrough?: "owner" | "ownerAndAllies"; discs: SightDisc[] };
+export type AreaSightBlock = { areaId: Id<"combatAreas">; characterId?: Id<"characters">; seeThrough?: "owner" | "ownerAndAllies"; discs: SightDisc[] };
 
 /** Whether a PC viewer (a character's token) sees through the block (the owner; with `ownerAndAllies` every PC). */
 export function viewerSeesThrough(block: AreaSightBlock, viewer: Id<"characters">): boolean {

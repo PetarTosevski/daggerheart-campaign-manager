@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { forcedMoveReduceOf } from "../../convex/lib/combatAreas";
+import { forcedMove, forcedMoveReduceOf, pullIntoMelee } from "../../convex/lib/combatAreas";
 import { pcRollAdversaryUses } from "../../convex/lib/adversaryActions";
 import { instanceStatsOf } from "../../convex/lib/adversaryFeatures";
 import { markHpKeyword } from "../../convex/lib/adversaryHits";
@@ -215,5 +215,38 @@ describe("S4.4 dcm-1yo: Immovable Object shortens the server's forced moves", ()
       return forcedMoveReduceOf(ctx, a.campaignId, (await ctx.db.get("combatTokens", tokenId))!);
     });
     expect(reduce).toBe(2);
+  });
+
+  // dcm-ngzv (CB p.230: "An attack that would move the Elemental"): only a move an attack makes is shortened.
+  it("an attack's forced move is shortened; a move that is no attack (Hold the Line's pull) keeps its full range", async () => {
+    const a = await arena();
+    const elemental = await a.add("greater-earth-elemental", "Elemental");
+    const push = (fromAttack: boolean | undefined) =>
+      a.t.run(async (ctx) => {
+        const mapId = await ctx.db.insert("combatMaps", { campaignId: a.campaignId, name: "Camp", live: true, source: "image", w: 30, h: 10, base: "grass", areas: [], seed: 1, schemaVersion: 1, updatedAt: Date.now() });
+        const tokenId = await ctx.db.insert("combatTokens", { campaignId: a.campaignId, mapId, ref: { kind: "adversary", adversaryId: elemental }, side: "enemy", x: 1, y: 3, size: 1, face: 0, light: "none", revealedTo: [] });
+        const map = (await ctx.db.get("combatMaps", mapId))!;
+        return forcedMove(ctx, { campaignId: a.campaignId, map, tokenId, to: { x: 5, y: 3 }, label: "Push", actorId: a.w.users.gm, ...(fromAttack !== undefined ? { fromAttack } : {}) });
+      });
+    const attack = await push(true);
+    expect(attack).toMatchObject({ reducedBy: 2 });
+    expect(attack!.x).toBeLessThan(5);
+    expect(await push(undefined)).toEqual({ x: 5, y: 3, reducedBy: 0, moved: true });
+    expect(await push(false)).toEqual({ x: 5, y: 3, reducedBy: 0, moved: true });
+  });
+
+  it("Hold the Line's pull into Melee (pullIntoMelee) reaches Melee range of the anchor despite Immovable Object", async () => {
+    const a = await arena();
+    const elemental = await a.add("greater-earth-elemental", "Elemental");
+    const out = await a.t.run(async (ctx) => {
+      const mapId = await ctx.db.insert("combatMaps", { campaignId: a.campaignId, name: "Camp", live: true, source: "image", w: 30, h: 10, base: "grass", areas: [], seed: 1, schemaVersion: 1, updatedAt: Date.now() });
+      const tokenId = await ctx.db.insert("combatTokens", { campaignId: a.campaignId, mapId, ref: { kind: "adversary", adversaryId: elemental }, side: "enemy", x: 1, y: 3, size: 1, face: 0, light: "none", revealedTo: [] });
+      const anchorId = await ctx.db.insert("combatTokens", { campaignId: a.campaignId, mapId, ref: { kind: "pc", characterId: a.w.characterA }, side: "pc", x: 6, y: 3, size: 1, face: 0, light: "none", revealedTo: [] });
+      const map = (await ctx.db.get("combatMaps", mapId))!;
+      const words = await pullIntoMelee(ctx, { campaignId: a.campaignId, map, tokenId, anchorId, label: "Hold the Line", actorId: a.w.users.gm });
+      return { words, at: (await ctx.db.get("combatTokens", tokenId))! };
+    });
+    expect(out.words).toBe("pulled into Melee range");
+    expect(Math.max(Math.abs(out.at.x - 6), Math.abs(out.at.y - 3))).toBe(1);
   });
 });

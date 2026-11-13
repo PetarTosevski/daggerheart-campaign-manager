@@ -36,6 +36,7 @@ import { activeBeastformId, holdingsFor, type OwnedFeature } from "../../src/lib
 import { actorExtras, asCardEffect, bindSheetNumbers, runFeature, sheetNumbers, type SheetNumbers } from "../../src/lib/domain/feature-effects/run";
 import type { FeatureScope } from "../../src/lib/domain/class-features/types";
 import { addGold } from "../../src/lib/domain/characters/index";
+import type { RollRecord } from "../../src/lib/domain/duality";
 import { rangeCheck, rangeFromWeapon, tokenDistance } from "../../src/lib/domain/combat-actions/distance";
 import { FRAME_OF } from "../../src/lib/frames/extras/common";
 import { getWeapon } from "../../src/lib/srd/index";
@@ -288,6 +289,11 @@ export function pickFeature(input: {
    * `companionNumbers`); its die is the `sidesOf: "companion"` dice size. Absent: the entry's level-1 d6.
    */
   companion?: CompanionNumbers | null;
+  /**
+   * dcm-gfi0: the roll a delegated D5 step acts on when the use has no roll of its own: a rider's host attack roll
+   * (Marked for Death, HF p.8: "make a successful weapon attack").
+   */
+  delegateRoll?: RollRecord;
 }): FeaturePick {
   const { sheet, featureId } = input;
   const held = ownedHere(sheet, input.campaign);
@@ -353,6 +359,7 @@ export function pickFeature(input: {
       ...(input.dieIndexes ? { dieIndexes: input.dieIndexes } : {}),
       // dcm-qbn: the held dice the player picked to spend (Prayer Dice); the runner spends these first.
       ...(input.heldDicePicks ? { heldDicePicks: input.heldDicePicks } : {}),
+      ...(input.delegateRoll ? { delegateRoll: input.delegateRoll } : {}),
     });
     if (!result.ok) return result;
     const short = (key: string) => storedLimitKey(key, targetIds);

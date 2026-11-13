@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import { HAND_FEATURE, MAX_LIVE_AREAS } from "../../convex/combatAreaEdits";
-import { activeAreasOnMap, sightBlockers } from "../../convex/lib/combatAreas";
+import { activeAreasOnMap, endAreasOwnerLeft, sightBlockers } from "../../convex/lib/combatAreas";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
 
@@ -115,5 +115,35 @@ describe("GM area edits (combatAreaEdits.ts)", () => {
     expect(await refused(a.player.mutation(api.combatAreaEdits.draw, { campaignId: a.campaignId, mapId: a.mapId, characterId: a.w.characterA, label: "Fog", shape: "circle", at: { x: 3, y: 3 } }))).toBe("FORBIDDEN");
     expect(await refused(a.player.mutation(api.combatAreaEdits.move, { campaignId: a.campaignId, areaId, at: { x: 4, y: 3 } }))).toBe("FORBIDDEN");
     expect(await refused(a.player.mutation(api.combatAreaEdits.resize, { campaignId: a.campaignId, areaId, radius: "far" }))).toBe("FORBIDDEN");
+  });
+});
+
+describe("dcm-9z28: GM-owned areas (no PC caster)", () => {
+  allowWorldEmails();
+
+  it("the GM draws an area with no owner: listed without a caster; only the GM removes it", async () => {
+    const a = await arena();
+    const areaId = await a.gm.mutation(api.combatAreaEdits.draw, { campaignId: a.campaignId, mapId: a.mapId, label: "Toxic Fog", shape: "circle", at: { x: 3, y: 3 } });
+    const [row] = await a.areas();
+    expect(row).toMatchObject({ _id: areaId, featureId: HAND_FEATURE, label: "Toxic Fog" });
+    expect(row!.characterId).toBeUndefined();
+    const seen = await a.player.query(api.combatAreas.list, { campaignId: a.campaignId, mapId: a.mapId });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.characterId).toBeUndefined();
+    expect(await refused(a.player.mutation(api.combatAreas.remove, { campaignId: a.campaignId, areaId }))).toBe("FORBIDDEN");
+    await a.gm.mutation(api.combatAreas.remove, { campaignId: a.campaignId, areaId });
+    expect(await a.areas()).toEqual([]);
+  });
+
+  it("caster-tied ends skip a GM-owned area: no tokens to run out of, no owner to leave it", async () => {
+    const a = await arena();
+    // A Circle of Power entry (`endsOn: ["tokensGone", "ownerLeavesArea"]`) placed with no caster; a PC walks out of it.
+    const tokenId = await a.t.run(async (ctx) => {
+      await ctx.db.insert("combatAreas", { campaignId: a.campaignId, mapId: a.mapId, featureId: "subclass:hedge:circle-of-power", label: "Circle of Power", shape: "circle", centre: { kind: "square", x: 10, y: 10 }, radius: "veryClose", blocksSight: false, expires: "manual", status: "active", createdAt: Date.now() });
+      return ctx.db.insert("combatTokens", { campaignId: a.campaignId, mapId: a.mapId, size: 1, light: "none", revealedTo: [], ref: { kind: "pc", characterId: a.w.characterA }, side: "pc", x: 10, y: 10, face: 0 });
+    });
+    await a.gm.mutation(api.combatTokens.move, { campaignId: a.campaignId, tokenId, x: 25, y: 10 });
+    expect(await a.t.run((ctx) => endAreasOwnerLeft(ctx, { campaignId: a.campaignId, mapId: a.mapId, actorId: a.w.users.gm }))).toEqual([]);
+    expect((await a.areas()).map((r) => r.label)).toEqual(["Circle of Power"]);
   });
 });

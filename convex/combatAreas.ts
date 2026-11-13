@@ -29,7 +29,8 @@ const areaViewValidator = v.object({
   blocksSight: v.boolean(),
   /** A damageable area's HP (Wild Fortress). */
   damage: v.optional(v.object({ hp: v.number(), hpMax: v.number() })),
-  characterId: v.id("characters"),
+  /** The caster; absent on a GM-owned area (dcm-9z28). */
+  characterId: v.optional(v.id("characters")),
 });
 
 /**
@@ -56,7 +57,7 @@ export const list = campaignQuery({
       ...(a.wall ? { wall: a.wall } : {}),
       blocksSight: a.blocksSight,
       ...(a.damage ? { damage: { hp: a.damage.hp, hpMax: a.damage.hpMax } } : {}),
-      characterId: a.characterId,
+      ...(a.characterId !== undefined ? { characterId: a.characterId } : {}),
     }));
   },
 });
@@ -81,7 +82,8 @@ export const remove = campaignMutation({
   handler: async (ctx, { areaId }) => {
     const area = await loadArea(ctx, ctx.campaign._id, areaId);
     if (!atLeast(ctx.permission, "owner")) {
-      const character = await ctx.db.get("characters", area.characterId);
+      // dcm-9z28: a GM-owned area has no caster's player; only the GM removes it.
+      const character = area.characterId === undefined ? null : await ctx.db.get("characters", area.characterId);
       const permission = character === null ? null : await permissionFor(ctx, ctx.user, { type: "character", campaign: ctx.campaign, character }, "edit");
       if (permission === null || !atLeast(permission, "edit")) throw appError("FORBIDDEN");
       const map = await loadCombatMap(ctx, ctx.campaign._id, area.mapId);
@@ -105,7 +107,7 @@ export const damage = gmMutation({
     const out = await damageArea(ctx, area, amount);
     await logAction(ctx, {
       campaignId: ctx.campaign._id,
-      characterId: area.characterId,
+      ...(area.characterId !== undefined ? { characterId: area.characterId } : {}),
       actorId: ctx.user._id,
       kind: "combat",
       visibility: "public",

@@ -189,6 +189,20 @@ function AreaShape({ id, label, art, geometry, pad }: { id: string; label: strin
 
 type ToolsProps = { campaignId: Id<"campaigns">; mapId: Id<"combatMaps"> };
 
+/** dcm-9z28: the draw form's "GM" owner, an area with no PC caster (an environment hazard). */
+export const GM_OWNER = "gm";
+
+/** The owner the draw form sends: the GM or the picked PC while their token is on the map, else the first PC, else the GM. */
+export function drawOwner(picked: string, pcIds: readonly string[]): string {
+  if (picked === GM_OWNER || pcIds.includes(picked)) return picked;
+  return pcIds[0] ?? GM_OWNER;
+}
+
+/** The draw mutation's owner argument: none for the GM. */
+export function ownerArg(owner: string): { characterId?: string } {
+  return owner === GM_OWNER ? {} : { characterId: owner };
+}
+
 /** Picks one square, or two for a wall, then runs `done`. */
 function pickSquares(mapId: string, prompts: readonly string[], radius: Radius | undefined, done: (squares: Square[]) => Promise<string | null>) {
   const got: Square[] = [];
@@ -238,7 +252,7 @@ function Tools({ campaignId, mapId }: ToolsProps) {
     if (list) store.setQuery(api.combatAreas.list, { campaignId, mapId }, list.filter((a) => a._id !== args.areaId));
   });
   const pcs = (tokens ?? []).filter((t) => t.kind === "pc" && t.characterId !== undefined);
-  const ownerId = pcs.some((t) => t.characterId === owner) ? owner : (pcs[0]?.characterId ?? "");
+  const ownerId = drawOwner(owner, pcs.map((t) => t.characterId as string));
   const names = new Map(pcs.map((t) => [t.characterId as string, t.name]));
   const fail = (e: unknown) => setError(errorMessage(e));
 
@@ -248,7 +262,7 @@ function Tools({ campaignId, mapId }: ToolsProps) {
     const prompts = shape === "wall" ? [`Pick the first end of ${name}`, `Pick the second end of ${name}`] : [`Pick the centre of ${name}`];
     pickSquares(mapId, prompts, shape === "circle" ? radius : undefined, async ([at, to]) => {
       if (!at) return null;
-      await draw({ campaignId, mapId, characterId: ownerId, label: name, shape, at, ...(to ? { to } : {}), ...(shape === "circle" ? { radius } : {}), blocksSight: sight });
+      await draw({ campaignId, mapId, ...ownerArg(ownerId), label: name, shape, at, ...(to ? { to } : {}), ...(shape === "circle" ? { radius } : {}), blocksSight: sight });
       return `${name} drawn.`;
     });
   }
@@ -268,7 +282,7 @@ function Tools({ campaignId, mapId }: ToolsProps) {
             <li key={a._id} className="cm-area-row" data-testid="area-row" data-label={a.label}>
               <span className="cm-area-name">
                 {a.label}
-                <span className="cm-muted"> · {names.get(a.characterId) ?? "PC"}</span>
+                <span className="cm-muted"> · {a.characterId === undefined ? "GM" : (names.get(a.characterId) ?? "PC")}</span>
               </span>
               {a.shape === "circle" ? (
                 <select
@@ -349,21 +363,21 @@ function Tools({ campaignId, mapId }: ToolsProps) {
         <label htmlFor={ids.owner} className="cm-lbl">
           Belongs to
         </label>
-        <select id={ids.owner} value={ownerId} onChange={(e) => setOwner(e.target.value)} disabled={pcs.length === 0}>
+        <select id={ids.owner} value={ownerId} onChange={(e) => setOwner(e.target.value)}>
           {pcs.map((t) => (
             <option key={t._id} value={t.characterId}>
               {t.name}
             </option>
           ))}
+          <option value={GM_OWNER}>GM</option>
         </select>
         <label htmlFor={ids.sight} className="sd-check">
           <input id={ids.sight} type="checkbox" checked={sight} onChange={(e) => setSight(e.target.checked)} />
           <span>Blocks sight</span>
         </label>
-        <BrandButton type="button" variant="neutral" size="sm" disabled={ownerId === ""} onClick={startDraw}>
+        <BrandButton type="button" variant="neutral" size="sm" onClick={startDraw}>
           Pick on the map
         </BrandButton>
-        {pcs.length === 0 ? <p className="cm-muted">Add a PC token first: an area belongs to a character.</p> : null}
       </fieldset>
       {error ? (
         <p role="alert" className="cm-alert cm-m0">

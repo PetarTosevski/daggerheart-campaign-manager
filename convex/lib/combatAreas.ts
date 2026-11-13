@@ -153,6 +153,8 @@ async function spentAreaIds(ctx: QueryCtx, rows: readonly Doc<"combatAreas">[]):
   const sheets = new Map<string, Pick<CharacterSheet, "cardTokens"> | null>();
   for (const area of rows) {
     if (!(areaSpecOf(area.featureId, area.useId, area.label)?.endsOn ?? []).includes("tokensGone")) continue;
+    // dcm-9z28: a GM-owned area has no caster whose tokens it counts.
+    if (area.characterId === undefined) continue;
     if (!sheets.has(area.characterId)) {
       const character = await ctx.db.get("characters", area.characterId);
       let sheet: Pick<CharacterSheet, "cardTokens"> | null = null;
@@ -356,7 +358,7 @@ export function areaSightBlocks(areas: readonly Doc<"combatAreas">[], tokens: re
       for (let i = 0; i <= n; i++) discs.push(disc(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, 0.5));
     }
     const seeThrough = areaSpecOf(area.featureId, area.useId, area.label)?.seeThrough;
-    out.push({ areaId: area._id, characterId: area.characterId, ...(seeThrough ? { seeThrough } : {}), discs });
+    out.push({ areaId: area._id, ...(area.characterId !== undefined ? { characterId: area.characterId } : {}), ...(seeThrough ? { seeThrough } : {}), discs });
   }
   return out;
 }
@@ -517,25 +519,28 @@ export async function areasAfterMove(
   const who = async () => (name ??= await nameOf());
   for (const ev of moveEvents(before, after, live.map((l) => l.shape))) {
     const { area } = live[ev.index]!;
+    // dcm-9z28: a GM-owned area has no caster to leave it or to act for its steps.
+    const caster = area.characterId;
+    if (caster === undefined) continue;
     const spec = areaSpecOf(area.featureId, area.useId, area.label);
-    const ownerLeft = ev.kind === "leave" && after.ref.kind === "pc" && after.ref.characterId === area.characterId && (spec?.endsOn ?? []).includes("ownerLeavesArea");
+    const ownerLeft = ev.kind === "leave" && after.ref.kind === "pc" && after.ref.characterId === caster && (spec?.endsOn ?? []).includes("ownerLeavesArea");
     if (ownerLeft) {
       await endArea(ctx, area);
       // An ended area doesn't come back with an undo: its row keeps a group of its own (only a caster's own move ends it).
-      await logAction(ctx, { campaignId, characterId: area.characterId, actorId, kind: "combat", visibility: "public", summary: `${await who()} leaves ${area.label}; it ends`, groupId: joined ? newGroupId() : groupId, undoable: false });
+      await logAction(ctx, { campaignId, characterId: caster, actorId, kind: "combat", visibility: "public", summary: `${await who()} leaves ${area.label}; it ends`, groupId: joined ? newGroupId() : groupId, undoable: false });
       notes.push({ label: area.label, event: ev.kind, ended: true });
       continue;
     }
     const steps = ev.kind === "cross" ? spec?.onCross : ev.kind === "enter" || ev.kind === "through" ? spec?.onEnter : undefined;
     if (steps === undefined || steps.length === 0) continue;
-    await logAction(ctx, { campaignId, characterId: area.characterId, actorId, kind: "combat", visibility: "public", summary: `${await who()} ${EVENT_WORDS[ev.kind]} ${area.label}`, groupId, undoable: joined });
+    await logAction(ctx, { campaignId, characterId: caster, actorId, kind: "combat", visibility: "public", summary: `${await who()} ${EVENT_WORDS[ev.kind]} ${area.label}`, groupId, undoable: joined });
     notes.push({ label: area.label, event: ev.kind, ended: false });
     // Plan lanes-2 E4.3 (dcm-cma, dcm-wuu): the area's steps run on the creature that set it off (`to: "triggerSubject"`),
     // with the caster as the actor, when the server can write all they change; otherwise the row above is the table's.
-    const ownerSelf = after.ref.kind === "pc" && after.ref.characterId === area.characterId;
+    const ownerSelf = after.ref.kind === "pc" && after.ref.characterId === caster;
     if (!ownerSelf) {
       const effect: CardEffect = { cardId: area.featureId, uses: [{ id: `${area.useId ?? "main"}:${ev.kind}`, name: area.label, activation: { kind: "action" }, steps }] };
-      await runTriggeredUse(ctx, { campaignId, mapId, characterId: area.characterId, effect, name: area.label, role: "triggerSubject", tokenId: after._id, actorId, groupId, undoable: joined });
+      await runTriggeredUse(ctx, { campaignId, mapId, characterId: caster, effect, name: area.label, role: "triggerSubject", tokenId: after._id, actorId, groupId, undoable: joined });
     }
   }
   return notes;
@@ -555,11 +560,13 @@ export async function endAreasOwnerLeft(ctx: MutationCtx, input: { campaignId: I
   const out: string[] = [];
   for (const area of areas) {
     const shape = areaShape(area, tokens);
-    if (shape === null || shape.shape === "wall") continue;
-    const owner = tokens.find((t) => t.ref.kind === "pc" && t.ref.characterId === area.characterId && t.duplicateOf === undefined);
+    // dcm-9z28: a GM-owned area has no caster to leave it.
+    const caster = area.characterId;
+    if (shape === null || shape.shape === "wall" || caster === undefined) continue;
+    const owner = tokens.find((t) => t.ref.kind === "pc" && t.ref.characterId === caster && t.duplicateOf === undefined);
     if (owner !== undefined && inArea(owner, shape)) continue;
     await endArea(ctx, area);
-    await logAction(ctx, { campaignId: input.campaignId, characterId: area.characterId, actorId: input.actorId, kind: "combat", visibility: "public", summary: `${area.label} ends: its caster left it`, undoable: false });
+    await logAction(ctx, { campaignId: input.campaignId, characterId: caster, actorId: input.actorId, kind: "combat", visibility: "public", summary: `${area.label} ends: its caster left it`, undoable: false });
     out.push(area.label);
   }
   return out;
@@ -642,7 +649,7 @@ async function triggerScene(ctx: QueryCtx, campaign: Doc<"campaigns">, character
  * `whenEnemyEntersRange`, dcm-bpr) with the PC `characterId` as the actor and the moved token as the trigger's
  * `triggerSubject` / `triggerSource`, through the card runner (`buildRun`, `runCard`, the server's dice). It writes only
  * what the server can write on its own: the actor's sheet (costs, limits), enemy instances (damage, marks, conditions;
- * `instanceWrites`) and server moves (into Melee of the anchor: `pullIntoMelee`, with `forcedMoveReduce`). A use that
+ * `instanceWrites`) and server moves (into Melee of the anchor: `pullIntoMelee`, full range: dcm-ngzv). A use that
  * needs a choice, a roll answer, the GM's Fear or another PC's sheet, or that the runner refuses, runs nothing (the
  * caller's feed row stays the table's). One public row names what happened, one GM row the numbers. Returns whether it ran.
  * FP5 (Q2): `undoable` (the caller's group is an adversary use's) makes the rows undoable with that group: the public row
@@ -747,16 +754,18 @@ export async function forcedMoveReduceOf(ctx: QueryCtx, campaignId: Id<"campaign
 
 /**
  * A move the server makes on a creature (plan lanes-2 E4.3, dcm-1yo: the server forced-move path): toward `to`, shortened
- * by its `forcedMoveReduce` ranges (Immovable Object: "moves them two fewer ranges"; none left: it stays). Writes the
- * token's square and a GM feed row when the move was shortened. Returns where it ended and the ranges it lost.
+ * by its `forcedMoveReduce` ranges when an attack makes it (`fromAttack`; Immovable Object, CB p.230: "An attack that
+ * would move the Elemental ... moves them two fewer ranges"; none left: it stays). dcm-ngzv: any other move (Hold the
+ * Line's pull) keeps its full range. Writes the token's square and a GM feed row when the move was shortened. Returns
+ * where it ended and the ranges it lost.
  */
 export async function forcedMove(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; map: Doc<"combatMaps">; tokenId: Id<"combatTokens">; to: { x: number; y: number }; label: string; actorId: Id<"users"> },
+  input: { campaignId: Id<"campaigns">; map: Doc<"combatMaps">; tokenId: Id<"combatTokens">; to: { x: number; y: number }; label: string; actorId: Id<"users">; fromAttack?: boolean },
 ): Promise<{ x: number; y: number; reducedBy: number; moved: boolean } | null> {
   const token = await ctx.db.get("combatTokens", input.tokenId);
   if (token === null || token.mapId !== input.map._id) return null;
-  const reducedBy = await forcedMoveReduceOf(ctx, input.campaignId, token);
+  const reducedBy = input.fromAttack === true ? await forcedMoveReduceOf(ctx, input.campaignId, token) : 0;
   const target = { x: input.to.x, y: input.to.y, size: token.size };
   const range = forcedRange(token, target, reducedBy);
   const at = range === null ? { x: token.x, y: token.y } : reducedBy > 0 ? alongTo(token, target, range) : { x: input.to.x, y: input.to.y };
@@ -771,7 +780,8 @@ export async function forcedMove(
 /**
  * Pulls a creature into Melee range of `anchorId` (Hold the Line, CB p.342: "they're pulled into Melee range"; a use's
  * `move` with `mode: "intoMelee"` the server makes): to the nearest free square in Melee of the anchor (`pullSquare`),
- * through `forcedMove`. Returns the feed words, or null when it didn't move.
+ * through `forcedMove`. Not an attack (dcm-ngzv), so Immovable Object does not shorten it. Returns the feed words, or
+ * null when it didn't move.
  */
 export async function pullIntoMelee(
   ctx: MutationCtx,

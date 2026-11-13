@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
-import { RADIUS_LABEL, useMapAreas, type AreaView } from "../../map-view/area-overlay";
+import { drawOwner, GM_OWNER, ownerArg, RADIUS_LABEL, useMapAreas, type AreaView } from "../../map-view/area-overlay";
 import { startAreaPick, useAreaPick, type Square } from "../../map-view/area-pick";
 import { useTokens } from "../../tokens/use-tokens";
 import { closePanel } from "../panels";
@@ -170,7 +170,7 @@ function AreasBody({ campaignId, mapId }: { campaignId: Id<"campaigns">; mapId: 
     if (list) store.setQuery(api.combatAreas.list, { campaignId, mapId }, list.filter((a) => a._id !== args.areaId));
   });
   const pcs = (tokens ?? []).filter((t) => t.kind === "pc" && t.characterId !== undefined);
-  const ownerId = pcs.some((t) => t.characterId === owner) ? owner : (pcs[0]?.characterId ?? "");
+  const ownerId = drawOwner(owner, pcs.map((t) => t.characterId as string));
   const names = new Map(pcs.map((t) => [t.characterId as string, t.name]));
   const fail = (e: unknown) => setError(errorMessage(e));
 
@@ -180,7 +180,7 @@ function AreasBody({ campaignId, mapId }: { campaignId: Id<"campaigns">; mapId: 
     const prompts = shape === "wall" ? [`Pick the first end of ${name}`, `Pick the second end of ${name}`] : [`Pick the centre of ${name}`];
     pickSquares(mapId, prompts, shape === "circle" ? radius : undefined, async ([at, to]) => {
       if (!at) return null;
-      await draw({ campaignId, mapId, characterId: ownerId, label: name, shape, at, ...(to ? { to } : {}), ...(shape === "circle" ? { radius } : {}), blocksSight: sight });
+      await draw({ campaignId, mapId, ...ownerArg(ownerId), label: name, shape, at, ...(to ? { to } : {}), ...(shape === "circle" ? { radius } : {}), blocksSight: sight });
       return `${name} drawn.`;
     });
   }
@@ -210,7 +210,7 @@ function AreasBody({ campaignId, mapId }: { campaignId: Id<"campaigns">; mapId: 
               <span className={cn("hud-areas-sw", a.shape === "wall" && "hud-areas-sw-wall")} aria-hidden="true" />
               <div className="hud-areas-t">
                 <b>{a.label}</b>
-                <span>{areaLine(a, names.get(a.characterId) ?? null)}</span>
+                <span>{areaLine(a, a.characterId === undefined ? "GM" : (names.get(a.characterId) ?? null))}</span>
               </div>
               {a.shape === "circle" ? (
                 <select
@@ -275,23 +275,23 @@ function AreasBody({ campaignId, mapId }: { campaignId: Id<"campaigns">; mapId: 
         ) : null}
         <label htmlFor={ids.owner}>
           Belongs to
-          <select id={ids.owner} value={ownerId} onChange={(e) => setOwner(e.target.value)} disabled={pcs.length === 0}>
+          <select id={ids.owner} value={ownerId} onChange={(e) => setOwner(e.target.value)}>
             {pcs.map((t) => (
               <option key={t._id} value={t.characterId}>
                 {t.name}
               </option>
             ))}
+            <option value={GM_OWNER}>GM</option>
           </select>
         </label>
         <label htmlFor={ids.sight} className="hud-areas-c">
           <input id={ids.sight} type="checkbox" checked={sight} onChange={(e) => setSight(e.target.checked)} />
           Blocks sight
         </label>
-        <button type="button" className={cn(hudButtonClass("primary"), "hud-areas-go")} disabled={ownerId === ""} onClick={startDraw}>
+        <button type="button" className={cn(hudButtonClass("primary"), "hud-areas-go")} onClick={startDraw}>
           Pick on the map
         </button>
       </div>
-      {pcs.length === 0 && tokens !== undefined ? <p className="hud-areas-none">Add a PC token first: an area belongs to a character.</p> : null}
       {error ? (
         <p role="alert" className="hud-areas-err">
           {error}

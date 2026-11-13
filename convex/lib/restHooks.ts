@@ -158,7 +158,8 @@ const endAreasRestHook: RestHook = async (ctx, { campaign, kind, sheets }) => {
   const now = Date.now();
   for (const area of rows) {
     const ends = area.expires === "rest" || (area.expires === "longRest" && kind === "long");
-    if (area.status === "active" && ends && sheets.has(area.characterId)) await ctx.db.patch("combatAreas", area._id, { status: "ended", endedAt: now });
+    // dcm-9z28: a GM-owned area has no caster whose rest ends it.
+    if (area.status === "active" && ends && area.characterId !== undefined && sheets.has(area.characterId)) await ctx.db.patch("combatAreas", area._id, { status: "ended", endedAt: now });
   }
   return [];
 };

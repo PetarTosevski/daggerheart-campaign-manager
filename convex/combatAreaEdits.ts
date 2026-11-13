@@ -15,8 +15,9 @@ import { AREA_RADII, type AreaRadius } from "./lib/validators/combatMaps";
  * the move events read it the same way, so a moved or resized Dark Cloud blocks sight where it now is.
  *
  * - `draw`: a circle (a square centre and a Defined Range radius, Close by default) or a wall (two end squares) on one of
- *   the campaign's maps, owned by a PC of the campaign (the row needs a caster: who the area belongs to, whose player may
- *   dismiss it). It lasts until the scene ends or the GM removes it. `featureId` is HAND_FEATURE.
+ *   the campaign's maps, owned by a PC of the campaign (its caster: whose player may dismiss it) or, with no
+ *   `characterId`, by the GM (dcm-9z28: an environment hazard; only the GM removes it, and no caster-tied end applies).
+ *   It lasts until the scene ends or the GM removes it. `featureId` is HAND_FEATURE.
  * - `move`: a circle's centre to a square (a token-centred area stops following its token); a wall is moved so that its
  *   first end lands on the square, or given new ends with `to`.
  * - `resize`: a circle's radius (a Defined Range).
@@ -60,8 +61,8 @@ async function liveArea(ctx: QueryCtx, campaignId: Id<"campaigns">, areaId: stri
 export const draw = gmMutation({
   args: {
     mapId: v.string(),
-    /** The PC the area belongs to (its caster). */
-    characterId: v.string(),
+    /** The PC the area belongs to (its caster); absent, the GM's own (dcm-9z28: an environment hazard). */
+    characterId: v.optional(v.string()),
     label: v.string(),
     shape: v.union(v.literal("circle"), v.literal("wall")),
     /** A circle's centre square, or a wall's first end. */
@@ -75,9 +76,13 @@ export const draw = gmMutation({
   returns: v.id("combatAreas"),
   handler: async (ctx, args) => {
     const map = await loadCombatMap(ctx, ctx.campaign._id, args.mapId);
-    const characterId = ctx.db.normalizeId("characters", args.characterId);
-    const character = characterId === null ? null : await ctx.db.get("characters", characterId);
-    if (character === null || character.campaignId !== ctx.campaign._id) throw appError("NOT_FOUND");
+    let owner: Id<"characters"> | undefined;
+    if (args.characterId !== undefined) {
+      const characterId = ctx.db.normalizeId("characters", args.characterId);
+      const character = characterId === null ? null : await ctx.db.get("characters", characterId);
+      if (character === null || character.campaignId !== ctx.campaign._id) throw appError("NOT_FOUND");
+      owner = character._id;
+    }
     const label = cleanLabel(args.label);
     const at = onMap(map, args.at);
     let wall: { a: number[]; b: number[] } | undefined;
@@ -93,7 +98,7 @@ export const draw = gmMutation({
       campaignId: ctx.campaign._id,
       mapId: map._id,
       featureId: HAND_FEATURE,
-      characterId: character._id,
+      ...(owner !== undefined ? { characterId: owner } : {}),
       label,
       shape: args.shape,
       centre: { kind: "square", x: at.x, y: at.y },
