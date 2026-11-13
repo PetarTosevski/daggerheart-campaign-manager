@@ -179,6 +179,28 @@ export async function editWall(
   return { wall: copy, map: draft };
 }
 
+// ---------------------------------------------------------------- live play on both copies
+
+/**
+ * The other copy of a wall run (map editor MF1): for a published run its copy in the map's draft, for a draft run the
+ * published run it was copied from; null when there is none (no draft, a run drawn in the draft, or removed there).
+ * Live play (a door opened, a secret door revealed) changes both, so the editor and players agree and Publish keeps it.
+ */
+export async function wallTwin(ctx: QueryCtx, wall: Doc<"combatMapWalls">, map: Doc<"combatMaps">): Promise<Doc<"combatMapWalls"> | null> {
+  if (map.draftOf !== undefined) return wall.copyOf === undefined ? null : ctx.db.get("combatMapWalls", wall.copyOf);
+  const draft = await draftOfMap(ctx, map);
+  if (draft === null) return null;
+  return (await wallsOnMap(ctx, draft._id)).find((row) => row.copyOf === wall._id) ?? null;
+}
+
+/** As `wallTwin`, for a map object (a door object opened or closed, MF1). */
+export async function objectTwin(ctx: QueryCtx, object: Doc<"combatMapObjects">, map: Doc<"combatMaps">): Promise<Doc<"combatMapObjects"> | null> {
+  if (map.draftOf !== undefined) return object.copyOf === undefined ? null : ctx.db.get("combatMapObjects", object.copyOf);
+  const draft = await draftOfMap(ctx, map);
+  if (draft === null) return null;
+  return (await objectsOnMap(ctx, draft._id)).find((row) => row.copyOf === object._id) ?? null;
+}
+
 // ---------------------------------------------------------------- publishing
 
 /** A map's painted-cell tiles, every layer (at most MAX_CELL_TILES). */

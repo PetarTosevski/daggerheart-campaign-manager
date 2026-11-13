@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { WallView } from "../../convex/lib/combatMapWalls";
+import { openingParts, type WallView } from "../../convex/lib/combatMapWalls";
 import { createHistoryRunner, createHistoryStore, stepOf, type Executor, type Step } from "../../src/components/combat-map/editor/history";
 import { IDLE, LONG_PRESS_MS, reduceGesture, type GestureEffect, type GestureInput, type GestureState, type PointerKind, type Selection } from "../../src/components/combat-map/editor/selection";
 import {
@@ -117,6 +117,26 @@ class FakeWalls {
         void _id;
         void points;
         alias(intent.secondRef, this.add({ ...rest, points: second }));
+        return;
+      }
+      // MF1: convex/combatMapWalls.ts setPoints and insertOpening (the same cut, `openingParts`).
+      case "setWallPoints":
+        this.get(resolve(intent.id)).points = intent.points.map((p) => [...p]);
+        return;
+      case "insertOpening": {
+        const wl = this.get(resolve(intent.id));
+        const parts = openingParts(wl.points, intent.index, [intent.from.x, intent.from.y], [intent.to.x, intent.to.y]);
+        const kept = parts?.before ?? parts?.after;
+        if (!parts || !kept) throw new Error("INVALID opening");
+        wl.points = kept;
+        alias(intent.openingRef, this.add({ kind: intent.kind, points: parts.opening, ...(wl.style === undefined ? {} : { style: wl.style }) }));
+        if (parts.before !== null && parts.after !== null) {
+          const { _id, points, ...rest } = wl;
+          void _id;
+          void points;
+          const after = this.add({ ...rest, points: parts.after });
+          if (intent.afterRef !== null) alias(intent.afterRef, after);
+        }
         return;
       }
       default:
@@ -393,14 +413,20 @@ describe("doors and windows in a wall", () => {
     expect(server.state()).toEqual(before);
   });
 
-  it("an opening at a run's start or end leaves one wall part", async () => {
-    const { server, perform } = setup();
-    runOf(server, [[0, 0], [5, 0]]);
-    await perform(openingStep(server.walls[0]!, 0.2, 0, "door", true, ref));
+  it("an opening at a run's start or end leaves one wall part (at the start, the part after keeps the run's id)", async () => {
+    const { server, runner, perform } = setup();
+    const id = runOf(server, [[0, 0], [5, 0]]);
+    const step = openingStep(server.walls[0]!, 0.2, 0, "door", true, ref)!;
+    expect(step.items[0]!.redo).toMatchObject({ op: "insertOpening", from: { x: 0, y: 0 }, to: { x: 1, y: 0 }, afterRef: null });
+    await perform(step);
     expect(server.state().map((w) => [w.kind, w.points])).toEqual([
-      ["door", [[0, 0], [1, 0]]],
       ["wall", [[1, 0], [5, 0]]],
+      ["door", [[0, 0], [1, 0]]],
     ]);
+    expect(server.walls[0]!._id).toBe(id);
+    await runner.undo();
+    expect(server.state().map((w) => [w.kind, w.points])).toEqual([["wall", [[0, 0], [5, 0]]]]);
+    expect(server.walls[0]!._id).toBe(id);
     const end = setup();
     end.server.add({ kind: "wall", points: [[0, 0], [5, 0]] });
     await end.perform(openingStep(end.server.walls[0]!, 4.9, 0, "door", true, ref));
@@ -425,8 +451,10 @@ describe("doors and windows in a wall", () => {
     const { server } = setup();
     runOf(server, [[0, 0], [6, 0]]);
     const step = openingStep(server.walls[0]!, 2.3, 0.1, "window", false, ref)!;
-    expect(step.items[0]!.redo).toMatchObject({ op: "splitWall", index: 0, at: { x: 1.8, y: 0 } });
-    expect(step.items[1]!.redo).toMatchObject({ op: "splitWall", index: 0, at: { x: 2.8, y: 0 } });
+    // One intent (MF1 insertOpening), undone in one step without a new id for the run.
+    expect(step.items).toHaveLength(1);
+    expect(step.items[0]!.redo).toMatchObject({ op: "insertOpening", index: 0, from: { x: 1.8, y: 0 }, to: { x: 2.8, y: 0 }, kind: "window" });
+    expect(step.items[0]!.undo?.at(-1)).toEqual({ op: "setWallPoints", id: server.walls[0]!._id, points: [[0, 0], [6, 0]] });
     runOf(server, [[0, 5], [6, 5]], "door");
     expect(openingStep(server.walls[1]!, 2, 5, "door", true, ref)).toBeNull();
   });

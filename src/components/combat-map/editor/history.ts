@@ -5,8 +5,10 @@
  *   a move of the selection, a paste, a delete of the selection. Each of its items carries the intent and the
  *   intents that undo it, computed from the state before the step (`inverseOf`).
  * - History is client side and lasts while the editor is open: HISTORY_LIMIT steps per map, ended by Publish and
- *   Discard (the draft's copy ids end with the draft, ME5).
- * - Ids. Undoing a delete puts the object back with a new id, and the first edit of a map makes a draft whose copies
+ *   Discard, in this tab or another (the draft's copy ids end with the draft, ME5; MF1 `draftEnded`).
+ * - Ids. Undoing a delete puts the object back with a new id (`combatMapEdit.restoreObject`, every field as it was;
+ *   a wall run with `combatMapWalls.add`); undoing a split or an opening rewrites the run's points
+ *   (`combatMapWalls.setPoints`, MF1), so the run keeps its id; and the first edit of a map makes a draft whose copies
  *   have new ids (ME5). The history therefore names an object or wall run by the id it had when the step was recorded
  *   (or by a `new:<n>` handle for one the step itself creates), and `aliases` maps each name to the id that now holds
  *   it. `resolve` follows the chain.
@@ -49,6 +51,9 @@ export type WallSpec = {
   revealed?: boolean;
 };
 
+/** Every field of an object as the layout holds it (what `combatMapEdit.restoreObject` puts back). */
+export type RestoredObject = Omit<LayoutObject, "_id">;
+
 /**
  * One call of an edit mutation. `id` names an object or a run by its history name (see the module comment); `ref` on
  * an add is the name the created row will go by.
@@ -59,6 +64,7 @@ export type Intent =
   | { op: "addObject"; ref: string; spec: ObjectSpec }
   | { op: "moveObject"; id: string; x: number; y: number }
   | { op: "removeObject"; id: string }
+  | { op: "restoreObject"; ref: string; object: RestoredObject }
   | { op: "updateObject"; id: string; r?: number; rot?: number; lit?: boolean }
   | { op: "setSight"; id: string; sight: SightMode | "default" }
   | { op: "setLight"; id: string; light: ObjectLight | "default" }
@@ -66,7 +72,19 @@ export type Intent =
   | { op: "removeWall"; id: string }
   | { op: "updateWall"; id: string; kind?: WallKind; style?: WallStyle | null; side?: WallSide }
   | { op: "moveVertex"; id: string; index: number; x: number; y: number }
-  | { op: "splitWall"; id: string; index: number; at?: { x: number; y: number }; secondRef: string };
+  | { op: "splitWall"; id: string; index: number; at?: { x: number; y: number }; secondRef: string }
+  | { op: "setWallPoints"; id: string; points: [number, number][] }
+  /** One opening (MF1 `combatMapWalls.insertOpening`): `openingRef` names the opening, `afterRef` the part after it (null: none). */
+  | {
+      op: "insertOpening";
+      id: string;
+      index: number;
+      from: { x: number; y: number };
+      to: { x: number; y: number };
+      kind: WallKind;
+      openingRef: string;
+      afterRef: string | null;
+    };
 
 /** One intent of a step and the intents that undo it (null: it cannot be undone, see `Step.irreversible`). */
 export type StepItem = { redo: Intent; undo: Intent[] | null };
@@ -166,8 +184,8 @@ function paintedSquares(snap: Snapshot, layer: "terrain" | "block"): number[] {
 
 /**
  * What re-creates an object, or null when the edit mutations cannot (a kind the GM cannot place by hand, such as a
- * ship hull, or a generated shape with a length, span, points or a Classic variant). Deleting such an object cannot
- * be undone (see `Step.irreversible`).
+ * ship hull, or a generated shape with a length, span, points or a Classic variant). Copy / paste uses it; undoing a
+ * delete uses `restoredOf` (every field, MF1), so any object comes back.
  */
 export function specOf(o: LayoutObject): ObjectSpec | null {
   if (o.len !== undefined || o.span !== undefined || o.points !== undefined) return null;
@@ -199,9 +217,19 @@ export function wallSpecOf(w: WallView): WallSpec {
   };
 }
 
+/** An object as `restoreObject` takes it: every field but the id. */
+export function restoredOf(o: LayoutObject): RestoredObject {
+  const { _id, ...rest } = o;
+  void _id;
+  return rest;
+}
+
+/** A run's points as `setPoints` takes them. */
+const pointsOf = (w: WallView): [number, number][] => w.points.map((p) => [p[0]!, p[1]!] as [number, number]);
+
 /**
  * The intents that undo `intent`, given the state before it and a resolver from history names to the ids the
- * snapshot holds. Null when it cannot be undone (a deleted object `specOf` cannot re-create). An intent naming an
+ * snapshot holds. Null when it cannot be undone (no intent is like that since MF1; the type keeps the door open). An intent naming an
  * object or run the snapshot lacks undoes to nothing (it will fail on the server and the step is dropped).
  */
 export function inverseOf(intent: Intent, snap: Snapshot, resolve: (id: string) => string = (id) => id): Intent[] | null {
@@ -225,10 +253,10 @@ export function inverseOf(intent: Intent, snap: Snapshot, resolve: (id: string) 
     }
     case "removeObject": {
       const o = object(intent.id);
-      if (!o) return [];
-      const spec = specOf(o);
-      return spec === null ? null : [{ op: "addObject", ref: intent.id, spec }];
+      return o ? [{ op: "restoreObject", ref: intent.id, object: restoredOf(o) }] : [];
     }
+    case "restoreObject":
+      return [{ op: "removeObject", id: intent.ref }];
     case "updateObject": {
       const o = object(intent.id);
       if (!o) return [];
@@ -277,9 +305,23 @@ export function inverseOf(intent: Intent, snap: Snapshot, resolve: (id: string) 
       return p ? [{ op: "moveVertex", id: intent.id, index: intent.index, x: p[0]!, y: p[1]! }] : [];
     }
     case "splitWall": {
-      // No mutation joins two runs, so the run comes back whole under a new id (named as before through `aliases`).
+      // The second part goes and the first gets its old points back: the run keeps its id (and its copyOf, MF1).
       const w = wall(intent.id);
-      return w ? [{ op: "removeWall", id: intent.secondRef }, { op: "removeWall", id: intent.id }, { op: "addWall", ref: intent.id, wall: wallSpecOf(w) }] : [];
+      return w ? [{ op: "removeWall", id: intent.secondRef }, { op: "setWallPoints", id: intent.id, points: pointsOf(w) }] : [];
+    }
+    case "setWallPoints": {
+      const w = wall(intent.id);
+      return w ? [{ op: "setWallPoints", id: intent.id, points: pointsOf(w) }] : [];
+    }
+    case "insertOpening": {
+      // The new parts go and the run gets its old points back (its kind and fields never changed).
+      const w = wall(intent.id);
+      if (!w) return [];
+      return [
+        ...(intent.afterRef === null ? [] : [{ op: "removeWall", id: intent.afterRef } as const]),
+        { op: "removeWall", id: intent.openingRef },
+        { op: "setWallPoints", id: intent.id, points: pointsOf(w) },
+      ];
     }
   }
 }
@@ -342,6 +384,12 @@ export function addAlias(state: HistoryState, from: string, to: string): History
 
 /** Ends the history (Publish, Discard). */
 export const resetHistory = (mapId: string | null): HistoryState => ({ ...EMPTY_HISTORY, mapId });
+
+/**
+ * Whether the draft the history's ids belong to has ended (MF1): the map's draft id went from one draft to none or to
+ * another (Publish or Discard, in this tab or another). A draft appearing (the first edit) ends nothing.
+ */
+export const draftEnded = (before: string | null, now: string | null): boolean => before !== null && before !== now;
 
 // ---------------------------------------------------------------- running steps
 

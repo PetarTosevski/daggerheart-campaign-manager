@@ -27,10 +27,18 @@ import { appError } from "../src/lib/errors/app-error";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { editDraft, editObject } from "./lib/combatMapDraft";
-import { CELL_TILE_ROWS, MAX_MAP_H, MAX_MAP_W, assertCanAddObjects } from "./lib/combatMaps";
+import { CELL_TILE_ROWS, MAX_MAP_H, MAX_MAP_W, assertCanAddObjects, objectsOnMap } from "./lib/combatMaps";
 import { gmMutation } from "./lib/functions";
 import { loadObjectTraits } from "./lib/spriteSources";
-import { combatTerrainValidator, sightModeValidator, spriteRefValidator, type SpriteRef } from "./lib/validators/combatMaps";
+import {
+  combatObjectKindValidator,
+  combatTerrainValidator,
+  objectLightValidator,
+  pointValidator,
+  sightModeValidator,
+  spriteRefValidator,
+  type SpriteRef,
+} from "./lib/validators/combatMaps";
 
 /**
  * Editing a combat map by hand (D9 C5, plan `.omc/plans/d9-combat-map.yaml`): painting terrain and sight blockers
@@ -221,6 +229,78 @@ export const addObject = gmMutation({
       r: placement.r,
       rot: 0,
       ...(sprite === undefined ? {} : { sprite }),
+    });
+    return { objectId };
+  },
+});
+
+/** Points of a restored object's outline (a generated hull's; generated outlines have far fewer). */
+const MAX_RESTORED_POINTS = 64;
+/** A restored Classic variant's length (the generator's are short words such as "autumn"). */
+const MAX_VARIANT_LENGTH = 32;
+
+/** Every field of an object as the GM's layout read sends it, without its id: what `restoreObject` puts back. */
+const restoredObjectValidator = v.object({
+  kind: combatObjectKindValidator,
+  x: v.number(),
+  y: v.number(),
+  r: v.number(),
+  rot: v.number(),
+  variant: v.optional(v.string()),
+  len: v.optional(v.number()),
+  span: v.optional(v.number()),
+  points: v.optional(v.array(pointValidator)),
+  sight: v.optional(sightModeValidator),
+  lit: v.optional(v.boolean()),
+  open: v.optional(v.boolean()),
+  sprite: v.optional(spriteRefValidator),
+  light: v.optional(objectLightValidator),
+});
+
+/**
+ * GM: puts a deleted object back exactly as it was (map editor MF1: the editor's undo of a delete): any kind, a
+ * generated object's off-grid position, length, span, outline and variant, its sight, light and lit settings and a
+ * door's open state. The position is kept on the map but not snapped; `r` must be positive and no larger than the
+ * largest map. A sprite must still exist (SPRITE_UNKNOWN / SPRITE_NOT_FOUND). `original` (optional): the published
+ * object the deleted draft copy stood for; when it is still on the published map and no other draft object copies
+ * it, the restored object copies it again (`copyOf`), so Publish rewrites it in place under its id. Writes to the
+ * map's draft like every edit; COMBAT_OBJECT_LIMIT past MAX_COMBAT_OBJECTS; INVALID for a field out of range.
+ */
+export const restoreObject = gmMutation({
+  args: { mapId: v.string(), object: restoredObjectValidator, original: v.optional(v.string()) },
+  returns: v.object({ objectId: v.id("combatMapObjects") }),
+  handler: async (ctx, { mapId, object, original }) => {
+    const map = await editDraft(ctx, ctx.campaign._id, mapId);
+    const { x, y, r, rot, len, span, points, variant, open, sprite, ...rest } = object;
+    const numbers = [x, y, r, rot, ...(len === undefined ? [] : [len]), ...(span === undefined ? [] : [span])];
+    if (!numbers.every(finite) || r <= 0 || r > Math.max(MAX_MAP_W, MAX_MAP_H)) throw appError("INVALID", "The object's position, size and turn are numbers on the map.");
+    if (points !== undefined && (points.length > MAX_RESTORED_POINTS || points.some((p) => p.length !== 2 || !p.every(finite)))) {
+      throw appError("INVALID", "An object's outline is a list of [x, y] points.");
+    }
+    if (variant !== undefined && variant.length > MAX_VARIANT_LENGTH) throw appError("INVALID", "That variant is too long.");
+    if (sprite !== undefined) await spritePlacement(ctx, ctx.campaign._id, sprite);
+    await assertCanAddObjects(ctx, map._id);
+    let copyOf: Id<"combatMapObjects"> | undefined;
+    const originalId = original === undefined || map.draftOf === undefined ? null : ctx.db.normalizeId("combatMapObjects", original);
+    if (originalId !== null) {
+      const row = await ctx.db.get("combatMapObjects", originalId);
+      const taken = (await objectsOnMap(ctx, map._id)).some((o) => o.copyOf === originalId);
+      if (row !== null && row.mapId === map.draftOf && !taken) copyOf = originalId;
+    }
+    const objectId = await ctx.db.insert("combatMapObjects", {
+      ...rest,
+      mapId: map._id,
+      x: Math.min(map.w, Math.max(0, x)),
+      y: Math.min(map.h, Math.max(0, y)),
+      r,
+      rot,
+      ...(len === undefined ? {} : { len }),
+      ...(span === undefined ? {} : { span }),
+      ...(points === undefined ? {} : { points }),
+      ...(variant === undefined ? {} : { variant }),
+      ...(sprite === undefined ? {} : { sprite }),
+      ...(open === true ? { open: true } : {}),
+      ...(copyOf === undefined ? {} : { copyOf }),
     });
     return { objectId };
   },

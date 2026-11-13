@@ -7,6 +7,7 @@ import {
   assertCanAddWalls,
   gmWall,
   loadWall,
+  openingParts,
   playerWall,
   wallKindValidator,
   wallPoint,
@@ -16,7 +17,7 @@ import {
   wallStyleValidator,
   wallViewValidator,
 } from "./lib/combatMapWalls";
-import { draftOfMap, editDraft, editWall, loadMapAndDraft } from "./lib/combatMapDraft";
+import { editDraft, editWall, loadMapAndDraft, wallTwin } from "./lib/combatMapDraft";
 import { liveCombatMap } from "./lib/combatMaps";
 import { campaignQuery, gmMutation } from "./lib/functions";
 import { atLeast, type Permission } from "./lib/permissions";
@@ -30,10 +31,14 @@ import { pointValidator } from "./lib/validators/combatMaps";
  * - `list` (every member): a map's runs. The GM any map's (default: the live one), with every field; a player only the
  *   live map's, with every unrevealed secret door sent as a plain wall (`playerWall`).
  * - `add`, `update`, `moveVertex`, `split`, `remove` (GM): one intent each, so the editor's undo can invert it.
+ * - `insertOpening` (GM, MF1): puts a door or window into a run in one atomic intent; `setPoints` (GM, MF1) rewrites a
+ *   run's points, so undoing a split or an opening puts the run back with its id (and its `copyOf` in a draft).
  * - `setRevealed` (GM): reveals a secret door (a door from then on, closed) or hides it again.
- * Draft, then publish (ME5, convex/lib/combatMapDraft.ts): `add`, `update`, `moveVertex`, `split` and `remove` write to
+ * Draft, then publish (ME5, convex/lib/combatMapDraft.ts): `add`, `update`, `moveVertex`, `split`, `insertOpening`,
+ * `setPoints` and `remove` write to
  * the map's draft, created by the first edit (a published run's id reaches its copy there). `setRevealed` is live play.
- * Doors in walls open and close through `combatVision.toggleDoor` (the GM, or a player from Melee, D7/D8).
+ * Doors in walls open and close through `combatVision.toggleDoor` (the GM, or a player from Melee, D7/D8); like
+ * `setRevealed` it switches a published run and its draft copy together (MF1).
  * Movement (convex/lib/combatMovement.ts), vision and attack sight (convex/lib/combatVision.ts `loadScene`) read the
  * runs; a map delete and a campaign purge delete them (`deleteMapChildren`).
  */
@@ -206,6 +211,64 @@ export const split = gmMutation({
   },
 });
 
+/**
+ * GM: puts an opening (a door, window or any other kind) into a run in one intent (map editor MF1): `from` and `to`
+ * lie on segment `index` (the editor sends the segment's own point for an end at a corner). The run is cut in up to
+ * three parts (`openingParts`): the part before the opening keeps the run's id (when the opening starts at the run's
+ * first point, the part after it does), the opening and the part after it are new runs. The opening takes `kind`
+ * (closed, hidden, the left side) and the run's style; the part after copies the run's fields. INVALID when the ends
+ * are not on the segment, the opening has no length or it would be the whole run (change its kind instead);
+ * COMBAT_WALL_LIMIT, before anything is written, when the new runs would pass MAX_WALL_RUNS.
+ */
+export const insertOpening = gmMutation({
+  args: { wallId: v.string(), index: v.number(), from: pointArgsValidator, to: pointArgsValidator, kind: wallKindValidator },
+  returns: v.object({ wallId: v.id("combatMapWalls"), opening: v.id("combatMapWalls"), after: v.union(v.id("combatMapWalls"), v.null()) }),
+  handler: async (ctx, { wallId, index, from, to, kind }) => {
+    const { wall, map } = await editWall(ctx, ctx.campaign._id, wallId);
+    const parts = openingParts(wall.points, index, wallPoint(from.x, from.y, map.w, map.h), wallPoint(to.x, to.y, map.w, map.h));
+    if (parts === null) throw appError("INVALID", "The opening has to lie along one segment of the wall.");
+    const kept = parts.before ?? parts.after;
+    if (kept === null) throw appError("INVALID", "The opening is the whole wall: change its kind instead.");
+    const tail = parts.before === null ? null : parts.after;
+    const keptPoints = wallPoints(kept, map.w, map.h);
+    const openingPoints = wallPoints(parts.opening, map.w, map.h);
+    const tailPoints = tail === null ? null : wallPoints(tail, map.w, map.h);
+    await assertCanAddWalls(ctx, map._id, tailPoints === null ? 1 : 2);
+    await ctx.db.patch("combatMapWalls", wall._id, { points: keptPoints });
+    const opening = await ctx.db.insert("combatMapWalls", {
+      mapId: wall.mapId,
+      kind,
+      points: openingPoints,
+      ...defined({ ...kindFields(kind, {}), style: wall.style }),
+    });
+    const after =
+      tailPoints === null
+        ? null
+        : await ctx.db.insert("combatMapWalls", {
+            mapId: wall.mapId,
+            kind: wall.kind,
+            points: tailPoints,
+            ...defined({ open: wall.open, revealed: wall.revealed, side: wall.side, style: wall.style }),
+          });
+    return { wallId: ctx.db.normalizeId("combatMapWalls", wallId) ?? wall._id, opening, after };
+  },
+});
+
+/**
+ * GM: replaces a run's points (clamped onto the map; 2 to MAX_WALL_POINTS, not all the same, else INVALID). The
+ * editor's undo of a split or an opening uses it with the run's old points, so the run keeps its id and, in a draft,
+ * the published run it rewrites at Publish (MF1).
+ */
+export const setPoints = gmMutation({
+  args: { wallId: v.string(), points: v.array(pointValidator) },
+  returns: v.null(),
+  handler: async (ctx, { wallId, points }) => {
+    const { wall, map } = await editWall(ctx, ctx.campaign._id, wallId);
+    await ctx.db.patch("combatMapWalls", wall._id, { points: wallPoints(points, map.w, map.h) });
+    return null;
+  },
+});
+
 /** GM: deletes a run. */
 export const remove = gmMutation({
   args: { wallId: v.string() },
@@ -229,16 +292,8 @@ export const setRevealed = gmMutation({
   handler: async (ctx, { wallId, revealed }) => {
     const { wall, map } = await loadWall(ctx, ctx.campaign._id, wallId);
     if (wall.kind !== "secret") throw appError("INVALID", "Only secret doors are revealed.");
-    const rows = [wall];
-    if (map.draftOf === undefined) {
-      const draft = await draftOfMap(ctx, map);
-      const copy = draft === null ? undefined : (await wallsOnMap(ctx, draft._id)).find((row) => row.copyOf === wall._id);
-      if (copy !== undefined) rows.push(copy);
-    } else if (wall.copyOf !== undefined) {
-      const original = await ctx.db.get("combatMapWalls", wall.copyOf);
-      if (original !== null) rows.push(original);
-    }
-    for (const row of rows) {
+    const twin = await wallTwin(ctx, wall, map);
+    for (const row of twin === null ? [wall] : [wall, twin]) {
       if (row.kind !== "secret" || (row.revealed === true) === revealed) continue;
       await ctx.db.patch("combatMapWalls", row._id, { revealed: revealed ? true : undefined, open: undefined });
     }

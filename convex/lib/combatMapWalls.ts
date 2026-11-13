@@ -148,6 +148,53 @@ export function wallPoints(points: readonly (readonly number[])[], w: number, h:
   return out;
 }
 
+// ---------------------------------------------------------------- openings (map editor MF1)
+
+/** How far (squares) an opening's ends may lie off the segment they are put into (float noise from the client). */
+export const OPENING_TOLERANCE = 1e-3;
+
+/**
+ * The parts `combatMapWalls.insertOpening` cuts a run into: the run up to `from` (null when `from` is the run's first
+ * point), the opening from `from` to `to`, and the run from `to` on (null when `to` is its last point). `from` and
+ * `to` lie on segment `index` (within OPENING_TOLERANCE; given the other way round they are swapped); an end equal
+ * to one of the segment's points (exactly, or within 1e-6) is that point. Null when `index` is not a segment, an end
+ * lies off it, or the opening has no length. The website's optimistic update and the server cut alike with this.
+ */
+export function openingParts(
+  points: readonly (readonly number[])[],
+  index: number,
+  from: readonly [number, number],
+  to: readonly [number, number],
+): { before: [number, number][] | null; opening: [[number, number], [number, number]]; after: [number, number][] | null } | null {
+  const n = points.length;
+  if (!Number.isInteger(index) || index < 0 || index > n - 2) return null;
+  const P = points[index]!;
+  const Q = points[index + 1]!;
+  const dx = Q[0]! - P[0]!;
+  const dy = Q[1]! - P[1]!;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return null;
+  const along = (p: readonly number[]) => ((p[0]! - P[0]!) * dx + (p[1]! - P[1]!) * dy) / len2;
+  const off = (p: readonly number[], t: number) => Math.hypot(p[0]! - (P[0]! + t * dx), p[1]! - (P[1]! + t * dy));
+  let a = from;
+  let b = to;
+  let ta = along(a);
+  let tb = along(b);
+  if (ta > tb) [a, b, ta, tb] = [b, a, tb, ta];
+  const len = Math.sqrt(len2);
+  if (off(a, ta) > OPENING_TOLERANCE || off(b, tb) > OPENING_TOLERANCE) return null;
+  if (ta * len < -OPENING_TOLERANCE || tb * len > len + OPENING_TOLERANCE) return null;
+  if ((tb - ta) * len < 1e-6) return null;
+  const pt = (p: readonly number[]): [number, number] => [p[0]!, p[1]!];
+  const atP = ta * len < 1e-6;
+  const atQ = (1 - tb) * len < 1e-6;
+  const start = atP ? pt(P) : pt(a);
+  const end = atQ ? pt(Q) : pt(b);
+  const before = index === 0 && atP ? null : [...points.slice(0, index + 1).map(pt), ...(atP ? [] : [start])];
+  const after = index === n - 2 && atQ ? null : [...(atQ ? [] : [end]), ...points.slice(index + 1).map(pt)];
+  return { before, opening: [start, end], after };
+}
+
 // ---------------------------------------------------------------- a wall door's footprint (toggleDoor's reach rule)
 
 /** How far a point on the run is nudged both ways, so a run along a square edge touches the squares on both sides. */

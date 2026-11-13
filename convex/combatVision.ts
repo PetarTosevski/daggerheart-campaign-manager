@@ -37,6 +37,7 @@ import {
   loadCombatToken,
 } from "./lib/combatMaps";
 import { inMeleeOfSquares, isWallDoor, wallSamples, wallSquares, wallsOnMap } from "./lib/combatMapWalls";
+import { editObject, objectTwin, wallTwin } from "./lib/combatMapDraft";
 import { recordSeen } from "./lib/spotlightSeen";
 import {
   adversariesSeenNow,
@@ -459,13 +460,15 @@ export const toggleLight = campaignMutation({
  * campfire" for any sprite). `light` is the wanted override, `default` drops it (the sprite's own light trait again).
  * An intent: one field on one row. Vision, the light switches and the sprite painter's glow read it (`objectTraits`).
  * A light other than `default` on an object without a sprite (a Classic kind keeps its own light) is INVALID;
- * `default` always succeeds (nothing to clear is a no-op).
+ * `default` always succeeds (nothing to clear is a no-op). Written to the map's draft like every edit (map editor MF1,
+ * `editObject`: a published object's copy there, the draft created by the first edit).
  */
 export const setObjectLight = gmMutation({
   args: { objectId: v.string(), light: v.union(objectLightValidator, v.literal("default")) },
   returns: v.null(),
   handler: async (ctx, { objectId, light }) => {
-    const { object } = await loadCombatObject(ctx, ctx.campaign._id, objectId);
+    // An edit like any other (MF1): it writes the object's copy in the map's draft, created by the first edit.
+    const { object } = await editObject(ctx, ctx.campaign._id, objectId);
     if (light === "default") {
       if (object.light !== undefined) await ctx.db.patch("combatMapObjects", object._id, { light: undefined });
       return null;
@@ -635,7 +638,12 @@ async function toggleWallDoor(ctx: CampaignCtx<MutationCtx>, wallId: Id<"combatM
     if (!wallInReach(scene, viewers, footprint, ruleMode(ctx.campaign, "definedRanges"))) throw appError("COMBAT_OUT_OF_REACH");
     await exploreWall(ctx, scene, viewers, footprint);
   }
-  if ((wall.open === true) !== open) await ctx.db.patch("combatMapWalls", wall._id, { open: open ? true : undefined });
+  // Live play on both copies (MF1): the run and its twin (draft copy or published original) switch together, so a door
+  // switched in the editor reaches players at once and Publish (which keeps the published `open`) keeps it.
+  const twin = await wallTwin(ctx, wall, map);
+  for (const row of twin === null ? [wall] : [wall, twin]) {
+    if (isWallDoor(row) && (row.open === true) !== open) await ctx.db.patch("combatMapWalls", row._id, { open: open ? true : undefined });
+  }
   return { open };
 }
 
@@ -723,7 +731,12 @@ export const toggleDoor = campaignMutation({
       if (!doorInReach(scene, viewers, door.vision, ruleMode(ctx.campaign, "definedRanges"))) throw appError("COMBAT_OUT_OF_REACH");
       await exploreObject(ctx, scene, viewers, door.vision);
     }
-    if ((object.open === true) !== open) await ctx.db.patch("combatMapObjects", object._id, { open: open ? true : undefined });
+    // The door and its twin (draft copy or published original, MF1) switch together when the twin is the same door.
+    const twin = await objectTwin(ctx, object, map);
+    const same = twin !== null && twin.kind === object.kind && JSON.stringify(twin.sprite ?? null) === JSON.stringify(object.sprite ?? null);
+    for (const row of same ? [object, twin] : [object]) {
+      if ((row.open === true) !== open) await ctx.db.patch("combatMapObjects", row._id, { open: open ? true : undefined });
+    }
     return { open };
   },
 });

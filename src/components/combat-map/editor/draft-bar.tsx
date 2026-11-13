@@ -2,7 +2,7 @@
 
 import type { OptimisticLocalStore } from "convex/browser";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { errorMessage } from "@/lib/convex-errors";
@@ -10,11 +10,13 @@ import { errorMessage } from "@/lib/convex-errors";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useEditor, type EditHistory } from "./editor-state";
+import { draftEnded } from "./history";
 
 /**
  * The draft bar (plan map-editor ME6, on ME5's drafts): while the map has a draft, "Draft: players still see the
  * published map" with Publish and Discard. Publish copies the draft over the map players see; Discard throws it away
- * after a confirm. Both end the undo history: the draft's copies, which the history names, end with it.
+ * after a confirm. Both end the undo history: the draft's copies, which the history names, end with it. So does a
+ * Publish or Discard in another tab (MF1): the bar watches the draft's id and ends the history when it goes.
  */
 export function DraftBar({ campaignId, mapId, history }: { campaignId: Id<"campaigns">; mapId: Id<"combatMaps">; history: EditHistory }) {
   const { select, setError } = useEditor();
@@ -28,6 +30,17 @@ export function DraftBar({ campaignId, mapId, history }: { campaignId: Id<"campa
   };
   const publish = useMutation(api.combatMapDraft.publish).withOptimisticUpdate(clearStatus);
   const discard = useMutation(api.combatMapDraft.discard).withOptimisticUpdate(clearStatus);
+
+  // The history names the draft's rows: when that draft ends (here or in another tab) the history ends with it. The
+  // history store is outside React, so this effect synchronises it with the server's draft id.
+  const draftId = status === undefined ? undefined : (status?.draftId ?? null);
+  const seen = useRef<{ mapId: string; draftId: string | null } | null>(null);
+  useEffect(() => {
+    if (draftId === undefined) return;
+    const before = seen.current?.mapId === mapId ? seen.current.draftId : null;
+    seen.current = { mapId, draftId };
+    if (draftEnded(before, draftId)) history.reset();
+  }, [draftId, mapId, history]);
 
   if (status === undefined) return null;
   if (status === null) {

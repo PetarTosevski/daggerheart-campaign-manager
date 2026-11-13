@@ -385,3 +385,139 @@ describe("combat map duplicate (ME4 follow-up)", () => {
     expect(await gm.query(api.combatMapDraft.status, { campaignId, mapId: copy })).toBeNull();
   });
 });
+
+// Map editor MF1 (docs/tasks/TASK-MF1.md): live door switches on both copies, one-intent openings, undo intents that
+// keep ids (setPoints, restoreObject) and the light setting going through the draft.
+describe("combat map drafts: MF1 follow-ups", () => {
+  it("a wall door switched in the editor (draft copy) reaches players at once and Publish keeps it; a player's switch reaches the copy", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t } = f;
+    const door = await t.run((c) => c.db.insert("combatMapWalls", { mapId, kind: "door", points: [[6, 9], [6, 12]] }));
+    await gm.mutation(api.combatMapEdit.moveObject, { campaignId, objectId: f.seeded.crate, x: 21, y: 3 }); // makes the draft
+    const draft = (await f.draftRow())!;
+    const copy = (await f.rowsOn(draft._id)).walls.find((w) => w.copyOf === door)!;
+    // The editor holds the copy's id: opening it opens the published run too.
+    await gm.mutation(api.combatVision.toggleDoor, { campaignId, objectId: copy._id, open: true });
+    expect((await t.run((c) => c.db.get("combatMapWalls", door)))?.open).toBe(true);
+    expect((await t.run((c) => c.db.get("combatMapWalls", copy._id)))?.open).toBe(true);
+    const playerDoor = async () => (await f.player.query(api.combatMapWalls.list, { campaignId }))!.walls.find((w) => w._id === door);
+    expect((await playerDoor())?.open).toBe(true);
+    // The player (Ash at (5, 10), in Melee of the door) closes it: the editor's copy closes too.
+    await f.player.mutation(api.combatVision.toggleDoor, { campaignId, objectId: door, open: false });
+    expect((await t.run((c) => c.db.get("combatMapWalls", copy._id)))?.open).toBeUndefined();
+    await gm.mutation(api.combatVision.toggleDoor, { campaignId, objectId: copy._id, open: true });
+    await f.publish();
+    expect((await playerDoor())?.open).toBe(true);
+  });
+
+  it("a door object switched on its draft copy switches the published door too", async () => {
+    const f = await withMap();
+    const { gm, campaignId, t, seeded } = f;
+    await gm.mutation(api.combatMapEdit.moveObject, { campaignId, objectId: seeded.crate, x: 21, y: 3 });
+    const draft = (await f.draftRow())!;
+    const copy = (await f.rowsOn(draft._id)).objects.find((o) => o.copyOf === seeded.door)!;
+    await gm.mutation(api.combatVision.toggleDoor, { campaignId, objectId: copy._id, open: true });
+    expect((await t.run((c) => c.db.get("combatMapObjects", seeded.door)))?.open).toBe(true);
+    await f.publish();
+    expect((await f.player.query(api.combatMaps.live, { campaignId }))!.objects.find((o) => o._id === seeded.door)?.open).toBe(true);
+  });
+
+  it("insertOpening cuts a run in one intent: the part before keeps the id, the opening and the rest are new", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t } = f;
+    const run = await t.run((c) => c.db.insert("combatMapWalls", { mapId, kind: "wall", points: [[0, 5], [6, 5], [6, 10]], style: "wood" }));
+    const out = await gm.mutation(api.combatMapWalls.insertOpening, { campaignId, wallId: run, index: 0, from: { x: 2, y: 5 }, to: { x: 3, y: 5 }, kind: "door" });
+    expect(out.wallId).toBe(run);
+    expect(out.after).not.toBeNull();
+    const walls = (await gm.query(api.combatMapWalls.list, { campaignId, mapId, draft: true }))!.walls;
+    const byId = new Map(walls.map((w) => [w._id as string, w]));
+    const draft = (await f.draftRow())!;
+    const keptCopy = (await f.rowsOn(draft._id)).walls.find((w) => w.copyOf === run)!;
+    expect(byId.get(keptCopy._id)).toMatchObject({ kind: "wall", points: [[0, 5], [2, 5]], style: "wood" });
+    expect(byId.get(out.opening)).toMatchObject({ kind: "door", points: [[2, 5], [3, 5]], style: "wood" });
+    expect(byId.get(out.after!)).toMatchObject({ kind: "wall", points: [[3, 5], [6, 5], [6, 10]], style: "wood" });
+    // An opening at the run's first point: the part after keeps the id, there is no third part.
+    const second = await gm.mutation(api.combatMapWalls.insertOpening, { campaignId, wallId: out.opening, index: 0, from: { x: 2, y: 5 }, to: { x: 2.5, y: 5 }, kind: "window" });
+    expect(second.after).toBeNull();
+    const again = (await gm.query(api.combatMapWalls.list, { campaignId, mapId, draft: true }))!.walls;
+    expect(again.find((w) => w._id === out.opening)).toMatchObject({ kind: "door", points: [[2.5, 5], [3, 5]] });
+    expect(again.find((w) => w._id === second.opening)).toMatchObject({ kind: "window", points: [[2, 5], [2.5, 5]] });
+    // Refusals: off the segment, no length, the whole run.
+    const refuse = (wallId: string, from: { x: number; y: number }, to: { x: number; y: number }) =>
+      code(gm.mutation(api.combatMapWalls.insertOpening, { campaignId, wallId, index: 0, from, to, kind: "door" }));
+    expect(await refuse(run, { x: 1, y: 6 }, { x: 1.5, y: 6 })).toBe("INVALID");
+    expect(await refuse(run, { x: 1, y: 5 }, { x: 1, y: 5 })).toBe("INVALID");
+    expect(await refuse(second.opening, { x: 2, y: 5 }, { x: 2.5, y: 5 })).toBe("INVALID");
+  });
+
+  it("insertOpening checks COMBAT_WALL_LIMIT before it writes anything", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t } = f;
+    const { wallId } = await gm.mutation(api.combatMapWalls.add, { campaignId, mapId, kind: "wall", points: [[0, 5], [6, 5]] });
+    const draft = (await f.draftRow())!;
+    await t.run(async (c) => {
+      const have = (await c.db.query("combatMapWalls").withIndex("by_map", (q) => q.eq("mapId", draft._id)).collect()).length;
+      for (let i = have; i < 399; i++) await c.db.insert("combatMapWalls", { mapId: draft._id, kind: "wall", points: [[0, 0], [1, 0]] });
+    });
+    // Two new runs would make 401.
+    const open = (from: number, to: number) =>
+      code(gm.mutation(api.combatMapWalls.insertOpening, { campaignId, wallId, index: 0, from: { x: from, y: 5 }, to: { x: to, y: 5 }, kind: "door" }));
+    expect(await open(2, 3)).toBe("COMBAT_WALL_LIMIT");
+    expect((await t.run((c) => c.db.get("combatMapWalls", wallId)))?.points).toEqual([[0, 5], [6, 5]]);
+    // One new run (an opening at the run's end) makes 400: allowed.
+    expect(await open(5, 6)).toBe("ok");
+  });
+
+  it("setPoints undoes a split on the copy: the run keeps its id and copyOf, and Publish rewrites the published run in place", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t, seeded } = f;
+    const { second } = await gm.mutation(api.combatMapWalls.split, { campaignId, wallId: seeded.secret, index: 0, at: { x: 2, y: 18 } });
+    const draft = (await f.draftRow())!;
+    const copy = (await f.rowsOn(draft._id)).walls.find((w) => w.copyOf === seeded.secret)!;
+    expect(copy.points).toEqual([[1, 18], [2, 18]]);
+    await gm.mutation(api.combatMapWalls.remove, { campaignId, wallId: second });
+    await gm.mutation(api.combatMapWalls.setPoints, { campaignId, wallId: copy._id, points: [[1, 18], [3, 18]] });
+    expect(await t.run((c) => c.db.get("combatMapWalls", copy._id))).toMatchObject({ copyOf: seeded.secret, points: [[1, 18], [3, 18]] });
+    expect(await code(gm.mutation(api.combatMapWalls.setPoints, { campaignId, wallId: copy._id, points: [[1, 18]] }))).toBe("INVALID");
+    await f.publish();
+    expect((await gm.query(api.combatMapWalls.list, { campaignId, mapId }))!.walls).toEqual([{ _id: seeded.secret, kind: "secret", points: [[1, 18], [3, 18]] }]);
+  });
+
+  it("restoreObject puts a deleted generated object back with every field; naming its published original keeps the id at Publish", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t, seeded } = f;
+    const fields = { kind: "hull" as const, x: 7.37, y: 3.81, r: 2.6, rot: 0.123456, points: [[5, 2], [9, 2], [7, 6]], variant: "dark", sight: "cover" as const };
+    const hull = await t.run((c) => c.db.insert("combatMapObjects", { mapId, ...fields }));
+    await gm.mutation(api.combatMapEdit.removeObject, { campaignId, objectId: hull });
+    await gm.mutation(api.combatMapEdit.removeObject, { campaignId, objectId: seeded.door });
+    const { objectId } = await gm.mutation(api.combatMapEdit.restoreObject, { campaignId, mapId, object: fields, original: hull });
+    expect(await t.run((c) => c.db.get("combatMapObjects", objectId))).toMatchObject({ ...fields, copyOf: hull });
+    // A door comes back open; without `original` it is a new object.
+    const { objectId: door } = await gm.mutation(api.combatMapEdit.restoreObject, { campaignId, mapId, object: { kind: "door", x: 2, y: 2, r: 0.5, rot: 0, open: true } });
+    const doorRow = await t.run((c) => c.db.get("combatMapObjects", door));
+    expect(doorRow?.open).toBe(true);
+    expect(doorRow?.copyOf).toBeUndefined();
+    // An original another copy already stands for is not taken twice.
+    const { objectId: twice } = await gm.mutation(api.combatMapEdit.restoreObject, { campaignId, mapId, object: fields, original: hull });
+    expect((await t.run((c) => c.db.get("combatMapObjects", twice)))?.copyOf).toBeUndefined();
+    await gm.mutation(api.combatMapEdit.removeObject, { campaignId, objectId: twice });
+    // Refusals: a size out of range, a sprite that does not exist.
+    expect(await code(gm.mutation(api.combatMapEdit.restoreObject, { campaignId, mapId, object: { ...fields, r: 0 } }))).toBe("INVALID");
+    expect(await code(gm.mutation(api.combatMapEdit.restoreObject, { campaignId, mapId, object: { ...fields, sprite: { builtin: "no-such-sprite" } } }))).toBe("SPRITE_UNKNOWN");
+    await f.publish();
+    const layout = (await f.player.query(api.combatMaps.live, { campaignId }))!;
+    expect(layout.objects.find((o) => o._id === hull)).toMatchObject({ x: 7.37, y: 3.81, rot: 0.123456, variant: "dark", points: fields.points });
+  });
+
+  it("setObjectLight writes the draft: players keep the published light until Publish", async () => {
+    const f = await withMap();
+    const { gm, campaignId, mapId, t } = f;
+    const lamp = await t.run((c) => c.db.insert("combatMapObjects", { mapId, kind: "rock", x: 4, y: 4, r: 0.5, rot: 0, sprite: { builtin: "any-rock" } }));
+    await gm.mutation(api.combatVision.setObjectLight, { campaignId, objectId: lamp, light: "torch" });
+    expect((await t.run((c) => c.db.get("combatMapObjects", lamp)))?.light).toBeUndefined();
+    const draft = (await f.draftRow())!;
+    expect((await f.rowsOn(draft._id)).objects.find((o) => o.copyOf === lamp)?.light).toBe("torch");
+    await f.publish();
+    expect((await t.run((c) => c.db.get("combatMapObjects", lamp)))?.light).toBe("torch");
+  });
+});

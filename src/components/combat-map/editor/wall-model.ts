@@ -11,12 +11,12 @@
  * - Edit points: tap a run to select it and mark where Split cuts it; drag a vertex handle of a selected run.
  * Snap (on by default) puts points on square corners and edge midpoints; Shift turns it off (or on) for that click.
  *
- * Every edit is one undo step (`history.ts`): a run, an opening (splits + kind change), a vertex move, a split.
+ * Every edit is one undo step (`history.ts`): a run, an opening (one `insertOpening`, MF1), a vertex move, a split.
  */
 
-import type { WallStyle, WallView } from "../../../../convex/lib/combatMapWalls";
+import { openingParts, type WallStyle, type WallView } from "../../../../convex/lib/combatMapWalls";
 import type { WallKind, WallSide } from "../../../lib/domain/combat-map/walls";
-import { inverseOf, isOptimisticId, wallSpecOf, type Intent, type Snapshot, type Step, type StepItem, type WallSpec } from "./history";
+import { inverseOf, isOptimisticId, type Intent, type Snapshot, type Step, type StepItem, type WallSpec } from "./history";
 import { clickSelect, selectedIds, wallAt, WALL_PICK_SQUARES, type GestureEffect, type PointerKind, type Selection, type SelectionItem } from "./selection";
 
 export type Pt = [number, number];
@@ -219,9 +219,10 @@ const itemOf = (redo: Intent, snap: Snapshot): StepItem => ({ redo, undo: invers
 /**
  * The step that puts a door or window OPENING_SQUARES long into `run` where (x, y) is nearest it (the whole segment
  * when it is shorter). With snap the opening starts a whole number of squares from the segment's start, so a door in
- * a wall along the grid fills one square's edge. The run is split around the opening (the part before keeps the run's
- * id) and the middle part changes kind. Undo removes the parts and puts the run back whole. Null when the run already
- * is that kind or has no segment.
+ * a wall along the grid fills one square's edge. One intent (MF1 `combatMapWalls.insertOpening`): the run is cut
+ * around the opening (the part before keeps the run's id) and the opening is a new run of that kind; undo removes the
+ * new parts and gives the run its old points back (same id). An opening that is the whole run is a kind change. Null
+ * when the run already is that kind or has no segment.
  */
 export function openingStep(run: WallView, x: number, y: number, kind: "door" | "window", snap: boolean, newRef: () => string): Step | null {
   if (run.kind === kind) return null;
@@ -235,47 +236,29 @@ export function openingStep(run: WallView, x: number, y: number, kind: "door" | 
   if (snap) start = clamp(Math.round(start), 0, L - width);
   const end = start + width;
   const lerp = (s: number): Pt => [tidy(P[0]! + ((Q[0]! - P[0]!) * s) / L), tidy(P[1]! + ((Q[1]! - P[1]!) * s) / L)];
-  const startsAtVertex = start < EPS;
-  const endsAtVertex = end > L - EPS;
-  const n = run.points.length;
-  const id: string = run._id;
-  const items: StepItem[] = [];
-  const created: string[] = [];
-  // `cur` names the run whose first segment (or segment `i`, when it is still the whole run) holds the opening.
-  let cur = id;
-  let curPoints = n;
-  if (!startsAtVertex) {
-    const ref = newRef();
-    items.push({ redo: { op: "splitWall", id, index: i, at: { x: lerp(start)[0], y: lerp(start)[1] }, secondRef: ref }, undo: [] });
-    created.push(ref);
-    cur = ref;
-    curPoints = n - i;
-  } else if (i > 0) {
-    const ref = newRef();
-    items.push({ redo: { op: "splitWall", id, index: i, secondRef: ref }, undo: [] });
-    created.push(ref);
-    cur = ref;
-    curPoints = n - i;
-  }
-  if (!endsAtVertex) {
-    const ref = newRef();
-    items.push({ redo: { op: "splitWall", id: cur, index: 0, at: { x: lerp(end)[0], y: lerp(end)[1] }, secondRef: ref }, undo: [] });
-    created.push(ref);
-  } else if (curPoints > 2) {
-    const ref = newRef();
-    items.push({ redo: { op: "splitWall", id: cur, index: 1, secondRef: ref }, undo: [] });
-    created.push(ref);
-  }
-  const change: Intent = { op: "updateWall", id: cur, kind };
+  // An end at a corner is sent as that corner itself, so the server cuts exactly there.
+  const from: Pt = start < EPS ? [P[0]!, P[1]!] : lerp(start);
+  const to: Pt = end > L - EPS ? [Q[0]!, Q[1]!] : lerp(end);
+  const parts = openingParts(run.points, i, from, to);
+  if (parts === null) return null;
   const label = kind === "door" ? "Add door" : "Add window";
-  if (items.length === 0) {
+  if (parts.before === null && parts.after === null) {
     // The opening is the whole run: a kind change, undone by the old kind (and a one-way wall's side).
-    return { label, items: [{ redo: change, undo: [{ op: "updateWall", id, kind: run.kind, ...(run.kind === "oneway" ? { side: run.side ?? "left" } : {}) }] }] };
+    const id: string = run._id;
+    return { label, items: [{ redo: { op: "updateWall", id, kind }, undo: [{ op: "updateWall", id, kind: run.kind, ...(run.kind === "oneway" ? { side: run.side ?? "left" } : {}) }] }] };
   }
-  items.push({ redo: change, undo: [] });
-  // Undo (items run backwards): remove every part, then put the run back whole (named as before through `aliases`).
-  items[0] = { ...items[0]!, undo: [...[...created].reverse().map((ref): Intent => ({ op: "removeWall", id: ref })), { op: "removeWall", id }, { op: "addWall", ref: id, wall: wallSpecOf(run) }] };
-  return { label, items };
+  const redo: Intent = {
+    op: "insertOpening",
+    id: run._id,
+    index: i,
+    from: { x: from[0], y: from[1] },
+    to: { x: to[0], y: to[1] },
+    kind,
+    openingRef: newRef(),
+    // The part after the opening is a new run only when a part before it keeps the run's id.
+    afterRef: parts.before !== null && parts.after !== null ? newRef() : null,
+  };
+  return { label, items: [itemOf(redo, wallSnapshot(0, 0, [run]))] };
 }
 
 /** Where the opening `openingStep` would make lies (for the hover preview), or null. */

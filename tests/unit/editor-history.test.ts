@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import type { CombatMapLayout } from "../../convex/combatMaps";
-import type { WallView } from "../../convex/lib/combatMapWalls";
+import { openingParts, type WallView } from "../../convex/lib/combatMapWalls";
 import { TEXTURE_CODES, type SpriteRef } from "../../convex/lib/validators/combatMaps";
 import { BLOCK_CODE, CELL_TILE_ROWS, CELL_UNPAINTED, codeOfTerrain } from "../../src/components/combat-map/map-view/cells";
 import { movePoint, objectRadius, objectRotation, PLACEABLE_OBJECTS, placePoint, type PlaceableKind } from "../../src/components/combat-map/editor/edit-model";
 import {
   createHistoryRunner,
   createHistoryStore,
+  draftEnded,
   HISTORY_LIMIT,
   inverseOf,
   needsMoveAfterAdd,
@@ -232,6 +233,29 @@ class FakeMap {
         alias(intent.secondRef, this.addWall({ ...rest, points: second }));
         return;
       }
+      // MF1: as combatMapEdit.restoreObject (every field back) and combatMapWalls.setPoints / insertOpening.
+      case "restoreObject":
+        alias(intent.ref, this.addObject({ ...intent.object }));
+        return;
+      case "setWallPoints":
+        run(intent.id).points = intent.points.map((p) => [...p]);
+        return;
+      case "insertOpening": {
+        const wl = run(intent.id);
+        const parts = openingParts(wl.points, intent.index, [intent.from.x, intent.from.y], [intent.to.x, intent.to.y]);
+        const kept = parts?.before ?? parts?.after;
+        if (!parts || !kept) throw new Error("INVALID");
+        wl.points = kept;
+        alias(intent.openingRef, this.addWall({ kind: intent.kind, points: parts.opening, ...(wl.style === undefined ? {} : { style: wl.style }) }));
+        if (parts.before !== null && parts.after !== null) {
+          const { _id, points, ...rest } = wl;
+          void _id;
+          void points;
+          const after = this.addWall({ ...rest, points: parts.after });
+          if (intent.afterRef !== null) alias(intent.afterRef, after);
+        }
+        return;
+      }
     }
   };
 }
@@ -421,15 +445,57 @@ describe("history rules", () => {
     expect(store.get().future).toHaveLength(0);
   });
 
-  it("deleting an object the mutations cannot re-create clears the history and says so", async () => {
-    const { map, store, perform } = setup();
+  it("deleting a generated object (no placeable spec) is undone exactly: off-grid position, outline, variant, door state (MF1)", async () => {
+    const { map, store, runner, perform } = setup();
     const rock = map.addObject({ kind: "rock", x: 0, y: 0, r: 0.8, rot: 0 });
-    const hull = map.addObject({ kind: "hull", x: 5, y: 5, r: 3, rot: 0, points: [[0, 0], [1, 1]] });
+    const hull = map.addObject({ kind: "hull", x: 5.37, y: 5.81, r: 3.07, rot: 0.123456, points: [[0, 0], [1, 1], [2, 0]], variant: "dark" });
+    const door = map.addObject({ kind: "door", x: 2.13, y: 7.9, r: 0.5, rot: 1.5708, open: true });
+    expect(specOf(map.snapshot().objects[1]!)).toBeNull();
+    const before = map.state();
     await perform("Move object", [{ op: "moveObject", id: rock, x: 1, y: 0 }]);
-    await perform("Deleting hull", [{ op: "removeObject", id: hull }]);
-    expect(store.get().past).toHaveLength(0);
-    expect(store.get().notice).toBe("Deleting hull can't be undone.");
-    expect(specOf(map.snapshot().objects[0]!)).not.toBeNull();
+    await perform("Deleting 2 items", [
+      { op: "removeObject", id: hull },
+      { op: "removeObject", id: door },
+    ]);
+    expect(store.get().past).toHaveLength(2);
+    expect(store.get().notice).toBeNull();
+    await runner.undo();
+    expect(map.calls.slice(-2)).toEqual(["restoreObject", "restoreObject"]);
+    await runner.undo();
+    expect(map.state()).toEqual(before);
+    await runner.redo();
+    await runner.redo();
+    expect(map.objects.map((o) => o.kind)).toEqual(["rock"]);
+  });
+
+  it("undoing a split or an opening rewrites the run's points: the run keeps its id (MF1)", async () => {
+    const { map, runner, perform } = setup();
+    const a = map.addWall({ kind: "wall", style: "stone", points: [[0, 0], [6, 0], [6, 4]] });
+    const before = map.state();
+    await perform("Split wall", [{ op: "splitWall", id: a, index: 1, secondRef: newRef() }]);
+    await perform("Add door", [{ op: "insertOpening", id: a, index: 0, from: { x: 2, y: 0 }, to: { x: 3, y: 0 }, kind: "door", openingRef: newRef(), afterRef: newRef() }]);
+    expect(map.walls.map((wl) => [wl.kind, wl.points])).toEqual([
+      ["wall", [[0, 0], [2, 0]]],
+      ["wall", [[6, 0], [6, 4]]],
+      ["door", [[2, 0], [3, 0]]],
+      ["wall", [[3, 0], [6, 0]]],
+    ]);
+    await runner.undo();
+    await runner.undo();
+    expect(map.state()).toEqual(before);
+    expect(map.walls[0]!._id).toBe(a);
+    expect(map.calls.filter((c) => c === "setWallPoints")).toHaveLength(2);
+    await runner.redo();
+    await runner.redo();
+    expect(map.walls).toHaveLength(4);
+    expect(map.walls[0]!._id).toBe(a);
+  });
+
+  it("the history ends when the draft does: from one draft to none or another, never when the first edit makes one (MF1)", () => {
+    expect(draftEnded(null, "d1")).toBe(false);
+    expect(draftEnded("d1", "d1")).toBe(false);
+    expect(draftEnded("d1", null)).toBe(true);
+    expect(draftEnded("d1", "d2")).toBe(true);
   });
 
   it("a step the server refuses is dropped and its error reaches the caller", async () => {

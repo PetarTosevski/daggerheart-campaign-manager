@@ -4,7 +4,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import type { OptimisticLocalStore } from "convex/browser";
 
 import { errorMessage } from "@/lib/convex-errors";
-import type { WallView } from "../../../../convex/lib/combatMapWalls";
+import { openingParts, type WallView } from "../../../../convex/lib/combatMapWalls";
 import type { ObjectLight, SightMode, SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 
 import { api } from "../../../../convex/_generated/api";
@@ -197,6 +197,21 @@ export function useEditExecutor(): TargetExecutor {
       ...(args.lit === undefined ? {} : { lit: args.lit }),
     })),
   );
+  // MF1: puts a deleted object back with every field (the undo of a delete).
+  const restoreObject = useMutation(api.combatMapEdit.restoreObject).withOptimisticUpdate((store, args) => {
+    const key = draftKey(args.campaignId, args.mapId);
+    const layout = store.getQuery(api.combatMaps.get, key);
+    if (!layout) return;
+    const { open, ...rest } = args.object;
+    const object: LayoutObject = {
+      ...rest,
+      _id: `optimistic:${layout.objects.length}:${args.object.x},${args.object.y}` as Id<"combatMapObjects">,
+      x: clampTo(args.object.x, layout.w),
+      y: clampTo(args.object.y, layout.h),
+      ...(open === true ? { open } : {}),
+    };
+    store.setQuery(api.combatMaps.get, key, { ...layout, objects: [...layout.objects, object] });
+  });
   const addWall = useMutation(api.combatMapWalls.add).withOptimisticUpdate((store, args) => {
     const key = draftKey(args.campaignId, args.mapId);
     const list = store.getQuery(api.combatMapWalls.list, key);
@@ -212,6 +227,13 @@ export function useEditExecutor(): TargetExecutor {
       ...(args.kind === "secret" && args.revealed === true ? { revealed: true } : {}),
     };
     store.setQuery(api.combatMapWalls.list, key, { ...list, walls: [...list.walls, wall] });
+    // MF1: before the map has a draft the map canvas reads the published list (`layout.draft` is false), so the first
+    // run shows there too until the draft arrives with it.
+    if (layout.draft !== true) {
+      const publishedKey = { campaignId: args.campaignId, mapId: args.mapId };
+      const published = store.getQuery(api.combatMapWalls.list, publishedKey);
+      if (published) store.setQuery(api.combatMapWalls.list, publishedKey, { ...published, walls: [...published.walls, wall] });
+    }
   });
   const updateWall = useMutation(api.combatMapWalls.update).withOptimisticUpdate((store, args) =>
     updateWallInLists(store, args.wallId, (w) => {
@@ -234,6 +256,28 @@ export function useEditExecutor(): TargetExecutor {
     updateWallInLists(store, args.wallId, (w) => ({ ...w, points: w.points.map((p, i) => (i === args.index ? [args.x, args.y] : p)) })),
   );
   const splitWall = useMutation(api.combatMapWalls.split);
+  // MF1: the run's points as given (the undo of a split or an opening).
+  const setWallPoints = useMutation(api.combatMapWalls.setPoints).withOptimisticUpdate((store, args) =>
+    updateWallInLists(store, args.wallId, (w) => ({ ...w, points: args.points })),
+  );
+  // MF1: one opening, cut as the server cuts it (`openingParts`), shown at once in every list holding the run.
+  const insertOpening = useMutation(api.combatMapWalls.insertOpening).withOptimisticUpdate((store, args) => {
+    for (const { args: key, value } of store.getAllQueries(api.combatMapWalls.list)) {
+      const run = value?.walls.find((w) => w._id === args.wallId);
+      if (!value || !run) continue;
+      const parts = openingParts(run.points, args.index, [args.from.x, args.from.y], [args.to.x, args.to.y]);
+      const kept = parts?.before ?? parts?.after;
+      if (!parts || !kept) continue;
+      const { open, revealed, side, ...plain } = run;
+      void open;
+      void revealed;
+      void side;
+      const opening: WallView = { ...plain, _id: `optimistic:${value.walls.length}` as Id<"combatMapWalls">, kind: args.kind, points: parts.opening };
+      const tail = parts.before !== null && parts.after !== null ? [{ ...run, _id: `optimistic:${value.walls.length + 1}` as Id<"combatMapWalls">, points: parts.after }] : [];
+      const walls = value.walls.map((w) => (w._id === args.wallId ? { ...w, points: kept } : w));
+      store.setQuery(api.combatMapWalls.list, key, { ...value, walls: [...walls, opening, ...tail] });
+    }
+  });
   const removeWall = useMutation(api.combatMapWalls.remove).withOptimisticUpdate((store, args) => updateWallInLists(store, args.wallId, () => null));
 
   /** The layout and runs the GM's client holds right now (the draft view), for pairing ids. */
@@ -269,6 +313,15 @@ export function useEditExecutor(): TargetExecutor {
         if (Object.keys(patch).length > 0) await updateObject({ campaignId, objectId, ...patch });
         if (spec.sight !== undefined) await setObjectSight({ campaignId, objectId, sight: spec.sight });
         if (spec.light !== undefined) await setObjectLight({ campaignId, objectId, light: spec.light });
+        break;
+      }
+      case "restoreObject": {
+        // `original`: the history name, a published object's id when the GM deleted it before the draft existed or
+        // named it by that id; the server keeps it as the copy's original only when it is one (MF1).
+        const original = intent.ref.startsWith("new:") ? {} : { original: intent.ref };
+        const { objectId } = await restoreObject({ campaignId, mapId, object: intent.object, ...original });
+        alias(intent.ref, objectId);
+        added.push(objectId);
         break;
       }
       case "moveObject":
@@ -317,6 +370,19 @@ export function useEditExecutor(): TargetExecutor {
         const { second } = await splitWall({ campaignId, wallId: resolve(intent.id), index: intent.index, ...(intent.at ? { at: intent.at } : {}) });
         alias(intent.secondRef, second);
         added.push(second);
+        break;
+      }
+      case "setWallPoints":
+        await setWallPoints({ campaignId, wallId: resolve(intent.id), points: intent.points });
+        break;
+      case "insertOpening": {
+        const { opening, after } = await insertOpening({ campaignId, wallId: resolve(intent.id), index: intent.index, from: intent.from, to: intent.to, kind: intent.kind });
+        alias(intent.openingRef, opening);
+        added.push(opening);
+        if (after !== null) {
+          if (intent.afterRef !== null) alias(intent.afterRef, after);
+          added.push(after);
+        }
         break;
       }
     }

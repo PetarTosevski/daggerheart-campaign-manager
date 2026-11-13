@@ -62,7 +62,8 @@ export function handingBack<C extends MutationClient>(client: C, gm: MutationCli
 }
 
 /** The modules whose mutations edit a combat map's draft (map editor ME5). */
-const DRAFT_EDIT_MODULES = ["combatMapEdit:", "combatMapWalls:"];
+// MF1: combatVision.setObjectLight is an edit too (it writes the draft).
+const DRAFT_EDIT_MODULES = ["combatMapEdit:", "combatMapWalls:", "combatVision:setObjectLight"];
 
 /**
  * Map editor ME5: edits go to a draft that players see only after Publish. For tests about an edit's effect on the
