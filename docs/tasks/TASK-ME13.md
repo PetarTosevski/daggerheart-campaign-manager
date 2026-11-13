@@ -53,6 +53,8 @@ all back."
 
 ## Other map specs that still assume edits land on the published map (outside ME13's owns)
 
+Fixed after ME13 (fix/map-e2e-drafts): combat-light-uploaded, combat-map-flow (both viewports, also the campfire step), combat-vision and area-overlay read the draft and publish before the player part; fixtures.ts signInAsTestGm writes only changed preferences, one at a time.
+
 | spec | line | why it fails | fix |
 |---|---|---|---|
 | `tests/e2e/combat-light-uploaded.spec.ts` | 63, 83 | `get` reads `combatMaps.get` without `draft: true`; the editor wrote the draft | read `draft: true` while editing, Publish (draft bar or `combatMapDraft.publish`) before the player part |

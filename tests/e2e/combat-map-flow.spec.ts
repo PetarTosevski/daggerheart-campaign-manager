@@ -146,7 +146,17 @@ for (const viewport of [
         await page.mouse.move(to.x, to.y, { steps: 8 });
         await page.mouse.up();
         await expect(card.getByRole("button", { name: "Undo all painting" })).toBeVisible();
-        await expect.poll(async () => (await client.query(api.combatMaps.get, { campaignId, mapId }))?.cells.length ?? 0).toBeGreaterThan(0);
+        // ME5: the tree removals and the stroke land in the map's draft; the published map has no painted cells yet.
+        await expect.poll(async () => (await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))?.cells.length ?? 0).toBeGreaterThan(0);
+        expect((await client.query(api.combatMaps.get, { campaignId, mapId }))?.cells).toHaveLength(0);
+
+        // ---- Publish: the draft becomes the map players see. The bar goes at once (optimistic); the server's Publish follows.
+        await card.getByRole("group", { name: "Draft" }).getByRole("button", { name: "Publish" }).click();
+        await expect(card.getByTestId("combat-draft-none")).toBeVisible();
+        await expect.poll(() => client.query(api.combatMapDraft.status, { campaignId, mapId })).toBeNull();
+        const published = (await client.query(api.combatMaps.get, { campaignId, mapId }))!;
+        expect(published.cells.length).toBeGreaterThan(0);
+        expect(published.objects.filter(blocksSight)).toHaveLength(0);
 
         // ---- Set it live (R2): the badge moves from the prepared map to the generated one.
         await generated.getByRole("button", { name: "Set live" }).click();
@@ -258,6 +268,11 @@ for (const viewport of [
         const fireAt = await squareCentre(stage, W, 22, 10);
         await page.mouse.click(fireAt.x, fireAt.y);
         await expect(card.getByRole("group", { name: "Selected object: Campfire" })).toBeVisible();
+        // ME5: the campfire is in the draft; the player sees it once the GM publishes.
+        await expect.poll(async () => (await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))?.objects.some((o) => o.kind === "campfire")).toBe(true);
+        await expect(playerBoard.getByRole("button", { name: /^Dire Wolf/ })).toHaveCount(0);
+        await card.getByRole("group", { name: "Draft" }).getByRole("button", { name: "Publish" }).click();
+        await expect.poll(() => client.query(api.combatMapDraft.status, { campaignId, mapId })).toBeNull();
         await expect(playerBoard.getByRole("button", { name: "Dire Wolf, Enemy" })).toBeVisible();
         await expect.poll(async () => (await fogPixel(player, PAD + 20.5, PAD + 10.5))[3]).toBeLessThan(10);
         expect((await fogPixel(player, PAD + 24.5, PAD + 10.5))[3]).toBeLessThan(10);

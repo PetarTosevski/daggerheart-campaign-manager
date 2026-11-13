@@ -60,7 +60,9 @@ test("an uploaded faint-glow sprite gets the Play light switch, named after the 
   const { mapId } = await client.mutation(api.combatMaps.create, { campaignId, size: "medium", name: "Glow hall", idempotencyKey: crypto.randomUUID() });
   await client.mutation(api.combatMapStyle.setStyle, { campaignId, mapId, style: "sprites" });
   await client.mutation(api.combatMapStyle.setSetting, { campaignId, mapId, setting: { builtin: "dungeon" } });
+  // The published map (Play and the players read it) and, while the GM edits, its draft (ME5: edits land in a draft).
   const get = async () => (await client.query(api.combatMaps.get, { campaignId, mapId: mapId as Id<"combatMaps"> }))!;
+  const getDraft = async () => (await client.query(api.combatMaps.get, { campaignId, mapId: mapId as Id<"combatMaps">, draft: true }))!;
 
   // ---- The GM places the Glow stone at (8, 7) and an iron brazier (Common) at (1, 18) with the Objects tool (P9).
   await page.goto(url);
@@ -80,8 +82,16 @@ test("an uploaded faint-glow sprite gets the Play light switch, named after the 
   const fireAt = await squareCentre(stage, 1, 18);
   await page.mouse.click(fireAt.x, fireAt.y);
   await expect(card.getByRole("group", { name: "Selected object: Iron brazier (lit)" })).toBeVisible();
-  await expect.poll(async () => (await get()).objects.length).toBe(2);
+  await expect.poll(async () => (await getDraft()).objects.length).toBe(2);
+  expect((await get()).objects).toHaveLength(0);
+
+  // ---- Publish (ME5): the draft becomes the map Play and the players see. The bar goes at once (optimistic); the
+  // server's Publish follows. New objects keep their ids.
+  await card.getByRole("group", { name: "Draft" }).getByRole("button", { name: "Publish" }).click();
+  await expect(card.getByTestId("combat-draft-none")).toBeVisible();
+  await expect.poll(() => client.query(api.combatMapDraft.status, { campaignId, mapId })).toBeNull();
   const objects = (await get()).objects;
+  expect(objects).toHaveLength(2);
   const stone = objects.find((o) => o.sprite && "uploaded" in o.sprite)!;
   const brazier = objects.find((o) => o.sprite && "builtin" in o.sprite)!;
   expect({ kind: stone.kind, sprite: stone.sprite }).toEqual({ kind: "crystal", sprite: { uploaded: sprite._id } });
@@ -123,7 +133,7 @@ test("an uploaded faint-glow sprite gets the Play light switch, named after the 
 
     await player.goto(url);
     const playerBoard = player.getByRole("region", { name: "Battle map" });
-    await expect(playerBoard.getByRole("button", { name: /^Open Ash’s sheet/ })).toHaveAttribute("data-square", "7,7");
+    await expect(playerBoard.getByRole("button", { name: /^Ash \(your character\)/ })).toHaveAttribute("data-square", "7,7", { timeout: 30_000 });
     // D10: no names for players, so the switch reads the Classic look; only the light the character has seen.
     const playerSwitch = playerBoard.getByRole("button", { name: "Put out the crystal" });
     await expect(playerSwitch).toBeVisible();

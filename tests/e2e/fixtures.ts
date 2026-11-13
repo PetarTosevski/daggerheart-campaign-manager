@@ -46,9 +46,17 @@ export async function signInAsTestGm(page: Page, email = E2E_GM_EMAIL) {
   if (!token) return;
   const client = new ConvexHttpClient(process.env.E2E_CONVEX_URL!);
   client.setAuth(token);
-  await client.mutation(api.settings.update, { defaultMapStyle: "classic" });
-  // Preferences live on the account (config U6a) and the test accounts are shared: start every spec from the defaults
-  // so one spec's dice or text-size choice never leaks into the next.
+  // The test accounts are shared and specs sign in in parallel: each write below touches the account's one settings /
+  // preferences row (or a UI-state row), so concurrent sign-ins and parallel writes of the same row ran into Convex
+  // write conflicts. Read first, then write only what differs, one mutation at a time.
+  const [settings, preferences, uiState] = await Promise.all([
+    client.query(api.settings.get, {}),
+    client.query(api.preferences.get, {}),
+    client.query(api.uiState.get, {}),
+  ]);
+  if (settings.defaultMapStyle !== "classic") await client.mutation(api.settings.update, { defaultMapStyle: "classic" });
+  // Preferences live on the account (config U6a): start every spec from the defaults so one spec's dice or text-size
+  // choice never leaks into the next.
   const d = PREFERENCE_DEFAULTS;
   const defaults: FunctionArgs<typeof api.preferences.set>["change"][] = [
     { key: "dice3d", value: d.dice3d },
@@ -58,10 +66,14 @@ export async function signInAsTestGm(page: Page, email = E2E_GM_EMAIL) {
     { key: "textSize", value: d.textSize },
     { key: "spotlightPing", value: d.spotlightPing },
   ];
-  await Promise.all(defaults.map((change) => client.mutation(api.preferences.set, { change })));
+  for (const change of defaults) {
+    if (preferences[change.key] !== change.value) await client.mutation(api.preferences.set, { change });
+  }
   // UI state too (config U6e): Names, range circles, catalogue sorts and roll-panel folds live on the account now.
   const uiDefaults = UI_STATE_KEYS.map((key) => ({ key, value: UI_STATE_DEFAULTS[key] }) as FunctionArgs<typeof api.uiState.set>["change"]);
-  await Promise.all(uiDefaults.map((change) => client.mutation(api.uiState.set, { change })));
+  for (const change of uiDefaults) {
+    if (JSON.stringify(uiState[change.key]) !== JSON.stringify(change.value)) await client.mutation(api.uiState.set, { change });
+  }
 }
 
 /** Signed-in home is the title menu; the account lives in its Settings dialog. */

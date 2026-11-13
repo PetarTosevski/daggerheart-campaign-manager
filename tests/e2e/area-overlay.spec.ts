@@ -64,9 +64,12 @@ async function levelRogue(gm: ConvexHttpClient, characterId: Id<"characters">) {
 }
 
 /** Screen pixels per map square at the current zoom (48 px squares × the zoom shown in the toolbar). */
-/** Clicks the square `dx`, `dy` squares from Ash's (Ash's token is one square, so its centre is its square's). */
+/**
+ * Clicks the square `dx`, `dy` squares from Ash's (Ash's token is one square, so its centre is its square's). The
+ * token is "Open Ash’s sheet…" on the GM's board and "Ash (your character): actions…" on the player's.
+ */
 async function clickFromAsh(page: Page, board: Locator, dx: number, dy: number) {
-  const token = board.getByRole("button", { name: /^Open Ash’s sheet/ });
+  const token = board.getByRole("button", { name: /^(Open Ash’s sheet|Ash \(your character\))/ });
   // Centred in the window, so squares a few rows away are on screen too.
   await token.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center" }));
   const box = (await token.boundingBox())!;
@@ -130,7 +133,7 @@ test("the GM draws, resizes, moves and removes areas; a Nightwalker picks the sq
     // The player sees it on the live map.
     await player.goto(url);
     const playerBoard = player.getByRole("region", { name: "Battle map" });
-    await expect(playerBoard.getByRole("button", { name: /^Open Ash’s sheet/ })).toBeVisible({ timeout: 30_000 });
+    await expect(playerBoard.getByRole("button", { name: /^Ash \(your character\)/ })).toBeVisible({ timeout: 30_000 });
     await expect(playerBoard.locator('[data-testid="map-area"][data-label="Dark Cloud"]')).toHaveAttribute("data-kind", "darkness");
     await expect(player.getByRole("button", { name: "Areas" })).toHaveCount(0);
 

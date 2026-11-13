@@ -74,6 +74,10 @@ test("fog of war: dim-band reveal, a wall, daytime, lights, explored areas, the 
     await client.mutation(api.combatTokens.move, { campaignId, tokenId: wolfId, x: 8, y: 10 });
     await client.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: [5, 6, 7, 8, 9].map((y) => y * MAP_W + 7), paint: "block" });
     const { objectId: torchId } = await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "walltorch", x: 7.5, y: 11.5 });
+    // ME5: map edits land in a draft; Publish puts the wall and the torch on the map the player sees (a new object
+    // keeps its id).
+    expect(await client.mutation(api.combatMapDraft.publish, { campaignId, mapId })).toEqual({ published: true });
+    expect((await client.query(api.combatMaps.get, { campaignId, mapId }))?.objects.map((o) => o._id)).toEqual([torchId]);
     // Night: DAY 1 → NIGHT 2 (Moonrise).
     await advance(client, campaignId, 8);
 
