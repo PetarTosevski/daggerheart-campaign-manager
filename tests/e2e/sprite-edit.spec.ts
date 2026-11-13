@@ -92,7 +92,8 @@ test("on a Sprites forest map the GM paints moss, adds an oak and an uploaded sp
   const { client, campaignId, url } = await openCombatMap(page);
   const mapId = await forestMap(client, campaignId);
   const stoneId = await uploadStone(client, campaignId);
-  const get = async () => (await client.query(api.combatMaps.get, { campaignId, mapId }))!;
+  // The editor writes the map's draft (ME5): `get` reads it; the player reads the published map, after Publish.
+  const get = async () => (await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!;
   await page.goto(url);
   const canvas = page.getByTestId("combat-map-canvas");
   await expect(canvas).toHaveAttribute("data-style", "sprites");
@@ -170,6 +171,13 @@ test("on a Sprites forest map the GM paints moss, adds an oak and an uploaded sp
   await expect(again.getByRole("group", { name: "Selected object: Standing stone" })).toBeVisible();
   expect((await get()).textureCells?.length).toBeGreaterThan(0);
 
+  // ---- Publish: the draft becomes the map players see.
+  await again.getByRole("group", { name: "Draft" }).getByRole("button", { name: "Publish" }).click();
+  // The bar goes at once (optimistic); the server's Publish follows.
+  await expect(again.getByTestId("combat-draft-none")).toBeVisible();
+  await expect.poll(() => client.query(api.combatMapDraft.status, { campaignId, mapId })).toBeNull();
+  expect((await client.query(api.combatMaps.get, { campaignId, mapId }))!.objects.map((o) => o.kind).sort()).toEqual(["bush", "pillar", "tree"]);
+
   // ---- A player north of the oak, facing south: the Wolf behind the oak is hidden, the Bandit beside it is not.
   await client.mutation(api.combatMaps.setLive, { campaignId, mapId });
   const context = await browser.newContext();
@@ -193,13 +201,14 @@ test("on a Sprites forest map the GM paints moss, adds an oak and an uploaded sp
 
     await player.goto(url);
     const board = player.getByRole("region", { name: "Battle map" });
-    await expect(board.getByRole("button", { name: /^Open Ash’s sheet/ })).toBeVisible();
+    await expect(board.getByRole("button", { name: /^Ash \(your character\)/ })).toBeVisible({ timeout: 30_000 });
     await expect(board.getByRole("button", { name: /^Bandit, Enemy/ })).toBeVisible();
     await expect(board.getByRole("button", { name: /^Wolf/ })).toHaveCount(0);
     await expect(player.getByTestId("combat-map-canvas")).toHaveAttribute("data-style", "sprites");
     // It is the oak that hides it: moved aside, the Wolf shows live.
     const oak = (await get()).objects.find((o) => o.kind === "tree")!;
     await client.mutation(api.combatMapEdit.moveObject, { campaignId, objectId: oak._id, x: 25, y: 18 });
+    await client.mutation(api.combatMapDraft.publish, { campaignId, mapId });
     await expect(board.getByRole("button", { name: /^Wolf, Enemy/ })).toBeVisible();
   } finally {
     await context.close();
@@ -228,7 +237,7 @@ test("the sprite pickers fit a phone: search, 44 px targets, placing by tap, no 
   const box = (await stage.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(card.getByRole("group", { name: "Selected object: Pine tree" })).toBeVisible();
-  await expect.poll(async () => (await client.query(api.combatMaps.get, { campaignId, mapId }))?.objects.map((o) => o.sprite)).toEqual([{ builtin: "forest/pine-tree" }]);
+  await expect.poll(async () => (await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))?.objects.map((o) => o.sprite)).toEqual([{ builtin: "forest/pine-tree" }]);
 
   await card.getByRole("group", { name: "Edit tool" }).getByRole("button", { name: /Terrain/ }).click();
   const moss = card.getByRole("group", { name: "Textures · This setting" }).getByRole("button", { name: "Moss", exact: true });

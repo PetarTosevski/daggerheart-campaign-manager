@@ -142,6 +142,19 @@ test("the GM paints a stone floor, adds a tree and a crate, sets the crate to bl
   at = await squareCentre(stage, 30, 20, 3);
   await page.mouse.click(at.x, at.y);
   await expect.poll(async () => decodeCells((await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!.cells, 30, 20).block.size).toBe(0);
+
+  // ---- Every edit went to the draft (ME5): the published map is untouched until Publish, then holds all of it.
+  const published = async () => (await client.query(api.combatMaps.get, { campaignId, mapId }))!;
+  expect((await published()).objects).toEqual([]);
+  expect(Object.keys(decodeCells((await published()).cells, 30, 20).paint)).toHaveLength(0);
+  const draftBar = card.getByRole("group", { name: "Draft" });
+  await expect(draftBar).toContainText("players still see the published map");
+  await draftBar.getByRole("button", { name: "Publish" }).click();
+  // The bar goes at once (optimistic); the server's Publish follows.
+  await expect(card.getByTestId("combat-draft-none")).toBeVisible();
+  await expect.poll(() => client.query(api.combatMapDraft.status, { campaignId, mapId })).toBeNull();
+  expect((await published()).objects.map((o) => [o.kind, o.x, o.y])).toEqual([["tree", 8.5, 15.5]]);
+  expect(Object.keys(decodeCells((await published()).cells, 30, 20).paint)).toHaveLength(8 * 3);
 });
 
 /** A 600 x 400 PNG with a 40 px grid printed on it, drawn in the browser. */
@@ -181,14 +194,26 @@ test("an uploaded image offers the sight tools only; Move view lets the map pan"
 
   // A painted map: every tool, Move view on (ME6: the layer takes touch for two-finger pan and pinch, and passes mouse and pen to the board).
   await maps.getByRole("button", { name: "Glade", exact: true }).click();
-  await expect(toolGroup.getByRole("button")).toHaveText(["✋ Move view", "🖌 Terrain", "🌲 Objects", "▦ Block sight", "⌫ Erase terrain", "⌫ Clear sight"]);
+  await expect(toolGroup.getByRole("button")).toHaveText([
+    "✋ Move view",
+    "⬚ Select",
+    "🖌 Terrain",
+    "🌲 Objects",
+    "🧱 Walls",
+    "⬠ Areas",
+    "✨ Furnish",
+    "▦ Block sight",
+    "⌫ Erase terrain",
+    "⌫ Clear sight",
+  ]);
   await expect(toolGroup.getByRole("button", { name: /Move view/ })).toHaveAttribute("aria-pressed", "true");
   await toolGroup.getByRole("button", { name: /Terrain/ }).click();
   await expect(page.getByTestId("combat-editor-layer")).toHaveCSS("pointer-events", "auto");
 
-  // The image: no painted terrain or drawn objects, so only the sight tools (Terrain falls back to Move view).
+  // The image: no painted terrain, drawn objects or areas, so Select, Walls and the sight tools (Terrain falls back to
+  // Move view).
   await maps.getByRole("button", { name: "Crypt", exact: true }).click();
-  await expect(toolGroup.getByRole("button")).toHaveText(["✋ Move view", "▦ Block sight", "⌫ Clear sight"]);
+  await expect(toolGroup.getByRole("button")).toHaveText(["✋ Move view", "⬚ Select", "🧱 Walls", "▦ Block sight", "⌫ Clear sight"]);
   await expect(toolGroup.getByRole("button", { name: /Move view/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("group", { name: "Grid over the image" })).toBeVisible();
   await toolGroup.getByRole("button", { name: /Block sight/ }).click();

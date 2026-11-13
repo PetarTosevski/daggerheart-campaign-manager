@@ -35,6 +35,41 @@ and mark what each object does for vision:
 For an uploaded image: resize and realign the grid over the image at any time (square
 size, offset), and paint sight-blocking areas on top of the image.
 
+#### 2a. The map editor as built (plan map-editor, epic dcm-5rhs)
+
+Keep these when redrawing the board; details per tool in `docs/tasks/TASK-ME4.md` to `TASK-ME12.md` and
+`TASK-MF1.md` to `TASK-MF3.md`.
+
+- **Draft, then Publish.** The GM's first edit of a map starts a draft. The "Edit by hand" card opens with a draft
+  bar: "Draft: players still see the published map", **Publish** and **Discard** (Discard asks "Throw away every
+  change since the draft began?" with Discard changes / Keep editing). Without a draft it reads "Players see this map
+  as it is. Your first edit starts a draft." Players and the GM's Play view see the published map until Publish;
+  then everything lands at once. Opening doors, revealing secret doors and switching lights are live play: they
+  reach players at once and are not undone.
+- **Undo / Redo** (Ctrl / ⌘ + Z, Ctrl / ⌘ + Shift + Z), each button titled with the step it would take back. Publish
+  and Discard end the history.
+- **Tools**, in this order: ✋ Move view (H), ⬚ Select (V), 🖌 Terrain (B), 🌲 Objects (O), 🧱 Walls (W), ⬠ Areas
+  (A), ✨ Furnish, ▦ Block sight, ⌫ Erase terrain, ⌫ Clear sight. An uploaded image keeps Move view, Select, Walls
+  and the two sight tools. Plus **⤢ Resize map** (12 to 64 squares wide, 10 to 64 tall, a 3 x 3 anchor, a list of
+  what a crop removes).
+- **Select**: click, Shift + click or a long-press adds, a box over empty map; drag moves the selection; a selection
+  bar with Copy, Paste, Duplicate, Delete and Deselect for touch screens.
+- **Terrain**: shapes Brush (Square, Round or Soft tip, size 1 to 5), Fill, Rectangle, Polygon and Line (Path and
+  River presets); terrain edges blend.
+- **Walls**: modes Draw (tap each corner, Done; a drag adds one straight segment; tap the first corner to close a
+  room), Add door, Add window, Edit points (move a corner, mark a split point). Kinds Wall, Door, Window, Secret door,
+  Low wall, One-way (with the side sight passes from); styles Default, Stone, Wood, Cave, Hedge. A selected run's
+  card: kind, style, Open / Close, Reveal / Hide, Split here, Done, Delete. Players see an unrevealed secret door as
+  a plain wall.
+- **Areas**: select, move and reshape terrain areas by their handles; New area (Rectangle, Ellipse, Polygon); Add
+  point / Remove point; a path's or border's width; terrain and texture of the selected area.
+- **Furnish**: draw a room (or tap a closed wall run or an area), name a theme (tavern, crypt, library, temple,
+  storeroom, barracks), Furnish. Claude places objects from the map's sprite packs; without Claude the keyword
+  furnisher does, and the result line says why. A campaign setting adds the floor or the whole room (inner walls,
+  doors). One undo step.
+- **Tablets**: every tool takes touch. Two fingers pan and pinch-zoom in every tool, and a second finger cancels a
+  stroke, drag or box; one finger pans in Move view. Buttons are 44 px on touch screens.
+
 ### 3. Range circles per token
 
 Each token has its own on/off switch for its range circles (PCs and adversaries alike), so
@@ -99,5 +134,7 @@ A separate view of the same page for players:
 
 GM with no map · GM editing a map · GM in play (live map, a few tokens with circles on)
 · GM previewing a PC's view · player by day · player at night with a torch (a hidden token
-in the dim band, one revealed by the GM) · player during a dim phase · the map list.
+in the dim band, one revealed by the GM) · player during a dim phase · the map list · the editor without a draft and with one (the
+draft bar), the Discard confirm · drawing a wall run (corner count, Done / Undo corner / Cancel) · a selected wall
+run's card · the Furnish result line.
 Desktop at 1440 px and a tablet at about 1024 px.
