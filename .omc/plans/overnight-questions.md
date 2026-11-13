@@ -373,3 +373,6 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | C4 | dcm-5rhs.13 | Path and River presets | Path = path terrain width 2; River = water width 3, no deep-water channel; points snap to half squares | terrain-tools.tsx |
 | C5 | dcm-5rhs.13 | Which terrains blend at edges (Classic) | Soft terrains only; walls, void, wood, walled stone stay hard | painter.ts |
 | C6 | dcm-5rhs.13 | Rubber band while drawing a polygon/line | None | terrain-tools.tsx |
+| D1 | dcm-5rhs.16 | Phone players had no door controls | New "Doors" section in combat actions (wall + object doors) | apps/mobile/.../play/doors-panel.tsx |
+| D2 | dcm-5rhs.16 | Secret door reveal on the phone | "Secret doors" row in the GM's Vision panel (live play) | gm/vision-panel.tsx |
+| D3 | dcm-5rhs.16 | Wall door names | "Wall door N", by first point, after object doors and gates | doors.ts |
