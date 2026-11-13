@@ -9,6 +9,7 @@ import { errorMessage } from "@/lib/convex-errors";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import type { MapSizeKey } from "./sizes";
 
 /** The server's limit (MAX_COMBAT_IMAGE_BYTES); checked here first so a too-big file is never uploaded. */
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -42,7 +43,7 @@ export function useMapImageUpload(campaignId: Id<"campaigns">) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function upload(file: File, target: { mapId?: Id<"combatMaps">; size?: "small" | "medium" | "large" }): Promise<Id<"combatMaps"> | null> {
+  async function upload(file: File, target: { mapId?: Id<"combatMaps">; size?: MapSizeKey }): Promise<Id<"combatMaps"> | null> {
     setError(null);
     if (!TYPES.split(",").includes(file.type) || file.size > MAX_BYTES) {
       setError(REFUSED);
@@ -93,7 +94,7 @@ export function MapImageButton({
 }: {
   campaignId: Id<"campaigns">;
   mapId?: Id<"combatMaps">;
-  size?: "small" | "medium" | "large";
+  size?: MapSizeKey;
   label: string;
   className?: string;
   onDone?: (mapId: Id<"combatMaps">) => void;

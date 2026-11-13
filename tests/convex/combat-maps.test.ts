@@ -121,6 +121,12 @@ describe("combat maps: list, create, rename, live", () => {
     expect(await get(large)).toMatchObject({ base: "grass", areas: [], objects: [], cells: [], image: null, seed: 1 });
   });
 
+  it("creates a Huge blank map of 64 x 48 squares (map editor ME2b)", async () => {
+    const { gm, campaignId, get } = await withMap();
+    const { mapId: huge } = await gm.mutation(api.combatMaps.create, { campaignId, size: "huge", idempotencyKey: key() });
+    expect(await get(huge)).toMatchObject({ source: "blank", w: 64, h: 48 });
+  });
+
   it("draws new maps in the GM's default map style: Sprites when never chosen (dcm-bxp.135), Classic once picked; old maps keep theirs", async () => {
     const { t, gm, campaignId, mapId, get } = await withMap();
     // Never chosen (no settings row): the first map is Sprites.
@@ -355,6 +361,15 @@ describe("combat maps: image upload and grid", () => {
     expect(files).toMatchObject([{ kind: "combatMap", refId: mapId, campaignId: f.campaignId, storageId }]);
   });
 
+  it("fits a Huge image's first grid 64 squares across (map editor ME2b)", async () => {
+    const f = await withMap();
+    const storageId = await f.storeImage();
+    const result = await f.gm.mutation(api.combatMaps.attachImage, { campaignId: f.campaignId, storageId, width: 3200, height: 3200, size: "huge" });
+    const mapId = (result as { mapId: Id<"combatMaps"> }).mapId;
+    // cell = round(3200 / 64) = 50 → 64 x 64 squares, the largest map.
+    expect(await f.get(mapId)).toMatchObject({ w: 64, h: 64, image: { grid: { cell: 50 } } });
+  });
+
   it("replaces a map's layout with the image: objects, cells and explored areas go, tokens move inside, the old image is deleted", async () => {
     const f = await withMap();
     await f.t.run(async (ctx) => {
@@ -433,7 +448,7 @@ describe("combat maps: image upload and grid", () => {
     // floor((1200 - 12) / 48) = 24, floor((800 - 20) / 48) = 16.
     expect(await f.get()).toMatchObject({ w: 24, h: 16, image: { grid: { cell: 48, offsetX: 12, offsetY: 20 } } });
     await setGrid(10);
-    expect(await f.get()).toMatchObject({ w: 44, h: 32 });
+    expect(await f.get()).toMatchObject({ w: 64, h: 64 });
     await setGrid(200);
     expect(await f.get()).toMatchObject({ w: 12, h: 10 });
     for (const bad of [() => setGrid(7), () => setGrid(40.5), () => setGrid(40, 1.5), () => setGrid(40, 5000), () => setGrid(5000)]) {
@@ -515,6 +530,6 @@ describe("combat maps: shared shapes", () => {
   it("sizes an image map from its grid within the bounds", () => {
     expect(imageMapSize({ width: 1500, height: 1000 }, { cell: 50, offsetX: 0, offsetY: 0 })).toEqual({ w: 30, h: 20 });
     expect(imageMapSize({ width: 100, height: 100 }, { cell: 50, offsetX: 0, offsetY: 0 })).toEqual({ w: 12, h: 10 });
-    expect(imageMapSize({ width: 9000, height: 9000 }, { cell: 50, offsetX: 0, offsetY: 0 })).toEqual({ w: 44, h: 32 });
+    expect(imageMapSize({ width: 9000, height: 9000 }, { cell: 50, offsetX: 0, offsetY: 0 })).toEqual({ w: 64, h: 64 });
   });
 });

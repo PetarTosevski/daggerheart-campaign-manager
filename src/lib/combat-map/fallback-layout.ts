@@ -6,9 +6,9 @@
 //   - Light objects are "walltorch" (the map light of R9) instead of the board's legacy "torch".
 //   - Optional keys are omitted instead of set to undefined, and every number is finite, so the result passes
 //     C1's spec schema as it is.
-//   - The caller may fix the height as well as the width (the app's sizes are 22x15, 30x20 and 40x27).
+//   - The caller may fix the height as well as the width (the app's sizes are 22x15, 30x20, 40x27 and 64x48).
 
-import { MAX_AREAS } from "../domain/combat-map/spec-constants";
+import { MAP_H_MAX, MAP_H_MIN, MAP_W_MAX, MAP_W_MIN, MAX_AREAS } from "../domain/combat-map/spec-constants";
 import { rasterize, rng, type TerrainId } from "./raster";
 
 export type LayoutShape = "rect" | "ellipse" | "poly" | "path" | "border";
@@ -58,9 +58,9 @@ export interface FallbackLayout {
 
 export interface FallbackOptions {
   seed?: number;
-  /** Width in squares (12..44). Default from the description: huge 36, small 22, else 30. */
+  /** Width in squares (12..64, spec-constants). Default from the description: huge 36, small 22, else 30. */
   w?: number;
-  /** Height in squares (10..32). Default round(w x 0.66). */
+  /** Height in squares (10..64, spec-constants). Default round(w x 0.66). */
   h?: number;
 }
 
@@ -99,8 +99,8 @@ export const generateFallbackLayout = (prompt: string, opts: FallbackOptions = {
   const seed = (opts.seed || 7) | 0;
   const R = rng(seed);
   const has = (re: RegExp) => re.test(p);
-  const W = clamp(Math.round(opts.w || (has(/\b(huge|large|big|vast)\b/) ? 36 : has(/\b(small|tight|tiny|cramped)\b/) ? 22 : 30)), 12, 44);
-  const H = clamp(Math.round(opts.h || W * 0.66), 10, 32);
+  const W = clamp(Math.round(opts.w || (has(/\b(huge|large|big|vast)\b/) ? 36 : has(/\b(small|tight|tiny|cramped)\b/) ? 22 : 30)), MAP_W_MIN, MAP_W_MAX);
+  const H = clamp(Math.round(opts.h || W * 0.66), MAP_H_MIN, MAP_H_MAX);
   const spec: FallbackLayout = { w: W, h: H, seed, base: "grass", plankV: false, areas: [], objects: [], title: "" };
   const A = (a: LayoutArea) => { spec.areas.push(a); };
   const O = (o: LayoutObject) => { spec.objects.push(o); };

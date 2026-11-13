@@ -28,9 +28,9 @@ describe("clean (port of the board's CMAP.clean)", () => {
     expect(mapSpecSchema.safeParse(spec).success).toBe(true);
   });
 
-  it("clamps w to 12..44 and h to 10..32 and coerces numeric strings", () => {
-    expect(clean({ w: 200, h: 1 })).toMatchObject({ w: 44, h: 10 });
-    expect(clean({ w: 3, h: 99 })).toMatchObject({ w: 12, h: 32 });
+  it("clamps w to 12..64 and h to 10..64 (ME2b) and coerces numeric strings", () => {
+    expect(clean({ w: 200, h: 1 })).toMatchObject({ w: 64, h: 10 });
+    expect(clean({ w: 3, h: 99 })).toMatchObject({ w: 12, h: 64 });
     expect(clean({ w: "22", h: "15.7" })).toMatchObject({ w: 22, h: 15 });
     expect(clean({ w: "wide", h: Number.NaN })).toMatchObject({ w: 30, h: 20 });
   });
@@ -113,7 +113,7 @@ describe("mapSpecSchema", () => {
   });
 
   it("rejects out-of-range sizes, unknown kinds and non-finite numbers", () => {
-    expect(mapSpecSchema.safeParse({ ...good, w: 45 }).success).toBe(false);
+    expect(mapSpecSchema.safeParse({ ...good, w: 65 }).success).toBe(false);
     expect(mapSpecSchema.safeParse({ ...good, h: 9 }).success).toBe(false);
     expect(mapSpecSchema.safeParse({ ...good, base: "plasma" }).success).toBe(false);
     expect(

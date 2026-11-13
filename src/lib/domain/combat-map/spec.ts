@@ -86,7 +86,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Port of the board's CMAP.clean: coerce an untrusted layout into a valid
  * MapSpec. Returns null for a non-object. Unknown terrains, shapes and object
  * kinds are dropped, numbers are coerced and clamped, lists are capped
- * (60 areas, 300 objects, 40 points), w is clamped to 12..44 and h to 10..32.
+ * (60 areas, 300 objects, 40 points), w is clamped to 12..64 and h to 10..64.
  * The result always passes `mapSpecSchema`.
  */
 export function clean(raw: unknown, seed?: number): MapSpec | null {

@@ -15,7 +15,7 @@ const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(ma
 
 /**
  * The map's size in squares for an image and its grid: whole squares from the offset on (the board's rule),
- * within the grid bounds (12..44 x 10..32). Squares past the image's edge are drawn dark.
+ * within the grid bounds (12..64 x 10..64). Squares past the image's edge are drawn dark.
  */
 export function imageMapSize(image: { width: number; height: number }, grid: ImageGrid): { w: number; h: number } {
   return {

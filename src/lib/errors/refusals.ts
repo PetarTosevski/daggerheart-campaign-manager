@@ -315,6 +315,7 @@ export const REFUSALS: Record<RefusalCode, Entry> = {
   COMBAT_MAP_NOT_FOUND: plain("—", "Map gone", combatMapMessages.COMBAT_MAP_NOT_FOUND, { place: "toast", then: "refresh", tone: "neutral" }),
   COMBAT_MAP_LIMIT: plain("—", "Too many maps", combatMapMessages.COMBAT_MAP_LIMIT),
   COMBAT_MAP_SIZE: plain("—", "Map size", combatMapMessages.COMBAT_MAP_SIZE),
+  COMBAT_MAP_HAS_DRAFT: plain("—", "Map has a draft", combatMapMessages.COMBAT_MAP_HAS_DRAFT),
   COMBAT_TOKEN_NOT_FOUND: plain("—", "Token gone", combatMapMessages.COMBAT_TOKEN_NOT_FOUND, { place: "toast", then: "refresh", tone: "neutral" }),
   COMBAT_TOKEN_LIMIT: plain("—", "Too many tokens", combatMapMessages.COMBAT_TOKEN_LIMIT),
   COMBAT_OBJECT_NOT_FOUND: plain("—", "Object gone", combatMapMessages.COMBAT_OBJECT_NOT_FOUND, { place: "toast", then: "refresh", tone: "neutral" }),

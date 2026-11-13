@@ -1,3 +1,4 @@
+import { MAP_H_MAX, MAP_H_MIN, MAP_W_MAX, MAP_W_MIN } from "../../src/lib/domain/combat-map/spec-constants";
 import { appError } from "../../src/lib/errors/app-error";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -30,18 +31,20 @@ export const MAX_COMBAT_REVEALS = MAX_CHARACTERS_PER_CAMPAIGN;
 /**
  * Grid bounds in squares (board `CMAP.clean`, R1). The maximum is 64 x 64 (user 2026-11-13, plan map-editor ME2; was
  * 44 x 32). Every per-map read cap derives from MAX_MAP_W / MAX_MAP_H (`Math.ceil(MAX_MAP_H / CELL_TILE_ROWS)` tiles
- * per layer: 8; a stroke of at most MAX_MAP_W x MAX_MAP_H squares: 4096), so they follow these.
+ * per layer: 8; a stroke of at most MAX_MAP_W x MAX_MAP_H squares: 4096), so they follow these. The numbers live in
+ * src/lib/domain/combat-map/spec-constants.ts (ME2b), shared with the generator's spec and the image grid.
  */
-export const MIN_MAP_W = 12;
-export const MAX_MAP_W = 64;
-export const MIN_MAP_H = 10;
-export const MAX_MAP_H = 64;
+export const MIN_MAP_W = MAP_W_MIN;
+export const MAX_MAP_W = MAP_W_MAX;
+export const MIN_MAP_H = MAP_H_MIN;
+export const MAX_MAP_H = MAP_H_MAX;
 
-/** The board's size presets (C3 create blank, C4 generate). */
+/** The board's size presets (C3 create blank, C4 generate, the image grid). Huge reaches the 64-square width (ME2b). */
 export const MAP_SIZES = {
   small: { label: "Small", w: 22, h: 15 },
   medium: { label: "Medium", w: 30, h: 20 },
   large: { label: "Large", w: 40, h: 27 },
+  huge: { label: "Huge", w: 64, h: 48 },
 } as const;
 export type MapSize = keyof typeof MAP_SIZES;
 

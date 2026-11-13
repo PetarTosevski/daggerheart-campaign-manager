@@ -34,8 +34,8 @@ import { objectTraits, resolveRefs } from "./spriteSources";
  * wrappers.
  *
  * Reads (all indexed and bounded): the map's objects (`by_map`, at most MAX_COMBAT_OBJECTS = 300), its painted
- * "terrain" tiles (`by_map_layer_tile`, at most ceil(MAX_MAP_H / CELL_TILE_ROWS) = 4; none for an image map), its
- * painted "block" tiles (same index, at most 4), its drawn wall runs (`combatMapWalls.by_map`, at most MAX_WALL_RUNS =
+ * "terrain" tiles (`by_map_layer_tile`, at most ceil(MAX_MAP_H / CELL_TILE_ROWS) = 8; none for an image map), its
+ * painted "block" tiles (same index, at most 8), its drawn wall runs (`combatMapWalls.by_map`, at most MAX_WALL_RUNS =
  * 400; plan map-editor ME4) and one `get` per distinct uploaded sprite the objects use (built-in sprites read nothing).
  */
 

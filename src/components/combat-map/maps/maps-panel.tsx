@@ -12,14 +12,9 @@ import type { CombatMapListRow } from "../../../../convex/combatMaps";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { MapsPanelProps } from "../slots";
 import { MapImageButton } from "./image-upload";
+import { MAP_SIZE_PRESETS, type MapSizeKey } from "./sizes";
 import { MapThumbnail } from "./thumbnail";
 
-/** The board's size presets (convex/lib/combatMaps.ts MAP_SIZES). */
-const SIZES = [
-  { key: "small", label: "Small", w: 22, h: 15 },
-  { key: "medium", label: "Medium", w: 30, h: 20 },
-  { key: "large", label: "Large", w: 40, h: 27 },
-] as const;
 
 const SOURCE_LABEL: Record<CombatMapListRow["source"], string> = { blank: "Blank", generated: "Generated", image: "Image" };
 
@@ -35,7 +30,7 @@ export function MapsPanel({ campaignId, selectedMapId, onSelectMap }: MapsPanelP
 
   const current = maps ? pickMap(maps, selectedMapId) : null;
 
-  async function createBlank(size: (typeof SIZES)[number]["key"]) {
+  async function createBlank(size: MapSizeKey) {
     const result = await create.fire({ campaignId, size });
     if (result) {
       setAdding(false);
@@ -57,7 +52,7 @@ export function MapsPanel({ campaignId, selectedMapId, onSelectMap }: MapsPanelP
         <div className="cm-newmap" role="group" aria-label="New map">
           <span className="cm-lbl">Blank map</span>
           <div className="cm-row">
-            {SIZES.map((s) => (
+            {MAP_SIZE_PRESETS.map((s) => (
               <BrandButton key={s.key} type="button" variant="neutral" size="sm" disabled={create.pending} onClick={() => void createBlank(s.key)}>
                 {s.label} {s.w}×{s.h}
               </BrandButton>

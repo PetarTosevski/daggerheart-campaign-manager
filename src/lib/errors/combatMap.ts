@@ -9,8 +9,13 @@ export const combatMapMessages = {
   COMBAT_MAP_NOT_FOUND: "That map isn't in this campaign anymore.",
   /** MAX_COMBAT_MAPS per campaign. */
   COMBAT_MAP_LIMIT: "This campaign already has 30 maps. Delete one first.",
-  /** A map size outside the grid bounds (12..44 x 10..32 squares) or a bad grid over an image. */
-  COMBAT_MAP_SIZE: "A map is 12 to 44 squares wide and 10 to 32 squares tall.",
+  /** A map size outside the grid bounds (12..64 x 10..64 squares, map editor ME2) or a bad grid over an image. */
+  COMBAT_MAP_SIZE: "A map is 12 to 64 squares wide and 10 to 64 squares tall.",
+  /**
+   * Generate on a map with an unpublished draft and no choice of where the layout goes (map editor MF2): the GM
+   * discards the draft or generates into it.
+   */
+  COMBAT_MAP_HAS_DRAFT: "This map has an unpublished draft. Discard it or generate into it.",
   /** A token id that is not on this map. */
   COMBAT_TOKEN_NOT_FOUND: "That token isn't on the map anymore.",
   /** MAX_COMBAT_TOKENS per map. */

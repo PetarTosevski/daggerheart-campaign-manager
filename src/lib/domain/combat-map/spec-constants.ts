@@ -60,10 +60,15 @@ export type AreaShape = (typeof AREA_SHAPES)[number];
 export const OBJECT_VARIANTS = ["green", "dark", "olive", "autumn", "pine", "pink"] as const;
 export type ObjectVariant = (typeof OBJECT_VARIANTS)[number];
 
+/**
+ * Grid bounds in squares: 12..64 wide, 10..64 tall (user 2026-11-13, map editor ME2; was 44 x 32). The one source of
+ * these numbers: the server's MIN_MAP_W / MAX_MAP_W / MIN_MAP_H / MAX_MAP_H (convex/lib/combatMaps.ts) are these, so
+ * the generator's spec (`clean`, `layoutSchema`), the image grid (`imageMapSize`) and `assertMapSize` agree.
+ */
 export const MAP_W_MIN = 12;
-export const MAP_W_MAX = 44;
+export const MAP_W_MAX = 64;
 export const MAP_H_MIN = 10;
-export const MAP_H_MAX = 32;
+export const MAP_H_MAX = 64;
 export const MAX_AREAS = 60;
 export const MAX_OBJECTS = 300;
 export const MAX_POINTS = 40;

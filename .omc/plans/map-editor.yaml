@@ -363,3 +363,11 @@ waves:
           - tests/unit/fallback-layout*.test.ts
           - tests/unit/spec-constants*.test.ts
           - docs/tasks/TASK-MF2.md
+          - convex/lib/combatMaps.ts
+          - src/lib/domain/combat-map/spec-constants.ts
+          - src/lib/domain/combat-map/spec.ts
+          - src/components/combat-map/map-view/grid.ts
+          - convex/lib/combatMovement.ts
+          - src/lib/errors/refusals.ts
+          - tests/unit/combat-map-spec.test.ts
+          - src/components/combat-map/scene/**

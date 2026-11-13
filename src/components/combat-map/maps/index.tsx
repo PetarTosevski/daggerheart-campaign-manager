@@ -15,6 +15,7 @@ import { pickMap } from "./maps-panel";
 export { MapBoard } from "../map-view/map-board";
 export { MapsPanel } from "./maps-panel";
 export { MapImageButton } from "./image-upload";
+export { MAP_SIZE_PRESETS, type MapSizeKey } from "./sizes";
 
 /**
  * The map on screen (`CombatPageState.map`): `undefined` while loading, null when there is none. GM: the picked

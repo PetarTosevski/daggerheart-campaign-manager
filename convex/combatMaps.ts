@@ -69,7 +69,7 @@ const MIN_FIRST_CELL = 16;
 
 // ---------------------------------------------------------------- validators
 
-const sizeValidator = v.union(v.literal("small"), v.literal("medium"), v.literal("large"));
+const sizeValidator = v.union(v.literal("small"), v.literal("medium"), v.literal("large"), v.literal("huge"));
 
 const objectViewValidator = v.object({
   _id: v.id("combatMapObjects"),
@@ -375,7 +375,7 @@ export const tokenCount = gmQuery({
 // ---------------------------------------------------------------- maps
 
 /**
- * GM: a blank map of the board's Small / Medium / Large size; the campaign's first map is live at once (R2). It is
+ * GM: a blank map of the board's Small / Medium / Large size, or Huge 64 x 48 (ME2b); the campaign's first map is live at once (R2). It is
  * drawn in the GM's default map style (dcm-bxp.89, the Settings slider; Sprites unless they picked Classic, dcm-bxp.135). A Sprites
  * map also stores the keyword-picked setting, as a first `setStyle` switch to Sprites does (D7).
  */
@@ -622,7 +622,7 @@ export const attachImage = gmMutation({
 
 /**
  * GM: the square grid over an uploaded image (R1): square size and offset in image pixels. The map's size in
- * squares follows (whole squares from the offset on, within 12..44 x 10..32); tokens outside it move onto its edge.
+ * squares follows (whole squares from the offset on, within 12..64 x 10..64); tokens outside it move onto its edge.
  * `imageWidth` / `imageHeight` are the image's pixel size, as for `attachImage`.
  */
 export const setGrid = gmMutation({

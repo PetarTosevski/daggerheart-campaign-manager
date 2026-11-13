@@ -35,6 +35,7 @@ import {
   objectsOnMap,
   tokensOnMap,
 } from "./lib/combatMaps";
+import { deleteDraftRows, draftOfMap, ensureDraft } from "./lib/combatMapDraft";
 import { refuseArchived } from "./lib/archived";
 import { apiKey, ClaudeFailure, messagesCreate } from "./lib/claude";
 import { deleteOwnFile } from "./lib/files";
@@ -52,6 +53,11 @@ import { campaignAccess } from "./lib/permissions";
  * Saving replaces the map's layout: areas, objects, painted cells (terrain, sight blockers, fog marks) and
  * explored areas go; tokens stay, moved inside the new size. "Stop" (`stop`) bumps the map's `updatedAt`, and a
  * generation whose map changed after it started is dropped, so a stopped or overtaken result never lands.
+ *
+ * Drafts (map editor MF2, user 2026-11-13; drafts are ME5's, convex/lib/combatMapDraft.ts): while the map has a draft
+ * the GM chooses, and `generate` refuses without a choice (COMBAT_MAP_HAS_DRAFT). "Discard the draft" (`target:
+ * "published"`) deletes the draft and saves onto the published map as above. "Generate into the draft" (`target:
+ * "draft"`) replaces the draft's areas, objects and painted cells; players keep the published map until Publish.
  *
  * Sprite packs (tracer P7, plan `.omc/plans/sprite-packs.yaml`): `generate` takes an optional `setting` (absent =
  * "Let Claude choose") and saves the resolved setting with the layout (D7). A Sprites map without a picked setting
@@ -99,7 +105,16 @@ export function scenePrompt(desc: string, w: number, h: number, variation?: numb
 
 // ---------------------------------------------------------------- validators
 
-const sizeValidator = v.union(v.literal("small"), v.literal("medium"), v.literal("large"));
+const sizeValidator = v.union(v.literal("small"), v.literal("medium"), v.literal("large"), v.literal("huge"));
+
+/**
+ * Where a generation goes when the map has a draft (map editor MF2, user 2026-11-13): "published" discards the draft
+ * and replaces the published layout (as before drafts); "draft" writes the layout into the draft (made when there is
+ * none) and players keep the published map until Publish. Absent is refused with COMBAT_MAP_HAS_DRAFT while a draft
+ * exists, so a generation never silently writes the published map under a draft.
+ */
+const targetValidator = v.union(v.literal("published"), v.literal("draft"));
+type Target = Infer<typeof targetValidator>;
 
 const layoutObjectValidator = v.object({
   kind: combatObjectKindValidator,
@@ -248,7 +263,19 @@ async function assertGm(ctx: QueryCtx, userId: Id<"users">, campaignId: Id<"camp
   refuseArchived(access.campaign);
 }
 
-const packRowValidator = v.object({ _id: v.id("spritePacks"), name: v.string(), extends: v.optional(v.string()) });
+/**
+ * The GM's draft choice (MF2): COMBAT_MAP_HAS_DRAFT while the map has a draft and no `target` was given. "draft" on an
+ * uploaded image map is INVALID: the image stays the published map's on Publish (ME5), so a generated draft could not
+ * replace it.
+ */
+function assertTarget(map: Doc<"combatMaps">, draft: Doc<"combatMaps"> | null, target: Target | undefined): void {
+  if (draft !== null && target === undefined) throw appError("COMBAT_MAP_HAS_DRAFT");
+  if (target === "draft" && map.image !== undefined) {
+    throw appError("INVALID", "An uploaded map image can't be generated into a draft. Discard the draft to generate over the image.");
+  }
+}
+
+const packRowValidator =v.object({ _id: v.id("spritePacks"), name: v.string(), extends: v.optional(v.string()) });
 
 /** The fields of an uploaded sprite the layout palette reads (`buildPalette`). */
 const paletteSpriteValidator = v.object({
@@ -269,7 +296,13 @@ const paletteSpriteValidator = v.object({
  * be a built-in setting (SPRITE_SETTING_UNKNOWN) or a pack of this campaign (SPRITE_PACK_NOT_FOUND), as `setSetting`.
  */
 export const context = internalQuery({
-  args: { userId: v.id("users"), campaignId: v.id("campaigns"), mapId: v.string(), setting: v.optional(settingRefValidator) },
+  args: {
+    userId: v.id("users"),
+    campaignId: v.id("campaigns"),
+    mapId: v.string(),
+    setting: v.optional(settingRefValidator),
+    target: v.optional(targetValidator),
+  },
   returns: v.object({
     mapId: v.id("combatMaps"),
     updatedAt: v.number(),
@@ -277,9 +310,11 @@ export const context = internalQuery({
     name: v.string(),
     packs: v.array(packRowValidator),
   }),
-  handler: async (ctx, { userId, campaignId, mapId, setting }) => {
+  handler: async (ctx, { userId, campaignId, mapId, setting, target }) => {
     await assertGm(ctx, userId, campaignId);
     const map = await loadCombatMap(ctx, campaignId, mapId);
+    // Before the API call: a draft needs the GM's choice (MF2); `save` checks again against the draft it finds then.
+    assertTarget(map, await draftOfMap(ctx, map), target);
     if (setting !== undefined && "builtin" in setting && !isSettingId(setting.builtin)) throw appError("SPRITE_SETTING_UNKNOWN");
     const packs = await ctx.db
       .query("spritePacks")
@@ -359,8 +394,41 @@ async function deleteImage(ctx: MutationCtx, map: Doc<"combatMaps">): Promise<vo
 }
 
 /**
+ * Writes a layout into the map's draft (made when there is none; MF2). The draft's objects and painted cells are
+ * replaced; its walls stay, as `save` keeps a map's walls. Players keep the published map until Publish. Style and
+ * setting are live (ME5): the resolved setting goes to the map and its draft together. `source` and `prompt`, which
+ * Publish leaves alone and players never draw, go to the published map now (the Scene card reads them there). The
+ * `seed` goes to the draft only: it varies the painted terrain, so the published map keeps its own; the name stays.
+ */
+async function saveIntoDraft(
+  ctx: MutationCtx,
+  map: Doc<"combatMaps">,
+  fields: { layout: Layout; prompt: string; seed: number; setting: SettingRef; settingPicked: boolean; updatedAt: number },
+): Promise<void> {
+  const { layout, prompt, seed, setting, settingPicked, updatedAt } = fields;
+  const draft = await ensureDraft(ctx, map);
+  await clearLayout(ctx, draft._id);
+  for (const object of layout.objects) await ctx.db.insert("combatMapObjects", { ...object, mapId: draft._id });
+  const stamp = Math.max(Date.now(), updatedAt + 1);
+  await ctx.db.patch("combatMaps", draft._id, {
+    w: layout.w,
+    h: layout.h,
+    base: layout.base,
+    plankV: layout.plankV,
+    areas: withAreaIds(layout.areas),
+    seed,
+    setting,
+    settingPicked,
+    updatedAt: stamp,
+  });
+  await ctx.db.patch("combatMaps", map._id, { source: "generated", prompt, setting, settingPicked, updatedAt: stamp });
+}
+
+/**
  * For `generate`: saves a layout onto the map, unless the map changed since `updatedAt` (Stop, another
- * generation, a delete), in which case nothing is written and false is returned. Re-checks the GM.
+ * generation, a delete), in which case nothing is written and false is returned. Re-checks the GM and the draft
+ * choice (a draft made while Claude was drawing still needs one): `target` "draft" writes into the draft
+ * (`saveIntoDraft`); "published" discards the draft first.
  */
 export const save = internalMutation({
   args: {
@@ -374,15 +442,27 @@ export const save = internalMutation({
     /** The resolved setting and whether the GM picked it (D7, P7). */
     setting: settingRefValidator,
     settingPicked: v.boolean(),
+    /** MF2: where the layout goes while the map has a draft (`targetValidator`). */
+    target: v.optional(targetValidator),
   },
   returns: v.boolean(),
-  handler: async (ctx, { userId, campaignId, mapId, updatedAt, prompt, seed, layout, setting, settingPicked }) => {
+  handler: async (ctx, { userId, campaignId, mapId, updatedAt, prompt, seed, layout, setting, settingPicked, target }) => {
     await assertGm(ctx, userId, campaignId);
     const map = await ctx.db.get("combatMaps", mapId);
-    if (map === null || map.campaignId !== campaignId || map.updatedAt !== updatedAt) return false;
+    if (map === null || map.campaignId !== campaignId || map.draftOf !== undefined || map.updatedAt !== updatedAt) return false;
     assertMapSize(layout.w, layout.h);
     assertAreaCount(layout.areas.length);
     if (layout.objects.length > MAX_COMBAT_OBJECTS) throw appError("COMBAT_OBJECT_LIMIT");
+    const draft = await draftOfMap(ctx, map);
+    assertTarget(map, draft, target);
+    if (target === "draft") {
+      await saveIntoDraft(ctx, map, { layout, prompt, seed, setting, settingPicked, updatedAt });
+      return true;
+    }
+    // "Discard the draft": the generated layout replaces the published map, so the draft of the old one goes.
+    if (draft !== null && (await deleteDraftRows(ctx, draft))) {
+      await ctx.scheduler.runAfter(0, internal.combatMaps.deleteChildren, { mapId: draft._id });
+    }
     await deleteImage(ctx, map);
     await clearLayout(ctx, map._id);
     for (const object of layout.objects) await ctx.db.insert("combatMapObjects", { ...object, mapId: map._id });
@@ -411,7 +491,9 @@ export const save = internalMutation({
 // ---------------------------------------------------------------- public
 
 /**
- * GM: lays out `mapId` from `prompt` at `size` (Small 22x15, Medium 30x20, Large 40x27). Claude draws it when
+ * GM: lays out `mapId` from `prompt` at `size` (Small 22x15, Medium 30x20, Large 40x27, Huge 64x48). While the map has a
+ * draft, `target` is the GM's choice (MF2): "published" discards the draft, "draft" generates into it; absent is
+ * COMBAT_MAP_HAS_DRAFT before any API call. Claude draws it when
  * ANTHROPIC_API_KEY is set (one Messages API call, no retry); otherwise, or when the call fails or the reply is
  * unusable, the keyword layout is drawn. `another` asks Claude for a different layout from before ("Another
  * version"); every call gets a fresh seed. Rate limit `combatMapGenerate` (10 per hour per user, Q5). The map
@@ -427,14 +509,17 @@ export const generate = userAction({
     another: v.optional(v.boolean()),
     /** Sprite packs P7: the GM's pick from the Setting picker; absent = "Let Claude choose" (Q2). */
     setting: v.optional(settingRefValidator),
+    /** MF2: while the map has a draft, "published" (discard the draft) or "draft" (generate into it). */
+    target: v.optional(targetValidator),
   },
   returns: generateResultValidator,
-  handler: async (ctx, { campaignId, mapId, prompt, size, another, setting: picked }): Promise<GenerateResult> => {
+  handler: async (ctx, { campaignId, mapId, prompt, size, another, setting: picked, target }): Promise<GenerateResult> => {
     const fence = await ctx.runQuery(internal.combatMapGenerate.context, {
       userId: ctx.user._id,
       campaignId,
       mapId,
       ...(picked === undefined ? {} : { setting: picked }),
+      ...(target === undefined ? {} : { target }),
     });
     const desc = description(prompt);
     const { w, h } = MAP_SIZES[size];
@@ -508,6 +593,7 @@ export const generate = userAction({
       layout,
       setting,
       settingPicked: picked !== undefined,
+      ...(target === undefined ? {} : { target }),
     });
     return { mapId: fence.mapId, saved, drawnBy, claude, ...(reason === undefined ? {} : { reason }) };
   },

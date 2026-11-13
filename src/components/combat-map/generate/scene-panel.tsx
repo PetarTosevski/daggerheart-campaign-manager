@@ -3,6 +3,7 @@
 import "./generate.css";
 
 import { useAction, useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from "convex/server";
 import { useRef, useState } from "react";
 
@@ -15,18 +16,10 @@ import { api } from "../../../../convex/_generated/api";
 import type { GenerateResult } from "../../../../convex/combatMapGenerate";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { SettingRef } from "../../../../convex/lib/validators/combatMaps";
-import { MapImageButton } from "../maps";
+import { MAP_SIZE_PRESETS as SIZES, MapImageButton, type MapSizeKey } from "../maps";
 import type { CombatMapSummary, ScenePanelProps } from "../slots";
 import { sceneChips } from "./scene-chips";
 import { SettingSelect } from "./setting-select";
-
-/** The board's size presets (convex/lib/combatMaps.ts MAP_SIZES). */
-const SIZES = [
-  { key: "small", label: "Small", w: 22, h: 15 },
-  { key: "medium", label: "Medium", w: 30, h: 20 },
-  { key: "large", label: "Large", w: 40, h: 27 },
-] as const;
-type SizeKey = (typeof SIZES)[number]["key"];
 
 /** convex/lib/combatMaps.ts MAX_MAP_PROMPT. */
 const MAX_PROMPT = 1000;
@@ -35,7 +28,7 @@ const PLACEHOLDER =
   "e.g. A bandit camp in an autumn forest clearing: three tents around a campfire, logs to sit on, a stream on the east side and boulders for cover.";
 
 /** The preset matching the map's size, else Medium (an uploaded image's size rarely matches one). */
-function sizeOf(map: CombatMapSummary | null): SizeKey {
+function sizeOf(map: CombatMapSummary | null): MapSizeKey {
   return SIZES.find((s) => map !== null && s.w === map.w && s.h === map.h)?.key ?? "medium";
 }
 
@@ -63,8 +56,17 @@ function chipSetting(picked: SettingRef | null, stored: SettingRef | undefined, 
   return options?.packs.find((p) => p._id === ref.pack)?.extends?.id ?? null;
 }
 
-/** What a click on one of the card's buttons does: fill the map on screen or make a new one, and ask for a variation or not. */
-type Run = { target: "current" | "new"; another: boolean };
+/**
+ * What a click on one of the card's buttons does: fill the map on screen or make a new one, and ask for a variation or
+ * not. `draft` is the GM's answer when the map on screen has a draft (MF2): "published" discards it, "draft" generates
+ * into it.
+ */
+type Run = { target: "current" | "new"; another: boolean; draft?: "published" | "draft" };
+
+/** True for the server's refusal of a generation on a map with a draft and no choice (a draft made meanwhile). */
+function needsDraftChoice(error: unknown): boolean {
+  return error instanceof ConvexError && (error.data as { code?: unknown } | null)?.code === "COMBAT_MAP_HAS_DRAFT";
+}
 
 /**
  * GM, left column in Edit (slot `ScenePanel`): the board's Scene card. Describe the battlefield, pick a size and
@@ -74,6 +76,9 @@ type Run = { target: "current" | "new"; another: boolean };
  *   map" keeps it and makes another.
  * - An uploaded image: only "＋ Generate new map" (the image is never replaced from here).
  * Stop drops the late result (the server ignores a generation whose map changed after it started).
+ * - A map with an unpublished draft (map editor MF2, user 2026-11-13): Generate first asks "Discard the draft" (the
+ *   layout replaces the published map) or "Generate into the draft" (players keep the published map until Publish).
+ *   Without a draft it asks nothing.
  */
 export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
   const layout = useQuery(api.combatMaps.get, map ? { campaignId, mapId: map._id } : "skip");
@@ -83,15 +88,18 @@ export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
   // Both are subscribed already (the campaign shell holds campaigns.get, the Setting picker holds settings).
   const campaign = useQuery(api.campaigns.get, { campaignId });
   const settingOptions = useQuery(api.combatMapStyle.settings, { campaignId });
+  const draftStatus = useQuery(api.combatMapDraft.status, map ? { campaignId, mapId: map._id } : "skip");
 
   const mapId = map?._id ?? null;
   // The GM's typing and size pick, per map: switching maps shows that map's own description again (the board).
   const [draft, setDraft] = useState<{ mapId: Id<"combatMaps"> | null; text: string } | null>(null);
-  const [picked, setPicked] = useState<{ mapId: Id<"combatMaps"> | null; size: SizeKey } | null>(null);
+  const [picked, setPicked] = useState<{ mapId: Id<"combatMaps"> | null; size: MapSizeKey } | null>(null);
   const [busy, setBusy] = useState<{ mapId: Id<"combatMaps"> | null } | null>(null);
   // Sprite packs P7: the Setting pick before the first map exists (a map stores its own with setSetting).
   const [pendingSetting, setPendingSetting] = useState<SettingRef | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // The click waiting for the GM's draft choice (MF2), for the map it was made on.
+  const [asking, setAsking] = useState<{ mapId: Id<"combatMaps">; run: Run } | null>(null);
   // The running generation; Stop or a newer click replaces it, so a late answer is ignored here too.
   const job = useRef(0);
 
@@ -116,10 +124,16 @@ export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
 
   const chips = sceneChips(chipSetting(pickedSetting, map ? layout?.setting : undefined, settingOptions), campaign?.frameId);
 
-  async function run({ target, another }: Run) {
+  async function run({ target, another, draft: choice }: Run) {
     const desc = prompt.trim();
     if (!desc) {
       setMessage("Describe the scene first: where the fight happens and what is there.");
+      return;
+    }
+    setAsking(null);
+    if (target === "current" && mapId !== null && choice === undefined && draftStatus != null) {
+      setMessage(null);
+      setAsking({ mapId, run: { target, another } });
       return;
     }
     const id = ++job.current;
@@ -148,12 +162,18 @@ export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
         size,
         ...(another ? { another: true } : {}),
         ...(pickedSetting ? { setting: pickedSetting } : {}),
+        ...(choice ? { target: choice } : {}),
       });
       if (job.current !== id) return;
       setMessage(resultMessage(result));
     } catch (e) {
       if (job.current !== id) return;
-      setMessage(errorMessage(e));
+      if (needsDraftChoice(e)) {
+        // A draft was started after the click (another tab, the editor): ask now.
+        setAsking({ mapId: targetId, run: { target: "current", another } });
+      } else {
+        setMessage(errorMessage(e));
+      }
     }
     setBusy(null);
   }
@@ -250,6 +270,22 @@ export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
           </BrandButton>
         ) : null}
       </div>
+      {asking !== null && asking.mapId === mapId ? (
+        <div className="cm-scene-draft" role="group" aria-label="This map has a draft" data-testid="combat-generate-draft-choice">
+          <span className="cm-muted">This map has an unpublished draft. Where should the new layout go?</span>
+          <div className="cm-row cm-scene-actions">
+            <BrandButton type="button" variant="danger" size="sm" disabled={disabled} onClick={() => void run({ ...asking.run, draft: "published" })}>
+              Discard the draft
+            </BrandButton>
+            <BrandButton type="button" variant="confirm" size="sm" disabled={disabled} onClick={() => void run({ ...asking.run, draft: "draft" })}>
+              Generate into the draft
+            </BrandButton>
+            <BrandButton type="button" variant="cancel" size="sm" onClick={() => setAsking(null)}>
+              Cancel
+            </BrandButton>
+          </div>
+        </div>
+      ) : null}
       {busy ? (
         <div role="status" className="cm-muted cm-scene-busy">
           <span className="cm-spin" aria-hidden="true" />
