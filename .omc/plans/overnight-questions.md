@@ -400,3 +400,6 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | K2 | dcm-5rhs.19 | Painted squares under a new area | Erased in the same undo step (paint would hide the area) | terrain-tools.tsx |
 | K3 | dcm-5rhs.19 | River deep channel | Water line 3+ wide gets a deep channel of width-2; a separate area (moving the river doesn't move it) | edit-model.ts |
 | L1 | dcm-07u2 | Phone ancestry type control | Two buttons Single / Mixed; switching clears the ancestry | apps/mobile/.../photo-import/review.tsx |
+| M1 | dcm-9z28 | Default owner in the area draw form | First PC token on the map; "GM" only when there is none | src/components/combat-map/hud/areas/index.tsx |
+| M2 | dcm-9z28 | Who may remove a GM-owned area | Only the GM (player gets FORBIDDEN) | convex/combatAreaEdits.ts |
+| M3 | dcm-9z28 | Enter/cross steps of a GM-owned area | Skipped (no caster to act for them) | convex/lib/combatAreas.ts |
