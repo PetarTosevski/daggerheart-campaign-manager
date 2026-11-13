@@ -623,9 +623,12 @@ class Work {
       }
     }
     // Lane E7, round 2 (dcm-iedr): what a condition's entry adds that the stored condition can't hold yet, for the GM.
+    // dcm-h5c2: on a PC the `ac:` marker (below) stores `endsOnCaster` / `endsOnRoll` and the attack and roll paths end it
+    // (dcm-wli0), so the "ends when" line is for other targets only.
     for (const d of plan.conditionDetails) {
       const name = d.condition.kind === "standard" ? d.condition.condition : d.condition.tag;
-      const ends = [
+      const onPc = this.party.some((m) => m.character._id === d.targetId);
+      const ends = onPc ? [] : [
         ...(d.endsOnCaster ?? []).map((e) => `${this.instance.label} ${e === "takeSevere" ? "takes Severe damage" : e === "majorDamage" ? "takes Major damage or more" : e}`),
         ...(d.endsOnRoll ? [`${d.endsOnRoll.by === "caster" ? this.instance.label : "they"} make ${d.endsOnRoll.roll === "any" ? "a" : `a ${d.endsOnRoll.roll}`} roll${d.endsOnRoll.result && d.endsOnRoll.result !== "any" ? ` (${d.endsOnRoll.result})` : ""}`] : []),
       ];
