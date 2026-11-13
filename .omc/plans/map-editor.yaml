@@ -335,3 +335,21 @@ waves:
           - tests/unit/editor-history*.test.ts
           - tests/unit/wall-model*.test.ts
           - docs/tasks/TASK-MF1.md
+      - id: MF2
+        bead: dcm-5rhs.7
+        goal: "Generate on a map with an open draft: the GM chooses Discard the draft or Generate into the draft (user 2026-11-13); style and setting stay live (mirrored). Plus ME2b (dcm-5rhs.4): 64 x 64 reachable from every create path - sizeValidator gains 'huge', MAP_SIZES.huge 64 x 48, the create dialog's sizes, the image-upload size type, spec-constants import the server bounds, fallback-layout clamps, the COMBAT_MAP_SIZE error text, stale comments."
+        depends_on: [ME5, ME3]
+        owns:
+          - convex/combatMapGenerate.ts
+          - convex/combatMaps.ts
+          - src/components/combat-map/maps/**
+          - src/components/combat-map/generate/**
+          - src/lib/combat-map/spec-constants.ts
+          - src/lib/combat-map/fallback-layout.ts
+          - src/lib/errors/combatMap.ts
+          - tests/convex/combat-maps*.test.ts
+          - tests/convex/combat-map-generate*.test.ts
+          - tests/convex/authz/combat-maps.entries.ts
+          - tests/unit/fallback-layout*.test.ts
+          - tests/unit/spec-constants*.test.ts
+          - docs/tasks/TASK-MF2.md
