@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { tierForLevel } from "../../../../../../../src/lib/domain/characters";
+import { unlockLevel } from "../../../../../../../src/lib/domain/level-up";
+import { experiencesNeeded, importCardsAllowed } from "../../../../../../../src/lib/import/advancements";
 import type { ImportDraft, Unmatched } from "../../../../../../../src/lib/import/draft";
 import { importProblem } from "../../../../../../../src/lib/import/sheet";
 import { CLASSES } from "../../../../../../../src/lib/srd/classes";
@@ -16,18 +18,38 @@ import { colors } from "../../../../theme/colors";
 import { type } from "../../../../theme/fonts";
 import { Button } from "../../../../ui/button";
 import { wizardStyles as s } from "../styles";
+import { AdvancementGrid } from "./advancement-grid";
 
 export type Owner = { userId: Id<"users">; name: string };
 
 const ALL_WEAPONS = [...WEAPONS, ...TIERED_WEAPONS];
 const ALL_ARMOR = [...ARMOR, ...TIERED_ARMOR];
+const MAX_EXPERIENCES = 12;
 
+/** Whole numbers from a text field; anything else becomes NaN, which the draft check refuses. */
 const toInt = (value: string) => (/^-?\d+$/.test(value.trim()) ? Number.parseInt(value, 10) : Number.NaN);
+
+/** The numbers read off the sheet, with their labels (as the website's review). */
+const NUMBERS = [
+  ["evasion", "Base Evasion"],
+  ["proficiency", "Proficiency"],
+  ["hpMax", "Hit Points (max)"],
+  ["hp", "Hit Points marked"],
+  ["stressMax", "Stress (max)"],
+  ["stress", "Stress marked"],
+  ["hope", "Hope"],
+  ["armorMarked", "Armor slots marked"],
+] as const;
 
 type Props = {
   initial: ImportDraft;
   unreadable: string[];
+  uncertain?: string[];
   unmatched: Unmatched[];
+  /** PI1: cards recognised on card photos (already in the draft's cards); an `uncertain` one is red. */
+  photoCards?: { id: string; uncertain: boolean }[];
+  /** Nothing usable came back: every field is flagged and the form says so at the top. */
+  blank?: boolean;
   hopeAndFear: boolean;
   owners: Owner[];
   defaultOwner?: Id<"users">;
@@ -36,9 +58,38 @@ type Props = {
   onSave: (draft: ImportDraft, ownerId: Id<"users">) => void;
 };
 
-/** Editable review of a photo-read draft before `photoImport.create`. */
-export function ReviewForm({ initial, unreadable, unmatched, hopeAndFear, owners, defaultOwner, saving, error, onSave }: Props) {
-  const [draft, setDraft] = useState<ImportDraft>(initial);
+/**
+ * Editable review of a photo-read draft before `photoImport.create`, as the website's (PI2, dcm-7njn): fields Claude
+ * couldn't read open empty and red, unsure ones keep the guess in red, the advancement grid and the exact domain card
+ * count come from src/lib/import/advancements, and Save waits until the draft passes the server's own check.
+ */
+export function ReviewForm({
+  initial,
+  unreadable,
+  uncertain = [],
+  unmatched,
+  photoCards = [],
+  blank = false,
+  hopeAndFear,
+  owners,
+  defaultOwner,
+  saving,
+  error,
+  onSave,
+}: Props) {
+  const [draft, setDraft] = useState<ImportDraft>(() => {
+    // Every number Claude couldn't read opens empty (NaN), so the GM fills it in rather than keeps a default (PS2); a
+    // level 2+ character gets an empty row for each missing achievement Experience (PI2).
+    const has = (path: string) => unreadable.includes(path);
+    const next: ImportDraft = { ...initial, traits: { ...initial.traits }, gold: { ...initial.gold } };
+    if (has("level")) next.level = Number.NaN;
+    for (const [key] of NUMBERS) if (has(key)) next[key] = Number.NaN;
+    for (const t of TRAIT_IDS) if (has(`traits.${t}`)) next.traits[t] = Number.NaN;
+    next.experiences = initial.experiences.map((e, i) => (has(`experiences.${i}.value`) ? { ...e, value: Number.NaN } : e));
+    const level = Number.isInteger(initial.level) ? initial.level : 1;
+    while (next.experiences.length < Math.min(MAX_EXPERIENCES, experiencesNeeded(level))) next.experiences.push({ name: "", value: 2 });
+    return next;
+  });
   const [ownerId, setOwnerId] = useState<Id<"users"> | "">(defaultOwner ?? "");
   const sources: Source[] = hopeAndFear ? ["core", "hope-and-fear"] : ["core"];
   const usable = <T extends { source: Source }>(list: readonly T[]) => list.filter((item) => sources.includes(item.source));
@@ -46,33 +97,84 @@ export function ReviewForm({ initial, unreadable, unmatched, hopeAndFear, owners
 
   const note = (path: string): string | null => {
     const miss = unmatched.find((u) => u.field === path);
-    if (miss) return `Read as “${miss.text}”, which matched nothing.`;
-    return unreadable.includes(path) ? "Could not be read." : null;
+    if (miss) return `Read as “${miss.text}”, which matched nothing: choose it.`;
+    if (unreadable.includes(path)) return "Couldn't read this: fill it in.";
+    if (uncertain.includes(path)) return "Not sure this is right: check it against the sheet.";
+    return null;
   };
+  const flagged = unreadable.length > 0 || uncertain.length > 0 || unmatched.length > 0;
 
   const tier = tierForLevel(Number.isInteger(draft.level) ? Math.min(10, Math.max(1, draft.level)) : 1);
   const cls = CLASSES.find((c) => c.id === draft.classId);
   const weapons = usable(ALL_WEAPONS).filter((w) => w.tier <= tier && (!w.classId || w.classId === draft.classId));
+  const ticks = draft.advancementTicks ?? [];
+  // A multiclass counts only with its tick; its domain's cards come within reach at half the level (Book, CB 110).
+  const multiclass = ticks.some((t) => t.option === "multiclass") ? draft.multiclass : undefined;
+  const reach = { classId: draft.classId, multiclass };
+  const cards = usable(DOMAIN_CARDS)
+    .filter((c) => (cls?.domains.includes(c.domain) || c.domain === multiclass?.domainId) && (unlockLevel(reach, c) ?? Infinity) <= draft.level)
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  // Chosen cards the class or level no longer reaches stay listed, ticked, so they can be unticked.
+  const outOfReach = draft.domainCards.filter((id) => !cards.some((c) => c.id === id));
+  const cardsAllowed = importCardsAllowed(draft.level, ticks);
+  const cardsChosen = draft.domainCards.length;
+  const missedCards = unmatched.filter((u) => u.field.startsWith("domainCards.") || u.field === "photoCards");
+  const cardsNote = note("domainCards");
+  const cardsFlagged = cardsNote !== null || missedCards.length > 0;
+  const needExperiences = Number.isInteger(draft.level) && draft.level >= 2 ? experiencesNeeded(draft.level) : null;
   const problem = importProblem(draft, hopeAndFear) ?? (ownerId === "" ? "Choose who owns the character." : null);
+
+  /** Removing an Experience drops it from the "experiences" ticks' targets (positions) and moves later ones up. */
+  function removeExperience(index: number) {
+    setDraft((d) => {
+      const next: ImportDraft = { ...d, experiences: d.experiences.filter((_, j) => j !== index) };
+      if (d.advancementTicks) {
+        next.advancementTicks = d.advancementTicks.map((t) => {
+          if (t.option !== "experiences" || !t.targets) return t;
+          const targets = t.targets.flatMap((x) => {
+            const at = Number(x);
+            if (at === index) return [];
+            return [at > index ? String(at - 1) : x];
+          });
+          return { ...t, targets };
+        });
+      }
+      return next;
+    });
+  }
+
+  const numberField = (label: string, value: number, path: string, onChange: (value: number) => void) => (
+    <Field key={path} label={label} note={note(path)}>
+      {(red) => (
+        <TextInput
+          accessibilityLabel={label}
+          keyboardType="number-pad"
+          onChangeText={(text) => onChange(toInt(text))}
+          style={[s.input, red, { minWidth: 100 }]}
+          value={Number.isNaN(value) ? "" : String(value)}
+        />
+      )}
+    </Field>
+  );
 
   return (
     <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+      {blank ? (
+        <Text accessibilityRole="alert" style={alert}>
+          Claude couldn’t read anything from these photos. Fill in the sheet by hand.
+        </Text>
+      ) : null}
+      <Text style={s.hint}>
+        {flagged ? "Check every field against the paper sheet. Fields in red need your input." : "Check every field against the paper sheet."}
+      </Text>
       <Field label="Name" note={note("name")}>
-        <TextInput accessibilityLabel="Name" onChangeText={(name) => set("name", name)} style={s.input} value={draft.name} />
+        {(red) => <TextInput accessibilityLabel="Name" onChangeText={(name) => set("name", name)} style={[s.input, red]} value={draft.name} />}
       </Field>
-      <Field label="Level" note={note("level")}>
-        <TextInput
-          accessibilityLabel="Level"
-          keyboardType="number-pad"
-          onChangeText={(text) => set("level", toInt(text))}
-          style={s.input}
-          value={Number.isNaN(draft.level) ? "" : String(draft.level)}
-        />
-      </Field>
+      {numberField("Level", draft.level, "level", (level) => set("level", level))}
       <PickRow
         label="Class"
         note={note("classId")}
-        onPick={(classId) => set("classId", classId)}
+        onPick={(classId) => setDraft((d) => ({ ...d, classId, subclassId: "" }))}
         options={usable(CLASSES).map((c) => ({ id: c.id, name: c.name }))}
         value={draft.classId}
       />
@@ -80,7 +182,9 @@ export function ReviewForm({ initial, unreadable, unmatched, hopeAndFear, owners
         label="Subclass"
         note={note("subclassId")}
         onPick={(subclassId) => set("subclassId", subclassId)}
-        options={usable(SUBCLASSES).filter((sub) => sub.classId === draft.classId).map((sub) => ({ id: sub.id, name: sub.name }))}
+        options={usable(SUBCLASSES)
+          .filter((sub) => sub.classId === draft.classId)
+          .map((sub) => ({ id: sub.id, name: sub.name }))}
         value={draft.subclassId}
       />
       <PickRow
@@ -98,19 +202,15 @@ export function ReviewForm({ initial, unreadable, unmatched, hopeAndFear, owners
         value={draft.communityId}
       />
       <Text style={s.label}>Traits</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {TRAIT_IDS.map((trait) => (
-          <TextInput
-            accessibilityLabel={trait}
-            key={trait}
-            keyboardType="number-pad"
-            onChangeText={(text) => set("traits", { ...draft.traits, [trait]: toInt(text) })}
-            placeholder={trait}
-            style={[s.input, { minWidth: 100 }]}
-            value={String(draft.traits[trait] ?? "")}
-          />
-        ))}
+      <View style={wrap}>
+        {TRAIT_IDS.map((trait) =>
+          numberField(trait.charAt(0).toUpperCase() + trait.slice(1), draft.traits[trait] ?? Number.NaN, `traits.${trait}`, (value) =>
+            setDraft((d) => ({ ...d, traits: { ...d.traits, [trait]: value } })),
+          ),
+        )}
       </View>
+      <Text style={s.label}>Defense and resources</Text>
+      <View style={wrap}>{NUMBERS.map(([key, label]) => numberField(label, draft[key], key, (value) => set(key, value)))}</View>
       <PickRow
         label="Primary weapon"
         note={note("primaryWeaponId")}
@@ -122,53 +222,116 @@ export function ReviewForm({ initial, unreadable, unmatched, hopeAndFear, owners
         label="Armor"
         note={note("armorId")}
         onPick={(armorId) => set("armorId", armorId)}
-        options={usable(ALL_ARMOR).filter((a) => a.tier <= tier).map((a) => ({ id: a.id, name: a.name }))}
+        options={usable(ALL_ARMOR)
+          .filter((a) => a.tier <= tier)
+          .map((a) => ({ id: a.id, name: a.name }))}
         value={draft.armorId ?? ""}
       />
-      <Field label="Experiences (one per line)" note={null}>
-        <TextInput
-          accessibilityLabel="Experiences"
-          multiline
-          onChangeText={(text) =>
-            set(
-              "experiences",
-              text
-                .split("\n")
-                .map((line) => line.trim())
-                .filter(Boolean)
-                .slice(0, 12)
-                .map((name, i) => ({ name, value: i < 2 ? 2 : 1 })),
-            )
-          }
-          style={[s.input, s.textArea]}
-          value={draft.experiences.map((e) => e.name).join("\n")}
-        />
-      </Field>
-      <Text style={s.label}>Domain cards</Text>
-      <View style={{ gap: 8 }}>
-        {usable(DOMAIN_CARDS)
-          .filter((c) => cls?.domains.includes(c.domain) && c.level <= draft.level)
-          .slice(0, 24)
-          .map((card) => {
-            const on = draft.domainCards.includes(card.id);
-            return (
-              <Button
-                key={card.id}
-                onPress={() =>
-                  set(
-                    "domainCards",
-                    on ? draft.domainCards.filter((id) => id !== card.id) : [...draft.domainCards, card.id].slice(0, 40),
-                  )
-                }
-                variant={on ? "solid" : "outline"}
-              >
-                {card.name}
-              </Button>
-            );
-          })}
+
+      <View style={{ gap: 8 }} testID="import-experiences">
+        <Text accessibilityRole="header" style={s.label}>
+          Experiences
+        </Text>
+        {note("experiences") ? <Text style={redText}>{note("experiences")}</Text> : null}
+        {needExperiences !== null ? (
+          <Text style={draft.experiences.length < needExperiences ? amberText : s.hint}>
+            A level {draft.level} character has {needExperiences} Experiences: two to start, one more at levels 2, 5 and 8 ({draft.experiences.length} listed).
+          </Text>
+        ) : null}
+        {draft.experiences.map((exp, i) => {
+          // Rows get ids only when saved; the position is the row's identity while editing.
+          const nameNote = note(`experiences.${i}.name`);
+          const valueNote = note(`experiences.${i}.value`);
+          return (
+            <View key={i} style={{ gap: 4 }}>
+              <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
+                <TextInput
+                  accessibilityLabel={`Experience ${i + 1}`}
+                  onChangeText={(name) => setDraft((d) => ({ ...d, experiences: d.experiences.map((x, j) => (j === i ? { ...x, name } : x)) }))}
+                  placeholder={`Experience ${i + 1}`}
+                  style={[s.input, nameNote ? flaggedInput : null, { flex: 1 }]}
+                  value={exp.name}
+                />
+                <TextInput
+                  accessibilityLabel={`Experience ${i + 1} modifier`}
+                  keyboardType="number-pad"
+                  onChangeText={(text) =>
+                    setDraft((d) => ({ ...d, experiences: d.experiences.map((x, j) => (j === i ? { ...x, value: toInt(text) } : x)) }))
+                  }
+                  style={[s.input, valueNote ? flaggedInput : null, { width: 64 }]}
+                  value={Number.isNaN(exp.value) ? "" : String(exp.value)}
+                />
+                <Button accessibilityLabel={`Remove Experience ${i + 1}`} onPress={() => removeExperience(i)} variant="danger">
+                  Remove
+                </Button>
+              </View>
+              {nameNote ?? valueNote ? <Text style={redText}>{nameNote ?? valueNote}</Text> : null}
+            </View>
+          );
+        })}
+        <Button
+          disabled={draft.experiences.length >= MAX_EXPERIENCES}
+          onPress={() => set("experiences", [...draft.experiences, { name: "", value: 2 }])}
+          variant="outline"
+        >
+          Add Experience
+        </Button>
       </View>
+
+      <AdvancementGrid
+        draft={draft}
+        hopeAndFear={hopeAndFear}
+        initialTicks={initial.advancementTicks ?? []}
+        onMulticlass={(mc) =>
+          setDraft((d) => {
+            const next = { ...d };
+            if (mc) next.multiclass = mc;
+            else delete next.multiclass;
+            return next;
+          })
+        }
+        onTicks={(next) => set("advancementTicks", next)}
+        uncertain={uncertain}
+        unreadable={unreadable}
+      />
+
+      <View
+        accessibilityLabel="Domain cards"
+        style={[{ gap: 8 }, cardsFlagged ? { borderColor: colors.danger, borderRadius: 10, borderWidth: 1, padding: 10 } : null]}
+        testID="import-cards"
+      >
+        <Text accessibilityRole="header" style={s.label}>
+          Domain cards
+        </Text>
+        <Text accessibilityLiveRegion="polite" style={cardsChosen === cardsAllowed ? s.hint : amberText}>
+          {cardsChosen} of {cardsAllowed} chosen
+          {ticks.some((t) => t.option === "domainCard") ? " (with the additional domain card advancement)" : ""}
+        </Text>
+        {cardsNote ? <Text style={redText}>{cardsNote}</Text> : null}
+        {missedCards.map((m, i) => (
+          <Text key={`${m.field}-${i}`} style={redText}>
+            {m.field === "photoCards" ? "A card photo reads" : "Read as"} “{m.text}”, which matched nothing: choose it.
+          </Text>
+        ))}
+        {cards.length === 0 ? <Text style={s.hint}>Choose a class to list its domain cards.</Text> : null}
+        {[...outOfReach.map((id) => ({ id, name: DOMAIN_CARDS.find((c) => c.id === id)?.name ?? id, level: null as number | null })), ...cards].map((c) => {
+          const on = draft.domainCards.includes(c.id);
+          return (
+            <CardCheck
+              checked={on}
+              detail={c.level === null ? "out of reach: untick it" : `level ${c.level}`}
+              full={cardsChosen >= cardsAllowed}
+              key={c.id}
+              name={c.name}
+              onChange={(next) => setDraft((d) => ({ ...d, domainCards: next ? [...d.domainCards, c.id] : d.domainCards.filter((id) => id !== c.id) }))}
+              photo={photoCards.find((p) => p.id === c.id)}
+            />
+          );
+        })}
+      </View>
+
       <Text style={s.label}>Character for</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      <View style={wrap}>
         {owners.map((o) => (
           <Button key={o.userId} onPress={() => setOwnerId(o.userId)} variant={ownerId === o.userId ? "solid" : "outline"}>
             {o.name}
@@ -176,12 +339,12 @@ export function ReviewForm({ initial, unreadable, unmatched, hopeAndFear, owners
         ))}
       </View>
       {problem ? (
-        <Text accessibilityRole="alert" style={{ color: colors.danger, fontFamily: type.sans.fontFamily, fontSize: 15 }}>
+        <Text accessibilityRole="alert" style={alert}>
           {problem}
         </Text>
       ) : null}
       {error ? (
-        <Text accessibilityRole="alert" style={{ color: colors.danger, fontFamily: type.sans.fontFamily, fontSize: 15 }}>
+        <Text accessibilityRole="alert" style={alert}>
           {error}
         </Text>
       ) : null}
@@ -192,12 +355,65 @@ export function ReviewForm({ initial, unreadable, unmatched, hopeAndFear, owners
   );
 }
 
-function Field({ label, note, children }: { label: string; note: string | null; children: ReactNode }) {
+/**
+ * One domain card's checkbox. An unticked card can't be ticked once the count is full ("k of n chosen"); a card read
+ * off a card photo says so, and is red with its note when Claude wasn't sure of the name (PS2).
+ */
+function CardCheck({
+  name,
+  detail,
+  checked,
+  full,
+  photo,
+  onChange,
+}: {
+  name: string;
+  detail: string;
+  checked: boolean;
+  full: boolean;
+  photo: { uncertain: boolean } | undefined;
+  onChange: (checked: boolean) => void;
+}) {
+  const unsure = photo?.uncertain === true;
+  const disabled = full && !checked;
+  const photoNote = photo ? (unsure ? "From a card photo, not sure of the name: check it." : "From a card photo") : null;
+  return (
+    <Pressable
+      accessibilityHint={photoNote ?? undefined}
+      accessibilityLabel={`${name} (${detail})`}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
+      onPress={() => onChange(!checked)}
+      style={{ alignItems: "center", flexDirection: "row", gap: 10, minHeight: 44, opacity: disabled ? 0.5 : 1 }}
+    >
+      <View
+        style={{
+          backgroundColor: checked ? colors.brandInk : "#fffef8",
+          borderColor: unsure ? colors.danger : "#8a7350",
+          borderRadius: 4,
+          borderWidth: unsure ? 3 : 2,
+          height: 24,
+          width: 24,
+        }}
+      />
+      <View style={{ flex: 1 }}>
+        <Text style={[s.lead, unsure ? { color: colors.danger } : null]}>
+          {name} <Text style={s.hint}>({detail})</Text>
+        </Text>
+        {photoNote ? <Text style={unsure ? redText : s.hint}>{photoNote}</Text> : null}
+      </View>
+    </Pressable>
+  );
+}
+
+/** A labelled control; a flagged field gets a red border and its note (PS2). */
+function Field({ label, note, children }: { label: string; note: string | null; children: (flaggedStyle: object | null) => ReactNode }) {
   return (
     <View style={{ gap: 6 }}>
       <Text style={s.label}>{label}</Text>
-      {note ? <Text style={s.hint}>{note}</Text> : null}
-      {children}
+      {children(note ? flaggedInput : null)}
+      {note ? <Text style={redText}>{note}</Text> : null}
     </View>
   );
 }
@@ -217,13 +433,21 @@ function PickRow({
 }) {
   return (
     <Field label={label} note={note}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {options.map((o) => (
-          <Button key={o.id} onPress={() => onPick(o.id)} variant={value === o.id ? "solid" : "outline"}>
-            {o.name}
-          </Button>
-        ))}
-      </View>
+      {() => (
+        <View style={wrap}>
+          {options.map((o) => (
+            <Button key={o.id} onPress={() => onPick(o.id)} variant={value === o.id ? "solid" : "outline"}>
+              {o.name}
+            </Button>
+          ))}
+        </View>
+      )}
     </Field>
   );
 }
+
+const wrap = { flexDirection: "row", flexWrap: "wrap", gap: 8 } as const;
+const redText = { color: colors.danger, fontFamily: type.sans.fontFamily, fontSize: 14 } as const;
+const amberText = { color: "#9a6a12", fontFamily: type.sans.fontFamily, fontSize: 14 } as const;
+const alert = { color: colors.danger, fontFamily: type.sans.fontFamily, fontSize: 15 } as const;
+const flaggedInput = { borderColor: colors.danger, borderWidth: 2 } as const;

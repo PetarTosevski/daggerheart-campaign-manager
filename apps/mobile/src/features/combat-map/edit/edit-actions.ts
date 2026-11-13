@@ -17,6 +17,7 @@ import {
   usedTextureCodes,
   textureCode,
 } from "../../../../../../src/components/combat-map/editor/edit-model";
+import type { MapSizeKey } from "../../../../../../src/components/combat-map/maps/sizes";
 import { errorMessage } from "../../../../../../src/lib/convex-errors";
 import type { SpriteRef } from "../../../../../../convex/lib/validators/combatMaps";
 
@@ -290,7 +291,14 @@ export function useEditActions(campaignId: Id<"campaigns">, layout: CombatMapLay
       setError(null);
       run(setSettingMut({ campaignId, mapId, setting }));
     },
-    generate(args: { prompt: string; size: "small" | "medium" | "large"; another?: boolean; setting?: { builtin: string } | { pack: Id<"spritePacks"> } }) {
+    generate(args: {
+      prompt: string;
+      size: MapSizeKey;
+      another?: boolean;
+      setting?: { builtin: string } | { pack: Id<"spritePacks"> };
+      /** The GM's answer when the map has a draft (MF2): "published" discards it, "draft" generates into it. */
+      target?: "published" | "draft";
+    }) {
       setError(null);
       return generateAction({ campaignId, mapId, ...args });
     },

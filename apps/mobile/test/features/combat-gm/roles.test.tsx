@@ -91,6 +91,22 @@ test("Make live sends combatMaps:setLive", async () => {
   expect(calls[0]).toMatchObject({ campaignId, mapId: "map-2" });
 });
 
+test("the Maps panel offers Huge 64×48 and creates size huge (MF2, dcm-5rhs.22)", async () => {
+  const calls: unknown[] = [];
+  const screen = await renderAsGm(gmSlot(true, true), {
+    queries: gmSlotQueries(live),
+    mutations: {
+      [fn(api.combatMaps.create)]: (args) => {
+        calls.push(args);
+        return { mapId: "map-3" };
+      },
+    },
+  });
+  await fireEvent.press(screen.getByRole("button", { name: "New Huge 64×48" }));
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ campaignId, size: "huge" });
+});
+
 test("Fear increase sends fear:adjust", async () => {
   const calls: unknown[] = [];
   const screen = await renderAsGm(gmSlot(true, true), {

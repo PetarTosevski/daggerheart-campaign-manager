@@ -1,6 +1,8 @@
 import { useMutation } from "convex/react";
 import { Text, View } from "react-native";
 
+import { MAP_SIZE_PRESETS } from "../../../../../../src/components/combat-map/maps/sizes";
+
 import { api, type Id } from "../../../convex";
 import { Button } from "../../../ui/button";
 import { Panel, QueryLoading } from "../../dashboard/chrome";
@@ -9,12 +11,8 @@ import { useIntent } from "../../adversaries/intent";
 import { useCombatGm } from "./context";
 import { gmStyles } from "./styles";
 
-/** The board's three sizes (convex/lib/combatMaps.ts MAP_SIZES), as on the empty GM screen (dcm-gdzi.18). */
-const SIZES = [
-  { key: "small" as const, label: "Small 22×15" },
-  { key: "medium" as const, label: "Medium 30×20" },
-  { key: "large" as const, label: "Large 40×27" },
-];
+/** The board's four sizes (convex/lib/combatMaps.ts MAP_SIZES, Huge since MF2), as on the empty GM screen (dcm-gdzi.18). */
+const SIZES = MAP_SIZE_PRESETS.map((s) => ({ key: s.key, label: `${s.label} ${s.w}×${s.h}` }));
 
 export function CombatGmMaps() {
   const { campaignId, layout, maps } = useCombatGm();

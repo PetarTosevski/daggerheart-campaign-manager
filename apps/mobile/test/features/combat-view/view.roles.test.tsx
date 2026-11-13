@@ -192,6 +192,7 @@ test("a GM with no live map can start one without opening the other GM tools", a
   }));
   expect(screen.getByTestId("combat-empty-gm")).toBeTruthy();
   expect(screen.getByText("New Small map")).toBeTruthy();
+  expect(screen.getByText("New Huge map")).toBeTruthy();
   expect(screen.client.subscribed).toContain(fn(api.combatMaps.list));
   expect(screen.client.subscribed).not.toContain(fn(api.combatTokensReads.list));
 });

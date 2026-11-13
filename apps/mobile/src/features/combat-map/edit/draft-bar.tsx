@@ -1,5 +1,6 @@
 import type { OptimisticLocalStore } from "convex/browser";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
@@ -24,10 +25,18 @@ function clearStatus(store: OptimisticLocalStore, args: { campaignId: Id<"campai
  * players still see the published map" with Publish and Discard. Publish copies the draft over the map players see;
  * Discard throws it away after a confirm. Without a draft, a note that the first edit starts one.
  */
-export function DraftBar({ campaignId, mapId }: { campaignId: Id<"campaigns">; mapId: Id<"combatMaps"> }) {
+export function DraftBar({
+  campaignId,
+  mapId,
+  status,
+}: {
+  campaignId: Id<"campaigns">;
+  mapId: Id<"combatMaps">;
+  /** `combatMapDraft.status` for the map, read once by the editor (the Scene card's generate asks with it too, MF2). */
+  status: FunctionReturnType<typeof api.combatMapDraft.status> | undefined;
+}) {
   const { selectObject, setError } = useEditor();
   const writes = useWritesEnabled();
-  const status = useQuery(api.combatMapDraft.status, { campaignId, mapId });
   const publish = withOptimistic(useMutation(api.combatMapDraft.publish), clearStatus);
   const discard = withOptimistic(useMutation(api.combatMapDraft.discard), clearStatus);
   const [confirming, setConfirming] = useState(false);

@@ -44,16 +44,40 @@ export function PhotoImportFlow({
     ? [{ userId: roster.gm.userId, name: `${roster.gm.name} (GM)` }, ...roster.players.map((p) => ({ userId: p.userId, name: p.name }))]
     : [];
 
+  /** Chosen and taken photos join one list, up to MAX_PHOTOS (PI2); extras are left out with a message. */
+  function addPhotos(picked: string[]) {
+    const room = MAX_PHOTOS - uris.length;
+    setError(picked.length > room ? `At most ${MAX_PHOTOS} photos: ${picked.length - Math.max(room, 0)} left out. Remove one to add another.` : null);
+    setUris((list) => [...list, ...picked].slice(0, MAX_PHOTOS));
+  }
+
   async function pickPhotos() {
     setError(null);
     const result = await ImagePicker.launchImageLibraryAsync({
       allowsMultipleSelection: true,
       mediaTypes: ["images"],
       quality: 0.88,
-      selectionLimit: MAX_PHOTOS,
+      selectionLimit: Math.max(1, MAX_PHOTOS - uris.length),
     });
     if (result.canceled) return;
-    setUris(result.assets.slice(0, MAX_PHOTOS).map((a) => a.uri));
+    addPhotos(result.assets.map((a) => a.uri));
+  }
+
+  /** Take photo (PI2 on the phone): the device camera through expo-image-picker; each shot joins the list. */
+  async function takePhoto() {
+    setError(null);
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        setError("The app isn't allowed to use the camera. Allow it in the phone's settings, or use Choose photos.");
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.88 });
+      if (result.canceled) return;
+      addPhotos(result.assets.map((a) => a.uri));
+    } catch {
+      setError("The camera couldn't be opened. Use Choose photos instead.");
+    }
   }
 
   async function readPhotos() {
@@ -106,10 +130,13 @@ export function PhotoImportFlow({
         defaultOwner={roster?.gm.userId}
         error={create.error}
         hopeAndFear={hopeAndFear}
+        blank={step.result.blank}
         initial={step.result.draft}
         onSave={(draft, ownerId) => void save(draft, ownerId)}
         owners={owners}
+        photoCards={step.result.photoCards}
         saving={create.pending}
+        uncertain={step.result.uncertain}
         unmatched={step.result.unmatched}
         unreadable={step.result.unreadable}
       />
@@ -120,15 +147,36 @@ export function PhotoImportFlow({
   return (
     <View style={{ gap: 12 }}>
       <Text style={s.lead}>
-        Take up to {MAX_PHOTOS} clear photos of a filled-in character sheet. Claude reads them into a draft you check before anything is saved.
+        Take up to {MAX_PHOTOS} clear photos of a filled-in character sheet, and of its domain cards if you like. Claude reads them into a draft you
+        check before anything is saved.
       </Text>
-      <Button disabled={busy} onPress={() => void pickPhotos()} variant="outline">
-        Choose photos
-      </Button>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+        <Button disabled={busy || uris.length >= MAX_PHOTOS} onPress={() => void takePhoto()} variant="outline">
+          Take photo
+        </Button>
+        <Button disabled={busy || uris.length >= MAX_PHOTOS} onPress={() => void pickPhotos()} variant="outline">
+          Choose photos
+        </Button>
+      </View>
       {uris.length > 0 ? (
-        <Text style={s.hint}>
-          {uris.length} photo{uris.length === 1 ? "" : "s"} selected
-        </Text>
+        <View style={{ gap: 6 }}>
+          <Text style={s.hint}>
+            {uris.length} of {MAX_PHOTOS} photos
+          </Text>
+          {uris.map((uri, i) => (
+            <View key={`${i}:${uri}`} style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
+              <Text style={[s.hint, { flex: 1 }]}>Photo {i + 1}</Text>
+              <Button
+                accessibilityLabel={`Remove photo ${i + 1}`}
+                disabled={busy}
+                onPress={() => setUris((list) => list.filter((_, j) => j !== i))}
+                variant="danger"
+              >
+                Remove
+              </Button>
+            </View>
+          ))}
+        </View>
       ) : null}
       {busy ? (
         <Text accessibilityRole="progressbar" style={s.hint}>

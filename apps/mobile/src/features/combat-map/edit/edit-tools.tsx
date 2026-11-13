@@ -1,4 +1,5 @@
 import { useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useMemo, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 
@@ -9,6 +10,7 @@ import {
   PLACEABLE_OBJECTS,
   sameRef,
 } from "../../../../../../src/components/combat-map/editor/edit-model";
+import { MAP_SIZE_PRESETS, type MapSizeKey } from "../../../../../../src/components/combat-map/maps/sizes";
 import { errorMessage } from "../../../../../../src/lib/convex-errors";
 
 import { api } from "../../../convex";
@@ -32,11 +34,7 @@ const TOOLS: readonly { tool: EditTool; label: string; painted: boolean }[] = [
   { tool: "eraseBlock", label: "Clear sight", painted: false },
 ];
 
-const SIZES = [
-  { key: "small" as const, label: "Small" },
-  { key: "medium" as const, label: "Medium" },
-  { key: "large" as const, label: "Large" },
-];
+type GenerateRun = { another: boolean; target?: "published" | "draft" };
 
 function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; layout: CombatSlotProps["layout"] }) {
   const editor = useEditor();
@@ -51,9 +49,12 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
   const style = layout.style ?? "classic";
 
   const [prompt, setPrompt] = useState(layout.prompt ?? "");
-  const [size, setSize] = useState<"small" | "medium" | "large">("medium");
+  const [size, setSize] = useState<MapSizeKey>("medium");
   const [genMessage, setGenMessage] = useState<string | null>(null);
   const [genBusy, setGenBusy] = useState(false);
+  // The click waiting for the GM's draft choice (MF2): Discard the draft / Generate into the draft / Cancel.
+  const [asking, setAsking] = useState<GenerateRun | null>(null);
+  const draftStatus = useQuery(api.combatMapDraft.status, { campaignId, mapId: layout._id });
 
   const settingOptions = useMemo(() => {
     const builtin = [...(settings?.builtin ?? [])].sort((a, b) => a.label.localeCompare(b.label));
@@ -61,19 +62,34 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
     return { builtin, packs };
   }, [settings]);
 
-  async function runGenerate(another: boolean) {
+  async function runGenerate({ another, target }: GenerateRun) {
     const desc = prompt.trim();
     if (!desc) {
       setGenMessage("Describe the scene first.");
       return;
     }
+    setAsking(null);
+    // A map with a draft asks where the layout goes first (MF2); without one nothing changes.
+    if (target === undefined && draftStatus != null) {
+      setGenMessage(null);
+      setAsking({ another });
+      return;
+    }
     setGenBusy(true);
     setGenMessage(null);
     try {
-      const result = await edits.generate({ prompt: desc, size, ...(another ? { another: true } : {}) });
+      const result = await edits.generate({
+        prompt: desc,
+        size,
+        ...(another ? { another: true } : {}),
+        ...(target ? { target } : {}),
+      });
       setGenMessage(result.saved ? "Layout updated on the server." : "The map changed while generating; try again.");
     } catch (e) {
-      setGenMessage(errorMessage(e));
+      // A draft started after the click (another device, the editor): ask now.
+      const code = e instanceof ConvexError ? (e.data as { code?: unknown } | null)?.code : undefined;
+      if (code === "COMBAT_MAP_HAS_DRAFT") setAsking({ another });
+      else setGenMessage(errorMessage(e));
     } finally {
       setGenBusy(false);
     }
@@ -83,7 +99,7 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
 
   return (
     <ScrollView contentContainerStyle={editStyles.stack} testID="combat-edit-tools">
-      <DraftBar campaignId={campaignId} mapId={layout._id} />
+      <DraftBar campaignId={campaignId} mapId={layout._id} status={draftStatus} />
       <View style={editStyles.panel}>
         <Text accessibilityRole="header" style={editStyles.title}>
           Edit by hand
@@ -217,18 +233,18 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
             value={prompt}
           />
           <View style={editStyles.row}>
-            {SIZES.map((s) => (
+            {MAP_SIZE_PRESETS.map((s) => (
               <Button key={s.key} onPress={() => setSize(s.key)} variant={size === s.key ? "solid" : "outline"}>
                 {s.label}
               </Button>
             ))}
           </View>
           <View style={editStyles.row}>
-            <Button disabled={genBusy} onPress={() => void runGenerate(false)} variant="solid">
+            <Button disabled={genBusy} onPress={() => void runGenerate({ another: false })} variant="solid">
               Generate map
             </Button>
             {layout.source === "generated" ? (
-              <Button disabled={genBusy} onPress={() => void runGenerate(true)} variant="outline">
+              <Button disabled={genBusy} onPress={() => void runGenerate({ another: true })} variant="outline">
                 Another version
               </Button>
             ) : null}
@@ -238,6 +254,22 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
               </Button>
             ) : null}
           </View>
+          {asking !== null ? (
+            <View accessibilityLabel="This map has a draft" style={editStyles.stack} testID="combat-generate-draft-choice">
+              <Text style={editStyles.hint}>This map has an unpublished draft. Where should the new layout go?</Text>
+              <View style={editStyles.row}>
+                <Button disabled={genBusy} onPress={() => void runGenerate({ ...asking, target: "published" })} variant="dangerSolid">
+                  Discard the draft
+                </Button>
+                <Button disabled={genBusy} onPress={() => void runGenerate({ ...asking, target: "draft" })} variant="solid">
+                  Generate into the draft
+                </Button>
+                <Button onPress={() => setAsking(null)} variant="outline">
+                  Cancel
+                </Button>
+              </View>
+            </View>
+          ) : null}
           {genMessage ? <Text style={editStyles.hint}>{genMessage}</Text> : null}
         </View>
       ) : null}

@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from "convex/react";
 import { Text, View } from "react-native";
 
+import { MAP_SIZE_PRESETS } from "../../../../../../src/components/combat-map/maps/sizes";
+
 import { api, type Id } from "../../../convex";
 import { useCampaign } from "../../../shell/campaign-provider";
 import { Button } from "../../../ui/button";
@@ -9,11 +11,8 @@ import { useIntent } from "../../adversaries/intent";
 import { asCampaignId } from "./campaign-id";
 import { gmStyles } from "./styles";
 
-const SIZES = [
-  { key: "small" as const, label: "Small" },
-  { key: "medium" as const, label: "Medium" },
-  { key: "large" as const, label: "Large" },
-];
+/** The board's four sizes (convex/lib/combatMaps.ts MAP_SIZES, Huge 64 x 48 since MF2). */
+const SIZES = MAP_SIZE_PRESETS;
 
 /** A GM with nothing live can create a blank map or publish one they already saved. */
 export function EmptyGmMaps() {

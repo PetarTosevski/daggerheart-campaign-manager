@@ -92,6 +92,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       "expo-router",
       "expo-apple-authentication",
+      // Photo import (dcm-7njn): Choose photos reads the library, Take photo opens the camera.
+      [
+        "expo-image-picker",
+        {
+          photosPermission: "Duality Heart reads the character sheet photos you choose to import them.",
+          cameraPermission: "Duality Heart uses the camera to photograph a character sheet to import it.",
+          microphonePermission: false,
+        },
+      ],
       // The splash the root layout holds until the brand fonts load (src/shell/splash-gate.ts).
       ["expo-splash-screen", { backgroundColor: ink, image: "./assets/icon.png", imageWidth: 160 }],
     ],
