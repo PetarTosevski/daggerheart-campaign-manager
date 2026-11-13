@@ -38,6 +38,9 @@ const warriorWire: SheetWire = {
   domainCards: ["Get Back Up", "Whirlwind", "Reckles", "Sword Dance", "Vitality"],
   inventory: ["Torch", "50 feet of rope", "Minor Health Potion"],
   gold: { handfuls: 3, bags: 1, chest: false },
+  advancements: [],
+  markedTraits: [],
+  photos: [],
   unreadable: ["traits.instinct", "experiences.1.value"],
   uncertain: [],
 };
@@ -379,6 +382,51 @@ describe("photo import", () => {
     // The player sees it like any other character.
     const view = await s.player.query(api.charactersReads.get, { characterId });
     expect(view?.sheet.level).toBe(5);
+    // PI1: the ticks are saved as the advancements of levels 2-5, with the current tier's marks (none: cleared at 5).
+    const sheet = character!.sheet as { advancements: { level: number }[]; traitMarks: Record<string, number>; domainCards: { owned: string[] } };
+    expect(sheet.advancements.map((a) => a.level)).toEqual([2, 3, 4, 5]);
+    expect(sheet.traitMarks).toEqual({});
+    expect(sheet.domainCards.owned).toHaveLength(6);
+  });
+
+  it("reads ticked advancements, trait marks and card photos, and refuses a wrong card count (PI1)", async () => {
+    const s = await setup();
+    await uploadPhotos(s, 2);
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify(
+          messagesResponse({
+            ...warriorWire,
+            level: 3,
+            advancements: [
+              { tier: 2, option: "traits", traits: [] },
+              { tier: 2, option: "hp", traits: [] },
+            ],
+            markedTraits: ["agility", "finesse"],
+            photos: [
+              { kind: "sheet", cardNames: [] },
+              { kind: "domainCard", cardNames: ["Scramble", "Unknown Card"] },
+            ],
+          }),
+        ),
+        { status: 200 },
+      ),
+    );
+    const result = await s.gm.action(api.photoImport.read, { campaignId: s.campaignId });
+    expect(result.draft.advancementTicks).toEqual([
+      { tier: 2, option: "traits", slot: 0, targets: ["agility", "finesse"] },
+      { tier: 2, option: "hp", slot: 0 },
+    ]);
+    expect(result.draft.domainCards).toContain("scramble");
+    expect(result.photos).toEqual([{ kind: "sheet" }, { kind: "domainCard" }]);
+    expect(result.photoCards).toEqual([{ id: "scramble", uncertain: false }]);
+    expect(result.unmatched).toContainEqual({ field: "photoCards", text: "Unknown Card" });
+
+    const base = { campaignId: s.campaignId };
+    const tooMany = validDraft({ domainCards: [...validDraft().domainCards, "not-good-enough"] });
+    expect(errorCode(await fail(s.gm.mutation(api.photoImport.create, { ...base, idempotencyKey: key(), draft: tooMany })))).toBe("PHOTO_IMPORT_RULE");
+    const unticked = validDraft({ advancementTicks: [] });
+    expect(errorCode(await fail(s.gm.mutation(api.photoImport.create, { ...base, idempotencyKey: key(), draft: unticked })))).toBe("PHOTO_IMPORT_RULE");
   });
 
   it("refuses players, rules problems and owners outside the campaign", async () => {

@@ -2,10 +2,12 @@
 // checks the server applies (the review screen runs the same checks to keep
 // Save disabled). Pure: no framework imports, relative imports only.
 
+import { unlockLevel } from "../domain/level-up/index";
 import { assertEquipment, assertSource as assertSourceRule } from "../equipment-rules";
 import { RuleError } from "../errors/app-error";
 import { getAncestry, getClass, getCommunity, getDomainCard, getSubclass, type Source } from "../srd/index";
 import type { CharacterSheetInput } from "../validation/characters";
+import { importAdvancements } from "./advancements";
 import { importDraftSchema, type ImportDraft } from "./draft";
 
 /** The most domain cards in a loadout (CB 101: "a maximum of five active domain cards"). */
@@ -24,7 +26,11 @@ function assertSource(source: Source, allowExpansion: boolean, what: string) {
  * heritage and domain cards (from the class's domains, at or below the level),
  * equipment through the shared rules (src/lib/equipment-rules.ts, the same
  * ones the server applies), and marked HP and Stress
- * within their maximums. Throws a `ZodError` for a malformed draft and a
+ * within their maximums. PI1: the ticked advancements become the sheet's
+ * advancements, trait marks, subclass rank, multiclass and Combo Die as
+ * levelling up in the app would have made them, and the card count must be
+ * exactly what the level and ticks allow (`importAdvancements`; its first
+ * problem is the refusal). Throws a `ZodError` for a malformed draft and a
  * `RuleError` (PHOTO_IMPORT_RULE) for a rules problem.
  */
 export function sheetFromImport(input: ImportDraft, allowExpansion: boolean, newId: () => string = () => crypto.randomUUID()): CharacterSheetInput {
@@ -58,16 +64,29 @@ export function sheetFromImport(input: ImportDraft, allowExpansion: boolean, new
     { code: "PHOTO_IMPORT_RULE" },
   );
 
-  const domains = new Set<string>(cls.domains);
+  const ticks = draft.advancementTicks ?? [];
+  const multiclassed = ticks.some((t) => t.option === "multiclass");
+  if (multiclassed && !draft.multiclass) refuse("Choose the class you multiclassed into.");
+  const multiclass = multiclassed ? draft.multiclass : undefined;
+  const reach = { classId: cls.id, multiclass };
+  const domains = new Set<string>([...cls.domains, ...(multiclass ? [multiclass.domainId] : [])]);
   for (const id of draft.domainCards) {
     const card = getDomainCard(id);
-    if (!card || !domains.has(card.domain)) refuse("Domain cards must come from the class's domains.");
-    if (card.level > draft.level) refuse(`${card.name} is a level ${card.level} card.`);
+    if (!card || !domains.has(card.domain)) refuse(multiclass ? "Domain cards must come from the class's or the multiclass's domains." : "Domain cards must come from the class's domains.");
+    // Book reach (CB 110): the class's domains at the level or lower, the multiclass domain at half the level rounded up.
+    if ((unlockLevel(reach, card) ?? Infinity) > draft.level) refuse(`${card.name} is a level ${card.level} card.`);
     assertSource(card.source, allowExpansion, card.name);
   }
   if (new Set(draft.domainCards).size !== draft.domainCards.length) refuse("Each domain card can be taken once.");
   if (draft.hp > draft.hpMax) refuse("Marked Hit Points can't exceed the maximum.");
   if (draft.stress > draft.stressMax) refuse("Marked Stress can't exceed the maximum.");
+
+  const experiences = draft.experiences.map((e) => ({ id: newId(), ...e }));
+  const advanced = importAdvancements(
+    { level: draft.level, classId: cls.id, subclassId: sub.id, ...(multiclass ? { multiclass } : {}), ticks, domainCards: draft.domainCards, experiences },
+    allowExpansion,
+  );
+  if (advanced.problems.length > 0) refuse(advanced.problems[0]!);
 
   return {
     name: draft.name,
@@ -80,7 +99,11 @@ export function sheetFromImport(input: ImportDraft, allowExpansion: boolean, new
     communityId: community.id,
     ...(draft.ancestry.kind === "shapeshifter" ? { transformationId: "shapeshifter" } : {}),
     traits: draft.traits,
-    traitMarks: {},
+    traitMarks: advanced.traitMarks,
+    advancements: advanced.advancements,
+    subclassRank: advanced.subclassRank,
+    ...(advanced.multiclass ? { multiclass: advanced.multiclass } : {}),
+    ...(advanced.comboDie === undefined ? {} : { classState: { comboDie: advanced.comboDie } }),
     evasion: draft.evasion,
     hpMax: draft.hpMax,
     hp: draft.hp,
@@ -95,7 +118,7 @@ export function sheetFromImport(input: ImportDraft, allowExpansion: boolean, new
     ...(draft.armorId ? { armorId: draft.armorId } : {}),
     inventory: draft.inventory.map((name) => ({ id: newId(), name })),
     gold: draft.gold,
-    experiences: draft.experiences.map((e) => ({ id: newId(), ...e })),
+    experiences,
     domainCards: { owned: [...draft.domainCards], loadout: draft.domainCards.slice(0, LOADOUT_MAX) },
     background: [],
     connections: [],

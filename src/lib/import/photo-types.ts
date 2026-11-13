@@ -5,3 +5,10 @@
 export const MAX_PHOTOS = 4;
 /** Photo types the Messages API reads; GIF is left out on purpose. */
 export const PHOTO_TYPES: readonly string[] = ["image/jpeg", "image/png", "image/webp"];
+
+/**
+ * What one photo shows (PI1): a page of the character sheet, one or more domain cards (their names are read and the
+ * cards ticked in the review), or something else.
+ */
+export const PHOTO_KINDS = ["sheet", "domainCard", "other"] as const;
+export type PhotoKind = (typeof PHOTO_KINDS)[number];

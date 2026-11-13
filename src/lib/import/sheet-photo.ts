@@ -4,13 +4,25 @@
 
 import * as z from "../zod";
 
+import { tierForLevel } from "../domain/characters/index";
+import { offersOption, OPTION_RULES } from "../domain/level-up/index";
 import { ANCESTRIES, ARMOR, CLASSES, COMMUNITIES, DOMAIN_CARDS, SUBCLASSES, TRAIT_IDS, WEAPONS, type Source, type TraitId } from "../srd/index";
-import type { ImportDraft, PhotoReadResult, Unmatched } from "./draft";
+import { ADVANCEMENT_OPTIONS } from "../validation/character-constants";
+import type { AdvancementTick, ImportDraft, PhotoReadResult, Unmatched } from "./draft";
+import { PHOTO_KINDS } from "./photo-types";
 
 // ---------------------------------------------------------------- what Claude returns
 
 const text = z.string().max(2000).nullable();
 const count = z.number().int().nullable();
+
+/**
+ * PI1: one ticked advancement box as Claude reads it: the tier (2-4), the option, and the traits written beside a
+ * "traits" box (usually none: the marks on the traits show them).
+ */
+const tickReading = z.object({ tier: z.number().int(), option: z.enum(ADVANCEMENT_OPTIONS), traits: z.array(z.enum(TRAIT_IDS)).max(2) });
+/** PI1: what one photo shows, with the domain card names on a card photo. */
+const photoReading = z.object({ kind: z.enum(PHOTO_KINDS), cardNames: z.array(z.string().max(200)).max(20) });
 
 /**
  * Claude's reading of the sheet as the rest of the import uses it: every field
@@ -41,6 +53,12 @@ export const sheetReadingSchema = z.object({
   domainCards: z.array(z.string().max(200)).max(40),
   inventory: z.array(z.string().max(200)).max(60),
   gold: z.object({ handfuls: count, bags: count, chest: z.boolean().nullable() }),
+  /** PI1 (optional: readings from before PI1 lack them; absent = none): the ticked advancement boxes. */
+  advancements: z.array(tickReading).max(30).optional(),
+  /** PI1: the traits marked on the sheet (the current tier's "traits" picks). */
+  markedTraits: z.array(z.enum(TRAIT_IDS)).max(6).optional(),
+  /** PI1: each photo's kind, in upload order, with the card names read off card photos. */
+  photos: z.array(photoReading).max(8).optional(),
 });
 
 export type SheetReading = z.infer<typeof sheetReadingSchema>;
@@ -85,6 +103,12 @@ export const sheetWireSchema = z.object({
   domainCards: z.array(z.string().max(200)).max(40),
   inventory: z.array(z.string().max(200)).max(60),
   gold: z.object({ handfuls: wireCount, bags: wireCount, chest: z.boolean() }),
+  /** PI1: the ticked advancement boxes ("advancements.<i>" in unreadable / uncertain). */
+  advancements: z.array(tickReading).max(30),
+  /** PI1: the marked traits ("markedTraits" in unreadable / uncertain). */
+  markedTraits: z.array(z.enum(TRAIT_IDS)).max(6),
+  /** PI1: one entry per photo, in the order sent ("photos.<i>.cardNames.<j>" in uncertain). */
+  photos: z.array(photoReading).max(8),
   unreadable: z.array(z.string().max(200)).max(100),
   /** PS2: fields Claude read but is not sure of (messy handwriting), same paths as `unreadable`; the guess is kept. */
   uncertain: z.array(z.string().max(200)).max(100),
@@ -130,6 +154,9 @@ export function readingFromWire(wire: SheetWire): SheetReading {
       bags: asCount("gold.bags", wire.gold.bags),
       chest: unreadable.has("gold.chest") ? null : wire.gold.chest,
     },
+    advancements: wire.advancements,
+    markedTraits: wire.markedTraits,
+    photos: wire.photos,
   };
 }
 
@@ -190,9 +217,28 @@ export function salvageWire(raw: unknown): SheetWire | null {
     bad.push("experiences");
   }
 
+  // PI1: invalid ticks and traits are dropped and the list flagged; a missing or invalid photo list is just empty (it
+  // only says which photos showed cards), and a photo entry that doesn't parse is dropped.
+  const valid = <T>(path: string, schema: z.ZodType<T>, value: unknown, max: number): T[] => {
+    if (!Array.isArray(value)) {
+      bad.push(path);
+      return [];
+    }
+    const kept = value.flatMap((item) => {
+      const parsed = schema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    });
+    if (kept.length < value.length || kept.length > max) bad.push(path);
+    return kept.slice(0, max);
+  };
+  const photos = Array.isArray(raw.photos) ? raw.photos.flatMap((p) => photoReading.safeParse(p).data ?? []).slice(0, 8) : [];
+
   const wire: SheetWire = {
     ...texts,
     ...counts,
+    advancements: valid("advancements", tickReading, raw.advancements, 30),
+    markedTraits: valid("markedTraits", z.enum(TRAIT_IDS), raw.markedTraits, 6),
+    photos,
     traits: Object.fromEntries(TRAIT_IDS.map((t) => [t, field(`traits.${t}`, wireCount, traitsRaw[t], 0)])) as SheetWire["traits"],
     experiences,
     domainCards: items("domainCards", 40, raw.domainCards),
@@ -212,7 +258,9 @@ export function salvageWire(raw: unknown): SheetWire | null {
 /** Whether a reading holds anything at all: some text, a list item, a number other than 0 or a marked chest. */
 export function anythingRead(reading: SheetReading): boolean {
   if (TEXT_FIELDS.map((f) => reading[f]).some((t) => (t ?? "").trim() !== "")) return true;
-  if ([...reading.domainCards, ...reading.inventory, ...reading.experiences.map((e) => e.name)].some((t) => t.trim() !== "")) return true;
+  const photoCards = (reading.photos ?? []).flatMap((p) => p.cardNames);
+  if ([...reading.domainCards, ...reading.inventory, ...reading.experiences.map((e) => e.name), ...photoCards].some((t) => t.trim() !== "")) return true;
+  if ((reading.advancements ?? []).length > 0 || (reading.markedTraits ?? []).length > 0) return true;
   const numbers = [...COUNT_FIELDS.map((f) => reading[f]), ...TRAIT_IDS.map((t) => reading.traits[t]), reading.gold.handfuls, reading.gold.bags];
   return numbers.some((n) => n !== null && n !== 0) || reading.gold.chest === true;
 }
@@ -248,6 +296,7 @@ export const ALL_DRAFT_PATHS: readonly string[] = [
   "experiences",
   "domainCards",
   "inventory",
+  "advancementTicks",
 ];
 
 /** The reading of a sheet with nothing on it: every field null, every list empty. */
@@ -268,7 +317,7 @@ function emptyReading(): SheetReading {
  */
 export function blankReadResult(hopeAndFear: boolean): PhotoReadResult {
   const { draft } = draftFromReading(emptyReading(), hopeAndFear);
-  return { draft, unreadable: [...ALL_DRAFT_PATHS], uncertain: [], unmatched: [], blank: true };
+  return { draft, unreadable: [...ALL_DRAFT_PATHS], uncertain: [], unmatched: [], blank: true, photos: [], photoCards: [] };
 }
 
 /**
@@ -327,6 +376,13 @@ export const SHEET_READING_JSON_SCHEMA = object({
   domainCards: { type: "array", items: string },
   inventory: { type: "array", items: string },
   gold: object({ handfuls: integer, bags: integer, chest: { type: "boolean" } }),
+  // PI1. `enum` on a string is not a union type: the count stays 0.
+  advancements: {
+    type: "array",
+    items: object({ tier: integer, option: { type: "string", enum: [...ADVANCEMENT_OPTIONS] }, traits: { type: "array", items: { type: "string", enum: [...TRAIT_IDS] } } }),
+  },
+  markedTraits: { type: "array", items: { type: "string", enum: [...TRAIT_IDS] } },
+  photos: { type: "array", items: object({ kind: { type: "string", enum: [...PHOTO_KINDS] }, cardNames: { type: "array", items: string } }) },
   unreadable: { type: "array", items: string },
   uncertain: { type: "array", items: string },
 });
@@ -349,6 +405,13 @@ export function sheetPrompt(hopeAndFear: boolean): string {
     `The class is one of: ${classes.join(", ")}.`,
     "Trait values are the modifiers (for example -1, 0, +2). hpMarked and stressMarked count the filled-in boxes; hpMax and stressMax count all available boxes.",
     "ancestry: one ancestry name, or two separated by \" / \" for a mixed ancestry. domainCards: the names of the domain cards listed. experiences: each Experience with its modifier.",
+    // PI1: the advancement boxes, the trait marks and photos of domain cards.
+    "photos: one entry per photo, in the order the photos were given. kind is \"sheet\" for a page of the character sheet, \"domainCard\" for a photo of one or more domain cards (tall cards with the card name, its domain, level and Recall cost), \"other\" for anything else. For a domainCard photo, cardNames are the names printed on the cards it shows; otherwise cardNames is empty. Card names on card photos go only in cardNames, not in domainCards.",
+    "advancements: the level-up page of the sheet lists three sections, \"Tier 2: Levels 2-4\", \"Tier 3: Levels 5-7\" and \"Tier 4: Levels 8-10\". Each section lists the advancement options, each with one small box per slot to its left. Give one entry per box that is ticked, crossed or filled in, with its tier (2, 3 or 4) and option:",
+    `traits ("${OPTION_RULES.traits.label}", 3 boxes), hp ("${OPTION_RULES.hp.label}", 2 boxes), stress ("${OPTION_RULES.stress.label}", 2 boxes), experiences ("${OPTION_RULES.experiences.label}", 1 box), domainCard ("Choose an additional domain card ...", 1 box), evasion ("${OPTION_RULES.evasion.label}", 1 box), subclass ("${OPTION_RULES.subclass.label}", tiers 3 and 4, 1 box), proficiency ("${OPTION_RULES.proficiency.label}", tiers 3 and 4), multiclass ("Multiclass: Choose an additional class ...", tiers 3 and 4), comboDie ("${OPTION_RULES.comboDie.label}", Brawler sheets only, 1 box).`,
+    "Proficiency and Multiclass have two boxes joined together for a single pick: give one entry when they are ticked. An option that is crossed out with a line but has no tick is not an entry. traits: the two traits written beside a ticked traits box, if any are written there; usually none, then empty.",
+    "markedTraits: on the first page each character trait (agility, strength, finesse, instinct, presence, knowledge) has a small circle or box beside its name that is filled in when the trait is marked; list the marked traits.",
+    'A ticked box you are not sure of: list "advancements.<i>" (its position in your advancements list) in uncertain. If the level-up page is not in the photos, leave advancements empty and list "advancements" in unreadable; likewise "markedTraits" when you cannot see the traits\' marks. A card name you are not sure of: "photos.<i>.cardNames.<j>" in uncertain.',
   ].join("\n");
 }
 
@@ -478,11 +541,33 @@ export function draftFromReading(reading: SheetReading, hopeAndFear: boolean, fl
     if (card && !domainCards.includes(card.id)) domainCards.push(card.id);
   });
 
+  // PI1: cards read off card photos are matched like the sheet's and ticked; names that match nothing are "photoCards".
+  const flaggedUncertain = new Set(flags.uncertain.map((p) => p.trim()));
+  const photoCards: PhotoReadResult["photoCards"] = [];
+  (reading.photos ?? []).forEach((photo, i) => {
+    if (photo.kind !== "domainCard") return;
+    photo.cardNames.forEach((name, j) => {
+      const v = name.trim();
+      if (v === "") return;
+      const card = bestMatch(v, cardPool);
+      if (!card) {
+        unmatched.push({ field: "photoCards", text: v });
+        return;
+      }
+      if (!domainCards.includes(card.id)) domainCards.push(card.id);
+      const uncertain = flaggedUncertain.has(`photos.${i}.cardNames.${j}`);
+      const seen = photoCards.find((c) => c.id === card.id);
+      if (seen) seen.uncertain ||= uncertain;
+      else photoCards.push({ id: card.id, uncertain });
+    });
+  });
+
   const level = num("level", reading.level, 1, 1, 10);
   const startingHp = CLASSES.find((c) => c.id === classId)?.startingHp ?? 6;
   const startingEvasion = CLASSES.find((c) => c.id === classId)?.startingEvasion ?? 10;
   const hpMax = num("hpMax", reading.hpMax, startingHp, 1, 12);
   const stressMax = num("stressMax", reading.stressMax, 6, 1, 12);
+  const ticks = ticksFromReading(reading, level, classId, unreadable);
 
   const draft: ImportDraft = {
     name: str("name", reading.name).slice(0, 80),
@@ -519,12 +604,57 @@ export function draftFromReading(reading: SheetReading, hopeAndFear: boolean, fl
       .map((item) => item.trim().slice(0, 200))
       .filter((item) => item !== "")
       .slice(0, 60),
+    advancementTicks: ticks.ticks,
   };
   if (reading.gold.chest === null) unreadable.push("gold.chest");
-  const mapped = (paths: string[]) => wireToDraftPaths(paths, reading, ancestry.kind);
+  const mapped = (paths: string[]) =>
+    wireToDraftPaths(paths, reading, ancestry.kind, ticks.index).filter((path) => !(level === 1 && path === "advancementTicks"));
   for (const path of mapped(flags.unreadable)) if (!unreadable.includes(path)) unreadable.push(path);
   const uncertain = [...new Set(mapped(flags.uncertain))].filter((path) => !unreadable.includes(path));
-  return { draft, unreadable, uncertain, unmatched, blank: false };
+  const photos = (reading.photos ?? []).map((p) => ({ kind: p.kind }));
+  return { draft, unreadable, uncertain, unmatched, blank: false, photos, photoCards };
+}
+
+/**
+ * PI1: Claude's ticked boxes as the draft's ticks. Each gets the next box of its tier and option; a tick outside tiers
+ * 2-4, an option the class doesn't offer or a box past the option's slots is dropped and "advancementTicks" flagged.
+ * A "traits" tick takes the traits written beside it, else, in the character's current tier, the next two marked
+ * traits (the marks show the current tier's picks; CB 109 clears them at levels 5 and 8); without two it is flagged
+ * "advancementTicks.<i>" to choose. An "experiences" tick is always flagged: the paper doesn't say which two got +1.
+ * `index`: reading position → draft position, for the flags.
+ */
+function ticksFromReading(reading: SheetReading, level: number, classId: string, unreadable: string[]): { ticks: AdvancementTick[]; index: Map<number, number> } {
+  const ticks: AdvancementTick[] = [];
+  const index = new Map<number, number>();
+  const current = tierForLevel(level);
+  const marked = [...new Set(reading.markedTraits ?? [])];
+  const used = new Set((reading.advancements ?? []).flatMap((t) => (t.option === "traits" && t.traits.length === 2 ? t.traits : [])));
+  const unclaimed = marked.filter((t) => !used.has(t));
+  let dropped = false;
+  (reading.advancements ?? []).forEach((read, i) => {
+    const rule = OPTION_RULES[read.option];
+    const slot = ticks.filter((t) => t.tier === read.tier && t.option === read.option).length;
+    if (read.tier < 2 || read.tier > 4 || read.tier < rule.fromTier || !offersOption({ classId }, read.option) || slot >= rule.slots) {
+      dropped = true;
+      return;
+    }
+    const tick: AdvancementTick = { tier: read.tier, option: read.option, slot };
+    const at = ticks.length;
+    if (read.option === "traits") {
+      const own = read.traits.length === 2 && read.traits[0] !== read.traits[1] ? read.traits : null;
+      const fromMarks = own === null && read.tier === current && unclaimed.length >= 2 ? unclaimed.splice(0, 2) : null;
+      const targets = own ?? fromMarks;
+      if (targets) tick.targets = [...targets];
+      else unreadable.push(`advancementTicks.${at}`);
+    }
+    if (read.option === "experiences") unreadable.push(`advancementTicks.${at}`);
+    // The sheet has no multiclass field (it is on the class and subclass cards): the review asks for it.
+    if (read.option === "multiclass" && !unreadable.includes("multiclass")) unreadable.push("multiclass");
+    index.set(i, at);
+    ticks.push(tick);
+  });
+  if (dropped && !unreadable.includes("advancementTicks")) unreadable.push("advancementTicks");
+  return { ticks, index };
 }
 
 /** Reading list fields whose items are flagged as the whole list (domain cards are ticked, inventory is one text box). */
@@ -546,7 +676,13 @@ const SAME = new Set<string>(["name", "pronouns", "description", "level", "evasi
  * ancestry as its select(s), an Experience by its position once blank names are dropped, and any item of the domain
  * cards or inventory as the whole list. Paths that name nothing are dropped.
  */
-export function wireToDraftPaths(paths: string[], reading: SheetReading, ancestryKind: ImportDraft["ancestry"]["kind"]): string[] {
+export function wireToDraftPaths(
+  paths: string[],
+  reading: SheetReading,
+  ancestryKind: ImportDraft["ancestry"]["kind"],
+  /** PI1: reading position → draft position of the advancement ticks (dropped ticks have none). */
+  tickIndex: ReadonlyMap<number, number> = new Map(),
+): string[] {
   // Reading index → draft index of the Experiences (blank names are dropped, at most 12 kept).
   const kept = reading.experiences.map((e, i) => ({ blank: e.name.trim() === "", i })).filter((e) => !e.blank).slice(0, 12).map((e) => e.i);
   const out: string[] = [];
@@ -559,6 +695,10 @@ export function wireToDraftPaths(paths: string[], reading: SheetReading, ancestr
     else if (head === "experiences" && index !== undefined && (leaf === "name" || leaf === "value")) {
       const at = kept.indexOf(Number(index));
       if (at !== -1) out.push(`experiences.${at}.${leaf}`);
+    } else if (path === "advancements" || path === "markedTraits") out.push("advancementTicks");
+    else if (head === "advancements" && index !== undefined) {
+      const at = tickIndex.get(Number(index));
+      if (at !== undefined) out.push(`advancementTicks.${at}`);
     } else if (head !== undefined && LIST_FLAGS.has(head)) out.push(head);
   }
   return out;

@@ -7,7 +7,7 @@ import { resolveOptions } from "../src/lib/frames/options";
 import { MAX_PHOTOS, PHOTO_TYPES, type PhotoReadResult } from "../src/lib/import/draft";
 import { sheetFromImport } from "../src/lib/import/sheet";
 import { readResultFromReply, SHEET_READING_JSON_SCHEMA, sheetPrompt } from "../src/lib/import/sheet-photo";
-import { characterSheetSchema } from "../src/lib/validation/characters";
+import { ADVANCEMENT_OPTIONS, characterSheetSchema } from "../src/lib/validation/characters";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -18,7 +18,7 @@ import { storedSheet } from "./lib/characterSheet";
 import { claimFile, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/files";
 import { gmMutation, gmQuery, keyedGmMutation, userAction } from "./lib/functions";
 import { campaignAccess } from "./lib/permissions";
-import { traitsValidator, goldValidator } from "./lib/validators/characters";
+import { goldValidator, traitIdValidator, traitsValidator } from "./lib/validators/characters";
 
 /**
  * Photo import (D5 T7, decisions 13 and 14). The GM uploads up to four photos
@@ -76,6 +76,10 @@ export const importDraftValidator = v.object({
   experiences: v.array(v.object({ name: v.string(), value: v.number() })),
   domainCards: v.array(v.string()),
   inventory: v.array(v.string()),
+  /** PI1: the ticked advancement boxes (`advancementTickSchema`; optional, absent = none). */
+  advancementTicks: v.optional(v.array(v.object({ tier: v.number(), option: v.union(...ADVANCEMENT_OPTIONS.map((o) => v.literal(o))), slot: v.number(), targets: v.optional(v.array(v.string())) }))),
+  /** PI1: the multiclass, with a "multiclass" tick. */
+  multiclass: v.optional(v.object({ classId: v.string(), domainId: v.string(), subclassId: v.string(), spellcastTrait: v.optional(traitIdValidator) })),
 });
 
 const readResultValidator = v.object({
@@ -84,6 +88,8 @@ const readResultValidator = v.object({
   uncertain: v.array(v.string()),
   unmatched: v.array(v.object({ field: v.string(), text: v.string() })),
   blank: v.boolean(),
+  photos: v.array(v.object({ kind: v.union(v.literal("sheet"), v.literal("domainCard"), v.literal("other")) })),
+  photoCards: v.array(v.object({ id: v.string(), uncertain: v.boolean() })),
 });
 
 const claimResultValidator = v.union(

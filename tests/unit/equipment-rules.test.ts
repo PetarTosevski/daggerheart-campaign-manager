@@ -82,7 +82,8 @@ describe("sheetFromImport uses the shared equipment rules", () => {
     inventory: [],
     gold: { handfuls: 1, bags: 0, chest: false },
     experiences: [],
-    domainCards: [],
+    // PI1 (dcm-d5tz): an import holds exactly the cards its level allows, two at level 1.
+    domainCards: ["deft-deceiver", "enrapture"],
   };
 
   it("refuses a secondary with a two-handed primary as PHOTO_IMPORT_RULE", () => {

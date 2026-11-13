@@ -72,12 +72,26 @@ export function validDraft(overrides: Partial<ImportDraft> = {}): ImportDraft {
     secondaryWeaponId: "improved-round-shield",
     armorId: "improved-gambeson-armor",
     gold: { handfuls: 3, bags: 1, chest: false },
+    // PI1: a level 5 sheet holds 2 + 1 (level 2) + 1 (level 5) Experiences, exactly 6 domain cards and the
+    // advancements of levels 2-5 (tier 2: six picks, tier 3: two).
     experiences: [
       { name: "Sellsword", value: 2 },
       { name: "Mountain Guide", value: 2 },
+      { name: "Tavern Brawler", value: 2 },
+      { name: "Old Soldier", value: 2 },
     ],
-    domainCards: ["get-back-up", "whirlwind", "reckless", "vitality"],
+    domainCards: ["get-back-up", "whirlwind", "reckless", "scramble", "deadly-focus", "vitality"],
     inventory: ["Torch", "Minor Health Potion"],
+    advancementTicks: [
+      { tier: 2, option: "traits", slot: 0, targets: ["agility", "strength"] },
+      { tier: 2, option: "traits", slot: 1, targets: ["finesse", "instinct"] },
+      { tier: 2, option: "hp", slot: 0 },
+      { tier: 2, option: "hp", slot: 1 },
+      { tier: 2, option: "stress", slot: 0 },
+      { tier: 2, option: "stress", slot: 1 },
+      { tier: 3, option: "hp", slot: 0 },
+      { tier: 3, option: "stress", slot: 0 },
+    ],
     ...overrides,
   };
 }

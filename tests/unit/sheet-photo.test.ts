@@ -16,6 +16,7 @@ import {
   sheetWireSchema,
   similarity,
   SHEET_READING_JSON_SCHEMA,
+  sheetPrompt,
   type SheetReading,
   type SheetWire,
 } from "@/lib/import/sheet-photo";
@@ -164,6 +165,9 @@ function wireFromReading(reading: SheetReading): SheetWire {
     domainCards: reading.domainCards,
     inventory: reading.inventory,
     gold: { handfuls: num("gold.handfuls", reading.gold.handfuls), bags: num("gold.bags", reading.gold.bags), chest: reading.gold.chest ?? false },
+    advancements: reading.advancements ?? [],
+    markedTraits: reading.markedTraits ?? [],
+    photos: reading.photos ?? [],
     unreadable,
     uncertain: [],
   };
@@ -171,9 +175,13 @@ function wireFromReading(reading: SheetReading): SheetWire {
   return sheetWireSchema.parse(wire);
 }
 
+/** PI1: `readingFromWire` always gives the advancement, trait-mark and photo lists (a pre-PI1 reading lacks them). */
+const PI1_EMPTY = { advancements: [], markedTraits: [], photos: [] };
+
 describe("readingFromWire", () => {
   const readable: SheetReading = {
     ...warriorReading,
+    ...PI1_EMPTY,
     traits: { ...warriorReading.traits, instinct: 1 },
     experiences: [
       { name: "Sellsword", value: 2 },
@@ -216,10 +224,10 @@ describe("readingFromWire", () => {
   it("gives the same reading and draft as the nullable reading did (round trip)", () => {
     const wire = wireFromReading(warriorReading);
     expect(wire.unreadable).toEqual(["traits.instinct", "experiences.1.value"]);
-    expect(readingFromWire(wire)).toEqual(warriorReading);
+    expect(readingFromWire(wire)).toEqual({ ...warriorReading, ...PI1_EMPTY });
     expect(draftFromReading(readingFromWire(wire), false)).toEqual(draftFromReading(warriorReading, false));
     const blank = sheetReadingSchema.parse({ ...warriorReading, name: null, level: null, hpMax: null, armor: null, gold: { handfuls: null, bags: null, chest: null } });
-    expect(readingFromWire(wireFromReading(blank))).toEqual(blank);
+    expect(readingFromWire(wireFromReading(blank))).toEqual({ ...blank, ...PI1_EMPTY });
     expect(draftFromReading(readingFromWire(wireFromReading(blank)), false)).toEqual(draftFromReading(blank, false));
   });
 
@@ -328,7 +336,10 @@ describe("sheetFromImport", () => {
   it("builds a level 5 sheet with tier 3 equipment", () => {
     const sheet = sheetFromImport(validDraft(), false, () => "id");
     expect(sheet).toMatchObject({ level: 5, primaryWeaponId: "advanced-broadsword", scars: 0, hp: 2 });
-    expect(sheet.domainCards).toEqual({ owned: ["get-back-up", "whirlwind", "reckless", "vitality"], loadout: ["get-back-up", "whirlwind", "reckless", "vitality"] });
+    expect(sheet.domainCards).toEqual({
+      owned: ["get-back-up", "whirlwind", "reckless", "scramble", "deadly-focus", "vitality"],
+      loadout: ["get-back-up", "whirlwind", "reckless", "scramble", "deadly-focus"],
+    });
     expect(sheet.inventory).toEqual([
       { id: "id", name: "Torch" },
       { id: "id", name: "Minor Health Potion" },
@@ -338,7 +349,8 @@ describe("sheetFromImport", () => {
   it("refuses equipment above the character's tier and cards above the level", () => {
     expect(() => sheetFromImport(validDraft({ level: 4 }), false)).toThrow(RuleError);
     expect(importProblem(validDraft({ level: 4 }), false)).toMatch(/Tier 3/);
-    expect(importProblem(validDraft({ level: 5, domainCards: ["know-thy-enemy", "signature-move"] }), false)).toBeNull();
+    expect(importProblem(validDraft({ domainCards: ["get-back-up", "whirlwind", "reckless", "scramble", "deadly-focus", "know-thy-enemy"] }), false)).toBeNull();
+    expect(importProblem(validDraft({ level: 4, primaryWeaponId: "improved-broadsword", secondaryWeaponId: undefined, armorId: undefined, domainCards: ["get-back-up", "whirlwind", "reckless", "scramble", "deadly-focus", "vitality"] }), false)).toMatch(/level 5 card/);
     expect(importProblem(validDraft({ domainCards: ["get-back-up", "get-back-up"] }), false)).toMatch(/once/);
     expect(importProblem(validDraft({ domainCards: ["book-of-ava"] }), false)).toMatch(/domains/);
   });
@@ -348,5 +360,114 @@ describe("sheetFromImport", () => {
     expect(importProblem(validDraft({ hp: 8 }), false)).not.toBeNull();
     expect(importProblem(validDraft({ hp: 7, hpMax: 6 }), false)).toMatch(/Hit Points/);
     expect(importProblem(validDraft({ classId: "assassin", subclassId: "executioners-guild" }), false)).toMatch(/Hope & Fear|subclass/);
+  });
+});
+
+describe("advancements, trait marks and card photos (PI1)", () => {
+  const level3 = { ...wireFromReading({ ...warriorReading, level: 3 }), unreadable: [] as string[] };
+
+  it("reads card photos into the draft's cards, ticked, unsure ones flagged and unmatched names listed", () => {
+    const wire: SheetWire = {
+      ...level3,
+      photos: [
+        { kind: "sheet", cardNames: [] },
+        { kind: "domainCard", cardNames: ["Scramble", "Deadly Focs", "Blorp", "Whirlwind"] },
+      ],
+      uncertain: ["photos.1.cardNames.1"],
+    };
+    const result = readResultFromReply(JSON.stringify(wire), false);
+    expect(result.photos).toEqual([{ kind: "sheet" }, { kind: "domainCard" }]);
+    expect(result.draft.domainCards).toEqual(["get-back-up", "whirlwind", "reckless", "vitality", "scramble", "deadly-focus"]);
+    expect(result.photoCards).toEqual([
+      { id: "scramble", uncertain: false },
+      { id: "deadly-focus", uncertain: true },
+      { id: "whirlwind", uncertain: false },
+    ]);
+    expect(result.unmatched).toContainEqual({ field: "photoCards", text: "Blorp" });
+    // A photo of cards alone is something read, not the blank form.
+    const blankText = Object.fromEntries(["name", "pronouns", "description", "className", "subclassName", "ancestry", "community", "primaryWeapon", "secondaryWeapon", "armor"].map((f) => [f, ""]));
+    const zeros = { level: 0, evasion: 0, hpMax: 0, hpMarked: 0, stressMax: 0, stressMarked: 0, hope: 0, armorMarked: 0, proficiency: 0 };
+    const cardsOnly = {
+      ...level3,
+      ...blankText,
+      ...zeros,
+      traits: Object.fromEntries(Object.keys(level3.traits).map((t) => [t, 0])),
+      gold: { handfuls: 0, bags: 0, chest: false },
+      experiences: [],
+      domainCards: [],
+      inventory: [],
+      photos: [{ kind: "domainCard", cardNames: ["Scramble"] }],
+    };
+    expect(readResultFromReply(JSON.stringify(cardsOnly), false).blank).toBe(false);
+  });
+
+  it("turns ticked boxes into draft ticks, the current tier's traits from the marks, and flags what the paper can't say", () => {
+    const wire: SheetWire = {
+      ...level3,
+      advancements: [
+        { tier: 2, option: "traits", traits: [] },
+        { tier: 2, option: "hp", traits: [] },
+        { tier: 2, option: "hp", traits: [] },
+        { tier: 2, option: "experiences", traits: [] },
+        { tier: 2, option: "proficiency", traits: [] },
+      ],
+      markedTraits: ["agility", "finesse"],
+      uncertain: ["advancements.2"],
+    };
+    const result = readResultFromReply(JSON.stringify(wire), false);
+    expect(result.draft.advancementTicks).toEqual([
+      { tier: 2, option: "traits", slot: 0, targets: ["agility", "finesse"] },
+      { tier: 2, option: "hp", slot: 0 },
+      { tier: 2, option: "hp", slot: 1 },
+      { tier: 2, option: "experiences", slot: 0 },
+    ]);
+    // The Experiences tick needs its two Experiences; proficiency isn't in tier 2, so it is dropped and the grid flagged.
+    expect(result.unreadable).toEqual(expect.arrayContaining(["advancementTicks.3", "advancementTicks"]));
+    expect(result.uncertain).toContain("advancementTicks.2");
+    expect(importDraftSchema.safeParse(result.draft).success).toBe(true);
+  });
+
+  it("leaves an earlier tier's traits tick to choose and asks for the multiclass", () => {
+    const wire: SheetWire = {
+      ...level3,
+      level: 6,
+      advancements: [
+        { tier: 2, option: "traits", traits: [] },
+        { tier: 3, option: "traits", traits: [] },
+        { tier: 3, option: "multiclass", traits: [] },
+        { tier: 3, option: "evasion", traits: ["presence", "knowledge"] },
+      ],
+      markedTraits: ["strength", "instinct"],
+    };
+    const result = readResultFromReply(JSON.stringify(wire), false);
+    expect(result.draft.advancementTicks?.[0]).toEqual({ tier: 2, option: "traits", slot: 0 });
+    expect(result.draft.advancementTicks?.[1]).toEqual({ tier: 3, option: "traits", slot: 0, targets: ["strength", "instinct"] });
+    expect(result.unreadable).toEqual(expect.arrayContaining(["advancementTicks.0", "multiclass"]));
+  });
+
+  it("flags the grid when the level-up page wasn't read, except at level 1", () => {
+    const unread = { ...level3, unreadable: ["advancements", "markedTraits"] };
+    expect(readResultFromReply(JSON.stringify(unread), false).unreadable).toContain("advancementTicks");
+    expect(readResultFromReply(JSON.stringify({ ...unread, level: 1 }), false).unreadable).not.toContain("advancementTicks");
+  });
+
+  it("salvages invalid ticks and traits and ignores a broken photo list", () => {
+    const raw = { ...level3, advancements: [{ tier: 2, option: "hp", traits: [] }, { tier: 2, option: "flight" }], markedTraits: ["agility", "luck"], photos: "two" };
+    const salvaged = salvageWire(raw)!;
+    expect(salvaged.advancements).toEqual([{ tier: 2, option: "hp", traits: [] }]);
+    expect(salvaged.markedTraits).toEqual(["agility"]);
+    expect(salvaged.photos).toEqual([]);
+    expect(salvaged.unreadable).toEqual(expect.arrayContaining(["advancements", "markedTraits"]));
+    expect(salvaged.unreadable).not.toContain("photos");
+  });
+
+  it("describes the tick, mark and photo fields to Claude without union types", () => {
+    const prompt = sheetPrompt(false);
+    expect(prompt).toMatch(/Tier 2: Levels 2-4/);
+    expect(prompt).toMatch(/markedTraits/);
+    expect(prompt).toMatch(/domainCard/);
+    const props = SHEET_READING_JSON_SCHEMA.properties as Record<string, { items: { properties: Record<string, { enum?: string[] }> } }>;
+    expect(props.advancements!.items.properties.option!.enum).toContain("traits");
+    expect(props.photos!.items.properties.kind!.enum).toEqual(["sheet", "domainCard", "other"]);
   });
 });
