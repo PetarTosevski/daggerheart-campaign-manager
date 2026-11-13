@@ -14,7 +14,6 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import type { EditToolsPanelProps } from "../slots";
 import {
-  BRUSHES,
   OBJECT_R_MAX,
   OBJECT_R_MIN,
   OBJECT_R_STEP,
@@ -29,6 +28,7 @@ import { DraftBar } from "./draft-bar";
 import { toolFor, useEditor, type EditTool } from "./editor-state";
 import { selectedIds, visibleSelection } from "./selection";
 import { GROUP_LABEL, searchPalette, type ObjectItem, type PaletteGroup, type TextureItem } from "./sprite-palette";
+import { TerrainToolOptions } from "./terrain-tools";
 import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 import { WallPanel, WallToolOptions } from "./wall-tools";
@@ -85,29 +85,18 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
   const selectedWalls = selectedObjects.length === 0 ? selectedIds(selection, "wall") : [];
   const history = edits.history;
 
+  // Shape, brush and size of the paint tools (ME9, terrain-tools.tsx).
   const brushes = (
-    <div className="cm-row cm-ed-brushes" role="group" aria-label="Brush size">
-      <span className="cm-lbl">Brush</span>
-      {BRUSHES.map((n) => (
-        <BrandButton
-          key={n}
-          type="button"
-          variant="tool"
-          size="sm"
-          icon
-          aria-pressed={editor.brush === n}
-          aria-label={`Brush ${n} × ${n} squares`}
-          onClick={() => editor.setBrush(n)}
-        >
-          {n}
-        </BrandButton>
-      ))}
+    <>
+      <TerrainToolOptions tool={tool} editor={editor} edits={edits} layout={layout} spritesActive={sprites.active} />
       {tool === "terrain" && hasPaint ? (
-        <BrandButton type="button" variant="danger" size="sm" className="cm-ed-push" onClick={() => edits.clearPaint("terrain")}>
-          Undo all painting
-        </BrandButton>
+        <div className="cm-row cm-ed-brushes">
+          <BrandButton type="button" variant="danger" size="sm" className="cm-ed-push" onClick={() => edits.clearPaint("terrain")}>
+            Undo all painting
+          </BrandButton>
+        </div>
       ) : null}
-    </div>
+    </>
   );
 
   const plainTerrains = (labelId: string, pressed: (terrain: string) => boolean) => (

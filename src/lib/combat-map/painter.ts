@@ -65,6 +65,8 @@ export interface PaintOptions {
   readonly grid?: boolean;
   /** Darken the map's corners (default true). */
   readonly vignette?: boolean;
+  /** Blend the colours of soft terrains along their edges (default true; map editor ME9, BLEND_REACH). */
+  readonly blendEdges?: boolean;
 }
 
 export interface PreparedMap {
@@ -245,7 +247,20 @@ const glowField = (fine: TerrainGrid, FW: number, FH: number): Float32Array | nu
 
 // ---------------------------------------------------------------------------------------------------- terrain pixels
 
-const paintTerrain = (ctx: PaintContext, m: PreparedMap, C: number, x0: number, y0: number, x1: number, y1: number) => {
+/**
+ * Terrain edge blending (map editor ME9): along a boundary between two soft terrains (grass, dirt, sand, water, ...)
+ * a pixel mixes its colour with the terrains its BLEND_TAPS see, BLEND_REACH square apart around the noisy-displaced
+ * point, each tap jittered by a little noise. Walls, void and crisp terrains (wood, stone on a walled map) keep their
+ * hard, bevelled edge. Only edge pixels pay for it, and the farthest a tap looks (displacement 0.38 + tap 0.18 +
+ * jitter 0.09 = 0.65 square) stays inside the 0.75 square edge band, so the blend fades out before the band ends.
+ */
+const BLEND_REACH = 0.18;
+/** Four taps (a cross); the per-pixel jitter turns their five levels into a fine dither. */
+const BLEND_TAPS: readonly (readonly [number, number])[] = [[0, -1], [-1, 0], [1, 0], [0, 1]];
+/** The centre counts as one tap of its own terrain: each tap is a fifth of the pixel. */
+const BLEND_SHARE = 1 / (BLEND_TAPS.length + 1);
+
+const paintTerrain = (ctx: PaintContext, m: PreparedMap, C: number, x0: number, y0: number, x1: number, y1: number, blend: boolean) => {
   const rw = x1 - x0, rh = y1 - y0;
   if (rw <= 0 || rh <= 0) return;
   const { fine, edge, seed, crisp, spec } = m;
@@ -255,6 +270,7 @@ const paintTerrain = (ctx: PaintContext, m: PreparedMap, C: number, x0: number, 
   const img = ctx.createImageData(rw, rh);
   const D = img.data;
   const amp = C * 0.38, fq = 1 / (C * 1.1);
+  const bd = BLEND_REACH * C;
   const plankV = !!spec.plankV;
   // Fixed-size details in 48 px pixels: lx / ly are this pixel in those units, so the pattern scales with the cell.
   const S = pixelScale(C);
@@ -265,11 +281,14 @@ const paintTerrain = (ctx: PaintContext, m: PreparedMap, C: number, x0: number, 
       const fx = Math.min(FW - 1, Math.floor(px / FC)), fy = Math.min(FH - 1, Math.floor(py / FC));
       let t: TerrainId;
       let wallEdge = 0, wetEdge = false, rim = false;
+      /** Whether this pixel blends, and where its taps centre (the displaced point). */
+      let blendHere = false, tapX = 0, tapY = 0;
       if (edge[fy * FW + fx]) {
         const t0 = fine[fy][fx];
         let ox = (fbm(px * fq, py * fq, seed) - 0.5) * 2 * amp, oy = (fbm(px * fq + 31, py * fq + 17, seed) - 0.5) * 2 * amp;
         t = T((px + ox) / C, (py + oy) / C);
         if (crisp.has(t0) || crisp.has(t)) { t = t0; ox = 0; oy = 0; }
+        else if (blend && !wallish(t)) { blendHere = true; tapX = px + ox; tapY = py + oy; }
         const s = [T((px + ox + k) / C, (py + oy) / C), T((px + ox - k) / C, (py + oy) / C), T((px + ox) / C, (py + oy + k) / C), T((px + ox) / C, (py + oy - k) / C)];
         const wt = wallish(t);
         if (s.some((u) => wallish(u) !== wt)) wallEdge = 1;
@@ -299,6 +318,22 @@ const paintTerrain = (ctx: PaintContext, m: PreparedMap, C: number, x0: number, 
         if (bx < 1.5 * S || by < 1.5 * S) { r -= 38; gg -= 38; b -= 36; }
         const sv = (hash(Math.floor((px + shift) / (C / 2)), Math.floor(py / (C / 2)), seed) - 0.5) * 20;
         r += sv; gg += sv; b += sv;
+      }
+      if (blendHere && wallEdge !== 1) {
+        // ME9: mix in the other soft terrains the blend taps see (their base colour with this pixel's noise).
+        const cx = tapX + (hash(px, py, seed + 21) - 0.5) * bd, cy = tapY + (hash(py, px, seed + 23) - 0.5) * bd;
+        let share = 0, mr = 0, mg = 0, mb = 0;
+        for (let q = 0; q < BLEND_TAPS.length; q++) {
+          const tx = clamp(Math.floor((cx + BLEND_TAPS[q][0] * bd) / FC), 0, FW - 1), ty = clamp(Math.floor((cy + BLEND_TAPS[q][1] * bd) / FC), 0, FH - 1);
+          const u = fine[ty][tx];
+          if (u === t || wallish(u) || crisp.has(u)) continue;
+          const Q = TERRAIN_PALETTE[u], ju = (n2 - 0.5) * Q.var;
+          mr += Q.c[0] + (Q.c2[0] - Q.c[0]) * n + ju; mg += Q.c[1] + (Q.c2[1] - Q.c[1]) * n + ju; mb += Q.c[2] + (Q.c2[2] - Q.c[2]) * n + ju;
+          share += BLEND_SHARE;
+        }
+        if (share > 0) {
+          r = r * (1 - share) + mr * BLEND_SHARE; gg = gg * (1 - share) + mg * BLEND_SHARE; b = b * (1 - share) + mb * BLEND_SHARE;
+        }
       }
       const wt = wallish(t);
       if (t === "wall" && (lx + ly) % 9 < 1.4 && wallEdge) { r += 70; gg += 64; b += 56; }
@@ -660,7 +695,7 @@ export const paintMapRect = (ctx: PaintContext, map: PreparedMap | PaintSpec, re
   if (x1 <= x0 || y1 <= y0) return;
   const area: MapRect = { x: x0 / C, y: y0 / C, w: (x1 - x0) / C, h: (y1 - y0) / C };
 
-  paintTerrain(ctx, m, C, x0, y0, x1, y1);
+  paintTerrain(ctx, m, C, x0, y0, x1, y1, opts.blendEdges !== false);
 
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();

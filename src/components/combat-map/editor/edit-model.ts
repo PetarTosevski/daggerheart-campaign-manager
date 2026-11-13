@@ -11,6 +11,7 @@ import { givesLight, type LightSubject } from "../../../lib/domain/combat-map/li
 import type { ObjectKind, Terrain } from "../../../lib/domain/combat-map/spec";
 import { catalogEntry } from "../../../lib/sprite-packs/catalog/index";
 import type { SpriteRef } from "../../../lib/sprite-packs/traits";
+import { areaHits, rasterize, type PaintArea, type PaintSpec, type PaintedTerrain } from "../../../lib/combat-map/raster";
 import { BLOCK_CODE, CELL_TILE_ROWS, CELL_UNPAINTED, codeOfTerrain, tileOf, type CellLayer, type CellTile } from "../map-view/cells";
 
 // ---------------------------------------------------------------- the board's palettes
@@ -122,27 +123,255 @@ export function objectAt<T extends Hittable>(objects: readonly T[], x: number, y
 
 // ---------------------------------------------------------------- brush and cells
 
-/** Brush sizes in squares per side (the board's 1 / 2 / 3). */
-export const BRUSHES = [1, 2, 3] as const;
+/**
+ * Brush sizes 1-5 (terrain tools ME9). A square brush covers n x n squares (the board's 1 / 2 / 3, now up to 5); a
+ * round or soft brush has radius n (see `brushSquares`). A line (path, river) is n squares wide.
+ */
+export const BRUSHES = [1, 2, 3, 4, 5] as const;
 export type Brush = (typeof BRUSHES)[number];
+
+/**
+ * The brush's footprint (ME9): square (the board's n x n), round (a disc), soft (a disc with a ragged rim, so painted
+ * terrain gets an irregular, natural edge).
+ */
+export const BRUSH_KINDS = ["square", "round", "soft"] as const;
+export type BrushKind = (typeof BRUSH_KINDS)[number];
 
 /** A square's index in a stroke: y * w + x. */
 export const squareIndex = (x: number, y: number, w: number): number => y * w + x;
 
-/** The squares a brush covers around a point (squares), inside the map (the board's `cellsAround`). */
-export function brushSquares(x: number, y: number, brush: number, w: number, h: number): number[] {
+/** A stable value in [0, 1) per square and stroke seed (the soft brush's ragged rim). */
+export function squareNoise(x: number, y: number, seed: number): number {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** How far past the soft brush's solid core its ragged rim reaches (squares); the chance fades to 0 across it. */
+const SOFT_RIM = 1.5;
+
+/**
+ * The squares a brush covers around a point (squares), inside the map.
+ * - square: n x n squares around the square under the point (the board's `cellsAround`);
+ * - round: every square whose centre lies within n - 0.5 of the centre of the square under the point, so radius 1 is
+ *   that square, 2 a 3 x 3 block, 3 a disc 5 squares across, 5 one 9 across;
+ * - soft: a solid core within n - 1, then a rim out to n + 0.5 where each square is taken with a chance that falls
+ *   from 1 to 0 across the rim. The chance is a fixed noise of the square and `seed` (one seed per stroke), so a
+ *   stroke is ragged but the same input always gives the same squares.
+ */
+export function brushSquares(x: number, y: number, brush: number, w: number, h: number, kind: BrushKind = "square", seed = 0): number[] {
   const out: number[] = [];
   const cx = Math.floor(x);
   const cy = Math.floor(y);
-  const lo = -Math.floor((brush - 1) / 2);
-  for (let dy = 0; dy < brush; dy++) {
-    for (let dx = 0; dx < brush; dx++) {
-      const sx = cx + lo + dx;
-      const sy = cy + lo + dy;
-      if (sx >= 0 && sy >= 0 && sx < w && sy < h) out.push(squareIndex(sx, sy, w));
+  if (kind === "square") {
+    const lo = -Math.floor((brush - 1) / 2);
+    for (let dy = 0; dy < brush; dy++) {
+      for (let dx = 0; dx < brush; dx++) {
+        const sx = cx + lo + dx;
+        const sy = cy + lo + dy;
+        if (sx >= 0 && sy >= 0 && sx < w && sy < h) out.push(squareIndex(sx, sy, w));
+      }
+    }
+    return out;
+  }
+  const solid = kind === "round" ? brush - 0.5 : brush - 1;
+  const reach = kind === "round" ? solid : brush + 0.5;
+  const span = Math.ceil(reach);
+  for (let sy = cy - span; sy <= cy + span; sy++) {
+    if (sy < 0 || sy >= h) continue;
+    for (let sx = cx - span; sx <= cx + span; sx++) {
+      if (sx < 0 || sx >= w) continue;
+      const d = Math.hypot(sx - cx, sy - cy);
+      if (d <= solid + 1e-9 || (d <= reach && squareNoise(sx, sy, seed) < 1 - (d - solid) / SOFT_RIM)) out.push(squareIndex(sx, sy, w));
     }
   }
   return out;
+}
+
+/**
+ * The squares a brush adds while dragged from one point to the next (squares): the brush stamped every half square
+ * along the way, so a fast drag leaves no gaps (`from` null: one stamp at `to`). Each square once, in stamping order.
+ */
+export function brushSegment(
+  from: { x: number; y: number } | null,
+  to: { x: number; y: number },
+  brush: number,
+  w: number,
+  h: number,
+  kind: BrushKind = "square",
+  seed = 0,
+): number[] {
+  const seen = new Set<number>();
+  const out: number[] = [];
+  const stamp = (x: number, y: number) => {
+    for (const s of brushSquares(x, y, brush, w, h, kind, seed)) {
+      if (seen.has(s)) continue;
+      seen.add(s);
+      out.push(s);
+    }
+  };
+  if (from === null) {
+    stamp(to.x, to.y);
+    return out;
+  }
+  const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 0.5));
+  for (let i = 1; i <= steps; i++) stamp(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
+  return out;
+}
+
+// ---------------------------------------------------------------- terrain shapes (ME9)
+
+/**
+ * How a paint tool lays its value down (ME9): brush strokes; a fill bucket (the connected region under a click); a
+ * rectangle dragged corner to corner; a polygon clicked corner by corner; a line (path, river) clicked point by
+ * point, `brush` squares wide. Each fill or shape is one `paintCells` intent, so one undo step.
+ */
+export const PAINT_SHAPES = ["brush", "fill", "rect", "poly", "line"] as const;
+export type PaintShape = (typeof PAINT_SHAPES)[number];
+
+/** Corners of a polygon or points of a line: as many as a layout area may hold (ME3's cap). */
+export const MAX_SHAPE_POINTS = 64;
+
+export type ShapePoint = readonly [number, number];
+
+/** The paint tools' settings (editor state): the brush footprint, the shape, and the polygon or line being drawn. */
+export type PaintMode = { readonly brushKind: BrushKind; readonly shape: PaintShape; readonly points: readonly ShapePoint[] };
+
+/** A polygon or line point: snapped to half squares (square corners, edge midpoints and centres), inside the map. */
+export function shapePoint(x: number, y: number, w: number, h: number): ShapePoint {
+  return [clamp(Math.round(x * 2) / 2, 0, w), clamp(Math.round(y * 2) / 2, 0, h)];
+}
+
+/** Every square of the rectangle with the squares under (x0, y0) and (x1, y1) as opposite corners, inside the map. */
+export function rectSquares(x0: number, y0: number, x1: number, y1: number, w: number, h: number): number[] {
+  const out: number[] = [];
+  if (w <= 0 || h <= 0) return out;
+  const ax = clamp(Math.floor(Math.min(x0, x1)), 0, w - 1);
+  const bx = clamp(Math.floor(Math.max(x0, x1)), 0, w - 1);
+  const ay = clamp(Math.floor(Math.min(y0, y1)), 0, h - 1);
+  const by = clamp(Math.floor(Math.max(y0, y1)), 0, h - 1);
+  for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) out.push(squareIndex(x, y, w));
+  return out;
+}
+
+/** The squares inside a layout-style area whose centres it covers (`raster.ts`'s `areaHits`), within its bounds. */
+function areaSquares(area: PaintArea, w: number, h: number): number[] {
+  const pts = area.points ?? [];
+  const xs = pts.map((p) => p[0]!);
+  const ys = pts.map((p) => p[1]!);
+  const pad = (area.width ?? 0) / 2 + 1;
+  const x0 = clamp(Math.floor(Math.min(...xs) - pad), 0, w);
+  const x1 = clamp(Math.ceil(Math.max(...xs) + pad), 0, w);
+  const y0 = clamp(Math.floor(Math.min(...ys) - pad), 0, h);
+  const y1 = clamp(Math.ceil(Math.max(...ys) + pad), 0, h);
+  const out: number[] = [];
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (areaHits(area, x + 0.5, y + 0.5, w, h)) out.push(squareIndex(x, y, w));
+  return out;
+}
+
+/**
+ * The squares of a polygon (at least three corners): every square whose centre is inside, by the even-odd rule. This
+ * is the generator's "poly" area rule (`raster.ts`), so a polygon painted here and one stored as an area cover the
+ * same squares.
+ */
+export function polygonSquares(points: readonly ShapePoint[], w: number, h: number): number[] {
+  if (points.length < 3) return [];
+  return areaSquares({ terrain: "grass", shape: "poly", points }, w, h);
+}
+
+/**
+ * The squares of a line `width` squares wide through the points (at least two): every square whose centre lies
+ * within width / 2 of a segment. The generator's "path" area rule (`raster.ts`), as its roads and rivers are drawn.
+ */
+export function lineSquares(points: readonly ShapePoint[], width: number, w: number, h: number): number[] {
+  if (points.length < 2) return [];
+  return areaSquares({ terrain: "grass", shape: "path", points, width }, w, h);
+}
+
+/** Corners a polygon, points a line needs before it can be finished. */
+export const minShapePoints = (shape: "poly" | "line"): number => (shape === "poly" ? 3 : 2);
+
+/** The squares a finished polygon or line covers. */
+export function shapeSquares(shape: "poly" | "line", points: readonly ShapePoint[], width: number, w: number, h: number): number[] {
+  return shape === "poly" ? polygonSquares(points, w, h) : lineSquares(points, width, w, h);
+}
+
+/** A second tap this close (squares) to the last point, this soon (ms), finishes the shape (a double-click / tap). */
+export const DOUBLE_TAP_SQUARES = 0.5;
+export const DOUBLE_TAP_MS = 450;
+
+/**
+ * What a click or tap at `p` does to a polygon or line being drawn:
+ * - "finish": a quick second tap on the last point, or (polygon) a tap on the first corner, once it has enough points;
+ * - "ignore": another tap on the last point that does not finish it, or a point past MAX_SHAPE_POINTS;
+ * - "add": anything else adds the point.
+ */
+export function shapeTap(
+  shape: "poly" | "line",
+  points: readonly ShapePoint[],
+  p: ShapePoint,
+  now: number,
+  lastAt: number | null,
+): "add" | "finish" | "ignore" {
+  const near = (q: ShapePoint | undefined) => q !== undefined && Math.hypot(q[0] - p[0], q[1] - p[1]) <= DOUBLE_TAP_SQUARES;
+  const enough = points.length >= minShapePoints(shape);
+  if (near(points.at(-1))) return enough && lastAt !== null && now - lastAt <= DOUBLE_TAP_MS ? "finish" : "ignore";
+  if (shape === "poly" && enough && near(points[0])) return "finish";
+  return points.length >= MAX_SHAPE_POINTS ? "ignore" : "add";
+}
+
+/**
+ * The fill bucket's region (ME9): the squares 4-connected to the one under (x, y) that look the same, `keys[y * w + x]`
+ * being what a square looks like (`fillKeys`). Sorted; empty when the point is off the map.
+ */
+export function fillRegion(keys: readonly string[], x: number, y: number, w: number, h: number): number[] {
+  const sx = Math.floor(x);
+  const sy = Math.floor(y);
+  if (sx < 0 || sy < 0 || sx >= w || sy >= h) return [];
+  const start = squareIndex(sx, sy, w);
+  const key = keys[start];
+  const seen = new Uint8Array(w * h);
+  const out: number[] = [];
+  const stack = [start];
+  seen[start] = 1;
+  while (stack.length > 0) {
+    const s = stack.pop()!;
+    out.push(s);
+    const cx = s % w;
+    const cy = (s - cx) / w;
+    for (const n of [cx > 0 ? s - 1 : -1, cx < w - 1 ? s + 1 : -1, cy > 0 ? s - w : -1, cy < h - 1 ? s + w : -1]) {
+      if (n < 0 || seen[n] || keys[n] !== key) continue;
+      seen[n] = 1;
+      stack.push(n);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/**
+ * What every square of a map looks like to the fill bucket: its terrain (the layout's areas with the painted terrain
+ * on top, the one terrain per square movement and vision read) and, on a Sprites map, its painted texture code.
+ */
+export function fillKeys(
+  spec: { readonly w: number; readonly h: number; readonly base?: string; readonly areas?: PaintSpec["areas"] },
+  paint: PaintedTerrain | undefined,
+  textureTiles: readonly { readonly tile: number; readonly cells: string }[] | undefined,
+): string[] {
+  const w = Math.max(0, Math.floor(spec.w));
+  const h = Math.max(0, Math.floor(spec.h));
+  const grid = rasterize({ w, h, base: spec.base, areas: spec.areas }, 1, paint);
+  const keys = new Array<string>(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) keys[squareIndex(x, y, w)] = grid[y]![x]!;
+  for (const { tile, cells } of textureTiles ?? []) {
+    if (cells.length !== CELL_TILE_ROWS * w) continue;
+    for (let i = 0; i < cells.length; i++) {
+      const code = cells[i]!;
+      const y = tile * CELL_TILE_ROWS + Math.floor(i / w);
+      if (code === CELL_UNPAINTED || y >= h) continue;
+      keys[squareIndex(i % w, y, w)] += `|${code}`;
+    }
+  }
+  return keys;
 }
 
 /** What a stroke paints: a terrain, a sight blocker, or erasing one of the two (Erase terrain / Clear sight). */

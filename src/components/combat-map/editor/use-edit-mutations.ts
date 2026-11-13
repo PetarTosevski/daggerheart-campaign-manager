@@ -407,15 +407,15 @@ export function useEditMutations(campaignId: Id<"campaigns">, mapId: Id<"combatM
 
   return {
     history,
-    /** One brush stroke. */
-    paint(squares: number[], paint: PaintValue) {
+    /** One brush stroke, fill or shape (ME9: `label` names the step, e.g. "Fill"). */
+    paint(squares: number[], paint: PaintValue, label?: string) {
       if (squares.length === 0) return;
-      perform(paint === "block" ? "Block sight" : paint === "eraseBlock" ? "Clear sight" : paint === "eraseTerrain" ? "Erase terrain" : "Paint", [{ op: "paint", squares, paint }]);
+      perform(label ?? (paint === "block" ? "Block sight" : paint === "eraseBlock" ? "Clear sight" : paint === "eraseTerrain" ? "Erase terrain" : "Paint"), [{ op: "paint", squares, paint }]);
     },
-    /** One texture stroke (Sprites style, P9). */
-    paintTexture(squares: number[], texture: SpriteRef) {
+    /** One texture stroke, fill or shape (Sprites style, P9). */
+    paintTexture(squares: number[], texture: SpriteRef, label?: string) {
       if (squares.length === 0) return;
-      perform("Paint texture", [{ op: "paint", squares, paint: { layer: "texture", texture } }]);
+      perform(label ?? "Paint texture", [{ op: "paint", squares, paint: { layer: "texture", texture } }]);
     },
     clearPaint(layer: "terrain" | "block") {
       perform(layer === "terrain" ? "Undo all painting" : "Clear all sight blockers", [{ op: "clearPaint", layer }]);

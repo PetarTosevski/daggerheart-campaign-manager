@@ -5,7 +5,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncE
 import type { Terrain } from "@/lib/domain/combat-map/spec";
 import type { SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 
-import type { Brush, PlaceableKind } from "./edit-model";
+import type { Brush, PaintMode, PlaceableKind } from "./edit-model";
 import { createHistoryRunner, createHistoryStore, EMPTY_HISTORY, forMap, resolveId, resetHistory, type HistoryState, type Intent, type ObjectSpec, type Step, type WallSpec } from "./history";
 import { EMPTY_SELECTION, type Selection } from "./selection";
 import { INITIAL_WALL_TOOL, type WallToolState } from "./wall-model";
@@ -36,6 +36,8 @@ export type EditorState = {
   tool: EditTool;
   terrain: Terrain;
   brush: Brush;
+  /** Terrain tools (ME9): brush footprint, shape, and the polygon or line being drawn. */
+  paintMode: PaintMode;
   kind: PlaceableKind;
   /** Sprites style (P9): the object sprite to place; null = the picker's first sprite. */
   sprite: SpriteRef | null;
@@ -54,6 +56,7 @@ type EditorContextValue = EditorState & {
   setTool: (tool: EditTool) => void;
   setTerrain: (terrain: Terrain) => void;
   setBrush: (brush: Brush) => void;
+  setPaintMode: (mode: PaintMode | ((current: PaintMode) => PaintMode)) => void;
   setKind: (kind: PlaceableKind) => void;
   setSprite: (sprite: SpriteRef) => void;
   /** Picks a texture to paint, or null to paint the plain `terrain`. */
@@ -88,6 +91,7 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
     tool: "pan",
     terrain: "stone",
     brush: 1,
+    paintMode: { brushKind: "square", shape: "brush", points: [] },
     kind: "tree",
     sprite: null,
     texture: null,
@@ -119,10 +123,12 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       // Picking a tool keeps the selection (Figma), but drops a stale error.
-      setTool: (tool) => setState((s) => ({ ...s, tool, error: null })),
+      // A polygon or line half drawn is dropped with its tool (ME9).
+      setTool: (tool) => setState((s) => ({ ...s, tool, error: null, paintMode: s.tool === tool ? s.paintMode : { ...s.paintMode, points: [] } })),
       // A plain terrain replaces the picked texture (Sprites style).
       setTerrain: (terrain) => setState((s) => ({ ...s, terrain, texture: null })),
       setBrush: (brush) => setState((s) => ({ ...s, brush })),
+      setPaintMode: (mode) => setState((s) => ({ ...s, paintMode: typeof mode === "function" ? mode(s.paintMode) : mode })),
       setKind: (kind) => setState((s) => ({ ...s, kind })),
       setSprite: (sprite) => setState((s) => ({ ...s, sprite })),
       setTexture: (texture) => setState((s) => ({ ...s, texture })),

@@ -12,7 +12,7 @@ import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import { useMapView } from "../map-view/context";
 import { useRenderScale } from "../map-view/map-canvas";
 import type { MapLayerProps } from "../slots";
-import { brushSquares, objectAt, type PaintValue, type TexturePaint } from "./edit-model";
+import { objectAt } from "./edit-model";
 import { toolFor, useEditor, type EditTool } from "./editor-state";
 import {
   boxSelect,
@@ -33,6 +33,7 @@ import {
   type Selection,
   type SelectionItem,
 } from "./selection";
+import { useTerrainStroke } from "./terrain-tools";
 import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 import { useWallTool } from "./wall-tools";
@@ -46,16 +47,11 @@ const COLORS = {
   selected: "#e3b45a",
   box: "rgba(227,180,90,0.9)",
   boxFill: "rgba(227,180,90,0.12)",
-  strokeTerrain: "rgba(227,180,90,0.45)",
-  strokeBlock: "rgba(200,40,60,0.4)",
-  strokeErase: "rgba(240,240,240,0.35)",
 };
 
 /** Ctrl / Cmd + scroll zooms by this per notch (`useMapZoom`'s WHEEL_STEP): a pinch zooms in notches of it. */
 const PINCH_NOTCH = 1.12;
 
-type StrokePaint = PaintValue | TexturePaint;
-type Stroke = { paint: StrokePaint; squares: Set<number> };
 
 type Overlay = {
   layout: CombatMapLayout;
@@ -152,16 +148,6 @@ function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selectio
   extra?.(ctx, cell, u);
 }
 
-/** Paints a stroke's new squares straight onto the overlay (no redraw while the GM drags). */
-function drawStrokeSquares(canvas: HTMLCanvasElement, squares: readonly number[], w: number, cell: number, color: string) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.fillStyle = color;
-  for (const s of squares) ctx.fillRect((s % w) * cell, Math.floor(s / w) * cell, cell, cell);
-}
-
-const strokeColor = (paint: StrokePaint) => (paint === "block" ? COLORS.strokeBlock : paint === "eraseTerrain" || paint === "eraseBlock" ? COLORS.strokeErase : COLORS.strokeTerrain);
-
 /** The gesture family of a tool. */
 function gestureTool(tool: EditTool): GestureTool {
   if (tool === "pan" || tool === "select" || tool === "object") return tool;
@@ -197,7 +183,6 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   const layer = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const gesture = useRef<GestureState>(IDLE);
-  const stroke = useRef<Stroke | null>(null);
   /** The items a drag moves, and how far (squares) it has moved them. */
   const drag = useRef<{ items: Selection; dx: number; dy: number } | null>(null);
   const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -235,9 +220,29 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     if (canvas.current) drawOverlay(canvas.current, overlay());
   }
 
+  const terrain = useTerrainStroke({
+    tool,
+    editor,
+    edits,
+    layout,
+    cells,
+    spritesActive: sprites.active,
+    canvas,
+    cell,
+    u,
+    redraw: () => {
+      if (!canvas.current) return;
+      drawOverlay(canvas.current, overlay());
+      terrain.drawPending(canvas.current);
+    },
+  });
+  const drawPending = useEffectEvent((c: HTMLCanvasElement) => terrain.drawPending(c));
+
   useEffect(() => {
-    if (canvas.current) drawOverlay(canvas.current, { layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, extra: wallDraw });
-  }, [layout, walls, cells.block, selection, cell, u, traitsOf, wallDraw]);
+    if (!canvas.current) return;
+    drawOverlay(canvas.current, { layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, extra: wallDraw });
+    drawPending(canvas.current);
+  }, [layout, walls, cells.block, selection, cell, u, traitsOf, wallDraw, editor.paintMode, editor.brush, tool]);
 
   useEffect(
     () => () => {
@@ -263,40 +268,14 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     return layer.current?.closest<HTMLElement>('[data-testid="combat-viewport"]') ?? null;
   }
 
-  function strokePaint(): StrokePaint {
-    if (tool === "terrain") return sprites.active && editor.texture !== null ? { layer: "texture", texture: editor.texture } : editor.terrain;
-    return tool as PaintValue;
-  }
-
   function apply(effects: readonly GestureEffect[]) {
     for (const fx of effects) {
       if (tool === "wall" && fx.type !== "pan" && fx.type !== "zoom" && wallTool.effect(fx)) continue;
       switch (fx.type) {
-        case "stroke": {
-          const p = viewport.toSquares(fx.x, fx.y);
-          if (fx.phase === "start") {
-            const paint = strokePaint();
-            const squares = brushSquares(p.x, p.y, editor.brush, w, h);
-            stroke.current = { paint, squares: new Set(squares) };
-            if (canvas.current) drawStrokeSquares(canvas.current, squares, w, cell, strokeColor(paint));
-          } else if (fx.phase === "add") {
-            const s = stroke.current;
-            if (!s) break;
-            const added = brushSquares(p.x, p.y, editor.brush, w, h).filter((q) => !s.squares.has(q));
-            for (const q of added) s.squares.add(q);
-            if (added.length > 0 && canvas.current) drawStrokeSquares(canvas.current, added, w, cell, strokeColor(s.paint));
-          } else {
-            const s = stroke.current;
-            stroke.current = null;
-            // One write per stroke: every touched square in one intent and one undo step.
-            if (s && fx.phase === "end") {
-              if (typeof s.paint === "string") edits.paint([...s.squares], s.paint);
-              else edits.paintTexture([...s.squares], s.paint.texture);
-            }
-            if (canvas.current) drawOverlay(canvas.current, overlay());
-          }
+        case "stroke":
+          // Brushes, fill, rectangle, polygon and line (ME9): each one intent and one undo step.
+          terrain.onStroke(fx.phase, viewport.toSquares(fx.x, fx.y));
           break;
-        }
         case "click": {
           if (fx.item !== null) {
             select(clickSelect(selection, fx.item, fx.additive));
@@ -432,6 +411,8 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (typing(e.target)) return;
     if (tool === "wall" && wallTool.key(e)) return;
+    // A polygon or line being drawn takes Enter, Backspace / Delete and Escape first (ME9).
+    if (!e.ctrlKey && !e.metaKey && terrain.onKey(e)) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && key === "z") {

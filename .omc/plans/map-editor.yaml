@@ -229,6 +229,11 @@ waves:
           - tests/unit/terrain-tools*.test.ts
           - tests/unit/painter*.test.ts
           - docs/tasks/TASK-ME9.md
+          - src/components/combat-map/editor/editor-state.tsx
+          - src/components/combat-map/editor/edit-tools-panel.tsx
+          - src/components/combat-map/editor/editor-layer.tsx
+          - src/components/combat-map/editor/use-edit-mutations.ts
+          - tests/unit/terrain-tools*.test.ts
         reads:
           - convex/combatMapEdit.ts
         acceptance:
