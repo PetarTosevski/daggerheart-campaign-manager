@@ -399,3 +399,4 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | K1 | dcm-5rhs.19 | Which terrain shapes become areas | Polygon / Line / Path / River only; Rectangle, Fill and textured shapes stay painted squares | edit-model.ts |
 | K2 | dcm-5rhs.19 | Painted squares under a new area | Erased in the same undo step (paint would hide the area) | terrain-tools.tsx |
 | K3 | dcm-5rhs.19 | River deep channel | Water line 3+ wide gets a deep channel of width-2; a separate area (moving the river doesn't move it) | edit-model.ts |
+| L1 | dcm-07u2 | Phone ancestry type control | Two buttons Single / Mixed; switching clears the ancestry | apps/mobile/.../photo-import/review.tsx |
