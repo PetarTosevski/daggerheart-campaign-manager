@@ -14,7 +14,7 @@ import { decodeCells, type CellTile } from "../../src/components/combat-map/map-
 import { sightOf } from "../../src/lib/domain/combat-map/sight";
 import { OBJECT_KINDS } from "../../src/lib/domain/combat-map/spec";
 import { los, prepareMap } from "../../src/lib/domain/combat-map/vision";
-import { errorCode, key, OTHER_EMAIL, setupWithCampaign, useAllowlist } from "./helpers";
+import { errorCode, key, OTHER_EMAIL, publishingDrafts, setupWithCampaign, useAllowlist } from "./helpers";
 
 // D9 C5: editing a map by hand (paint terrain and sight blockers, place / move / resize / turn / remove objects,
 // their sight setting; R2, R7). Every function is GM-only (anonymous UNAUTHENTICATED, outsider NOT_FOUND, player
@@ -27,6 +27,7 @@ const code = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => errorCo
 
 async function withMap(size: "small" | "medium" | "large" = "medium") {
   const ctx = await setupWithCampaign();
+  ctx.gm = publishingDrafts(ctx.gm, ctx.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
   const { campaignId, gm } = ctx;
   const { mapId } = await gm.mutation(api.combatMaps.create, { campaignId, size, idempotencyKey: key() });
   const get = async () => (await gm.query(api.combatMaps.get, { campaignId, mapId }))!;
@@ -194,6 +195,7 @@ describe("combat map editing: painting", () => {
 
   it("paints every square of the largest map in one stroke", async () => {
     const ctx = await setupWithCampaign();
+    ctx.gm = publishingDrafts(ctx.gm, ctx.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
     // Large is 40 x 27; a map that grows to 44 x 32 only comes from an image, so the largest blank one is used.
     const { mapId } = await ctx.gm.mutation(api.combatMaps.create, { campaignId: ctx.campaignId, size: "large", idempotencyKey: key() });
     const all = Array.from({ length: 40 * 27 }, (_, i) => i);

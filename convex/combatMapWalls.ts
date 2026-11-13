@@ -16,7 +16,8 @@ import {
   wallStyleValidator,
   wallViewValidator,
 } from "./lib/combatMapWalls";
-import { liveCombatMap, loadCombatMap } from "./lib/combatMaps";
+import { draftOfMap, editDraft, editWall, loadMapAndDraft } from "./lib/combatMapDraft";
+import { liveCombatMap } from "./lib/combatMaps";
 import { campaignQuery, gmMutation } from "./lib/functions";
 import { atLeast, type Permission } from "./lib/permissions";
 import { pointValidator } from "./lib/validators/combatMaps";
@@ -30,6 +31,8 @@ import { pointValidator } from "./lib/validators/combatMaps";
  *   live map's, with every unrevealed secret door sent as a plain wall (`playerWall`).
  * - `add`, `update`, `moveVertex`, `split`, `remove` (GM): one intent each, so the editor's undo can invert it.
  * - `setRevealed` (GM): reveals a secret door (a door from then on, closed) or hides it again.
+ * Draft, then publish (ME5, convex/lib/combatMapDraft.ts): `add`, `update`, `moveVertex`, `split` and `remove` write to
+ * the map's draft, created by the first edit (a published run's id reaches its copy there). `setRevealed` is live play.
  * Doors in walls open and close through `combatVision.toggleDoor` (the GM, or a player from Melee, D7/D8).
  * Movement (convex/lib/combatMovement.ts), vision and attack sight (convex/lib/combatVision.ts `loadScene`) read the
  * runs; a map delete and a campaign purge delete them (`deleteMapChildren`).
@@ -39,28 +42,41 @@ type CampaignCtx = QueryCtx & { campaign: Doc<"campaigns">; permission: Permissi
 
 const pointArgsValidator = v.object({ x: v.number(), y: v.number() });
 
-/** The map a read is about: the GM any of the campaign's maps (default: the live one); a player only the live map. */
-async function targetMap(ctx: CampaignCtx, mapId: string | undefined): Promise<Doc<"combatMaps"> | null> {
-  const gm = atLeast(ctx.permission, "owner");
-  if (gm && mapId !== undefined) return loadCombatMap(ctx, ctx.campaign._id, mapId);
+/**
+ * The map a read is about and the row whose runs it shows: the GM any of the campaign's maps (default: the live one),
+ * its draft when `draft` is asked for and one exists (ME5); a player only the live map, never a draft.
+ */
+async function targetMap(
+  ctx: CampaignCtx,
+  mapId: string | undefined,
+  draft: boolean,
+): Promise<{ map: Doc<"combatMaps">; shown: Doc<"combatMaps"> } | null> {
+  if (atLeast(ctx.permission, "owner")) {
+    const id = mapId ?? (await liveCombatMap(ctx, ctx.campaign._id))?._id;
+    if (id === undefined) return null;
+    const found = await loadMapAndDraft(ctx, ctx.campaign._id, id);
+    return { map: found.map, shown: draft && found.draft !== null ? found.draft : found.map };
+  }
   const live = await liveCombatMap(ctx, ctx.campaign._id);
-  if (!gm && mapId !== undefined && (live === null || live._id !== mapId)) throw appError("COMBAT_MAP_NOT_FOUND");
-  return live;
+  if (mapId !== undefined && (live === null || live._id !== mapId)) throw appError("COMBAT_MAP_NOT_FOUND");
+  return live === null ? null : { map: live, shown: live };
 }
 
 /**
  * A map's wall runs, oldest first (null without a map). The GM gets them as stored; a player gets an unrevealed
  * secret door as `kind: "wall"` without `open` or `revealed`, so the shape never tells it apart from a wall.
+ * `draft` (GM, ME5): the runs of the map's draft when it has one (the editor); `mapId` stays the published map's.
+ * Players always get the published runs.
  */
 export const list = campaignQuery({
   need: "view",
-  args: { mapId: v.optional(v.string()) },
+  args: { mapId: v.optional(v.string()), draft: v.optional(v.boolean()) },
   returns: v.union(v.null(), v.object({ mapId: v.id("combatMaps"), walls: v.array(wallViewValidator) })),
-  handler: async (ctx, { mapId }) => {
-    const map = await targetMap(ctx, mapId);
-    if (map === null) return null;
+  handler: async (ctx, { mapId, draft }) => {
+    const target = await targetMap(ctx, mapId, draft === true);
+    if (target === null) return null;
     const shape = atLeast(ctx.permission, "owner") ? gmWall : playerWall;
-    return { mapId: map._id, walls: (await wallsOnMap(ctx, map._id)).map(shape) };
+    return { mapId: target.map._id, walls: (await wallsOnMap(ctx, target.shown._id)).map(shape) };
   },
 });
 
@@ -81,7 +97,7 @@ export const add = gmMutation({
   },
   returns: v.object({ wallId: v.id("combatMapWalls") }),
   handler: async (ctx, { mapId, kind, points, style, side, open, revealed }) => {
-    const map = await loadCombatMap(ctx, ctx.campaign._id, mapId);
+    const map = await editDraft(ctx, ctx.campaign._id, mapId);
     const clean = wallPoints(points, map.w, map.h);
     await assertCanAddWalls(ctx, map._id);
     const wallId = await ctx.db.insert("combatMapWalls", {
@@ -124,7 +140,7 @@ export const update = gmMutation({
   },
   returns: v.null(),
   handler: async (ctx, { wallId, kind, style, side }) => {
-    const { wall } = await loadWall(ctx, ctx.campaign._id, wallId);
+    const { wall } = await editWall(ctx, ctx.campaign._id, wallId);
     if (kind === undefined && style === undefined && side === undefined) throw appError("INVALID", "Nothing to change.");
     const next = kind ?? wall.kind;
     const keep = next === wall.kind ? { open: wall.open, revealed: wall.revealed } : {};
@@ -142,7 +158,7 @@ export const moveVertex = gmMutation({
   args: { wallId: v.string(), index: v.number(), x: v.number(), y: v.number() },
   returns: v.null(),
   handler: async (ctx, { wallId, index, x, y }) => {
-    const { wall, map } = await loadWall(ctx, ctx.campaign._id, wallId);
+    const { wall, map } = await editWall(ctx, ctx.campaign._id, wallId);
     if (!Number.isInteger(index) || index < 0 || index >= wall.points.length) throw appError("INVALID", "That point isn't on the wall.");
     const points = wall.points.map((p, i) => (i === index ? wallPoint(x, y, map.w, map.h) : p));
     await ctx.db.patch("combatMapWalls", wall._id, { points: wallPoints(points, map.w, map.h) });
@@ -160,7 +176,7 @@ export const split = gmMutation({
   args: { wallId: v.string(), index: v.number(), at: v.optional(pointArgsValidator) },
   returns: v.object({ first: v.id("combatMapWalls"), second: v.id("combatMapWalls") }),
   handler: async (ctx, { wallId, index, at }) => {
-    const { wall, map } = await loadWall(ctx, ctx.campaign._id, wallId);
+    const { wall, map } = await editWall(ctx, ctx.campaign._id, wallId);
     const n = wall.points.length;
     let first: number[][];
     let second: number[][];
@@ -185,7 +201,8 @@ export const split = gmMutation({
       points: b,
       ...defined({ open: wall.open, revealed: wall.revealed, side: wall.side, style: wall.style }),
     });
-    return { first: wall._id, second: secondId };
+    // `first` is the id the caller named (a published run's id keeps naming its copy in the draft, ME5).
+    return { first: ctx.db.normalizeId("combatMapWalls", wallId) ?? wall._id, second: secondId };
   },
 });
 
@@ -194,7 +211,7 @@ export const remove = gmMutation({
   args: { wallId: v.string() },
   returns: v.null(),
   handler: async (ctx, { wallId }) => {
-    const { wall } = await loadWall(ctx, ctx.campaign._id, wallId);
+    const { wall } = await editWall(ctx, ctx.campaign._id, wallId);
     await ctx.db.delete("combatMapWalls", wall._id);
     return null;
   },
@@ -203,15 +220,28 @@ export const remove = gmMutation({
 /**
  * GM: reveals a secret door (`revealed` true: a door from then on, closed until someone opens it) or hides it again
  * (a wall to players; its open state is forgotten, so it is closed when revealed next). INVALID for any other kind.
+ * Live play, not an edit (ME5): it changes the published run and its copy in the draft (or, given a draft run, the
+ * published run it was copied from) together, and never creates a draft. Publish keeps the published `revealed`.
  */
 export const setRevealed = gmMutation({
   args: { wallId: v.string(), revealed: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { wallId, revealed }) => {
-    const { wall } = await loadWall(ctx, ctx.campaign._id, wallId);
+    const { wall, map } = await loadWall(ctx, ctx.campaign._id, wallId);
     if (wall.kind !== "secret") throw appError("INVALID", "Only secret doors are revealed.");
-    if ((wall.revealed === true) === revealed) return null;
-    await ctx.db.patch("combatMapWalls", wall._id, { revealed: revealed ? true : undefined, open: undefined });
+    const rows = [wall];
+    if (map.draftOf === undefined) {
+      const draft = await draftOfMap(ctx, map);
+      const copy = draft === null ? undefined : (await wallsOnMap(ctx, draft._id)).find((row) => row.copyOf === wall._id);
+      if (copy !== undefined) rows.push(copy);
+    } else if (wall.copyOf !== undefined) {
+      const original = await ctx.db.get("combatMapWalls", wall.copyOf);
+      if (original !== null) rows.push(original);
+    }
+    for (const row of rows) {
+      if (row.kind !== "secret" || (row.revealed === true) === revealed) continue;
+      await ctx.db.patch("combatMapWalls", row._id, { revealed: revealed ? true : undefined, open: undefined });
+    }
     return null;
   },
 });

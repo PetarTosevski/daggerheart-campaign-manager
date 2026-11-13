@@ -17,7 +17,7 @@ import { api } from "../../convex/_generated/api";
 import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
-import { key } from "./helpers";
+import { key, publishingDrafts } from "./helpers";
 
 /** Campaign time (Witherwild, R8): Deep Night and Morning. */
 const NIGHT = { cycle: "NIGHT" as const, cycleDay: 3 };
@@ -30,7 +30,7 @@ const column = (x: number) => Array.from({ length: 20 }, (_, y) => y * 30 + x);
 async function arena() {
   const w = await buildWorld();
   const { t, campaignId } = w;
-  const gm = w.as("gm");
+  const gm = publishingDrafts(w.as("gm"), w.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
   const player = w.as("player");
   const { mapId } = await gm.mutation(api.combatMaps.create, { campaignId, size: "medium", idempotencyKey: key() });
   const now = Date.now();

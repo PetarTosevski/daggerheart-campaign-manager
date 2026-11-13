@@ -14,7 +14,7 @@ import { COMBAT_TERRAINS, type CombatTerrain } from "./validators/combatMaps";
 
 // ---------------------------------------------------------------- caps and bounds
 
-/** Maps per campaign (`by_campaign_updated` `.take(MAX_COMBAT_MAPS)` checks it). */
+/** Published maps per campaign (`by_campaign_draft` `.take(MAX_COMBAT_MAPS)` checks it; drafts do not count, ME5). */
 export const MAX_COMBAT_MAPS = 30;
 /** Tokens per map. */
 export const MAX_COMBAT_TOKENS = 80;
@@ -101,11 +101,14 @@ export function emptyTile(w: number): string {
 
 // ---------------------------------------------------------------- loaders
 
-/** The map when the id is one of this campaign's maps, else COMBAT_MAP_NOT_FOUND (bad id, other campaign, deleted). */
+/**
+ * The map when the id is one of this campaign's published maps, else COMBAT_MAP_NOT_FOUND (bad id, other campaign,
+ * deleted, or a draft: map editor ME5, a draft is reached only through convex/lib/combatMapDraft.ts).
+ */
 export async function loadCombatMap(ctx: QueryCtx, campaignId: Id<"campaigns">, mapId: string): Promise<Doc<"combatMaps">> {
   const id = ctx.db.normalizeId("combatMaps", mapId);
   const map = id === null ? null : await ctx.db.get("combatMaps", id);
-  if (map === null || map.campaignId !== campaignId) throw appError("COMBAT_MAP_NOT_FOUND");
+  if (map === null || map.campaignId !== campaignId || map.draftOf !== undefined) throw appError("COMBAT_MAP_NOT_FOUND");
   return map;
 }
 
@@ -156,11 +159,11 @@ export async function objectsOnMap(ctx: QueryCtx, mapId: Id<"combatMaps">): Prom
 
 // ---------------------------------------------------------------- caps
 
-/** Refuses (COMBAT_MAP_LIMIT) a new map when the campaign already has MAX_COMBAT_MAPS. */
+/** Refuses (COMBAT_MAP_LIMIT) a new map when the campaign already has MAX_COMBAT_MAPS (drafts do not count, ME5). */
 export async function assertCanAddMap(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<void> {
   const maps = await ctx.db
     .query("combatMaps")
-    .withIndex("by_campaign_updated", (q) => q.eq("campaignId", campaignId))
+    .withIndex("by_campaign_draft", (q) => q.eq("campaignId", campaignId).eq("draftOf", undefined))
     .take(MAX_COMBAT_MAPS);
   if (maps.length >= MAX_COMBAT_MAPS) throw appError("COMBAT_MAP_LIMIT");
 }

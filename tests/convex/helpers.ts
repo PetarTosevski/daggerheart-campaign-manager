@@ -61,6 +61,33 @@ export function handingBack<C extends MutationClient>(client: C, gm: MutationCli
   });
 }
 
+/** The modules whose mutations edit a combat map's draft (map editor ME5). */
+const DRAFT_EDIT_MODULES = ["combatMapEdit:", "combatMapWalls:"];
+
+/**
+ * Map editor ME5: edits go to a draft that players see only after Publish. For tests about an edit's effect on the
+ * published map (vision, movement, what players read): the returned client is the GM's `gm`, except that after each
+ * successful edit (`DRAFT_EDIT_MODULES`) every draft is published. Drafts themselves: combat-map-draft.test.ts.
+ */
+export function publishingDrafts<C extends MutationClient>(gm: C, t: Pick<ReturnType<typeof makeTest>, "run">): C {
+  return new Proxy(gm, {
+    get(target, prop, receiver) {
+      if (prop !== "mutation") return Reflect.get(target, prop, receiver) as unknown;
+      return async (ref: Parameters<typeof getFunctionName>[0], ...rest: unknown[]) => {
+        const result: unknown = await target.mutation(ref, ...rest);
+        const name = getFunctionName(ref);
+        if (DRAFT_EDIT_MODULES.some((module) => name.startsWith(module))) {
+          const drafts = await t.run(async (ctx) =>
+            (await ctx.db.query("combatMaps").collect()).flatMap((m) => (m.draftOf === undefined ? [] : [{ campaignId: m.campaignId, mapId: m.draftOf }])),
+          );
+          for (const draft of drafts) await target.mutation(api.combatMapDraft.publish, draft);
+        }
+        return result;
+      };
+    },
+  });
+}
+
 export async function setupWithCampaign(frameId: "witherwild" | "beast-feast" = "witherwild") {
   const t = makeTest();
   const gmId = await t.run((ctx) => ctx.db.insert("users", { email: GM_EMAIL, emailVerificationTime: 1 }));

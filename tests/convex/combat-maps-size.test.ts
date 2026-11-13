@@ -7,7 +7,7 @@ import { movementGrid } from "../../convex/lib/combatMovement";
 import { loadScene } from "../../convex/lib/combatVision";
 import { CELL_LAYERS } from "../../convex/lib/validators/combatMaps";
 import { cellKey, decodeCells } from "../../src/components/combat-map/map-view/cells";
-import { errorCode, key, setupWithCampaign, useAllowlist } from "./helpers";
+import { errorCode, key, publishingDrafts, setupWithCampaign, useAllowlist } from "./helpers";
 
 // Plan map-editor ME2 (dcm-5rhs.2): maps up to 64 x 64 squares (user 2026-11-13; was 44 x 32). The minimums stay
 // 12 x 10. Every reader of a map's painted tiles caps its read at ceil(MAX_MAP_H / CELL_TILE_ROWS) tiles per layer
@@ -56,6 +56,7 @@ describe("the tallest map's painted tiles (ME2)", () => {
   /** A 64 x 64 map: a blank map stretched to the bounds (no create path makes one yet: see TASK-ME2.md). */
   async function tallestMap() {
     const ctx = await setupWithCampaign();
+    ctx.gm = publishingDrafts(ctx.gm, ctx.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
     const { campaignId, gm, t } = ctx;
     const { mapId } = await gm.mutation(api.combatMaps.create, { campaignId, size: "medium", idempotencyKey: key() });
     await t.run((c) => c.db.patch("combatMaps", mapId, { w: MAX_MAP_W, h: MAX_MAP_H }));

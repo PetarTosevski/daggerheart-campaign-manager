@@ -4,6 +4,7 @@ import { isSettingId, SETTING_LABEL, SETTINGS } from "../src/lib/sprite-packs/in
 import { appError } from "../src/lib/errors/app-error";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
+import { loadMapAndDraft } from "./lib/combatMapDraft";
 import { CELL_TILE_ROWS, MAX_MAP_H, liveCombatMap, loadCombatMap, objectsOnMap } from "./lib/combatMaps";
 import { campaignQuery, gmMutation, gmQuery } from "./lib/functions";
 import { atLeast } from "./lib/permissions";
@@ -33,6 +34,11 @@ import { MAX_PACK_SPRITES, MAX_SPRITE_PACKS } from "./lib/validators/spritePacks
  * - `spriteSources` (every member): style, resolved setting and the uploaded sprites the map is drawn with. The GM
  *   gets any map with the setting's packs and every uploaded ref on the map, labelled; a player only the live map
  *   and only the uploaded sprites it references, unlabelled (D10). Built-in sprites come from the static manifest.
+ *
+ * Draft, then publish (map editor ME5, convex/lib/combatMapDraft.ts): style and setting are the map's drawing settings,
+ * not layout edits. The generator reads them from the published map (combatMapGenerate, which writes the published map),
+ * so `setStyle` and `setSetting` change the published map and, when the map has a draft, the draft the same way; they
+ * never create a draft. `spriteSources` with `draft: true` reads the draft (its objects' sprites).
  */
 
 const now = () => Date.now();
@@ -113,10 +119,12 @@ export const setStyle = gmMutation({
   args: { mapId: v.string(), style: mapStyleValidator },
   returns: v.null(),
   handler: async (ctx, { mapId, style }) => {
-    const map = await loadCombatMap(ctx, ctx.campaign._id, mapId);
-    if (styleOf(map) === style && (style === "classic" || map.setting !== undefined)) return null;
-    const setting = style === "sprites" && map.setting === undefined ? { setting: keywordSetting(map), settingPicked: false } : {};
-    await ctx.db.patch("combatMaps", map._id, { style, ...setting, updatedAt: now() });
+    const { map, draft } = await loadMapAndDraft(ctx, ctx.campaign._id, mapId);
+    for (const row of draft === null ? [map] : [map, draft]) {
+      if (styleOf(row) === style && (style === "classic" || row.setting !== undefined)) continue;
+      const setting = style === "sprites" && row.setting === undefined ? { setting: keywordSetting(row), settingPicked: false } : {};
+      await ctx.db.patch("combatMaps", row._id, { style, ...setting, updatedAt: now() });
+    }
     return null;
   },
 });
@@ -130,10 +138,10 @@ export const setSetting = gmMutation({
   args: { mapId: v.string(), setting: v.union(settingRefValidator, v.null()) },
   returns: v.null(),
   handler: async (ctx, { mapId, setting }) => {
-    const map = await loadCombatMap(ctx, ctx.campaign._id, mapId);
+    const { map, draft } = await loadMapAndDraft(ctx, ctx.campaign._id, mapId);
     if (setting !== null) await checkSetting(ctx, ctx.campaign._id, setting);
     const next = setting === null ? { setting: keywordSetting(map), settingPicked: false } : { setting, settingPicked: true };
-    await ctx.db.patch("combatMaps", map._id, { ...next, updatedAt: now() });
+    for (const row of draft === null ? [map] : [map, draft]) await ctx.db.patch("combatMaps", row._id, { ...next, updatedAt: now() });
     return null;
   },
 });
@@ -161,16 +169,19 @@ export const settings = gmQuery({
 /**
  * Everyone in the campaign: what the client needs to draw a map's sprites. The GM may ask for any map of the
  * campaign; a player only for the live map (COMBAT_MAP_NOT_FOUND otherwise, as for a deleted map) and gets only
- * the uploaded sprites that map references, without labels or packs (D10).
+ * the uploaded sprites that map references, without labels or packs (D10). `draft` (GM, ME5): the map's draft when it
+ * has one (its style, setting and objects; `mapId` stays the published map's); players always get the published map.
  */
 export const spriteSources = campaignQuery({
   need: "view",
   enough: "owner",
-  args: { mapId: v.string() },
+  args: { mapId: v.string(), draft: v.optional(v.boolean()) },
   returns: v.union(gmSourcesValidator, playerSourcesValidator),
-  handler: async (ctx, { mapId }) => {
+  handler: async (ctx, { mapId, draft }) => {
     const gm = atLeast(ctx.permission, "owner");
-    const map = await loadCombatMap(ctx, ctx.campaign._id, mapId);
+    const found = gm ? await loadMapAndDraft(ctx, ctx.campaign._id, mapId) : null;
+    const map = found === null ? await loadCombatMap(ctx, ctx.campaign._id, mapId) : draft === true && found.draft !== null ? found.draft : found.map;
+    const publishedId = found === null ? map._id : found.map._id;
     if (!gm) {
       const live = await liveCombatMap(ctx, ctx.campaign._id);
       if (live === null || live._id !== map._id) throw appError("COMBAT_MAP_NOT_FOUND");
@@ -191,7 +202,7 @@ export const spriteSources = campaignQuery({
     for (const row of rows.values()) sprites.push(await gmSpriteOf(ctx, row));
     return {
       view: "gm" as const,
-      mapId: map._id,
+      mapId: publishedId,
       style: styleOf(map),
       setting,
       settingPicked: stored && map.settingPicked === true,

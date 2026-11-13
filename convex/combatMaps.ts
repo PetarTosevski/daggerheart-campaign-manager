@@ -20,6 +20,8 @@ import {
   objectsOnMap,
   tokensOnMap,
 } from "./lib/combatMaps";
+import { deleteDraftRows, draftOfMap, readTarget } from "./lib/combatMapDraft";
+import { wallsOnMap } from "./lib/combatMapWalls";
 import { claimFile, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/fileClaims";
 import { keywordSetting } from "./lib/spriteSources";
 import { campaignQuery, gmMutation, gmQuery, keyedGmMutation } from "./lib/functions";
@@ -138,6 +140,8 @@ export const combatMapLayoutValidator = v.object({
   settingPicked: v.optional(v.boolean()),
   /** Sprite packs: what the "texture" cell layer's codes paint (TEXTURE_CODES[i] = texturePalette[i]). */
   texturePalette: v.optional(v.array(spriteRefValidator)),
+  /** ME5, GM only: true when this is the layout of the map's draft (`get` with `draft: true`); absent = published. */
+  draft: v.optional(v.literal(true)),
 });
 export type CombatMapLayout = Infer<typeof combatMapLayoutValidator>;
 
@@ -179,11 +183,14 @@ function mapName(name: string): string {
   return trimmed;
 }
 
-/** The map's image `files` row when it belongs to this map (kind "combatMap", refId = map id; CF17), else null. */
+/**
+ * The map's image `files` row when it belongs to this map (kind "combatMap", refId = map id; CF17), else null. A draft
+ * shows its published map's image (ME5: the file stays the published map's).
+ */
 async function imageFile(ctx: QueryCtx, map: Doc<"combatMaps">): Promise<Doc<"files"> | null> {
   if (!map.image) return null;
   const row = await ctx.db.get("files", map.image.fileId);
-  return row !== null && row.kind === "combatMap" && row.refId === map._id && row.campaignId === map.campaignId ? row : null;
+  return row !== null && row.kind === "combatMap" && row.refId === (map.draftOf ?? map._id) && row.campaignId === map.campaignId ? row : null;
 }
 
 async function imageUrl(ctx: QueryCtx, map: Doc<"combatMaps">): Promise<string | null> {
@@ -239,11 +246,11 @@ async function layoutOf(ctx: QueryCtx, map: Doc<"combatMaps">, gm: boolean): Pro
   };
 }
 
-/** The campaign's maps (at most MAX_COMBAT_MAPS). */
+/** The campaign's published maps (at most MAX_COMBAT_MAPS); drafts are never listed (ME5). */
 async function mapsOf(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<Doc<"combatMaps">[]> {
   return ctx.db
     .query("combatMaps")
-    .withIndex("by_campaign_updated", (q) => q.eq("campaignId", campaignId))
+    .withIndex("by_campaign_draft", (q) => q.eq("campaignId", campaignId).eq("draftOf", undefined))
     .take(MAX_COMBAT_MAPS);
 }
 
@@ -327,15 +334,20 @@ export const list = gmQuery({
   },
 });
 
-/** GM: one map's whole layout, or null when the id is not one of this campaign's maps (deleted meanwhile). */
+/**
+ * GM: one map's whole layout, or null when the id is not one of this campaign's maps (deleted meanwhile). `draft`
+ * (ME5, the editor): the layout of the map's draft when it has one, marked `draft: true`; its `_id`, `name` and `live`
+ * stay the published map's, its objects are the draft's. Without `draft`, the published layout (the play view).
+ */
 export const get = gmQuery({
-  args: { mapId: v.string() },
+  args: { mapId: v.string(), draft: v.optional(v.boolean()) },
   returns: v.union(combatMapLayoutValidator, v.null()),
-  handler: async (ctx, { mapId }) => {
-    const id = ctx.db.normalizeId("combatMaps", mapId);
-    const map = id === null ? null : await ctx.db.get("combatMaps", id);
-    if (map === null || map.campaignId !== ctx.campaign._id) return null;
-    return layoutOf(ctx, map, true);
+  handler: async (ctx, { mapId, draft }) => {
+    const target = await readTarget(ctx, ctx.campaign._id, mapId, draft === true);
+    if (target === null) return null;
+    const layout = await layoutOf(ctx, target.shown, true);
+    if (target.shown === target.map) return layout;
+    return { ...layout, _id: target.map._id, name: target.map.name, live: target.map.live, draft: true as const };
   },
 });
 
@@ -424,8 +436,8 @@ export const setLive = gmMutation({
 });
 
 /**
- * GM: a copy of a map: its layout, objects and painted cells (tokens, explored areas and the live mark are not
- * copied). An uploaded image is copied into its own file by a scheduled action, so each map owns its file.
+ * GM: a copy of a map: its published layout, objects, walls and painted cells (tokens, explored areas, the live mark
+ * and its draft are not copied). An uploaded image is copied into its own file by a scheduled action, so each map owns its file.
  * Every stored field is spread, so the sprite-pack fields go along (sprite packs E8): style, setting,
  * settingPicked, texturePalette, area textures, object sprites and the "texture" cell layer.
  */
@@ -450,11 +462,21 @@ export const duplicate = keyedGmMutation({
         updatedAt: now(),
       });
       for (const object of await objectsOnMap(ctx, map._id)) {
-        const { _id: objectId, _creationTime: objectTime, mapId: from, ...rest } = object;
+        const { _id: objectId, _creationTime: objectTime, mapId: from, copyOf, ...rest } = object;
         void objectId;
         void objectTime;
         void from;
+        void copyOf;
         await ctx.db.insert("combatMapObjects", { ...rest, mapId: copyId });
+      }
+      // Drawn walls (ME4), with their open and revealed state.
+      for (const wall of await wallsOnMap(ctx, map._id)) {
+        const { _id: wallId, _creationTime: wallTime, mapId: from, copyOf, ...rest } = wall;
+        void wallId;
+        void wallTime;
+        void from;
+        void copyOf;
+        await ctx.db.insert("combatMapWalls", { ...rest, mapId: copyId });
       }
       const cells = await ctx.db.query("combatMapCells").withIndex("by_map_layer_tile", (q) => q.eq("mapId", map._id)).take(MAX_CELL_TILES);
       for (const row of cells) await ctx.db.insert("combatMapCells", { mapId: copyId, layer: row.layer, tile: row.tile, cells: row.cells });
@@ -472,7 +494,7 @@ export const duplicate = keyedGmMutation({
 });
 
 /**
- * GM: deletes a map with its objects, painted cells, tokens, explored areas and image file. When the live map
+ * GM: deletes a map with its objects, painted cells, walls, tokens, explored areas, image file and draft (ME5). When the live map
  * goes, the oldest remaining map becomes live (the board's rule). Child rows beyond one transaction's budget are
  * deleted by a scheduled continuation.
  */
@@ -486,6 +508,11 @@ export const remove = gmMutation({
     await ctx.db.delete("combatMaps", map._id);
     if ((await deleteMapChildren(ctx, map._id, DELETE_BUDGET)) >= DELETE_BUDGET) {
       await ctx.scheduler.runAfter(0, internal.combatMaps.deleteChildren, { mapId: map._id });
+    }
+    // Its draft goes with it (ME5).
+    const draft = await draftOfMap(ctx, map);
+    if (draft !== null && (await deleteDraftRows(ctx, draft))) {
+      await ctx.scheduler.runAfter(0, internal.combatMaps.deleteChildren, { mapId: draft._id });
     }
     if (map.live) {
       const rest = await mapsOf(ctx, campaignId);
@@ -582,6 +609,11 @@ export const attachImage = gmMutation({
       await deleteImage(ctx, target);
       await clearLayoutRows(ctx, target._id);
       await clampTokens(ctx, target._id, w, h);
+      // ME5: the image replaces the whole layout, so a draft of the old layout is discarded.
+      const draft = await draftOfMap(ctx, target);
+      if (draft !== null && (await deleteDraftRows(ctx, draft))) {
+        await ctx.scheduler.runAfter(0, internal.combatMaps.deleteChildren, { mapId: draft._id });
+      }
     }
     await ctx.db.patch("combatMaps", id, { source: "image", w, h, areas: [], image: { fileId: file._id, grid }, updatedAt: now() });
     return { ok: true, mapId: id };
@@ -615,6 +647,9 @@ export const setGrid = gmMutation({
     const { w, h } = imageMapSize({ width: imageWidth, height: imageHeight }, grid);
     await ctx.db.patch("combatMaps", map._id, { w, h, image: { ...map.image, grid }, updatedAt: now() });
     if (w < map.w || h < map.h) await clampTokens(ctx, map._id, w, h);
+    // ME5: the grid is the image's, so a draft follows it (its size too), and Publish keeps it.
+    const draft = await draftOfMap(ctx, map);
+    if (draft?.image) await ctx.db.patch("combatMaps", draft._id, { w, h, image: { ...draft.image, grid } });
     return null;
   },
 });

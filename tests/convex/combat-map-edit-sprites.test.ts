@@ -15,7 +15,7 @@ import {
 import { searchPalette, spritePalette } from "../../src/components/combat-map/editor/sprite-palette";
 import { codeOfTerrain, decodeCells } from "../../src/components/combat-map/map-view/cells";
 import { catalogEntries } from "../../src/lib/sprite-packs/catalog/index";
-import { errorCode, imageBlob, key, OTHER_EMAIL, setupWithCampaign, useAllowlist } from "./helpers";
+import { errorCode, imageBlob, key, OTHER_EMAIL, publishingDrafts, setupWithCampaign, useAllowlist } from "./helpers";
 
 // Sprite packs P9 (plan .omc/plans/sprite-packs.yaml): hand editing in the Sprites style. `addObject` places a
 // sprite (built-in key or this campaign's uploaded sprite; the Classic kind comes from the catalog or the row, D1,
@@ -51,6 +51,7 @@ const TEXTURE_LABELS = { ...OBJECT_LABELS, name: "Heather", category: "texture",
 
 async function withMap() {
   const ctx = await setupWithCampaign();
+  ctx.gm = publishingDrafts(ctx.gm, ctx.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
   const { t, gm, campaignId } = ctx;
   const { mapId } = await gm.mutation(api.combatMaps.create, { campaignId, size: "medium", idempotencyKey: key() });
   await gm.mutation(api.combatMapStyle.setStyle, { campaignId, mapId, style: "sprites" });

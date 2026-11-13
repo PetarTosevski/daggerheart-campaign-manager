@@ -26,7 +26,8 @@ import type { Terrain } from "../src/lib/domain/combat-map/spec";
 import { appError } from "../src/lib/errors/app-error";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import { CELL_TILE_ROWS, MAX_MAP_H, MAX_MAP_W, assertCanAddObjects, loadCombatMap, loadCombatObject } from "./lib/combatMaps";
+import { editDraft, editObject } from "./lib/combatMapDraft";
+import { CELL_TILE_ROWS, MAX_MAP_H, MAX_MAP_W, assertCanAddObjects } from "./lib/combatMaps";
 import { gmMutation } from "./lib/functions";
 import { loadObjectTraits } from "./lib/spriteSources";
 import { combatTerrainValidator, sightModeValidator, spriteRefValidator, type SpriteRef } from "./lib/validators/combatMaps";
@@ -37,6 +38,10 @@ import { combatTerrainValidator, sightModeValidator, spriteRefValidator, type Sp
  * uploaded image), and placing, moving, resizing, turning and removing objects with their sight setting (R7).
  * Every function is GM-only (gm wrappers: a player gets FORBIDDEN, an outsider NOT_FOUND). Each call is one intent:
  * a stroke's squares, or one object's id and one field. The layout reads stay C3's (`combatMaps.get` / `live`).
+ *
+ * Draft, then publish (map editor ME5, convex/lib/combatMapDraft.ts): every edit writes to the map's draft, created
+ * by the first one; players keep the published map until the GM publishes. A map id may be the published map's or
+ * its draft's; an object id a draft object's or a published one's (its copy in the draft is edited).
  *
  * The rules shared with the client's optimistic updates (snapping, radius bounds, the cell encoding) live in
  * `src/components/combat-map/editor/edit-model.ts`.
@@ -144,7 +149,7 @@ export const paintCells = gmMutation({
   args: { mapId: v.string(), squares: v.array(v.number()), paint: v.union(paintValueValidator, texturePaintValidator) },
   returns: v.null(),
   handler: async (ctx, { mapId, squares, paint }) => {
-    const map = await loadCombatMap(ctx, ctx.campaign._id, mapId);
+    const map = await editDraft(ctx, ctx.campaign._id, mapId);
     const size = map.w * map.h;
     if (squares.length > MAX_STROKE_SQUARES || squares.some((s) => !Number.isInteger(s) || s < 0 || s >= size)) {
       throw appError("INVALID", "A stroke touches squares inside the map only.");
@@ -176,7 +181,7 @@ export const clearPaint = gmMutation({
   args: { mapId: v.string(), layer: paintLayerValidator },
   returns: v.null(),
   handler: async (ctx, { mapId, layer }) => {
-    const map = await loadCombatMap(ctx, ctx.campaign._id, mapId);
+    const map = await editDraft(ctx, ctx.campaign._id, mapId);
     for (const row of await layerTiles(ctx, map._id, layer)) await ctx.db.delete("combatMapCells", row._id);
     if (layer === "terrain") {
       for (const row of await layerTiles(ctx, map._id, "texture")) await ctx.db.delete("combatMapCells", row._id);
@@ -198,7 +203,7 @@ export const addObject = gmMutation({
   args: { mapId: v.string(), kind: v.optional(placeableKindValidator), sprite: v.optional(spriteRefValidator), x: v.number(), y: v.number() },
   returns: v.object({ objectId: v.id("combatMapObjects") }),
   handler: async (ctx, { mapId, kind, sprite, x, y }) => {
-    const map = await loadCombatMap(ctx, ctx.campaign._id, mapId);
+    const map = await editDraft(ctx, ctx.campaign._id, mapId);
     if (!finite(x) || !finite(y)) throw appError("INVALID", "An object needs a position on the map.");
     if (kind !== undefined && sprite !== undefined) throw appError("INVALID", "Pick an object or a sprite, not both.");
     let placement: SpritePlacement;
@@ -226,7 +231,7 @@ export const moveObject = gmMutation({
   args: { objectId: v.string(), x: v.number(), y: v.number() },
   returns: v.null(),
   handler: async (ctx, { objectId, x, y }) => {
-    const { object, map } = await loadCombatObject(ctx, ctx.campaign._id, objectId);
+    const { object, map } = await editObject(ctx, ctx.campaign._id, objectId);
     if (!finite(x) || !finite(y)) throw appError("INVALID", "An object needs a position on the map.");
     await ctx.db.patch("combatMapObjects", object._id, movePoint(x, y, map.w, map.h));
     return null;
@@ -238,7 +243,7 @@ export const removeObject = gmMutation({
   args: { objectId: v.string() },
   returns: v.null(),
   handler: async (ctx, { objectId }) => {
-    const { object } = await loadCombatObject(ctx, ctx.campaign._id, objectId);
+    const { object } = await editObject(ctx, ctx.campaign._id, objectId);
     await ctx.db.delete("combatMapObjects", object._id);
     return null;
   },
@@ -252,7 +257,7 @@ export const setObjectSight = gmMutation({
   args: { objectId: v.string(), sight: v.union(sightModeValidator, v.literal("default")) },
   returns: v.null(),
   handler: async (ctx, { objectId, sight }) => {
-    const { object } = await loadCombatObject(ctx, ctx.campaign._id, objectId);
+    const { object } = await editObject(ctx, ctx.campaign._id, objectId);
     await ctx.db.patch("combatMapObjects", object._id, { sight: sight === "default" ? undefined : sight });
     return null;
   },
@@ -267,7 +272,7 @@ export const updateObject = gmMutation({
   args: { objectId: v.string(), r: v.optional(v.number()), rot: v.optional(v.number()), lit: v.optional(v.boolean()) },
   returns: v.null(),
   handler: async (ctx, { objectId, r, rot, lit }) => {
-    const { object } = await loadCombatObject(ctx, ctx.campaign._id, objectId);
+    const { object } = await editObject(ctx, ctx.campaign._id, objectId);
     if ((r !== undefined && !finite(r)) || (rot !== undefined && !finite(rot))) throw appError("INVALID", "Size and turn are numbers.");
     if (lit !== undefined && !isSwitchableLight(object.kind, await loadObjectTraits(ctx, ctx.campaign._id, object))) {
       throw appError("INVALID", "Only lights (campfires, torches, glowing things) can be lit.");

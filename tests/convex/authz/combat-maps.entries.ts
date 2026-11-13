@@ -10,7 +10,8 @@ import { freshKey } from "./synth";
  *
  * The setup gives every world a live medium map with one secret door run from (1, 1) to (3, 1), so every GM row has
  * a run to act on (`setRevealed` takes only secret doors; `split` at segment 0 inserts a point inside it).
- * What they do: tests/convex/combat-map-walls.test.ts.
+ * What they do: tests/convex/combat-map-walls.test.ts. Drafts (ME5: `combatMapDraft.status`, `publish`, `discard`, GM
+ * only): tests/convex/combat-map-draft.test.ts.
  */
 const area: Area = {
   area: "combat-maps",
@@ -29,6 +30,10 @@ const area: Area = {
     { fn: api.combatMapWalls.split, access: "gm", args: () => ({ index: 0, at: { x: 2, y: 1 } }) },
     { fn: api.combatMapWalls.remove, access: "gm" },
     { fn: api.combatMapWalls.setRevealed, access: "gm", args: () => ({ revealed: true }) },
+    // Draft, then publish (ME5): GM only. The setup map has no draft, so the GM rows publish and discard nothing.
+    { fn: api.combatMapDraft.status, access: "gm" },
+    { fn: api.combatMapDraft.publish, access: "gm" },
+    { fn: api.combatMapDraft.discard, access: "gm" },
   ],
 };
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { errorCode } from "../helpers";
+import { errorCode, publishingDrafts } from "../helpers";
 import { runMatrix } from "./harness";
 import area, { setup, sprites } from "./combat.entries";
 import { allowWorldEmails, buildWorld, type World } from "./world";
@@ -132,7 +132,7 @@ describe("authz matrix: combat, players' view", () => {
   it("players get only the sprites the live map draws, without labels or packs; the GM gets the setting's pack", async () => {
     const { w, campaignId, mapId } = await combatWorld();
     await sprites(w);
-    const gm = w.as("gm");
+    const gm = publishingDrafts(w.as("gm"), w.t); // ME5: the placed sprite is published at once
     const player = w.as("player");
     const placed = (await w.t.run((ctx) => ctx.db.query("spritePackSprites").collect())).find((s) => s.name === "Standing stone")!._id;
     await gm.mutation(api.combatMapStyle.setSetting, { campaignId, mapId, setting: { builtin: "forest" } });

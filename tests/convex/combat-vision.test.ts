@@ -5,7 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { FORGET_EXPLORED_BATCH } from "../../convex/combatVision";
 import { decodeExplored, exploredLength } from "../../src/lib/domain/combat-map/index";
 import { ANCESTRIES, ARMOR, COMMUNITIES, cardsForDomains, getClass, subclassesForClass, WEAPONS } from "../../src/lib/srd/index";
-import { errorCode, errorData, key, setupWithCampaign, useAllowlist } from "./helpers";
+import { errorCode, errorData, key, publishingDrafts, setupWithCampaign, useAllowlist } from "./helpers";
 
 // D9 C7: vision on the server (R8-R12, Q1, Q3, Q4). Access: playerView / explored / markExplored /
 // setCarriedLight / toggleLight are every member's (a player only for their own character, on the live map);
@@ -55,6 +55,7 @@ const DAY = { cycle: "DAY" as const, cycleDay: 3 };
  */
 async function withScene(frameId: Frame = "witherwild") {
   const ctx = await setupWithCampaign(frameId);
+  ctx.gm = publishingDrafts(ctx.gm, ctx.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
   const { t, gm, other: player, campaignId } = ctx;
   const joinCode = await gm.mutation(api.members.rotateJoinCode, { campaignId });
   await player.mutation(api.members.joinByCode, { code: joinCode });

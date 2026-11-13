@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import { decodeExplored } from "../../src/lib/domain/combat-map/vision";
 import type { Id } from "../../convex/_generated/dataModel";
 import { ANCESTRIES, ARMOR, COMMUNITIES, cardsForDomains, getClass, subclassesForClass, WEAPONS } from "../../src/lib/srd/index";
-import { errorCode, errorData, key, setupWithCampaign, useAllowlist } from "./helpers";
+import { errorCode, errorData, key, publishingDrafts, setupWithCampaign, useAllowlist } from "./helpers";
 
 // Map movement M2 (plan .omc/plans/map-movement.yaml): doors open and close (D7, D8). combatVision.doors lists the doors
 // the caller may switch; combatVision.toggleDoor opens or closes one: the GM always, a player only on the live map and
@@ -54,6 +54,7 @@ const WALL = Array.from({ length: H }, (_, y) => y * W + 10).filter((s) => s !==
  */
 async function withDoorway() {
   const ctx = await setupWithCampaign();
+  ctx.gm = publishingDrafts(ctx.gm, ctx.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
   const { t, gm, other: player, campaignId } = ctx;
   const joinCode = await gm.mutation(api.members.rotateJoinCode, { campaignId });
   await player.mutation(api.members.joinByCode, { code: joinCode });

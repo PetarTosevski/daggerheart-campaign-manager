@@ -15,7 +15,7 @@ import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
 import { objectTraits } from "../../convex/lib/spriteSources";
 import { ANCESTRIES, ARMOR, COMMUNITIES, cardsForDomains, getClass, subclassesForClass, WEAPONS } from "../../src/lib/srd/index";
 import { buildWorld } from "./authz/world";
-import { errorCode, key, setupWithCampaign } from "./helpers";
+import { errorCode, key, publishingDrafts, setupWithCampaign } from "./helpers";
 
 /** The real Circle of Power entry (src/lib/srd/feature-effects/seraph-witch.ts): `endsOn: ["tokensGone", "ownerLeavesArea"]`. */
 const CIRCLE = "subclass:hedge:circle-of-power";
@@ -193,6 +193,7 @@ const CANDLES = "dungeon/candle-cluster"; // faint glow, Classic crystal
 /** A live medium Sprites map with the player's "Ash" at (5, 10) looking east, a Goblin at (12, 10), at night. */
 async function lightScene() {
   const ctx = await setupWithCampaign();
+  ctx.gm = publishingDrafts(ctx.gm, ctx.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
   const { t, gm, other: player, campaignId } = ctx;
   const joinCode = await gm.mutation(api.members.rotateJoinCode, { campaignId });
   await player.mutation(api.members.joinByCode, { code: joinCode });

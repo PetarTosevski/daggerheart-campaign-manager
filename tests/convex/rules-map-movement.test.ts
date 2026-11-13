@@ -14,7 +14,7 @@ import { dimLightBadge, DIM_PHASE_BADGE } from "../../src/lib/domain/combat-map/
 import { moveVerdict, wallsNote } from "../../src/lib/domain/combat-map/movement";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
-import { errorCode, key } from "./helpers";
+import { errorCode, key, publishingDrafts } from "./helpers";
 
 allowWorldEmails();
 afterEach(() => vi.restoreAllMocks());
@@ -40,7 +40,7 @@ function dice(...values: number[]) {
 async function arena(modes: Modes, conditions: ("cloaked" | "hidden")[] = ["cloaked"]) {
   const w = await buildWorld();
   const { t, campaignId } = w;
-  const gm = w.as("gm");
+  const gm = publishingDrafts(w.as("gm"), w.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
   const player = w.as("player");
   const { mapId } = await gm.mutation(api.combatMaps.create, { campaignId, size: "medium", idempotencyKey: key() });
   const now = Date.now();

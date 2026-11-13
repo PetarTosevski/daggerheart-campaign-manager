@@ -32,19 +32,40 @@ export const combatMapTables = {
      * value lives in the countdown row (it changes on every PC action roll, rule 6), never here.
      */
     breathCountdownId: v.optional(v.id("countdowns")),
+    /**
+     * Map editor ME5 (draft, then publish): set on a draft, the published map it is a draft of. Absent = a published
+     * map. A draft is the GM's working copy (layout, areas, painted cells except fog, objects, walls): created by the
+     * GM's first edit, never live, never listed, never counted toward MAX_COMBAT_MAPS, read by no player; Publish copies
+     * it over its map and deletes it, Discard deletes it, deleting its map deletes it (convex/lib/combatMapDraft.ts).
+     */
+    draftOf: v.optional(v.id("combatMaps")),
   })
     .index("by_campaign_updated", ["campaignId", "updatedAt"])
-    .index("by_campaign_live", ["campaignId", "live"]),
+    .index("by_campaign_live", ["campaignId", "live"])
+    // ME5: `draftOf: undefined` = the campaign's published maps; `draftOf: mapId` = that map's draft (at most one).
+    .index("by_campaign_draft", ["campaignId", "draftOf"]),
 
   /** A map's objects (trees, tents, campfires, wall torches…), one row each (CD8), at most MAX_COMBAT_OBJECTS per map. */
-  combatMapObjects: defineTable(combatObjectFields).index("by_map", ["mapId"]),
+  combatMapObjects: defineTable({
+    ...combatObjectFields,
+    /**
+     * Map editor ME5: on a draft's object, the published object it was copied from (absent: drawn in the draft). An
+     * edit naming the published object reaches its copy through it; Publish rewrites that object in place (same id).
+     * Never set on a published map's objects.
+     */
+    copyOf: v.optional(v.id("combatMapObjects")),
+  }).index("by_map", ["mapId"]),
 
   /**
    * Drawn walls (plan map-editor ME4): one row per wall run (a freeform polyline of one kind: wall, door, window,
    * secret door, low wall, one-way), at most MAX_WALL_RUNS per map (convex/lib/combatMapWalls.ts). Movement, vision
    * and attack sight read them through `by_map`; they go with their map (`deleteMapChildren`).
    */
-  combatMapWalls: defineTable(combatWallFields).index("by_map", ["mapId"]),
+  combatMapWalls: defineTable({
+    ...combatWallFields,
+    /** Map editor ME5: on a draft's run, the published run it was copied from (as `combatMapObjects.copyOf`). */
+    copyOf: v.optional(v.id("combatMapWalls")),
+  }).index("by_map", ["mapId"]),
 
   /** Hand-painted cells per layer (terrain, sight blockers, fog marks), in tiles of CELL_TILE_ROWS rows. */
   combatMapCells: defineTable(combatCellFields).index("by_map_layer_tile", ["mapId", "layer", "tile"]),

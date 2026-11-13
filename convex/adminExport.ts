@@ -93,6 +93,7 @@ export const EXPORTED_TABLES = [
   "combatMaps",
   "combatMapObjects",
   "combatMapCells",
+  "combatMapWalls",
   "combatTokens",
   "combatExplored",
   "codexEntries",

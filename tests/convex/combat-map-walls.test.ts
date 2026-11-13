@@ -6,7 +6,7 @@ import { MAX_WALL_POINTS, MAX_WALL_RUNS, wallSquares } from "../../convex/lib/co
 import { loadScene } from "../../convex/lib/combatVision";
 import { lineOfSight } from "../../src/lib/domain/combat-actions/index";
 import { ANCESTRIES, ARMOR, COMMUNITIES, cardsForDomains, getClass, subclassesForClass, WEAPONS } from "../../src/lib/srd/index";
-import { errorCode, key, setupWithCampaign } from "./helpers";
+import { errorCode, key, publishingDrafts, setupWithCampaign } from "./helpers";
 
 // Drawn walls on the server (plan .omc/plans/map-editor.yaml, tracer ME4; docs/tasks/TASK-ME4.md): the GM's edits
 // (combatMapWalls.add / update / moveVertex / split / remove / setRevealed) and their caps, what players receive
@@ -50,6 +50,7 @@ function draft(name: string) {
  */
 async function withMap() {
   const ctx = await setupWithCampaign();
+  ctx.gm = publishingDrafts(ctx.gm, ctx.t); // ME5: each edit is published at once (drafts: combat-map-draft.test.ts)
   const { t, gm, other: player, campaignId } = ctx;
   const joinCode = await gm.mutation(api.members.rotateJoinCode, { campaignId });
   await player.mutation(api.members.joinByCode, { code: joinCode });
