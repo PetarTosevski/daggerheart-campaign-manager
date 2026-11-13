@@ -285,6 +285,8 @@ waves:
           - apps/mobile/src/features/combat-map/**
           - apps/mobile/src/**/*.test.ts*
           - docs/tasks/TASK-ME12.md
+          - apps/mobile/test/features/combat-walls/**
+          - apps/mobile/test/features/combat-play/play.roles.test.tsx
         reads:
           - src/lib/domain/combat-map/walls.ts
           - src/lib/combat-map/walls-painter.ts

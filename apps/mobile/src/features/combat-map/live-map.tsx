@@ -13,6 +13,7 @@ import { radius, space } from "../../theme/spacing";
 import type { CombatMapLayout, CombatPlayerView } from "./contract";
 import { CombatMapStage } from "./map-canvas";
 import type { MapToken } from "./tokens-layer";
+import { useMapWalls } from "./use-walls";
 import { useExploredSync, useFogMasks, useSeenSync, useStoredExplored, type ViewOk } from "./vision-sync";
 
 type LiveMapProps = { campaignId: Id<"campaigns">; layout: CombatMapLayout };
@@ -29,6 +30,8 @@ export function PlayerLiveMap({ campaignId, layout, view }: LiveMapProps & { vie
   const masks = useFogMasks(ok, stored.mask);
   useExploredSync(campaignId, ok, masks, stored.mask, stored.loaded);
   useSeenSync(campaignId, ok);
+  // The published runs; an unrevealed secret door comes as a plain wall (ME4), so it is drawn as one.
+  const walls = useMapWalls(campaignId, layout._id, false);
   const darkness = useQuery(api.ruleSettings.get, { campaignId })?.modes.darkness ?? "book";
   const tokens = useMemo(() => (ok ? [...ok.pcs, ...ok.others] : NO_TOKENS), [ok]);
   const badge = ok === null ? null : ok.light === "night" ? "Night: light sources matter" : dimLightBadge(ok.light, darkness);
@@ -47,6 +50,7 @@ export function PlayerLiveMap({ campaignId, layout, view }: LiveMapProps & { vie
       }
       pad={FOG_PAD_SQUARES}
       tokens={tokens}
+      walls={walls}
     />
   );
 }

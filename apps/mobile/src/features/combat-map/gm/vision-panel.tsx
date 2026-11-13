@@ -12,6 +12,7 @@ import { withOptimistic } from "../../adversaries/use-tracker";
 import { Panel, QueryLoading } from "../../dashboard/chrome";
 
 import { Chip, ChipRow, dockText } from "../chip";
+import { doorEntries, secretDoors, useSetRevealed, useToggleDoor } from "../doors";
 import { useCombatGm } from "./context";
 import { useGmMapTools, type FogTool } from "./map-tools";
 import { gmStyles } from "./styles";
@@ -23,22 +24,12 @@ const FOG_TOOLS: { tool: FogTool; label: string }[] = [
   { tool: "erase", label: "Erase" },
 ];
 
-/** Doors in reading order, "Door 1" / "Gate 2" by kind (a solid door blocks sight, a gate does not). */
-function doorNames(doors: readonly { _id: string; x: number; y: number; solid: boolean }[]): Map<string, string> {
-  const names = new Map<string, string>();
-  let door = 0;
-  let gate = 0;
-  for (const d of [...doors].sort((a, b) => a.y - b.y || a.x - b.x)) {
-    names.set(d._id, d.solid ? `Door ${++door}` : `Gate ${++gate}`);
-  }
-  return names;
-}
-
 /**
  * The GM's vision tools on the phone (R10-R12, map-movement M2; dcm-gdzi.17):
  * - View as: the GM's own view, or exactly what one PC's player gets (`previewAs`, drawn on the map with their fog);
  * - Fog brush: Reveal / Hide / Erase with a 1-3 square brush, painted by dragging on the map (one `paintFog` per stroke);
- * - Doors: every door and gate on the map, open or closed (`toggleDoor`, the wanted state);
+ * - Doors: every door and gate on the map and every door in a drawn wall (ME4), open or closed (`toggleDoor`, the
+ *   wanted state); secret doors revealed or hidden again (`combatMapWalls.setRevealed`, ME12);
  * - Reveal: a token shown to, or hidden from, each PC after a successful roll (`revealTo` / `unrevealTo`).
  * Every write is an intent with an optimistic update; a refusal shows as an alert, never an unhandled rejection.
  */
@@ -50,10 +41,8 @@ export function CombatGmVision() {
   const [selectedTokenId, setSelectedTokenId] = useState<Id<"combatTokens"> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const toggleDoor = withOptimistic(useMutation(api.combatVision.toggleDoor), (store, { objectId, open }) => {
-    const row = store.getQuery(api.combatVision.doors, { campaignId, mapId });
-    if (row) store.setQuery(api.combatVision.doors, { campaignId, mapId }, { ...row, doors: row.doors.map((d) => (d._id === objectId ? { ...d, open } : d)) });
-  });
+  const toggleDoor = useToggleDoor();
+  const setRevealed = useSetRevealed();
   const reveal = (shown: boolean) => (store: OptimisticLocalStore, { tokenId, characterId }: { tokenId: string; characterId: string }) => {
     const list = store.getQuery(api.combatTokensReads.list, { campaignId, mapId });
     if (!list) return;
@@ -82,8 +71,8 @@ export function CombatGmVision() {
   const pcs = (tokens ?? []).filter((t): t is typeof t & { characterId: Id<"characters"> } => t.kind === "pc" && t.characterId !== undefined);
   const others = (tokens ?? []).filter((t) => t.kind !== "pc");
   const selected = others.find((t) => t._id === selectedTokenId) ?? null;
-  const doorList = doors?.mapId === mapId ? doors.doors : [];
-  const names = doorNames(doorList);
+  const doorList = doors?.mapId === mapId ? doorEntries(doors.doors, doors.wallDoors ?? []) : [];
+  const secrets = secretDoors(tools?.walls ?? []);
   const previewName = pcs.find((p) => p.characterId === tools?.previewId)?.name ?? "PC";
 
   return (
@@ -133,17 +122,35 @@ export function CombatGmVision() {
             <ChipRow label="Doors">
               {doorList.map((d) => (
                 <Chip
-                  accessibilityLabel={`${names.get(d._id)}: ${d.open ? "close" : "open"}`}
+                  accessibilityLabel={`${d.name}: ${d.open ? "close" : "open"}`}
                   disabled={!writes}
                   hint={d.open ? "open" : "closed"}
-                  key={d._id}
-                  label={names.get(d._id) ?? "Door"}
-                  onPress={() => void run(() => toggleDoor({ campaignId, objectId: d._id, open: !d.open }))}
+                  key={d.id}
+                  label={d.name}
+                  onPress={() => void run(() => toggleDoor({ campaignId, objectId: d.id, open: !d.open }))}
                   selected={d.open}
                 />
               ))}
             </ChipRow>
           )}
+          {secrets.length > 0 ? (
+            <>
+              <Text style={gmStyles.muted}>Secret doors (players see a wall until you reveal one):</Text>
+              <ChipRow label="Secret doors">
+                {secrets.map((d) => (
+                  <Chip
+                    accessibilityLabel={`${d.name}: ${d.revealed ? "hide again" : "reveal"}`}
+                    disabled={!writes}
+                    hint={d.revealed ? "revealed" : "hidden"}
+                    key={d.id}
+                    label={d.name}
+                    onPress={() => void run(() => setRevealed({ campaignId, wallId: d.id, revealed: !d.revealed }))}
+                    selected={d.revealed}
+                  />
+                ))}
+              </ChipRow>
+            </>
+          ) : null}
 
           <Text style={gmStyles.muted}>Reveal a token to a PC (after a successful roll):</Text>
           {others.length === 0 ? (

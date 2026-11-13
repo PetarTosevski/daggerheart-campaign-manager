@@ -28,7 +28,10 @@ export function CombatEditSlot(props: CombatSlotProps) {
       </Button>
       {open ? (
         <>
-          <Text style={styles.hint}>Paint terrain, place objects, switch style, and generate layouts on the edit map below.</Text>
+          <Text style={styles.hint}>
+            Paint terrain, place objects, switch style, and generate layouts on the edit map below. Edits go to a draft; players see them
+            when you Publish.
+          </Text>
           <CombatEditTools {...props} />
         </>
       ) : null}

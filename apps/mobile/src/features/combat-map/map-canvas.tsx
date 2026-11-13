@@ -14,6 +14,10 @@ import type { FogMasks } from "./fog-paint";
 import { paintBase, paintKey, type BaseImage } from "./paint-layout";
 import { CombatTokensLayer, type MapToken } from "./tokens-layer";
 import { useMapView, type MapHandlers } from "./use-map-view";
+import type { MapWall } from "./use-walls";
+import { useWallsPicture } from "./walls-layer";
+
+const NO_WALLS: readonly MapWall[] = [];
 
 
 /** Repaints the base map only when the painter's input changes (`paintKey`), never for tokens, fog or gestures. */
@@ -68,16 +72,19 @@ export type CombatMapStageProps = {
   overlay?: ReactNode;
   /** Skia nodes drawn in map squares over the fog (the GM's night tint and fog marks), under the tokens. */
   paintOver?: ReactNode;
+  /** Drawn wall runs (ME12): over the terrain and an uploaded image, under the fog. */
+  walls?: readonly MapWall[];
 };
 
 /**
  * The live combat map (dcm-gdzi.14): one Skia canvas draws the base map (painted once per layout change), an uploaded
- * image inside its grid, and the fog image (built once per mask change) under a group transform that follows the
+ * image inside its grid, the drawn walls (ME12, painted once per wall change), and the fog image (built once per mask change) under a group transform that follows the
  * shared pan/zoom view; tokens are an RN layer moved by the same shared value. A drag or pinch re-renders nothing.
  */
-export function CombatMapStage({ label, layout, tokens, fog, pad, handlers, overlay, paintOver }: CombatMapStageProps) {
+export function CombatMapStage({ label, layout, tokens, fog, pad, handlers, overlay, paintOver, walls }: CombatMapStageProps) {
   const map = useMapView({ w: layout.w, h: layout.h, pad }, handlers);
   const base = useBaseImage(layout);
+  const wallsPicture = useWallsPicture(walls ?? NO_WALLS, layout);
   const fogPicture = useFogPicture(fog, layout.w, layout.h);
   const imageUrl = layout.source === "image" ? (layout.image?.url ?? null) : null;
   const uploaded = useImage(imageUrl);
@@ -106,6 +113,16 @@ export function CombatMapStage({ label, layout, tokens, fog, pad, handlers, over
                 <Group clip={{ x: 0, y: 0, width: w, height: h }}>
                   <Image image={uploaded} x={imageRect.x} y={imageRect.y} width={imageRect.w} height={imageRect.h} fit="fill" />
                 </Group>
+              ) : null}
+              {wallsPicture ? (
+                <Image
+                  image={wallsPicture.image as unknown as RnSkImage}
+                  x={wallsPicture.x}
+                  y={wallsPicture.y}
+                  width={wallsPicture.w}
+                  height={wallsPicture.h}
+                  fit="fill"
+                />
               ) : null}
               {fogPicture ? (
                 <Image

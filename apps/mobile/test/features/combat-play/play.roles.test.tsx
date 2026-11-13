@@ -56,6 +56,7 @@ test("combat play subscribes to player combat mutations only", async () => {
       fn(api.charactersReads.get),
       fn(api.combatActionsReads.targets),
       fn(api.combatCardsReads.hand),
+      fn(api.combatVision.doors),
       fn(api.ruleSettings.get),
     ].sort(),
   );

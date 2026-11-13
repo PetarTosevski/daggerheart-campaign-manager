@@ -18,6 +18,7 @@ import { FOG_COLOURS } from "../fog-paint";
 import { CombatMapStage } from "../map-canvas";
 import type { MapToken } from "../tokens-layer";
 import type { MapHandlers } from "../use-map-view";
+import { asPlayerSees } from "../use-walls";
 import { fogRuns, withFogStroke } from "./fog-brush";
 import { useGmMapTools } from "./map-tools";
 
@@ -52,6 +53,9 @@ export function GmLiveMap({ campaignId, layout }: { campaignId: Id<"campaigns">;
 
   const runs = useMemo(() => fogRuns(decodeCells(layout.cells, layout.w, layout.h).fog), [layout.cells, layout.w, layout.h]);
   const previewTokens = useMemo(() => (preview ? [...preview.pcs, ...preview.others] : null), [preview]);
+  // The GM sees secret doors as such (dashed, violet); a preview shows them as the player gets them, as walls.
+  const walls = tools?.walls;
+  const previewWalls = useMemo(() => (walls && preview ? asPlayerSees(walls) : walls), [walls, preview]);
 
   const { w, h } = layout;
   const tint = preview === null ? (light === "night" ? FOG_COLOURS.gmNight : light === "dim" ? FOG_COLOURS.gmDim : null) : null;
@@ -123,6 +127,7 @@ export function GmLiveMap({ campaignId, layout }: { campaignId: Id<"campaigns">;
       paintOver={paintOver}
       pad={0}
       tokens={previewTokens ?? tokens ?? NO_TOKENS}
+      walls={previewWalls}
     />
   );
 }

@@ -8,6 +8,8 @@ export type PaintStats = {
   base: number;
   /** Fog image builds. */
   fog: number;
+  /** Drawn-wall image paints (ME12). */
+  walls: number;
   /** Sprite files fetched and decoded (cached by URL across paints). */
   spriteDecodes: number;
   /** Milliseconds of the last base paint and fog build. */
@@ -15,11 +17,12 @@ export type PaintStats = {
   lastFogMs: number;
 };
 
-export const paintStats: PaintStats = { base: 0, fog: 0, spriteDecodes: 0, lastBaseMs: 0, lastFogMs: 0 };
+export const paintStats: PaintStats = { base: 0, fog: 0, walls: 0, spriteDecodes: 0, lastBaseMs: 0, lastFogMs: 0 };
 
 export function resetPaintStats(): void {
   paintStats.base = 0;
   paintStats.fog = 0;
+  paintStats.walls = 0;
   paintStats.spriteDecodes = 0;
   paintStats.lastBaseMs = 0;
   paintStats.lastFogMs = 0;

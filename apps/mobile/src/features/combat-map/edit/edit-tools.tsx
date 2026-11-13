@@ -15,6 +15,7 @@ import { api } from "../../../convex";
 import type { Id } from "../../../convex";
 import { Button } from "../../../ui/button";
 import type { CombatSlotProps } from "../contract";
+import { DraftBar } from "./draft-bar";
 import { useEditActions } from "./edit-actions";
 import { CombatEditMap } from "./edit-map";
 import { EditorStateProvider, toolFor, useEditor, type EditTool } from "./editor-state";
@@ -82,6 +83,7 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
 
   return (
     <ScrollView contentContainerStyle={editStyles.stack} testID="combat-edit-tools">
+      <DraftBar campaignId={campaignId} mapId={layout._id} />
       <View style={editStyles.panel}>
         <Text accessibilityRole="header" style={editStyles.title}>
           Edit by hand
@@ -242,15 +244,25 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
 
       {selected ? <CombatObjectPanel edits={edits} object={selected} onDone={() => editor.selectObject(null)} sprites={sprites} /> : null}
 
-      <CombatEditMap edits={edits} layout={layout} sprites={sprites} view={gmView} />
+      <CombatEditMap campaignId={campaignId} edits={edits} layout={layout} sprites={sprites} view={gmView} />
     </ScrollView>
   );
+}
+
+/**
+ * The editor works on the map's draft (ME5): `combatMaps.get` with `draft: true` is the draft's layout once the first
+ * edit made one, else the published layout. Until it loads, and if the map is gone, the live layout stands in.
+ */
+function DraftEditor({ campaignId, live }: { campaignId: Id<"campaigns">; live: CombatSlotProps["layout"] }) {
+  const draft = useQuery(api.combatMaps.get, { campaignId, mapId: live._id, draft: true });
+  const layout = draft != null && draft._id === live._id ? draft : live;
+  return <EditToolsBody campaignId={campaignId} layout={layout} />;
 }
 
 export function CombatEditTools(props: CombatSlotProps) {
   return (
     <EditorStateProvider>
-      <EditToolsBody campaignId={props.campaignId as Id<"campaigns">} layout={props.layout} />
+      <DraftEditor campaignId={props.campaignId as Id<"campaigns">} live={props.layout} />
     </EditorStateProvider>
   );
 }

@@ -22,7 +22,8 @@ export function useSpriteEditing(campaignId: Id<"campaigns">, layout: CombatMapL
   const isImage = layout.source === "image";
   const active = !isImage && layout.style === "sprites";
   const needSources = !isImage && (active || hasUploadedRefs(layout));
-  const sources = useQuery(api.combatMapStyle.spriteSources, needSources ? { campaignId, mapId: layout._id } : "skip");
+  // The editor shows the draft (ME5), so its uploaded sprites are the draft's objects' too.
+  const sources = useQuery(api.combatMapStyle.spriteSources, needSources ? { campaignId, mapId: layout._id, draft: true } : "skip");
   const packSetting = active && layout.setting !== undefined && "pack" in layout.setting ? layout.setting.pack : null;
   const settings = useQuery(api.combatMapStyle.settings, packSetting !== null ? { campaignId } : "skip");
 

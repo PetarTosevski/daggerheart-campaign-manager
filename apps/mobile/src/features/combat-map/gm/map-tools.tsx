@@ -7,6 +7,7 @@ import { api, type Id } from "../../../convex";
 
 import { useFogMasks, useStoredExplored, type ViewOk } from "../vision-sync";
 import type { FogMasks } from "../fog-paint";
+import { wallsFor, type MapWall } from "../use-walls";
 import type { FogStroke } from "./fog-brush";
 
 /** The GM's fog brush (R12): off, or the mark a stroke paints ("erase" gives the squares back to automatic vision). */
@@ -26,13 +27,15 @@ export type GmMapTools = {
   setFogTool: (tool: FogTool) => void;
   brush: Brush;
   setBrush: (brush: Brush) => void;
+  /** The map's published wall runs (ME4), read once here for the GM's map and the secret-door switches. */
+  walls: readonly MapWall[];
 };
 
 const Ctx = createContext<GmMapTools | null>(null);
 
 /**
  * What the GM's dock and the GM's map share (dcm-gdzi.17): the preview (`previewAs` and the PC's explored area,
- * subscribed here once for both) and the fog brush. The board puts it around the map and the dock; the GM tools
+ * subscribed here once for both), the fog brush and the published wall runs (ME12). The board puts it around the map and the dock; the GM tools
  * make their own when used alone.
  */
 export function GmMapToolsProvider({ campaignId, mapId, children }: { campaignId: Id<"campaigns">; mapId: Id<"combatMaps">; children: ReactNode }) {
@@ -44,9 +47,11 @@ export function GmMapToolsProvider({ campaignId, mapId, children }: { campaignId
   const stored = useStoredExplored(campaignId, ok);
   const previewFog = useFogMasks(ok, stored.mask);
   const preview = previewId === null ? null : result === undefined ? undefined : ok;
+  const wallRows = useQuery(api.combatMapWalls.list, { campaignId, mapId });
+  const walls = wallsFor(wallRows, mapId);
   const value = useMemo<GmMapTools>(
-    () => ({ campaignId, mapId, previewId, setPreviewId, preview, previewFog, fogTool, setFogTool, brush, setBrush }),
-    [campaignId, mapId, previewId, preview, previewFog, fogTool, brush],
+    () => ({ campaignId, mapId, previewId, setPreviewId, preview, previewFog, fogTool, setFogTool, brush, setBrush, walls }),
+    [campaignId, mapId, previewId, preview, previewFog, fogTool, brush, walls],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

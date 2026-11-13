@@ -3,8 +3,10 @@ import { StyleSheet, View } from "react-native";
 
 import { brushSquares, movePoint, objectAt, type PaintValue } from "../../../../../../src/components/combat-map/editor/edit-model";
 
+import type { Id } from "../../../convex";
 import type { CombatMapLayout, CombatPlayerView } from "../contract";
 import { CombatMapStage } from "../map-canvas";
+import { useMapWalls } from "../use-walls";
 import type { MapHandlers } from "../use-map-view";
 import { clampToMap } from "./coords";
 import type { useEditActions } from "./edit-actions";
@@ -17,16 +19,20 @@ type StrokePaint = PaintValue | { layer: "texture"; texture: NonNullable<CombatM
 const TAP_PT = 8;
 
 export function CombatEditMap({
+  campaignId,
   layout,
   sprites,
   edits,
 }: {
+  campaignId: Id<"campaigns">;
   layout: CombatMapLayout;
   view: Extract<CombatPlayerView, { state: "noCharacter" }>;
   sprites: SpriteEditing;
   edits: ReturnType<typeof useEditActions>;
 }) {
   const editor = useEditor();
+  // The draft's wall runs (ME5), the GM's view: secret doors drawn as such.
+  const walls = useMapWalls(campaignId, layout._id, true);
   const isImage = layout.source === "image";
   const tool = toolFor(editor.tool, isImage);
   const stroke = useRef<{ paint: StrokePaint; squares: Set<number> } | null>(null);
@@ -98,7 +104,7 @@ export function CombatEditMap({
   return (
     <View style={editStyles.mapShell} testID="combat-edit-map">
       <View style={styles.viewport}>
-        <CombatMapStage fog={null} handlers={handlers} label="Edit map preview" layout={layout} pad={0} tokens={[]} />
+        <CombatMapStage fog={null} handlers={handlers} label="Edit map preview" layout={layout} pad={0} tokens={[]} walls={walls} />
       </View>
       {selected ? <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="combat-edit-selected" /> : null}
     </View>

@@ -34,13 +34,41 @@ function withOptimistic<M extends FunctionReference<"mutation">>(
 
 type LayoutObject = CombatMapLayout["objects"][number];
 
-function patchLayoutQueries(store: OptimisticLocalStore, campaignId: Id<"campaigns">, mapId: string, next: CombatMapLayout) {
+/**
+ * The editor's read of a map (ME5, ME6): `combatMaps.get` with `draft: true`, the draft's layout while the map has
+ * one, else the published layout. Every edit writes to the draft, so the optimistic updates write this key only;
+ * players and the play view (`combatMaps.live`) keep the published map until Publish.
+ */
+export function draftKey(campaignId: Id<"campaigns">, mapId: string) {
+  return { campaignId, mapId, draft: true as const };
+}
+
+function readDraft(store: OptimisticLocalStore, campaignId: Id<"campaigns">, mapId: string): CombatMapLayout | null {
+  return store.getQuery(api.combatMaps.get, draftKey(campaignId, mapId)) ?? null;
+}
+
+/** Sets the editor's draft layout (an edit, shown at once). */
+export function patchDraft(store: OptimisticLocalStore, campaignId: Id<"campaigns">, mapId: string, next: CombatMapLayout) {
+  const key = draftKey(campaignId, mapId);
+  if (store.getQuery(api.combatMaps.get, key) != null) store.setQuery(api.combatMaps.get, key, next);
+}
+
+/**
+ * Style and setting are live (ME5: `setStyle` and `setSetting` change the published map and its draft together): the
+ * play view, the editor's draft read and any published read change at once.
+ */
+export function patchLiveAndDraft(
+  store: OptimisticLocalStore,
+  campaignId: Id<"campaigns">,
+  mapId: string,
+  patch: (layout: CombatMapLayout) => CombatMapLayout,
+) {
   const liveKey = { campaignId };
   const live = store.getQuery(api.combatMaps.live, liveKey);
-  if (live && live._id === mapId) store.setQuery(api.combatMaps.live, liveKey, next);
-  const getKey = { campaignId, mapId: mapId as Id<"combatMaps"> };
-  const detail = store.getQuery(api.combatMaps.get, getKey);
-  if (detail) store.setQuery(api.combatMaps.get, getKey, next);
+  if (live && live._id === mapId) store.setQuery(api.combatMaps.live, liveKey, patch(live));
+  for (const { args, value } of store.getAllQueries(api.combatMaps.get)) {
+    if (value && args.mapId === mapId) store.setQuery(api.combatMaps.get, args, patch(value));
+  }
 }
 
 function updateObjectInLayouts(
@@ -49,8 +77,8 @@ function updateObjectInLayouts(
   objectId: string,
   update: (o: LayoutObject, layout: CombatMapLayout) => LayoutObject | null,
 ) {
-  for (const { value } of store.getAllQueries(api.combatMaps.get)) {
-    if (!value || !value.objects.some((o) => o._id === objectId)) continue;
+  for (const { args, value } of store.getAllQueries(api.combatMaps.get)) {
+    if (args.draft !== true || !value || !value.objects.some((o) => o._id === objectId)) continue;
     const objects: LayoutObject[] = [];
     for (const o of value.objects) {
       if (o._id !== objectId) objects.push(o);
@@ -59,24 +87,12 @@ function updateObjectInLayouts(
         if (row !== null) objects.push(row);
       }
     }
-    patchLayoutQueries(store, campaignId, value._id, { ...value, objects });
-  }
-  const live = store.getQuery(api.combatMaps.live, { campaignId });
-  if (live && live.objects.some((o) => o._id === objectId)) {
-    const objects: LayoutObject[] = [];
-    for (const o of live.objects) {
-      if (o._id !== objectId) objects.push(o);
-      else {
-        const row = update(o, live);
-        if (row !== null) objects.push(row);
-      }
-    }
-    patchLayoutQueries(store, campaignId, live._id, { ...live, objects });
+    patchDraft(store, campaignId, args.mapId, { ...value, objects });
   }
 }
 
 function uploadedRows(store: OptimisticLocalStore, campaignId: Id<"campaigns">, mapId: string) {
-  const sources = store.getQuery(api.combatMapStyle.spriteSources, { campaignId, mapId: mapId as Id<"combatMaps"> });
+  const sources = store.getQuery(api.combatMapStyle.spriteSources, { campaignId, mapId, draft: true });
   return sources?.view === "gm" ? sources.sprites : [];
 }
 
@@ -86,7 +102,10 @@ function placementOf(store: OptimisticLocalStore, campaignId: Id<"campaigns">, m
   return row && row.category === "object" ? uploadedPlacement(row) : null;
 }
 
-/** GM combat map edit mutations (same surface as the website editor). */
+/**
+ * GM combat map edit mutations (same surface as the website editor). Edits write to the map's draft (ME5): the first
+ * one makes it, and players keep the published map until the draft bar's Publish.
+ */
 export function useEditActions(campaignId: Id<"campaigns">, layout: CombatMapLayout, setError: (message: string | null) => void) {
   const mapId = layout._id;
   const fail = (e: unknown) => setError(errorMessage(e));
@@ -95,8 +114,7 @@ export function useEditActions(campaignId: Id<"campaigns">, layout: CombatMapLay
   };
 
   const paintCells = withOptimistic(useMutation(api.combatMapEdit.paintCells), (store, args) => {
-    const key = { campaignId: args.campaignId, mapId: args.mapId };
-    const current = store.getQuery(api.combatMaps.get, key) ?? store.getQuery(api.combatMaps.live, { campaignId: args.campaignId });
+    const current = readDraft(store, args.campaignId, args.mapId);
     if (!current || current._id !== args.mapId) return;
     const paint = args.paint;
     if (typeof paint === "string") {
@@ -106,7 +124,7 @@ export function useEditActions(campaignId: Id<"campaigns">, layout: CombatMapLay
         clearsTexture && current.textureCells
           ? paintLayoutTextures(current.textureCells, current.w, args.squares, ".")
           : current.textureCells;
-      patchLayoutQueries(store, args.campaignId, current._id, {
+      patchDraft(store, args.campaignId, args.mapId, {
         ...current,
         cells,
         ...(textureCells === undefined ? {} : { textureCells }),
@@ -120,7 +138,7 @@ export function useEditActions(campaignId: Id<"campaigns">, layout: CombatMapLay
         : (uploadedRows(store, args.campaignId, args.mapId).find((r) => r._id === ref.uploaded)?.terrain ?? null);
     const slot = paletteSlot(current.texturePalette ?? [], ref, usedTextureCodes(current.textureCells ?? []));
     if (terrain === null || slot === null) return;
-    patchLayoutQueries(store, args.campaignId, current._id, {
+    patchDraft(store, args.campaignId, args.mapId, {
       ...current,
       cells: paintLayoutCells(current.cells, current.w, args.squares, terrain),
       textureCells: paintLayoutTextures(current.textureCells ?? [], current.w, args.squares, textureCode(slot.index)),
@@ -129,22 +147,21 @@ export function useEditActions(campaignId: Id<"campaigns">, layout: CombatMapLay
   });
 
   const clearPaint = withOptimistic(useMutation(api.combatMapEdit.clearPaint), (store, args) => {
-    const key = { campaignId: args.campaignId, mapId: args.mapId };
-    const current = store.getQuery(api.combatMaps.get, key) ?? store.getQuery(api.combatMaps.live, { campaignId: args.campaignId });
+    const current = readDraft(store, args.campaignId, args.mapId);
     if (!current) return;
     const cells = current.cells.filter((t) => t.layer !== args.layer);
     if (args.layer !== "terrain") {
-      patchLayoutQueries(store, args.campaignId, current._id, { ...current, cells });
+      patchDraft(store, args.campaignId, args.mapId, { ...current, cells });
       return;
     }
     const { textureCells, texturePalette, ...rest } = current;
     void textureCells;
     void texturePalette;
-    patchLayoutQueries(store, args.campaignId, current._id, { ...rest, cells });
+    patchDraft(store, args.campaignId, args.mapId, { ...rest, cells });
   });
 
   const addObject = withOptimistic(useMutation(api.combatMapEdit.addObject), (store, args) => {
-    const current = store.getQuery(api.combatMaps.get, { campaignId: args.campaignId, mapId: args.mapId });
+    const current = readDraft(store, args.campaignId, args.mapId);
     if (!current) return;
     const placement: SpritePlacement | null = args.sprite
       ? placementOf(store, args.campaignId, args.mapId, args.sprite)
@@ -164,7 +181,7 @@ export function useEditActions(campaignId: Id<"campaigns">, layout: CombatMapLay
       rot: 0,
       ...(args.sprite ? { sprite: args.sprite } : {}),
     };
-    patchLayoutQueries(store, args.campaignId, current._id, { ...current, objects: [...current.objects, object] });
+    patchDraft(store, args.campaignId, args.mapId, { ...current, objects: [...current.objects, object] });
   });
 
   const moveObject = withOptimistic(useMutation(api.combatMapEdit.moveObject), (store, args) =>
@@ -196,22 +213,17 @@ export function useEditActions(campaignId: Id<"campaigns">, layout: CombatMapLay
     })),
   );
 
-  const setStyleMut = withOptimistic(useMutation(api.combatMapStyle.setStyle), (store, args) => {
-    const getKey = { campaignId: args.campaignId, mapId: args.mapId };
-    const current = store.getQuery(api.combatMaps.get, getKey) ?? store.getQuery(api.combatMaps.live, { campaignId: args.campaignId });
-    if (current && current._id === args.mapId) patchLayoutQueries(store, args.campaignId, current._id, { ...current, style: args.style });
-  });
+  const setStyleMut = withOptimistic(useMutation(api.combatMapStyle.setStyle), (store, args) =>
+    patchLiveAndDraft(store, args.campaignId, args.mapId, (current) => ({ ...current, style: args.style })),
+  );
 
-  const setSettingMut = withOptimistic(useMutation(api.combatMapStyle.setSetting), (store, args) => {
-    const getKey = { campaignId: args.campaignId, mapId: args.mapId };
-    const current = store.getQuery(api.combatMaps.get, getKey) ?? store.getQuery(api.combatMaps.live, { campaignId: args.campaignId });
-    if (!current) return;
-    patchLayoutQueries(store, args.campaignId, current._id, {
+  const setSettingMut = withOptimistic(useMutation(api.combatMapStyle.setSetting), (store, args) =>
+    patchLiveAndDraft(store, args.campaignId, args.mapId, (current) => ({
       ...current,
       ...(args.setting === null ? {} : { setting: args.setting }),
       settingPicked: args.setting !== null,
-    });
-  });
+    })),
+  );
 
   const generateAction = useAction(api.combatMapGenerate.generate);
   const stopGenerate = useMutation(api.combatMapGenerate.stop);
