@@ -396,3 +396,6 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | J1 | dcm-5rhs.21 | Path/border width range | 0.25-16 squares; buttons step 0.5, handle snaps 0.25 | area-tools.tsx |
 | J2 | dcm-5rhs.21 | Add point with nothing picked | Splits the longest side | area-model.ts |
 | J3 | dcm-5rhs.23 | Huge keyword-map density | Measured against 30 x 20; dungeon rooms cap 16 | fallback-layout.ts |
+| K1 | dcm-5rhs.19 | Which terrain shapes become areas | Polygon / Line / Path / River only; Rectangle, Fill and textured shapes stay painted squares | edit-model.ts |
+| K2 | dcm-5rhs.19 | Painted squares under a new area | Erased in the same undo step (paint would hide the area) | terrain-tools.tsx |
+| K3 | dcm-5rhs.19 | River deep channel | Water line 3+ wide gets a deep channel of width-2; a separate area (moving the river doesn't move it) | edit-model.ts |
