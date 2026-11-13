@@ -360,3 +360,10 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | A5 | dcm-d5tz.2 | Removing an Experience targeted by an "experiences" tick? | Dropped from the tick's targets; later positions shift | review.tsx |
 | A6 | dcm-d5tz.2 | When is the multiclass set? | Once class, domain and foundation card are chosen; Spellcast trait asked only when both subclasses have one | advancement-grid.tsx |
 | A7 | dcm-d5tz.2 | Camera details | Touch = (pointer: coarse); JPEG max 2000 px; own native dialog; Take photo disabled when list full; chosen + taken photos share one list with Remove, new choices append | camera-capture.tsx, flow.tsx |
+| B1 | dcm-5rhs.12 | Double-tap timing | 400 ms, 12 px (24 px touch) | wall-model.ts |
+| B2 | dcm-5rhs.12 | Door/window opening size and placement | 1 square (or the whole segment if shorter); with Snap a whole number of squares from the segment start, freeform centred on the tap | wall-model.ts |
+| B3 | dcm-5rhs.12 | Closing a room / max length | Tapping the first corner of a 3+ corner run closes it; auto-finish at 64 points | wall-model.ts |
+| B4 | dcm-5rhs.12 | A drag while drawing walls | Adds one straight segment (not box select) | wall-tools.tsx |
+| B5 | dcm-5rhs.12 | Split | Two steps: tap marks the point, then "Split here"; never at a run's end | wall-tools.tsx |
+| B6 | dcm-5rhs.12 | Opening tools | Only Add door / Add window; secret door, low wall, one-way by changing a run's kind | wall-tools.tsx |
+| B7 | dcm-5rhs.12 | Corner handles | Only on selected runs; grab radius 8/10/20 px mouse/pen/touch, at least 0.3 squares | wall-model.ts |
