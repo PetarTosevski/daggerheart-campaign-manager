@@ -8,10 +8,12 @@ import type { SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 import type { Brush, PlaceableKind } from "./edit-model";
 import { createHistoryRunner, createHistoryStore, EMPTY_HISTORY, forMap, resolveId, resetHistory, type HistoryState, type Intent, type ObjectSpec, type Step, type WallSpec } from "./history";
 import { EMPTY_SELECTION, type Selection } from "./selection";
+import { INITIAL_WALL_TOOL, type WallToolState } from "./wall-model";
 
 /** The board's edit tools: move the view, select, paint terrain, place objects, paint sight blockers, erase painted
- * terrain, clear sight blockers (two tools, user 2026-10-20). Select (ME6) picks objects and wall runs. */
-export type EditTool = "pan" | "select" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock";
+ * terrain, clear sight blockers (two tools, user 2026-10-20). Select (ME6) picks objects and wall runs. Walls (ME8)
+ * draws and edits wall runs, on painted and image maps alike. */
+export type EditTool = "pan" | "select" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock" | "wall";
 
 /** Tools that need the painter (terrain, drawn objects): an uploaded image offers the sight tools only. */
 const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "object"]);
@@ -42,6 +44,8 @@ export type EditorState = {
   /** The selected objects and wall runs (history names; `visibleSelection` resolves them). */
   selection: Selection;
   clipboard: Clipboard | null;
+  /** The wall tool's mode, kind, style, snap and the run being drawn (ME8, `wall-model.ts`). */
+  wall: WallToolState;
   /** The last failed edit's message, shown in the Edit tools card. */
   error: string | null;
 };
@@ -56,6 +60,7 @@ type EditorContextValue = EditorState & {
   setTexture: (texture: SpriteRef | null) => void;
   select: (selection: Selection | ((current: Selection) => Selection)) => void;
   setClipboard: (clipboard: Clipboard | null) => void;
+  setWall: (update: (current: WallToolState) => WallToolState) => void;
   setError: (message: string | null) => void;
 };
 
@@ -88,6 +93,7 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
     texture: null,
     selection: EMPTY_SELECTION,
     clipboard: null,
+    wall: INITIAL_WALL_TOOL,
     error: null,
   });
   const [history] = useState<HistoryContextValue>(() => {
@@ -122,6 +128,7 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
       setTexture: (texture) => setState((s) => ({ ...s, texture })),
       select: (selection) => setState((s) => ({ ...s, selection: typeof selection === "function" ? selection(s.selection) : selection })),
       setClipboard: (clipboard) => setState((s) => ({ ...s, clipboard })),
+      setWall: (update) => setState((s) => ({ ...s, wall: update(s.wall) })),
       setError: (error) => setState((s) => ({ ...s, error })),
     }),
     [state],

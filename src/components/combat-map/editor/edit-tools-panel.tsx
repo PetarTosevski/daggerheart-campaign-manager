@@ -31,6 +31,7 @@ import { selectedIds, visibleSelection } from "./selection";
 import { GROUP_LABEL, searchPalette, type ObjectItem, type PaletteGroup, type TextureItem } from "./sprite-palette";
 import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
+import { WallPanel, WallToolOptions } from "./wall-tools";
 
 /** The board's tool buttons; an uploaded image has no painted terrain or drawn objects, so it gets the sight tools only. */
 const TOOLS: readonly { tool: EditTool; label: string; painted: boolean; key: string }[] = [
@@ -38,6 +39,7 @@ const TOOLS: readonly { tool: EditTool; label: string; painted: boolean; key: st
   { tool: "select", label: "⬚ Select", painted: false, key: "V" },
   { tool: "terrain", label: "🖌 Terrain", painted: true, key: "B" },
   { tool: "object", label: "🌲 Objects", painted: true, key: "O" },
+  { tool: "wall", label: "🧱 Walls", painted: false, key: "W" },
   { tool: "block", label: "▦ Block sight", painted: false, key: "" },
   { tool: "eraseTerrain", label: "⌫ Erase terrain", painted: true, key: "" },
   { tool: "eraseBlock", label: "⌫ Clear sight", painted: false, key: "" },
@@ -80,6 +82,7 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
   );
   const selectedObjects = selectedIds(selection, "object");
   const selected = selection.length === 1 && selectedObjects.length === 1 ? (layout.objects.find((o) => o._id === selectedObjects[0]) ?? null) : null;
+  const selectedWalls = selectedObjects.length === 0 ? selectedIds(selection, "wall") : [];
   const history = edits.history;
 
   const brushes = (
@@ -208,6 +211,8 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
         </div>
       ) : null}
 
+      {tool === "wall" ? <WallToolOptions campaignId={campaignId} layout={layout} /> : null}
+
       {tool === "block" ? (
         <div className="cm-ed-sub">
           <span className="cm-muted">
@@ -244,6 +249,10 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
       ) : null}
 
       {selected ? <ObjectPanel object={selected} sprites={sprites} edits={edits} onDone={() => editor.select([])} /> : null}
+
+      {selectedWalls.length > 0 ? (
+        <WallPanel campaignId={campaignId} layout={layout} wallIds={selectedWalls} onDelete={() => edits.removeSelection(selection)} onDone={() => editor.select([])} />
+      ) : null}
 
       {editor.error ? (
         <p role="alert" className="cm-alert cm-m0">

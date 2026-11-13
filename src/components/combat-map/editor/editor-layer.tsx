@@ -35,6 +35,7 @@ import {
 } from "./selection";
 import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
+import { useWallTool } from "./wall-tools";
 
 /** The board's overlay colours. */
 const COLORS = {
@@ -71,6 +72,8 @@ type Overlay = {
   u: number;
   /** Sprite traits per object (D3: a sprite's manifest sight is its default). */
   traitsOf: SpriteEditing["traitsOf"];
+  /** A tool's own overlay, drawn on top (the Walls tool, ME8). */
+  extra?: ((ctx: CanvasRenderingContext2D, cell: number, u: number) => void) | null;
 };
 
 /**
@@ -79,7 +82,7 @@ type Overlay = {
  * will drop them) and a box being drawn. Vector outlines only, so a full redraw is cheap; the painted map itself is
  * C3's canvas. Drawn at the map canvas's render scale, so it is as sharp as the map under it.
  */
-function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selection, ghost, box, cell, u, traitsOf }: Overlay) {
+function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selection, ghost, box, cell, u, traitsOf, extra }: Overlay) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   if (canvas.width !== layout.w * cell || canvas.height !== layout.h * cell) {
@@ -146,6 +149,7 @@ function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selectio
     ctx.strokeRect(r.x0 * cell, r.y0 * cell, (r.x1 - r.x0) * cell, (r.y1 - r.y0) * cell);
   }
   ctx.setLineDash([]);
+  extra?.(ctx, cell, u);
 }
 
 /** Paints a stroke's new squares straight onto the overlay (no redraw while the GM drags). */
@@ -161,6 +165,8 @@ const strokeColor = (paint: StrokePaint) => (paint === "block" ? COLORS.strokeBl
 /** The gesture family of a tool. */
 function gestureTool(tool: EditTool): GestureTool {
   if (tool === "pan" || tool === "select" || tool === "object") return tool;
+  // Walls (ME8): taps, drags and boxes as with Select; the wall tool answers them first (`wall-tools.tsx`).
+  if (tool === "wall") return "select";
   return "paint";
 }
 
@@ -178,7 +184,8 @@ function typing(target: EventTarget | null): boolean {
  * touch a two-finger pan and pinch zoom in every tool. With Move view a mouse or pen press goes to the map board (it
  * pans), as does the right button in every tool. Keyboard shortcuts: Ctrl / Cmd + Z undo, + Shift + Z or + Y redo,
  * + C / X / V / D copy, cut, paste and duplicate, + A select all, Delete removes, Escape drops the selection, and
- * V / H / B / O pick Select, Move view, Terrain and Objects.
+ * V / H / B / O / W pick Select, Move view, Terrain, Objects and Walls. The Walls tool (ME8) answers its gestures,
+ * the corner preview and Enter / Escape / Backspace while drawing first (`wall-tools.tsx`).
  */
 export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLayerProps) {
   const { layout, cells } = useMapView();
@@ -211,11 +218,26 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   const selection = useMemo(() => visibleSelection(editor.selection, resolve, objectIds, wallIds), [editor.selection, resolve, objectIds, wallIds]);
 
   const traitsOf = sprites.traitsOf;
-  const overlay = (extra: Partial<Overlay> = {}): Overlay => ({ layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, ...extra });
+  const wallTool = useWallTool({
+    campaignId,
+    layout,
+    walls,
+    selection,
+    pxPerSquare: viewport.cell * zoom,
+    toSquares: viewport.toSquares,
+    select,
+    redraw: redrawOverlay,
+  });
+  const wallDraw = tool === "wall" ? wallTool.draw : null;
+  const overlay = (extra: Partial<Overlay> = {}): Overlay => ({ layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, extra: wallDraw, ...extra });
+
+  function redrawOverlay() {
+    if (canvas.current) drawOverlay(canvas.current, overlay());
+  }
 
   useEffect(() => {
-    if (canvas.current) drawOverlay(canvas.current, { layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf });
-  }, [layout, walls, cells.block, selection, cell, u, traitsOf]);
+    if (canvas.current) drawOverlay(canvas.current, { layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, extra: wallDraw });
+  }, [layout, walls, cells.block, selection, cell, u, traitsOf, wallDraw]);
 
   useEffect(
     () => () => {
@@ -248,6 +270,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
 
   function apply(effects: readonly GestureEffect[]) {
     for (const fx of effects) {
+      if (tool === "wall" && fx.type !== "pan" && fx.type !== "zoom" && wallTool.effect(fx)) continue;
       switch (fx.type) {
         case "stroke": {
           const p = viewport.toSquares(fx.x, fx.y);
@@ -371,7 +394,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
       y: e.clientY,
       t: performance.now(),
       shift: e.shiftKey,
-      hit: tool === "select" || tool === "object" ? hitAt(p.x, p.y) : null,
+      hit: tool === "wall" ? wallTool.press(e.clientX, e.clientY, kind) : tool === "select" || tool === "object" ? hitAt(p.x, p.y) : null,
     });
     if (!handled) return;
     e.preventDefault();
@@ -387,7 +410,10 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const p = viewport.toSquares(e.clientX, e.clientY);
     pointer.current = p.x >= 0 && p.y >= 0 && p.x <= w && p.y <= h ? p : null;
-    if (gesture.current.mode === "idle") return;
+    if (gesture.current.mode === "idle") {
+      if (tool === "wall") wallTool.hover(e.clientX, e.clientY, e.shiftKey);
+      return;
+    }
     dispatch({ type: "move", id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() });
   }
 
@@ -405,6 +431,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   // The editor's shortcuts (Figma / Dungeondraft conventions).
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (typing(e.target)) return;
+    if (tool === "wall" && wallTool.key(e)) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && key === "z") {
@@ -451,6 +478,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     else if (key === "h") editor.setTool("pan");
     else if (key === "b" && !isImage) editor.setTool("terrain");
     else if (key === "o" && !isImage) editor.setTool("object");
+    else if (key === "w") editor.setTool("wall");
   });
   useEffect(() => {
     const listener = (e: KeyboardEvent) => onKey(e);

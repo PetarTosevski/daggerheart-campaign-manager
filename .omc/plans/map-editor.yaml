@@ -208,6 +208,9 @@ waves:
           - src/components/combat-map/editor/wall-model.ts
           - tests/unit/wall-model*.test.ts
           - docs/tasks/TASK-ME8.md
+          - src/components/combat-map/editor/editor-state.tsx
+          - src/components/combat-map/editor/edit-tools-panel.tsx
+          - src/components/combat-map/editor/editor-layer.tsx
         reads:
           - src/components/combat-map/editor/history.ts
           - src/components/combat-map/editor/selection.ts
