@@ -85,11 +85,11 @@ test("the GM paints a stone floor, adds a tree and a crate, sets the crate to bl
   // ---- Stored (the server's copy, not just the optimistic one).
   await expect
     .poll(async () => {
-      const layout = await client.query(api.combatMaps.get, { campaignId, mapId });
+      const layout = await client.query(api.combatMaps.get, { campaignId, mapId, draft: true });
       return layout?.objects.map((o) => `${o.kind}:${o.sight ?? "default"}`).sort();
     })
     .toEqual(["crate:block", "tree:default"]);
-  const layout = (await client.query(api.combatMaps.get, { campaignId, mapId }))!;
+  const layout = (await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!;
   const paint = decodeCells(layout.cells, layout.w, layout.h).paint;
   for (let x = 3; x <= 10; x++) for (let y = 5; y <= 7; y++) expect([x, y, paint[`${x},${y}`]]).toEqual([x, y, "stone"]);
   expect(Object.keys(paint)).toHaveLength(8 * 3);
@@ -125,23 +125,23 @@ test("the GM paints a stone floor, adds a tree and a crate, sets the crate to bl
   await page.keyboard.press("Delete");
   await expect(card.getByRole("group", { name: "Selected object: Crate" })).toHaveCount(0);
   await expect
-    .poll(async () => (await client.query(api.combatMaps.get, { campaignId, mapId }))?.objects.map((o) => [o.kind, o.x, o.y]))
+    .poll(async () => (await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))?.objects.map((o) => [o.kind, o.x, o.y]))
     .toEqual([["tree", 8.5, 15.5]]);
 
   // ---- Sight blockers: a stroke of Block sight, then Clear sight (Erase terrain leaves blockers alone).
   await card.getByRole("group", { name: "Edit tool" }).getByRole("button", { name: /Block sight/ }).click();
   const wallAt = await squareCentre(stage, 30, 20, 3);
   await page.mouse.click(wallAt.x, wallAt.y);
-  await expect.poll(async () => [...decodeCells((await client.query(api.combatMaps.get, { campaignId, mapId }))!.cells, 30, 20).block]).toEqual(["20,3"]);
+  await expect.poll(async () => [...decodeCells((await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!.cells, 30, 20).block]).toEqual(["20,3"]);
   // Picking a tool can scroll the page, so the square's position is read again after each pick.
   await card.getByRole("group", { name: "Edit tool" }).getByRole("button", { name: /Erase terrain/ }).click();
   let at = await squareCentre(stage, 30, 20, 3);
   await page.mouse.click(at.x, at.y);
-  await expect.poll(async () => [...decodeCells((await client.query(api.combatMaps.get, { campaignId, mapId }))!.cells, 30, 20).block]).toEqual(["20,3"]);
+  await expect.poll(async () => [...decodeCells((await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!.cells, 30, 20).block]).toEqual(["20,3"]);
   await card.getByRole("group", { name: "Edit tool" }).getByRole("button", { name: /Clear sight/ }).click();
   at = await squareCentre(stage, 30, 20, 3);
   await page.mouse.click(at.x, at.y);
-  await expect.poll(async () => decodeCells((await client.query(api.combatMaps.get, { campaignId, mapId }))!.cells, 30, 20).block.size).toBe(0);
+  await expect.poll(async () => decodeCells((await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!.cells, 30, 20).block.size).toBe(0);
 });
 
 /** A 600 x 400 PNG with a 40 px grid printed on it, drawn in the browser. */
@@ -179,11 +179,10 @@ test("an uploaded image offers the sight tools only; Move view lets the map pan"
   await tools.getByRole("group", { name: "Map mode" }).getByRole("button", { name: /Edit map/ }).click();
   const toolGroup = tools.getByRole("region", { name: "Edit by hand" }).getByRole("group", { name: "Edit tool" });
 
-  // A painted map: every tool. Move view is on and lets the pointer through to the map (it pans).
+  // A painted map: every tool, Move view on (ME6: the layer takes touch for two-finger pan and pinch, and passes mouse and pen to the board).
   await maps.getByRole("button", { name: "Glade", exact: true }).click();
   await expect(toolGroup.getByRole("button")).toHaveText(["✋ Move view", "🖌 Terrain", "🌲 Objects", "▦ Block sight", "⌫ Erase terrain", "⌫ Clear sight"]);
   await expect(toolGroup.getByRole("button", { name: /Move view/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("combat-editor-layer")).toHaveCSS("pointer-events", "none");
   await toolGroup.getByRole("button", { name: /Terrain/ }).click();
   await expect(page.getByTestId("combat-editor-layer")).toHaveCSS("pointer-events", "auto");
 
@@ -194,12 +193,12 @@ test("an uploaded image offers the sight tools only; Move view lets the map pan"
   await expect(page.getByRole("group", { name: "Grid over the image" })).toBeVisible();
   await toolGroup.getByRole("button", { name: /Block sight/ }).click();
   const stage = page.getByTestId("combat-stage");
-  const crypt = (await client.query(api.combatMaps.get, { campaignId, mapId: attached.ok ? attached.mapId : "" }))!;
+  const crypt = (await client.query(api.combatMaps.get, { campaignId, mapId: attached.ok ? attached.mapId : "", draft: true }))!;
   const at = await squareCentre(stage, crypt.w, 2, 2);
   await page.mouse.click(at.x, at.y);
   await expect
     .poll(async () => {
-      const layout = await client.query(api.combatMaps.get, { campaignId, mapId: attached.ok ? attached.mapId : "" });
+      const layout = await client.query(api.combatMaps.get, { campaignId, mapId: attached.ok ? attached.mapId : "", draft: true });
       return layout ? [...decodeCells(layout.cells, layout.w, layout.h).block] : [];
     })
     .toEqual(["2,2"]);

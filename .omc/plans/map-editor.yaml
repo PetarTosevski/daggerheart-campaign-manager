@@ -200,6 +200,7 @@ waves:
   - wave: 4
     tracers:
       - id: ME8
+        bead: dcm-5rhs.12
         goal: "Wall tools: draw a wall run freeform (click/tap each corner, double-click or Done to finish; Snap toggle), pick its kind and style, insert a door or window into an existing wall, drag a vertex, split and delete; works on image maps too; doors open and close from the editor."
         depends_on: [ME6, ME7]
         owns:
@@ -213,6 +214,7 @@ waves:
         acceptance:
           - draw, edit and delete walls with mouse and touch; each step undoes in one go
       - id: ME9
+        bead: dcm-5rhs.13
         goal: "Terrain tools: round and soft brushes (radius 1-5 squares, soft = ragged edge), fill bucket, rectangle and polygon shapes, paths and rivers drawn as lines with a width; terrain edges blend in Classic and Sprites."
         depends_on: [ME6]
         owns:
@@ -230,6 +232,7 @@ waves:
           - a fill or shape is one intent and one undo step; movement still reads one terrain per square
           - blended edges keep the Classic terrain repaint off the main thread budget (no regression of dcm-ggk3.5's numbers)
       - id: ME10
+        bead: dcm-5rhs.14
         goal: "Edit generated maps: select an area, move it, drag its vertices, change its terrain or texture, delete it; resize the map (extend or crop on any side, anchor picker) with objects, walls, cells and areas shifted."
         depends_on: [ME6]
         owns:
@@ -245,6 +248,7 @@ waves:
           - each area edit is a single-field intent on one area id
           - resize keeps every object and wall in the same place relative to the anchor; content outside a crop is removed and listed in the confirm dialog
       - id: ME11
+        bead: dcm-5rhs.15
         goal: "AI room furnishing: select or draw a room, type a theme ('tavern', 'crypt'), Claude places fitting objects from the map's sprite packs (or Classic kinds) inside it, away from walls and doors; the campaign setting adds floor and whole-room (inner walls, doors) options; the result lands in the draft as one undo step."
         depends_on: [ME8, ME10]
         owns:
@@ -266,6 +270,7 @@ waves:
   - wave: 5
     tracers:
       - id: ME12
+        bead: dcm-5rhs.16
         goal: "Phone app: renders every wall kind (secret doors hidden from players), opens wall doors, shows 64 x 64 maps, and its existing editor writes to the draft with Publish and Discard."
         depends_on: [ME5, ME7]
         owns:
@@ -278,6 +283,7 @@ waves:
         acceptance:
           - pnpm --filter @dualityheart/mobile run check passes
       - id: ME13
+        bead: dcm-5rhs.17
         goal: "End-to-end coverage: walls and doors spec, two-browser draft/publish spec (player sees nothing until Publish), tablet touch spec for every tool, axe on the editor, and docs/combat-map-brief.md updated."
         depends_on: [ME8, ME9, ME10, ME11]
         owns:
