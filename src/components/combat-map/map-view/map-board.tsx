@@ -71,7 +71,9 @@ export function stageToSquares(stage: HTMLElement, step: number, pad: number, cl
 export function MapBoard(props: MapBoardChromeProps) {
   const { role, map, campaignId } = props;
   const gm = role === "gm";
-  const gmLayout = useQuery(api.combatMaps.get, gm && map ? { campaignId, mapId: map._id } : "skip");
+  // In Edit the GM sees the map's draft (ME5/ME6: edits go to it until Publish); in Play the published map.
+  const editing = props.mode === "edit";
+  const gmLayout = useQuery(api.combatMaps.get, gm && map ? (editing ? { campaignId, mapId: map._id, draft: true } : { campaignId, mapId: map._id }) : "skip");
   const liveLayout = useQuery(api.combatMaps.live, !gm && map ? { campaignId } : "skip");
   const layout = gm ? gmLayout : liveLayout;
 
@@ -163,10 +165,12 @@ function LoadedBoard(props: MapBoardChromeProps & { map: CombatMapSummary; layou
   const [shifting, setShifting] = useState(false);
   const [preview, setPreview] = useState<ImageGrid | null>(null);
   const setGridMutation = useMutation(api.combatMaps.setGrid).withOptimisticUpdate((store, args) => {
-    const current = store.getQuery(api.combatMaps.get, { campaignId: args.campaignId, mapId: args.mapId });
-    if (!current?.image) return;
-    const size = imageMapSize({ width: args.imageWidth, height: args.imageHeight }, args.grid);
-    store.setQuery(api.combatMaps.get, { campaignId: args.campaignId, mapId: args.mapId }, { ...current, ...size, image: { ...current.image, grid: args.grid } });
+    // The published layout and the draft's (Edit shows the draft; setGrid changes both, ME5).
+    for (const { args: key, value: current } of store.getAllQueries(api.combatMaps.get)) {
+      if (!current?.image || current._id !== args.mapId) continue;
+      const size = imageMapSize({ width: args.imageWidth, height: args.imageHeight }, args.grid);
+      store.setQuery(api.combatMaps.get, key, { ...current, ...size, image: { ...current.image, grid: args.grid } });
+    }
   });
   const setLive = useMutation(api.combatMaps.setLive).withOptimisticUpdate((store, args) => {
     const list = store.getQuery(api.combatMaps.list, { campaignId: args.campaignId });

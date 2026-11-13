@@ -65,13 +65,44 @@
   font-size: 13px;
 }
 
-/* The overlay over the map in Edit: lets every pointer through with Move view, takes the left button otherwise. */
+/*
+ * The overlay over the map in Edit. It takes every touch (one finger: the tool; two: pan and pinch zoom, ME6); with
+ * Move view a mouse or pen press goes on to the map board, which pans.
+ */
 .cm-ed-layer {
   position: absolute;
   touch-action: none;
 }
 .cm-ed-layer.cm-ed-tool-pan {
-  pointer-events: none;
+  cursor: grab;
+}
+.cm-ed-layer.cm-ed-tool-select {
+  cursor: default;
+}
+
+/* The draft bar (ME6): the map has unpublished edits. */
+.cm-ed-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cm-acc);
+  background: rgba(227, 180, 90, 0.08);
+}
+.cm-ed-draft-text {
+  font-size: 14px;
+}
+.cm-ed-draft-none {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* What to do with the selection (buttons for touch screens). */
+.cm-ed-sel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .cm-ed-layer.cm-ed-tool-terrain,
 .cm-ed-layer.cm-ed-tool-block,

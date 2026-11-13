@@ -1,10 +1,11 @@
 "use client";
 
-import { useMutation } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import type { OptimisticLocalStore } from "convex/browser";
 
 import { errorMessage } from "@/lib/convex-errors";
-import type { ObjectLight, SpriteRef } from "../../../../convex/lib/validators/combatMaps";
+import type { WallView } from "../../../../convex/lib/combatMapWalls";
+import type { ObjectLight, SightMode, SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -28,9 +29,19 @@ import {
   type PlaceableKind,
   type SpritePlacement,
 } from "./edit-model";
-import { useEditor } from "./editor-state";
+import { useEditHistory, useEditor, useRegisterExecutor, type Clipboard, type EditTarget, type TargetExecutor } from "./editor-state";
+import { isOptimisticId, needsMoveAfterAdd, newRef, pairDraftIds, snapshotOf, specOf, stepOf, wallSpecOf, type Intent, type ObjectSpec, type WallSpec } from "./history";
+import { selectedIds, type Selection, type SelectionItem } from "./selection";
 
 type LayoutObject = CombatMapLayout["objects"][number];
+
+/**
+ * The editor reads the map's draft (ME5): `combatMaps.get`, `combatMapWalls.list` and `combatMapStyle.spriteSources`
+ * with `draft: true` (the published layout until the first edit makes a draft; ids stay the published map's).
+ */
+export const draftKey = (campaignId: string, mapId: string) => ({ campaignId: campaignId as Id<"campaigns">, mapId, draft: true as const });
+
+// ---------------------------------------------------------------- optimistic updates
 
 /** Rewrites, in every cached `combatMaps.get` layout holding the object, that object (or drops it when null). */
 function updateObjectInLayouts(store: OptimisticLocalStore, objectId: string, update: (o: LayoutObject, layout: CombatMapLayout) => LayoutObject | null) {
@@ -48,9 +59,25 @@ function updateObjectInLayouts(store: OptimisticLocalStore, objectId: string, up
   }
 }
 
+/** Rewrites, in every cached wall list holding the run, that run (or drops it when null). */
+function updateWallInLists(store: OptimisticLocalStore, wallId: string, update: (w: WallView) => WallView | null) {
+  for (const { args, value } of store.getAllQueries(api.combatMapWalls.list)) {
+    if (!value || !value.walls.some((w) => w._id === wallId)) continue;
+    const walls: WallView[] = [];
+    for (const w of value.walls) {
+      if (w._id !== wallId) walls.push(w);
+      else {
+        const next = update(w);
+        if (next !== null) walls.push(next);
+      }
+    }
+    store.setQuery(api.combatMapWalls.list, args, { ...value, walls });
+  }
+}
+
 /** The uploaded sprite rows the GM's client holds for a map (P5's `spriteSources`), for optimistic sprite edits. */
 function uploadedRows(store: OptimisticLocalStore, campaignId: Id<"campaigns">, mapId: string) {
-  const sources = store.getQuery(api.combatMapStyle.spriteSources, { campaignId, mapId });
+  const sources = store.getQuery(api.combatMapStyle.spriteSources, draftKey(campaignId, mapId)) ?? store.getQuery(api.combatMapStyle.spriteSources, { campaignId, mapId });
   return sources?.view === "gm" ? sources.sprites : [];
 }
 
@@ -61,16 +88,21 @@ function placementOf(store: OptimisticLocalStore, campaignId: Id<"campaigns">, m
   return row && row.category === "object" ? uploadedPlacement(row) : null;
 }
 
+const clampTo = (n: number, hi: number) => Math.min(hi, Math.max(0, n));
+
 /**
- * The editor's mutations, each applied optimistically to the GM's `combatMaps.get` layout so a stroke or an object
- * edit shows at once (the map canvas then repaints only what changed). Failures land in the editor's error line.
+ * The edit mutations, each applied optimistically to the draft layout (and wall list) the editor shows, and an
+ * executor that runs one history intent with them. `useEditMutations` registers it with the history.
+ *
+ * The first edit of a map makes its draft, whose copies have new ids (ME5). The executor then pairs the published ids
+ * the editor held with the draft's (`pairDraftIds`) and records them as aliases, so the selection and the history
+ * keep naming the same objects and runs.
  */
-export function useEditMutations(campaignId: Id<"campaigns">, mapId: Id<"combatMaps">) {
-  const { setError } = useEditor();
-  const fail = (e: unknown) => setError(errorMessage(e));
+export function useEditExecutor(): TargetExecutor {
+  const convex = useConvex();
 
   const paintCells = useMutation(api.combatMapEdit.paintCells).withOptimisticUpdate((store, args) => {
-    const key = { campaignId: args.campaignId, mapId: args.mapId };
+    const key = draftKey(args.campaignId, args.mapId);
     const layout = store.getQuery(api.combatMaps.get, key);
     if (!layout) return;
     const paint = args.paint;
@@ -96,7 +128,7 @@ export function useEditMutations(campaignId: Id<"campaigns">, mapId: Id<"combatM
     });
   });
   const clearPaint = useMutation(api.combatMapEdit.clearPaint).withOptimisticUpdate((store, args) => {
-    const key = { campaignId: args.campaignId, mapId: args.mapId };
+    const key = draftKey(args.campaignId, args.mapId);
     const layout = store.getQuery(api.combatMaps.get, key);
     if (!layout) return;
     const cells = layout.cells.filter((t) => t.layer !== args.layer);
@@ -111,7 +143,8 @@ export function useEditMutations(campaignId: Id<"campaigns">, mapId: Id<"combatM
     store.setQuery(api.combatMaps.get, key, { ...rest, cells });
   });
   const addObject = useMutation(api.combatMapEdit.addObject).withOptimisticUpdate((store, args) => {
-    const layout = store.getQuery(api.combatMaps.get, { campaignId: args.campaignId, mapId: args.mapId });
+    const key = draftKey(args.campaignId, args.mapId);
+    const layout = store.getQuery(api.combatMaps.get, key);
     if (!layout) return;
     const placement: SpritePlacement | null = args.sprite
       ? placementOf(store, args.campaignId, args.mapId, args.sprite)
@@ -132,7 +165,7 @@ export function useEditMutations(campaignId: Id<"campaigns">, mapId: Id<"combatM
       rot: 0,
       ...(args.sprite ? { sprite: args.sprite } : {}),
     };
-    store.setQuery(api.combatMaps.get, { campaignId: args.campaignId, mapId: args.mapId }, { ...layout, objects: [...layout.objects, object] });
+    store.setQuery(api.combatMaps.get, key, { ...layout, objects: [...layout.objects, object] });
   });
   const moveObject = useMutation(api.combatMapEdit.moveObject).withOptimisticUpdate((store, args) =>
     updateObjectInLayouts(store, args.objectId, (o, layout) => ({ ...o, ...movePoint(args.x, args.y, layout.w, layout.h) })),
@@ -164,70 +197,310 @@ export function useEditMutations(campaignId: Id<"campaigns">, mapId: Id<"combatM
       ...(args.lit === undefined ? {} : { lit: args.lit }),
     })),
   );
+  const addWall = useMutation(api.combatMapWalls.add).withOptimisticUpdate((store, args) => {
+    const key = draftKey(args.campaignId, args.mapId);
+    const list = store.getQuery(api.combatMapWalls.list, key);
+    const layout = store.getQuery(api.combatMaps.get, key);
+    if (!list || !layout) return;
+    const wall: WallView = {
+      _id: `optimistic:${list.walls.length}` as Id<"combatMapWalls">,
+      kind: args.kind,
+      points: args.points.map((p) => [clampTo(p[0] ?? 0, layout.w), clampTo(p[1] ?? 0, layout.h)]),
+      ...(args.style === undefined ? {} : { style: args.style }),
+      ...(args.kind === "oneway" && args.side === "right" ? { side: "right" as const } : {}),
+      ...((args.kind === "door" || args.kind === "secret") && args.open === true ? { open: true } : {}),
+      ...(args.kind === "secret" && args.revealed === true ? { revealed: true } : {}),
+    };
+    store.setQuery(api.combatMapWalls.list, key, { ...list, walls: [...list.walls, wall] });
+  });
+  const updateWall = useMutation(api.combatMapWalls.update).withOptimisticUpdate((store, args) =>
+    updateWallInLists(store, args.wallId, (w) => {
+      const kind = args.kind ?? w.kind;
+      const { style, side, open, revealed, ...rest } = w;
+      const keep = kind === w.kind;
+      const nextSide = args.side ?? side;
+      const nextStyle = args.style === undefined ? style : (args.style ?? undefined);
+      return {
+        ...rest,
+        kind,
+        ...(nextStyle === undefined ? {} : { style: nextStyle }),
+        ...(kind === "oneway" && nextSide === "right" ? { side: "right" as const } : {}),
+        ...(keep && open !== undefined ? { open } : {}),
+        ...(keep && revealed !== undefined ? { revealed } : {}),
+      };
+    }),
+  );
+  const moveVertex = useMutation(api.combatMapWalls.moveVertex).withOptimisticUpdate((store, args) =>
+    updateWallInLists(store, args.wallId, (w) => ({ ...w, points: w.points.map((p, i) => (i === args.index ? [args.x, args.y] : p)) })),
+  );
+  const splitWall = useMutation(api.combatMapWalls.split);
+  const removeWall = useMutation(api.combatMapWalls.remove).withOptimisticUpdate((store, args) => updateWallInLists(store, args.wallId, () => null));
 
-  const isReal = (objectId: string) => !objectId.startsWith("optimistic:");
+  /** The layout and runs the GM's client holds right now (the draft view), for pairing ids. */
+  function local(target: EditTarget) {
+    const key = draftKey(target.campaignId, target.mapId);
+    return {
+      layout: convex.watchQuery(api.combatMaps.get, key).localQueryResult() ?? null,
+      walls: convex.watchQuery(api.combatMapWalls.list, key).localQueryResult()?.walls ?? null,
+    };
+  }
+
+  /** Runs one intent; returns the rows it created and removed (for pairing the draft's ids). */
+  async function run(intent: Intent, resolve: (id: string) => string, alias: (from: string, to: string) => void, target: EditTarget) {
+    const campaignId = target.campaignId as Id<"campaigns">;
+    const mapId = target.mapId;
+    const added: string[] = [];
+    const removed: string[] = [];
+    switch (intent.op) {
+      case "paint":
+        await paintCells({ campaignId, mapId, squares: intent.squares, paint: intent.paint });
+        break;
+      case "clearPaint":
+        await clearPaint({ campaignId, mapId, layer: intent.layer });
+        break;
+      case "addObject": {
+        const spec = intent.spec;
+        const { objectId } = await addObject({ campaignId, mapId, ...spec.place, x: spec.x, y: spec.y });
+        alias(intent.ref, objectId);
+        added.push(objectId);
+        const layout = local(target).layout;
+        if (layout && needsMoveAfterAdd(spec, layout.w, layout.h)) await moveObject({ campaignId, objectId, x: spec.x, y: spec.y });
+        const patch = { ...(spec.r === undefined ? {} : { r: spec.r }), ...(spec.rot ? { rot: spec.rot } : {}), ...(spec.lit === false ? { lit: false } : {}) };
+        if (Object.keys(patch).length > 0) await updateObject({ campaignId, objectId, ...patch });
+        if (spec.sight !== undefined) await setObjectSight({ campaignId, objectId, sight: spec.sight });
+        if (spec.light !== undefined) await setObjectLight({ campaignId, objectId, light: spec.light });
+        break;
+      }
+      case "moveObject":
+        await moveObject({ campaignId, objectId: resolve(intent.id), x: intent.x, y: intent.y });
+        break;
+      case "removeObject": {
+        const objectId = resolve(intent.id);
+        removed.push(objectId);
+        await removeObject({ campaignId, objectId });
+        break;
+      }
+      case "updateObject": {
+        const { op, id, ...patch } = intent;
+        void op;
+        await updateObject({ campaignId, objectId: resolve(id), ...patch });
+        break;
+      }
+      case "setSight":
+        await setObjectSight({ campaignId, objectId: resolve(intent.id), sight: intent.sight });
+        break;
+      case "setLight":
+        await setObjectLight({ campaignId, objectId: resolve(intent.id), light: intent.light });
+        break;
+      case "addWall": {
+        const { wallId } = await addWall({ campaignId, mapId, ...intent.wall });
+        alias(intent.ref, wallId);
+        added.push(wallId);
+        break;
+      }
+      case "removeWall": {
+        const wallId = resolve(intent.id);
+        removed.push(wallId);
+        await removeWall({ campaignId, wallId });
+        break;
+      }
+      case "updateWall": {
+        const { op, id, ...patch } = intent;
+        void op;
+        await updateWall({ campaignId, wallId: resolve(id), ...patch });
+        break;
+      }
+      case "moveVertex":
+        await moveVertex({ campaignId, wallId: resolve(intent.id), index: intent.index, x: intent.x, y: intent.y });
+        break;
+      case "splitWall": {
+        const { second } = await splitWall({ campaignId, wallId: resolve(intent.id), index: intent.index, ...(intent.at ? { at: intent.at } : {}) });
+        alias(intent.secondRef, second);
+        added.push(second);
+        break;
+      }
+    }
+    return { added, removed };
+  }
+
+  return async (intent, ids, target) => {
+    const before = local(target);
+    const firstEdit = before.layout !== null && before.layout.draft !== true;
+    const { added, removed } = await run(intent, ids.resolve, ids.alias, target);
+    if (!firstEdit || before.layout === null) return;
+    // The draft now exists: the editor's published ids become the draft copies' ids.
+    const after = local(target);
+    const real = <T extends { _id: string }>(rows: readonly T[]) => rows.filter((r) => !isOptimisticId(r._id));
+    const pairs = [
+      after.layout?.draft === true ? pairDraftIds(real(before.layout.objects), real(after.layout.objects), new Set(removed), new Set(added)) : null,
+      before.walls && after.walls ? pairDraftIds(real(before.walls), real(after.walls), new Set(removed), new Set(added)) : null,
+    ];
+    for (const map of pairs) for (const [from, to] of map ?? []) ids.alias(from, to);
+  };
+}
+
+// ---------------------------------------------------------------- the editor's edits
+
+/** How far a pasted copy lands from its original when no point is given (one square right and down). */
+const PASTE_OFFSET = 1;
+
+/** The centre of what a clipboard holds (objects' centres and runs' points). */
+function clipboardCentre(clip: Clipboard): { x: number; y: number } | null {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const o of clip.objects) {
+    xs.push(o.x);
+    ys.push(o.y);
+  }
+  for (const w of clip.walls) {
+    for (const p of w.points) {
+      xs.push(p[0]);
+      ys.push(p[1]);
+    }
+  }
+  if (xs.length === 0) return null;
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
+/**
+ * The editor's edits for one map, each recorded as one undoable step (`history.ts`) and applied optimistically to
+ * the draft the editor shows. Failures land in the editor's error line.
+ */
+export function useEditMutations(campaignId: Id<"campaigns">, mapId: Id<"combatMaps">) {
+  const { setError, select } = useEditor();
+  useRegisterExecutor(useEditExecutor());
+  const history = useEditHistory({ campaignId, mapId });
+  const layout = useQuery(api.combatMaps.get, draftKey(campaignId, mapId));
+  const wallList = useQuery(api.combatMapWalls.list, draftKey(campaignId, mapId));
+  const walls = wallList?.walls ?? [];
+  const fail = (e: unknown) => setError(errorMessage(e));
+
+  /** Records and runs one step (nothing while the map is still loading). */
+  function perform(label: string, intents: Intent[]) {
+    if (!layout || intents.length === 0) return;
+    setError(null);
+    history.perform(stepOf(label, intents, snapshotOf(layout, walls), history.resolve)).catch(fail);
+  }
+
+  const objectById = (id: string) => layout?.objects.find((o) => o._id === id) ?? null;
+  const wallById = (id: string) => walls.find((w) => w._id === id) ?? null;
+  const isReal = (id: string) => !isOptimisticId(id);
+
+  /** Places copies of objects and runs moved by (dx, dy); returns the history names they will go by (to select them). */
+  function pasteSpecs(objects: readonly ObjectSpec[], runs: readonly WallSpec[], dx: number, dy: number, label: string): SelectionItem[] {
+    if (!layout) return [];
+    const items: SelectionItem[] = [];
+    const intents: Intent[] = [];
+    for (const spec of objects) {
+      const ref = newRef();
+      items.push({ type: "object", id: ref });
+      intents.push({ op: "addObject", ref, spec: { ...spec, x: clampTo(spec.x + dx, layout.w), y: clampTo(spec.y + dy, layout.h) } });
+    }
+    for (const wall of runs) {
+      const ref = newRef();
+      items.push({ type: "wall", id: ref });
+      intents.push({ op: "addWall", ref, wall: { ...wall, points: wall.points.map(([x, y]) => [clampTo(x + dx, layout.w), clampTo(y + dy, layout.h)]) } });
+    }
+    perform(label, intents);
+    return items;
+  }
 
   return {
+    history,
+    /** One brush stroke. */
     paint(squares: number[], paint: PaintValue) {
       if (squares.length === 0) return;
-      setError(null);
-      paintCells({ campaignId, mapId, squares, paint }).catch(fail);
+      perform(paint === "block" ? "Block sight" : paint === "eraseBlock" ? "Clear sight" : paint === "eraseTerrain" ? "Erase terrain" : "Paint", [{ op: "paint", squares, paint }]);
     },
     /** One texture stroke (Sprites style, P9). */
     paintTexture(squares: number[], texture: SpriteRef) {
       if (squares.length === 0) return;
-      setError(null);
-      paintCells({ campaignId, mapId, squares, paint: { layer: "texture", texture } }).catch(fail);
+      perform("Paint texture", [{ op: "paint", squares, paint: { layer: "texture", texture } }]);
     },
     clearPaint(layer: "terrain" | "block") {
-      setError(null);
-      clearPaint({ campaignId, mapId, layer }).catch(fail);
+      perform(layer === "terrain" ? "Undo all painting" : "Clear all sight blockers", [{ op: "clearPaint", layer }]);
     },
-    /** Places an object; resolves with its id once stored (null when it failed). */
-    async add(kind: PlaceableKind, x: number, y: number): Promise<Id<"combatMapObjects"> | null> {
-      setError(null);
-      try {
-        return (await addObject({ campaignId, mapId, kind, x, y })).objectId;
-      } catch (e) {
-        fail(e);
-        return null;
+    /** Places an object (a kind, or a sprite in the Sprites style) and selects it. */
+    place(what: { kind: PlaceableKind } | { sprite: SpriteRef }, x: number, y: number) {
+      if (!layout) return;
+      const ref = newRef();
+      // Where the server puts a click (half squares), so the step's spec is the object as placed.
+      perform("Place object", [{ op: "addObject", ref, spec: { place: what, ...placePoint(x, y, layout.w, layout.h) } }]);
+      select([{ type: "object", id: ref }]);
+    },
+    /** Moves the selected objects and runs by (dx, dy) squares as one step. */
+    moveBy(selection: Selection, dx: number, dy: number) {
+      if (!layout || (dx === 0 && dy === 0)) return;
+      const intents: Intent[] = [];
+      for (const id of selectedIds(selection, "object")) {
+        const o = objectById(id);
+        if (!o || !isReal(id)) continue;
+        const to = movePoint(o.x + dx, o.y + dy, layout.w, layout.h);
+        if (to.x !== o.x || to.y !== o.y) intents.push({ op: "moveObject", id, ...to });
       }
-    },
-    /** Places an object sprite (Sprites style, P9); resolves with its id once stored (null when it failed). */
-    async addSprite(sprite: SpriteRef, x: number, y: number): Promise<Id<"combatMapObjects"> | null> {
-      setError(null);
-      try {
-        return (await addObject({ campaignId, mapId, sprite, x, y })).objectId;
-      } catch (e) {
-        fail(e);
-        return null;
+      for (const id of selectedIds(selection, "wall")) {
+        const w = wallById(id);
+        if (!w || !isReal(id)) continue;
+        w.points.forEach((p, index) => intents.push({ op: "moveVertex", id, index, x: clampTo(p[0]! + dx, layout.w), y: clampTo(p[1]! + dy, layout.h) }));
       }
+      const n = intents.length;
+      perform(n === 1 && intents[0]!.op === "moveObject" ? "Move object" : "Move selection", intents);
     },
-    move(objectId: string, x: number, y: number) {
-      if (!isReal(objectId)) return;
-      setError(null);
-      moveObject({ campaignId, objectId, x, y }).catch(fail);
+    /** Deletes the selected objects and runs as one step. */
+    removeSelection(selection: Selection) {
+      const intents: Intent[] = [
+        ...selectedIds(selection, "object")
+          .filter(isReal)
+          .map((id): Intent => ({ op: "removeObject", id })),
+        ...selectedIds(selection, "wall")
+          .filter(isReal)
+          .map((id): Intent => ({ op: "removeWall", id })),
+      ];
+      const label = intents.length === 1 ? (intents[0]!.op === "removeObject" ? `Deleting ${objectById(intents[0]!.id)?.kind ?? "the object"}` : "Deleting the wall") : `Deleting ${intents.length} items`;
+      perform(label, intents);
+      select([]);
     },
-    remove(objectId: string) {
-      if (!isReal(objectId)) return;
-      setError(null);
-      removeObject({ campaignId, objectId }).catch(fail);
+    /** What Ctrl + C copies: the selected objects that can be re-created and the selected runs. */
+    copy(selection: Selection): Clipboard {
+      const objects = selectedIds(selection, "object")
+        .map(objectById)
+        .flatMap((o) => (o === null ? [] : [specOf(o)]))
+        .filter((s): s is ObjectSpec => s !== null);
+      const runs = selectedIds(selection, "wall").flatMap((id) => {
+        const w = wallById(id);
+        return w === null ? [] : [wallSpecOf(w)];
+      });
+      return { objects, walls: runs };
     },
-    setSight(objectId: string, sight: "block" | "cover" | "none" | "default") {
-      if (!isReal(objectId)) return;
-      setError(null);
-      setObjectSight({ campaignId, objectId, sight }).catch(fail);
+    /** Pastes a clipboard centred on `at` (squares), or one square off its originals; selects the copies. */
+    paste(clip: Clipboard, at: { x: number; y: number } | null) {
+      const centre = clipboardCentre(clip);
+      if (centre === null) return;
+      const dx = at === null ? PASTE_OFFSET : at.x - centre.x;
+      const dy = at === null ? PASTE_OFFSET : at.y - centre.y;
+      const items = pasteSpecs(clip.objects, clip.walls, dx, dy, clip.objects.length + clip.walls.length === 1 ? "Paste" : `Paste ${clip.objects.length + clip.walls.length} items`);
+      if (items.length > 0) select(items);
+    },
+    setSight(objectId: string, sight: SightMode | "default") {
+      if (isReal(objectId)) perform("Sight", [{ op: "setSight", id: objectId, sight }]);
     },
     /** A sprite object's light (none / faint glow / torch / campfire), or "default" for the sprite's own. */
     setLight(objectId: string, light: ObjectLight | "default") {
-      if (!isReal(objectId)) return;
-      setError(null);
-      setObjectLight({ campaignId, objectId, light }).catch(fail);
+      if (isReal(objectId)) perform("Light", [{ op: "setLight", id: objectId, light }]);
     },
     update(objectId: string, patch: { r?: number; rot?: number; lit?: boolean }) {
       if (!isReal(objectId)) return;
+      perform(patch.lit !== undefined ? (patch.lit ? "Light it" : "Put it out") : patch.r !== undefined ? "Resize" : "Rotate", [{ op: "updateObject", id: objectId, ...patch }]);
+    },
+    undo() {
       setError(null);
-      updateObject({ campaignId, objectId, ...patch }).catch(fail);
+      history.undo().catch(fail);
+    },
+    redo() {
+      setError(null);
+      history.redo().catch(fail);
     },
   };
 }
+
+export type EditMutations = ReturnType<typeof useEditMutations>;

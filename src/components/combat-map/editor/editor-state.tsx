@@ -1,15 +1,17 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { Terrain } from "@/lib/domain/combat-map/spec";
 import type { SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 
 import type { Brush, PlaceableKind } from "./edit-model";
+import { createHistoryRunner, createHistoryStore, EMPTY_HISTORY, forMap, resolveId, resetHistory, type HistoryState, type Intent, type ObjectSpec, type Step, type WallSpec } from "./history";
+import { EMPTY_SELECTION, type Selection } from "./selection";
 
-/** The board's edit tools: move the view, paint terrain, place objects, paint sight blockers, erase painted
- * terrain, clear sight blockers (two tools, user 2026-10-20). */
-export type EditTool = "pan" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock";
+/** The board's edit tools: move the view, select, paint terrain, place objects, paint sight blockers, erase painted
+ * terrain, clear sight blockers (two tools, user 2026-10-20). Select (ME6) picks objects and wall runs. */
+export type EditTool = "pan" | "select" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock";
 
 /** Tools that need the painter (terrain, drawn objects): an uploaded image offers the sight tools only. */
 const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "object"]);
@@ -18,6 +20,15 @@ const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "obje
 export function toolFor(tool: EditTool, isImage: boolean): EditTool {
   return isImage && PAINTER_TOOLS.has(tool) ? "pan" : tool;
 }
+
+/** Where an edit goes: the campaign and the published map's id (the server writes it to the map's draft, ME5). */
+export type EditTarget = { campaignId: string; mapId: string };
+
+/** Runs one intent on the server (`use-edit-mutations.ts`), as `history.ts`'s `Executor` plus the target. */
+export type TargetExecutor = (intent: Intent, ids: { resolve: (id: string) => string; alias: (from: string, to: string) => void }, target: EditTarget) => Promise<void>;
+
+/** Copied objects and runs (Ctrl + C), positions as on the map; pasting puts them back offset (`use-edit-mutations`). */
+export type Clipboard = { objects: ObjectSpec[]; walls: WallSpec[] };
 
 export type EditorState = {
   tool: EditTool;
@@ -28,8 +39,9 @@ export type EditorState = {
   sprite: SpriteRef | null;
   /** Sprites style (P9): the texture to paint; null = paint `terrain` (a terrain without a texture). */
   texture: SpriteRef | null;
-  /** The object selected on the map (its panel shows), or null. */
-  selectedObjectId: string | null;
+  /** The selected objects and wall runs (history names; `visibleSelection` resolves them). */
+  selection: Selection;
+  clipboard: Clipboard | null;
   /** The last failed edit's message, shown in the Edit tools card. */
   error: string | null;
 };
@@ -42,13 +54,30 @@ type EditorContextValue = EditorState & {
   setSprite: (sprite: SpriteRef) => void;
   /** Picks a texture to paint, or null to paint the plain `terrain`. */
   setTexture: (texture: SpriteRef | null) => void;
-  selectObject: (objectId: string | null) => void;
+  select: (selection: Selection | ((current: Selection) => Selection)) => void;
+  setClipboard: (clipboard: Clipboard | null) => void;
   setError: (message: string | null) => void;
 };
 
 const EditorContext = createContext<EditorContextValue | null>(null);
 
-/** Holds the editor's tool, brush, terrain, object kind and selected object for the panel and the map layer. */
+/** The history shared by the panel (Undo / Redo buttons, draft bar) and the map layer (shortcuts). */
+type HistoryContextValue = {
+  store: ReturnType<typeof createHistoryStore>;
+  runner: ReturnType<typeof createHistoryRunner>;
+  /** Sets the target the runner's undo and redo act on (before each perform / undo / redo). */
+  setTarget: (target: EditTarget) => void;
+  /** Sets what runs an intent on the server; registered by the editor's hooks (`useRegisterExecutor`). */
+  setExec: (exec: TargetExecutor) => void;
+};
+
+const HistoryContext = createContext<HistoryContextValue | null>(null);
+
+/**
+ * Holds the editor's tool, brush, terrain, object kind, selection, clipboard and undo history for the panel and the
+ * map layer. Light on purpose: the page mounts it around everything, while the editor itself loads with Edit (NB3), so
+ * the mutations register their executor from the editor's hooks (`useRegisterExecutor`).
+ */
 export function EditorStateProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<EditorState>({
     tool: "pan",
@@ -57,30 +86,126 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
     kind: "tree",
     sprite: null,
     texture: null,
-    selectedObjectId: null,
+    selection: EMPTY_SELECTION,
+    clipboard: null,
     error: null,
+  });
+  const [history] = useState<HistoryContextValue>(() => {
+    const store = createHistoryStore();
+    let target: EditTarget | null = null;
+    let exec: TargetExecutor | null = null;
+    const runner = createHistoryRunner(store, (intent, ids) => {
+      if (target === null || exec === null) return Promise.reject(new Error("The map editor is not open."));
+      return exec(intent, ids, target);
+    });
+    return {
+      store,
+      runner,
+      setTarget: (next) => {
+        target = next;
+      },
+      setExec: (next) => {
+        exec = next;
+      },
+    };
   });
   const value = useMemo<EditorContextValue>(
     () => ({
       ...state,
-      // Picking a tool drops the object selection (the board).
-      setTool: (tool) => setState((s) => ({ ...s, tool, selectedObjectId: null, error: null })),
+      // Picking a tool keeps the selection (Figma), but drops a stale error.
+      setTool: (tool) => setState((s) => ({ ...s, tool, error: null })),
       // A plain terrain replaces the picked texture (Sprites style).
       setTerrain: (terrain) => setState((s) => ({ ...s, terrain, texture: null })),
       setBrush: (brush) => setState((s) => ({ ...s, brush })),
       setKind: (kind) => setState((s) => ({ ...s, kind })),
       setSprite: (sprite) => setState((s) => ({ ...s, sprite })),
       setTexture: (texture) => setState((s) => ({ ...s, texture })),
-      selectObject: (selectedObjectId) => setState((s) => ({ ...s, selectedObjectId })),
+      select: (selection) => setState((s) => ({ ...s, selection: typeof selection === "function" ? selection(s.selection) : selection })),
+      setClipboard: (clipboard) => setState((s) => ({ ...s, clipboard })),
       setError: (error) => setState((s) => ({ ...s, error })),
     }),
     [state],
   );
-  return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
+  return (
+    <HistoryContext.Provider value={history}>
+      <EditorContext.Provider value={value}>{children}</EditorContext.Provider>
+    </HistoryContext.Provider>
+  );
 }
 
 export function useEditor(): EditorContextValue {
   const value = useContext(EditorContext);
   if (value === null) throw new Error("useEditor() is only available inside EditorProvider.");
   return value;
+}
+
+/**
+ * Hands the history the latest executor (its mutations are new functions each render). The panel and the map layer
+ * both register; either one runs the same mutations.
+ */
+export function useRegisterExecutor(exec: TargetExecutor): void {
+  const ctx = useContext(HistoryContext);
+  if (ctx === null) throw new Error("useRegisterExecutor() is only available inside EditorProvider.");
+  const { setExec } = ctx;
+  useLayoutEffect(() => {
+    setExec(exec);
+  });
+}
+
+/** The undo history of one map: its state, and perform / undo / redo / reset bound to the map. */
+export type EditHistory = {
+  canUndo: boolean;
+  canRedo: boolean;
+  /** The step Undo would take back, for its label. */
+  undoLabel: string | null;
+  redoLabel: string | null;
+  /** Shown after an edit that cannot be undone cleared the history. */
+  notice: string | null;
+  /** The id a history name stands for now. */
+  resolve: (id: string) => string;
+  perform: (step: Step) => Promise<void>;
+  undo: () => Promise<boolean>;
+  redo: () => Promise<boolean>;
+  /** Ends the history (Publish, Discard). */
+  reset: () => void;
+  /** Resolves once every edit in flight has settled. */
+  settled: () => Promise<void>;
+};
+
+export function useEditHistory(target: EditTarget): EditHistory {
+  const ctx = useContext(HistoryContext);
+  if (ctx === null) throw new Error("useEditHistory() is only available inside EditorProvider.");
+  const { store, runner, setTarget } = ctx;
+  const raw = useSyncExternalStore(store.subscribe, store.get, () => EMPTY_HISTORY);
+  // Another map's history reads as empty (it is replaced on this map's first edit).
+  const state: HistoryState = forMap(raw, target.mapId);
+  const { campaignId, mapId } = target;
+  return useMemo<EditHistory>(() => {
+    const bind = () => {
+      setTarget({ campaignId, mapId });
+      store.set((s) => forMap(s, mapId));
+    };
+    return {
+      canUndo: state.past.length > 0,
+      canRedo: state.future.length > 0,
+      undoLabel: state.past.at(-1)?.label ?? null,
+      redoLabel: state.future.at(-1)?.label ?? null,
+      notice: state.notice,
+      resolve: (id) => resolveId(state.aliases, id),
+      perform: (step) => {
+        bind();
+        return runner.perform(mapId, step);
+      },
+      undo: () => {
+        bind();
+        return runner.undo();
+      },
+      redo: () => {
+        bind();
+        return runner.redo();
+      },
+      reset: () => store.set(() => resetHistory(mapId)),
+      settled: runner.settled,
+    };
+  }, [setTarget, store, runner, state, campaignId, mapId]);
 }

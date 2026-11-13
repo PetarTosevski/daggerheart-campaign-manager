@@ -1,16 +1,39 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useQuery } from "convex/react";
+import { useEffect, useEffectEvent, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
 
+import { cssScale } from "@/lib/css-zoom";
 import { sightOf } from "@/lib/domain/combat-map/sight";
+import type { WallView } from "../../../../convex/lib/combatMapWalls";
 
+import { api } from "../../../../convex/_generated/api";
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import { useMapView } from "../map-view/context";
 import { useRenderScale } from "../map-view/map-canvas";
 import type { MapLayerProps } from "../slots";
-import { brushSquares, movePoint, objectAt, type PaintValue, type TexturePaint } from "./edit-model";
-import { toolFor, useEditor } from "./editor-state";
-import { useEditMutations } from "./use-edit-mutations";
+import { brushSquares, objectAt, type PaintValue, type TexturePaint } from "./edit-model";
+import { toolFor, useEditor, type EditTool } from "./editor-state";
+import {
+  boxSelect,
+  clickSelect,
+  dragSelection,
+  IDLE,
+  LONG_PRESS_MS,
+  normRect,
+  reduceGesture,
+  selectAll,
+  visibleSelection,
+  wallAt,
+  type GestureEffect,
+  type GestureState,
+  type GestureTool,
+  type PointerKind,
+  type Rect,
+  type Selection,
+  type SelectionItem,
+} from "./selection";
+import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 
 /** The board's overlay colours. */
@@ -20,20 +43,28 @@ const COLORS = {
   outlineBlock: "rgba(255,90,110,0.9)",
   outlineCover: "rgba(120,200,255,0.9)",
   selected: "#e3b45a",
+  box: "rgba(227,180,90,0.9)",
+  boxFill: "rgba(227,180,90,0.12)",
   strokeTerrain: "rgba(227,180,90,0.45)",
   strokeBlock: "rgba(200,40,60,0.4)",
   strokeErase: "rgba(240,240,240,0.35)",
 };
 
+/** Ctrl / Cmd + scroll zooms by this per notch (`useMapZoom`'s WHEEL_STEP): a pinch zooms in notches of it. */
+const PINCH_NOTCH = 1.12;
+
 type StrokePaint = PaintValue | TexturePaint;
-type Stroke = { pointerId: number; paint: StrokePaint; squares: Set<number> };
-type ObjectDrag = { pointerId: number; id: string; sx: number; sy: number; moved: boolean; at: { x: number; y: number } | null };
+type Stroke = { paint: StrokePaint; squares: Set<number> };
 
 type Overlay = {
   layout: CombatMapLayout;
+  walls: readonly WallView[];
   block: ReadonlySet<string>;
-  selectedId: string | null;
-  ghost: { id: string; x: number; y: number } | null;
+  selection: Selection;
+  /** The selection dragged this far (squares), drawn dashed where it will land. */
+  ghost: { dx: number; dy: number } | null;
+  /** A box being drawn (squares). */
+  box: Rect | null;
   /** Backing-store pixels per square: the board's cell x the render scale `u` (HD1). */
   cell: number;
   /** The render scale: line widths, dashes and gaps are CSS pixels times this. */
@@ -44,11 +75,11 @@ type Overlay = {
 
 /**
  * Draws the edit overlay: painted sight blockers (red squares), every object's sight outline on painted maps
- * (solid red = blocks sight, dashed blue = cover only; R7), the selected object's ring and a moved object's ghost.
- * Vector outlines only, so a full redraw is cheap; the painted map itself is C3's canvas, which repaints only what
- * an edit changed. Drawn at the map canvas's render scale, so it is as sharp as the map under it.
+ * (solid red = blocks sight, dashed blue = cover only; R7), the selection (gold rings and runs; dashed where a drag
+ * will drop them) and a box being drawn. Vector outlines only, so a full redraw is cheap; the painted map itself is
+ * C3's canvas. Drawn at the map canvas's render scale, so it is as sharp as the map under it.
  */
-function drawOverlay(canvas: HTMLCanvasElement, { layout, block, selectedId, ghost, cell, u, traitsOf }: Overlay) {
+function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selection, ghost, box, cell, u, traitsOf }: Overlay) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   if (canvas.width !== layout.w * cell || canvas.height !== layout.h * cell) {
@@ -65,25 +96,54 @@ function drawOverlay(canvas: HTMLCanvasElement, { layout, block, selectedId, gho
     ctx.strokeRect(x * cell + u, y * cell + u, cell - 2 * u, cell - 2 * u);
   }
   const isImage = layout.source === "image";
+  const chosen = new Set(selection.map((s) => `${s.type}:${s.id}`));
+  const off = ghost ?? { dx: 0, dy: 0 };
   for (const o of layout.objects) {
-    const at = ghost?.id === o._id ? ghost : o;
+    const picked = chosen.has(`object:${o._id}`);
+    const x = picked ? o.x + off.dx : o.x;
+    const y = picked ? o.y + off.dy : o.y;
     const mode = sightOf({ kind: o.kind, sight: o.sight ?? null, traits: traitsOf(o), open: o.open ?? null });
     if (!isImage && mode !== "none") {
       ctx.strokeStyle = mode === "block" ? COLORS.outlineBlock : COLORS.outlineCover;
       ctx.setLineDash(mode === "block" ? [] : [6 * u, 5 * u]);
       ctx.lineWidth = 2 * u;
       ctx.beginPath();
-      ctx.arc(at.x * cell, at.y * cell, o.r * cell * 0.8, 0, Math.PI * 2);
+      ctx.arc(x * cell, y * cell, o.r * cell * 0.8, 0, Math.PI * 2);
       ctx.stroke();
     }
-    if (o._id === selectedId) {
+    if (picked) {
       ctx.strokeStyle = COLORS.selected;
-      ctx.setLineDash(ghost?.id === o._id ? [8 * u, 6 * u] : []);
+      ctx.setLineDash(ghost ? [8 * u, 6 * u] : []);
       ctx.lineWidth = 3 * u;
       ctx.beginPath();
-      ctx.arc(at.x * cell, at.y * cell, Math.max(0.6, o.r) * cell * 0.95 + 4 * u, 0, Math.PI * 2);
+      ctx.arc(x * cell, y * cell, Math.max(0.6, o.r) * cell * 0.95 + 4 * u, 0, Math.PI * 2);
       ctx.stroke();
     }
+  }
+  // Selected runs: a gold band along the run (the runs themselves are the map canvas's, ME7).
+  for (const w of walls) {
+    if (!chosen.has(`wall:${w._id}`) || w.points.length < 2) continue;
+    ctx.strokeStyle = COLORS.selected;
+    ctx.setLineDash(ghost ? [8 * u, 6 * u] : []);
+    ctx.lineWidth = 5 * u;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    w.points.forEach((p, i) => {
+      const px = (p[0]! + off.dx) * cell;
+      const py = (p[1]! + off.dy) * cell;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
+  if (box) {
+    const r = normRect(box);
+    ctx.setLineDash([6 * u, 4 * u]);
+    ctx.lineWidth = 1.5 * u;
+    ctx.strokeStyle = COLORS.box;
+    ctx.fillStyle = COLORS.boxFill;
+    ctx.fillRect(r.x0 * cell, r.y0 * cell, (r.x1 - r.x0) * cell, (r.y1 - r.y0) * cell);
+    ctx.strokeRect(r.x0 * cell, r.y0 * cell, (r.x1 - r.x0) * cell, (r.y1 - r.y0) * cell);
   }
   ctx.setLineDash([]);
 }
@@ -98,116 +158,299 @@ function drawStrokeSquares(canvas: HTMLCanvasElement, squares: readonly number[]
 
 const strokeColor = (paint: StrokePaint) => (paint === "block" ? COLORS.strokeBlock : paint === "eraseTerrain" || paint === "eraseBlock" ? COLORS.strokeErase : COLORS.strokeTerrain);
 
+/** The gesture family of a tool. */
+function gestureTool(tool: EditTool): GestureTool {
+  if (tool === "pan" || tool === "select" || tool === "object") return tool;
+  return "paint";
+}
+
+const pointerKind = (type: string): PointerKind => (type === "touch" ? "touch" : type === "pen" ? "pen" : "mouse");
+
+/** Whether a key press belongs to a text field (shortcuts leave it alone). */
+function typing(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return el !== null && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+}
+
 /**
- * Map area in Edit (slot `EditorLayer`): the tools' pointer handling (paint strokes, placing, selecting and
- * dragging objects) and the "blocks sight" overlay. With the Move-view tool it lets every pointer through, so the
- * map pans; otherwise it takes the left button (preventDefault, the map area's contract) and leaves the right
- * button to pan, as on the board.
+ * Map area in Edit (slot `EditorLayer`): the tools' pointer handling through one gesture machine (`reduceGesture`):
+ * paint strokes, placing, selecting (click, Shift + click, box, touch long-press), dragging the selection, and on
+ * touch a two-finger pan and pinch zoom in every tool. With Move view a mouse or pen press goes to the map board (it
+ * pans), as does the right button in every tool. Keyboard shortcuts: Ctrl / Cmd + Z undo, + Shift + Z or + Y redo,
+ * + C / X / V / D copy, cut, paste and duplicate, + A select all, Delete removes, Escape drops the selection, and
+ * V / H / B / O pick Select, Move view, Terrain and Objects.
  */
 export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLayerProps) {
   const { layout, cells } = useMapView();
   const editor = useEditor();
   const edits = useEditMutations(campaignId, map._id);
   const sprites = useSpriteEditing(campaignId, layout);
+  const wallList = useQuery(api.combatMapWalls.list, draftKey(campaignId, map._id));
+  const walls = useMemo(() => wallList?.walls ?? [], [wallList]);
+  const layer = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const gesture = useRef<GestureState>(IDLE);
   const stroke = useRef<Stroke | null>(null);
-  const drag = useRef<ObjectDrag | null>(null);
+  /** The items a drag moves, and how far (squares) it has moved them. */
+  const drag = useRef<{ items: Selection; dx: number; dy: number } | null>(null);
+  const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The pinch's zoom not yet turned into wheel notches. */
+  const pinch = useRef(1);
+  /** The last pointer position over the map (squares), where Ctrl + V pastes. */
+  const pointer = useRef<{ x: number; y: number } | null>(null);
   const { zoom, w, h, pad } = viewport;
   // The overlay draws at the map canvas's render scale (HD1): `cell` is backing-store pixels per square.
   const u = useRenderScale(w * viewport.cell, h * viewport.cell, zoom);
   const cell = viewport.cell * u;
-  const tool = toolFor(editor.tool, layout.source === "image");
-  const selectedId = layout.objects.some((o) => o._id === editor.selectedObjectId) ? editor.selectedObjectId : null;
+  const isImage = layout.source === "image";
+  const tool = toolFor(editor.tool, isImage);
+
+  const objectIds = useMemo(() => new Set<string>(layout.objects.map((o) => o._id)), [layout.objects]);
+  const wallIds = useMemo(() => new Set<string>(walls.map((wl) => wl._id)), [walls]);
+  const resolve = edits.history.resolve;
+  const selection = useMemo(() => visibleSelection(editor.selection, resolve, objectIds, wallIds), [editor.selection, resolve, objectIds, wallIds]);
 
   const traitsOf = sprites.traitsOf;
-  const overlay = (ghost: Overlay["ghost"] = null): Overlay => ({ layout, block: cells.block, selectedId, ghost, cell, u, traitsOf });
+  const overlay = (extra: Partial<Overlay> = {}): Overlay => ({ layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, ...extra });
 
   useEffect(() => {
-    if (canvas.current) drawOverlay(canvas.current, { layout, block: cells.block, selectedId, ghost: null, cell, u, traitsOf });
-  }, [layout, cells.block, selectedId, cell, u, traitsOf]);
+    if (canvas.current) drawOverlay(canvas.current, { layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf });
+  }, [layout, walls, cells.block, selection, cell, u, traitsOf]);
 
-  function select(objectId: string | null) {
-    editor.selectObject(objectId);
-    if (objectId !== null) onSelectToken(null);
+  useEffect(
+    () => () => {
+      if (longPress.current !== null) clearTimeout(longPress.current);
+    },
+    [],
+  );
+
+  function select(next: Selection) {
+    editor.select(next);
+    if (next.length > 0) onSelectToken(null);
+  }
+
+  /** The object or run under a point (squares): objects first, as they sit on top. */
+  function hitAt(x: number, y: number): SelectionItem | null {
+    const o = objectAt(layout.objects, x, y);
+    if (o) return { type: "object", id: o._id };
+    const wl = wallAt(walls, x, y);
+    return wl ? { type: "wall", id: wl._id } : null;
+  }
+
+  function viewportEl(): HTMLElement | null {
+    return layer.current?.closest<HTMLElement>('[data-testid="combat-viewport"]') ?? null;
+  }
+
+  function strokePaint(): StrokePaint {
+    if (tool === "terrain") return sprites.active && editor.texture !== null ? { layer: "texture", texture: editor.texture } : editor.terrain;
+    return tool as PaintValue;
+  }
+
+  function apply(effects: readonly GestureEffect[]) {
+    for (const fx of effects) {
+      switch (fx.type) {
+        case "stroke": {
+          const p = viewport.toSquares(fx.x, fx.y);
+          if (fx.phase === "start") {
+            const paint = strokePaint();
+            const squares = brushSquares(p.x, p.y, editor.brush, w, h);
+            stroke.current = { paint, squares: new Set(squares) };
+            if (canvas.current) drawStrokeSquares(canvas.current, squares, w, cell, strokeColor(paint));
+          } else if (fx.phase === "add") {
+            const s = stroke.current;
+            if (!s) break;
+            const added = brushSquares(p.x, p.y, editor.brush, w, h).filter((q) => !s.squares.has(q));
+            for (const q of added) s.squares.add(q);
+            if (added.length > 0 && canvas.current) drawStrokeSquares(canvas.current, added, w, cell, strokeColor(s.paint));
+          } else {
+            const s = stroke.current;
+            stroke.current = null;
+            // One write per stroke: every touched square in one intent and one undo step.
+            if (s && fx.phase === "end") {
+              if (typeof s.paint === "string") edits.paint([...s.squares], s.paint);
+              else edits.paintTexture([...s.squares], s.paint.texture);
+            }
+            if (canvas.current) drawOverlay(canvas.current, overlay());
+          }
+          break;
+        }
+        case "click": {
+          if (fx.item !== null) {
+            select(clickSelect(selection, fx.item, fx.additive));
+            break;
+          }
+          if (tool === "object") {
+            const p = viewport.toSquares(fx.x, fx.y);
+            // Sprites style (P9): the picked sprite, else the picker's first one; Classic: the picked kind.
+            const sprite = sprites.active ? (editor.sprite ?? sprites.palette.objects[0]?.ref ?? null) : null;
+            edits.place(sprite !== null ? { sprite } : { kind: editor.kind }, p.x, p.y);
+            onSelectToken(null);
+          } else select(clickSelect(selection, null, fx.additive));
+          break;
+        }
+        case "longpress":
+          if (fx.item !== null) select(clickSelect(selection, fx.item, true));
+          break;
+        case "drag": {
+          const a = viewport.toSquares(fx.x0, fx.y0);
+          const b = viewport.toSquares(fx.x, fx.y);
+          if (fx.phase === "start") {
+            const items = fx.additive ? clickSelect(selection, fx.item, true) : dragSelection(selection, fx.item);
+            const moved = items.some((s) => s.type === fx.item.type && s.id === fx.item.id) ? items : [...items, fx.item];
+            select(moved);
+            drag.current = { items: moved, dx: 0, dy: 0 };
+          } else if (fx.phase === "move" && drag.current) {
+            drag.current = { ...drag.current, dx: b.x - a.x, dy: b.y - a.y };
+            if (canvas.current) drawOverlay(canvas.current, overlay({ selection: drag.current.items, ghost: { dx: drag.current.dx, dy: drag.current.dy } }));
+          } else {
+            const d = drag.current;
+            drag.current = null;
+            if (d && fx.phase === "end") edits.moveBy(d.items, b.x - a.x, b.y - a.y);
+            if (canvas.current) drawOverlay(canvas.current, overlay());
+          }
+          break;
+        }
+        case "box": {
+          const a = viewport.toSquares(fx.x0, fx.y0);
+          const b = viewport.toSquares(fx.x, fx.y);
+          const rect = { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+          if (fx.phase === "move") {
+            if (canvas.current) drawOverlay(canvas.current, overlay({ box: rect }));
+          } else {
+            if (fx.phase === "end") select(boxSelect(selection, rect, layout.objects, walls, fx.additive));
+            if (canvas.current) drawOverlay(canvas.current, overlay());
+          }
+          break;
+        }
+        case "pan": {
+          const vp = viewportEl();
+          if (!vp) break;
+          const scale = cssScale(vp);
+          vp.scrollLeft -= fx.dx / scale;
+          vp.scrollTop -= fx.dy / scale;
+          break;
+        }
+        case "zoom": {
+          // The board zooms on Ctrl + scroll, anchored at the pointer (`useMapZoom`); a pinch sends it notches.
+          const vp = viewportEl();
+          if (!vp) break;
+          pinch.current *= fx.factor;
+          while (pinch.current >= PINCH_NOTCH || pinch.current <= 1 / PINCH_NOTCH) {
+            const zoomIn = pinch.current >= PINCH_NOTCH;
+            pinch.current = zoomIn ? pinch.current / PINCH_NOTCH : pinch.current * PINCH_NOTCH;
+            vp.dispatchEvent(new WheelEvent("wheel", { deltaY: zoomIn ? -100 : 100, ctrlKey: true, clientX: fx.cx, clientY: fx.cy, bubbles: true, cancelable: true }));
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  function dispatch(input: Parameters<typeof reduceGesture>[1]): boolean {
+    const out = reduceGesture(gesture.current, input, gestureTool(tool));
+    const wasPinch = gesture.current.mode === "pinch";
+    gesture.current = out.state;
+    if (out.state.mode === "pinch" && !wasPinch) pinch.current = 1;
+    if (out.state.mode !== "press" && longPress.current !== null) {
+      clearTimeout(longPress.current);
+      longPress.current = null;
+    }
+    apply(out.effects);
+    return out.handled;
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0 || tool === "pan") return;
-    e.preventDefault();
     const p = viewport.toSquares(e.clientX, e.clientY);
-    if (tool === "object") {
-      const hit = objectAt(layout.objects, p.x, p.y);
-      if (hit) {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { pointerId: e.pointerId, id: hit._id, sx: e.clientX, sy: e.clientY, moved: false, at: null };
-        return;
-      }
-      // Sprites style (P9): the picked sprite, else the picker's first one; Classic: the picked kind.
-      const sprite = sprites.active ? (editor.sprite ?? sprites.palette.objects[0]?.ref ?? null) : null;
-      const placed = sprite !== null ? edits.addSprite(sprite, p.x, p.y) : edits.add(editor.kind, p.x, p.y);
-      void placed.then((id) => {
-        if (id !== null) select(id);
-      });
-      return;
+    const kind = pointerKind(e.pointerType);
+    const handled = dispatch({
+      type: "down",
+      id: e.pointerId,
+      pointer: kind,
+      button: e.button,
+      x: e.clientX,
+      y: e.clientY,
+      t: performance.now(),
+      shift: e.shiftKey,
+      hit: tool === "select" || tool === "object" ? hitAt(p.x, p.y) : null,
+    });
+    if (!handled) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (gesture.current.mode === "press" && kind === "touch") {
+      longPress.current = setTimeout(() => {
+        longPress.current = null;
+        dispatch({ type: "tick", t: performance.now() });
+      }, LONG_PRESS_MS);
     }
-    const paint: StrokePaint =
-      tool !== "terrain" ? tool : sprites.active && editor.texture !== null ? { layer: "texture", texture: editor.texture } : editor.terrain;
-    const squares = brushSquares(p.x, p.y, editor.brush, w, h);
-    e.currentTarget.setPointerCapture(e.pointerId);
-    stroke.current = { pointerId: e.pointerId, paint, squares: new Set(squares) };
-    if (canvas.current) drawStrokeSquares(canvas.current, squares, w, cell, strokeColor(paint));
   }
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    const s = stroke.current;
-    if (s && s.pointerId === e.pointerId) {
-      const p = viewport.toSquares(e.clientX, e.clientY);
-      const added = brushSquares(p.x, p.y, editor.brush, w, h).filter((q) => !s.squares.has(q));
-      for (const q of added) s.squares.add(q);
-      if (added.length > 0 && canvas.current) drawStrokeSquares(canvas.current, added, w, cell, strokeColor(s.paint));
-      return;
-    }
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 3) d.moved = true;
-    if (!d.moved) return;
     const p = viewport.toSquares(e.clientX, e.clientY);
-    d.at = movePoint(p.x, p.y, w, h);
-    if (canvas.current) drawOverlay(canvas.current, { ...overlay({ id: d.id, ...d.at }), selectedId: d.id });
+    pointer.current = p.x >= 0 && p.y >= 0 && p.x <= w && p.y <= h ? p : null;
+    if (gesture.current.mode === "idle") return;
+    dispatch({ type: "move", id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() });
   }
 
   function onPointerUp(e: ReactPointerEvent<HTMLDivElement>) {
-    const s = stroke.current;
-    if (s && s.pointerId === e.pointerId) {
-      stroke.current = null;
-      // One write per stroke: every touched square in one intent, shown at once by the optimistic update.
-      if (typeof s.paint === "string") edits.paint([...s.squares], s.paint);
-      else edits.paintTexture([...s.squares], s.paint.texture);
-      if (canvas.current) drawOverlay(canvas.current, overlay());
-      return;
-    }
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    drag.current = null;
-    select(d.id);
-    if (d.moved && d.at) edits.move(d.id, d.at.x, d.at.y);
+    if (gesture.current.mode === "idle") return;
+    dispatch({ type: "up", id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() });
   }
 
   function onPointerCancel(e: ReactPointerEvent<HTMLDivElement>) {
-    if (stroke.current?.pointerId === e.pointerId) stroke.current = null;
-    if (drag.current?.pointerId === e.pointerId) drag.current = null;
+    if (gesture.current.mode === "idle") return;
+    dispatch({ type: "cancel", id: e.pointerId });
     if (canvas.current) drawOverlay(canvas.current, overlay());
   }
 
-  // Delete / Backspace removes the selected object, Escape drops it (the board's shortcuts).
+  // The editor's shortcuts (Figma / Dungeondraft conventions).
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (selectedId === null) return;
-    const target = e.target as HTMLElement | null;
-    if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
+    if (typing(e.target)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === "z") {
+      e.preventDefault();
+      if (e.shiftKey) edits.redo();
+      else edits.undo();
+      return;
+    }
+    if (mod && key === "y") {
+      e.preventDefault();
+      edits.redo();
+      return;
+    }
+    if (mod && key === "a") {
+      e.preventDefault();
+      select(selectAll(layout.objects, walls));
+      return;
+    }
+    if (mod && (key === "c" || key === "x")) {
+      if (selection.length === 0) return;
+      e.preventDefault();
+      editor.setClipboard(edits.copy(selection));
+      if (key === "x") edits.removeSelection(selection);
+      return;
+    }
+    if (mod && key === "v") {
+      if (editor.clipboard === null) return;
+      e.preventDefault();
+      edits.paste(editor.clipboard, pointer.current);
+      return;
+    }
+    if (mod && key === "d") {
+      e.preventDefault();
+      if (selection.length > 0) edits.paste(edits.copy(selection), null);
+      return;
+    }
+    if (mod || e.altKey) return;
     if (e.key === "Delete" || e.key === "Backspace") {
-      edits.remove(selectedId);
-      editor.selectObject(null);
-    } else if (e.key === "Escape") editor.selectObject(null);
+      if (selection.length === 0) return;
+      e.preventDefault();
+      edits.removeSelection(selection);
+    } else if (e.key === "Escape") editor.select([]);
+    else if (key === "v") editor.setTool("select");
+    else if (key === "h") editor.setTool("pan");
+    else if (key === "b" && !isImage) editor.setTool("terrain");
+    else if (key === "o" && !isImage) editor.setTool("object");
   });
   useEffect(() => {
     const listener = (e: KeyboardEvent) => onKey(e);
@@ -218,6 +461,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   const step = viewport.cell * zoom;
   return (
     <div
+      ref={layer}
       className={`cm-ed-layer cm-ed-tool-${tool}`}
       data-testid="combat-editor-layer"
       style={{ left: pad * step, top: pad * step, width: w * step, height: h * step }}

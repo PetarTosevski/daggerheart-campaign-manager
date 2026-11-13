@@ -10,6 +10,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import { hasUploadedRefs, paintSetting } from "../map-view/paint-spec";
 import { spritePalette, spriteName, type SpritePalette, type UploadedRow } from "./sprite-palette";
+import { draftKey } from "./use-edit-mutations";
 
 export type SpriteEditing = {
   /** The map is drawn with sprites (not an uploaded image): the pickers show sprites and textures. */
@@ -34,7 +35,8 @@ export function useSpriteEditing(campaignId: Id<"campaigns">, layout: CombatMapL
   const isImage = layout.source === "image";
   const active = !isImage && layout.style === "sprites";
   const needSources = !isImage && (active || hasUploadedRefs(layout));
-  const sources = useQuery(api.combatMapStyle.spriteSources, needSources ? { campaignId, mapId: layout._id } : "skip");
+  // The editor shows the map's draft (ME5), so it reads the draft's uploaded refs too.
+  const sources = useQuery(api.combatMapStyle.spriteSources, needSources ? draftKey(campaignId, layout._id) : "skip");
   const packSetting = active && layout.setting !== undefined && "pack" in layout.setting ? layout.setting.pack : null;
   const settings = useQuery(api.combatMapStyle.settings, packSetting !== null ? { campaignId } : "skip");
 

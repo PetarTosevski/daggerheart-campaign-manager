@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { mapLightReach } from "@/lib/domain/combat-map/light";
@@ -25,24 +25,27 @@ import {
   PLACEABLE_OBJECTS,
   sameRef,
 } from "./edit-model";
+import { DraftBar } from "./draft-bar";
 import { toolFor, useEditor, type EditTool } from "./editor-state";
+import { selectedIds, visibleSelection } from "./selection";
 import { GROUP_LABEL, searchPalette, type ObjectItem, type PaletteGroup, type TextureItem } from "./sprite-palette";
-import { useEditMutations } from "./use-edit-mutations";
+import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 
 /** The board's tool buttons; an uploaded image has no painted terrain or drawn objects, so it gets the sight tools only. */
-const TOOLS: readonly { tool: EditTool; label: string; painted: boolean }[] = [
-  { tool: "pan", label: "✋ Move view", painted: false },
-  { tool: "terrain", label: "🖌 Terrain", painted: true },
-  { tool: "object", label: "🌲 Objects", painted: true },
-  { tool: "block", label: "▦ Block sight", painted: false },
-  { tool: "eraseTerrain", label: "⌫ Erase terrain", painted: true },
-  { tool: "eraseBlock", label: "⌫ Clear sight", painted: false },
+const TOOLS: readonly { tool: EditTool; label: string; painted: boolean; key: string }[] = [
+  { tool: "pan", label: "✋ Move view", painted: false, key: "H" },
+  { tool: "select", label: "⬚ Select", painted: false, key: "V" },
+  { tool: "terrain", label: "🖌 Terrain", painted: true, key: "B" },
+  { tool: "object", label: "🌲 Objects", painted: true, key: "O" },
+  { tool: "block", label: "▦ Block sight", painted: false, key: "" },
+  { tool: "eraseTerrain", label: "⌫ Erase terrain", painted: true, key: "" },
+  { tool: "eraseBlock", label: "⌫ Clear sight", painted: false, key: "" },
 ];
 
 /** GM, left column in Edit (slot `EditToolsPanel`): the board's "Edit by hand" card and the selected object's panel. */
 export function EditToolsPanel({ campaignId, map }: EditToolsPanelProps) {
-  const layout = useQuery(api.combatMaps.get, { campaignId, mapId: map._id });
+  const layout = useQuery(api.combatMaps.get, draftKey(campaignId, map._id));
   return (
     <section className="cm-card" aria-labelledby="cm-edit-h">
       <h2 id="cm-edit-h" className="cm-h">
@@ -65,11 +68,19 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
   const editor = useEditor();
   const edits = useEditMutations(campaignId, layout._id);
   const sprites = useSpriteEditing(campaignId, layout);
+  const wallList = useQuery(api.combatMapWalls.list, draftKey(campaignId, layout._id));
   const isImage = layout.source === "image";
   const tools = TOOLS.filter((t) => !isImage || !t.painted);
   const tool = toolFor(editor.tool, isImage);
   const hasPaint = layout.cells.some((t) => t.layer === "terrain") || (layout.textureCells ?? []).length > 0;
-  const selected = layout.objects.find((o) => o._id === editor.selectedObjectId) ?? null;
+  const resolve = edits.history.resolve;
+  const selection = useMemo(
+    () => visibleSelection(editor.selection, resolve, new Set(layout.objects.map((o) => o._id)), new Set((wallList?.walls ?? []).map((w) => w._id))),
+    [editor.selection, resolve, layout.objects, wallList],
+  );
+  const selectedObjects = selectedIds(selection, "object");
+  const selected = selection.length === 1 && selectedObjects.length === 1 ? (layout.objects.find((o) => o._id === selectedObjects[0]) ?? null) : null;
+  const history = edits.history;
 
   const brushes = (
     <div className="cm-row cm-ed-brushes" role="group" aria-label="Brush size">
@@ -109,13 +120,57 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
 
   return (
     <div className="cm-ed">
+      <DraftBar campaignId={campaignId} mapId={layout._id} history={history} />
+
+      <div className="cm-ed-row" role="group" aria-label="History">
+        <BrandButton
+          type="button"
+          variant="neutral"
+          size="sm"
+          disabled={!history.canUndo}
+          title={history.undoLabel ? `Undo ${history.undoLabel.toLowerCase()} (Ctrl / ⌘ + Z)` : "Nothing to undo"}
+          onClick={edits.undo}
+        >
+          ↶ Undo
+        </BrandButton>
+        <BrandButton
+          type="button"
+          variant="neutral"
+          size="sm"
+          disabled={!history.canRedo}
+          title={history.redoLabel ? `Redo ${history.redoLabel.toLowerCase()} (Ctrl / ⌘ + Shift + Z)` : "Nothing to redo"}
+          onClick={edits.redo}
+        >
+          ↷ Redo
+        </BrandButton>
+      </div>
+      {history.notice ? (
+        <p role="status" className="cm-muted cm-ed-note cm-m0">
+          {history.notice} The undo history starts again from here.
+        </p>
+      ) : null}
+
       <div className="cm-ed-tools" role="group" aria-label="Edit tool">
         {tools.map((t) => (
-          <BrandButton key={t.tool} type="button" variant="tool" size="sm" aria-pressed={tool === t.tool} onClick={() => editor.setTool(t.tool)}>
+          <BrandButton
+            key={t.tool}
+            type="button"
+            variant="tool"
+            size="sm"
+            aria-pressed={tool === t.tool}
+            title={t.key ? `${t.label.slice(2)} (${t.key})` : undefined}
+            onClick={() => editor.setTool(t.tool)}
+          >
             {t.label}
           </BrandButton>
         ))}
       </div>
+
+      {tool === "select" ? (
+        <span className="cm-muted cm-ed-note">
+          Click to select · Shift + click or long-press to add · drag over the map for a box · drag a selected item to move it · two fingers pan and zoom.
+        </span>
+      ) : null}
 
       {tool === "terrain" && sprites.active ? (
         <div className="cm-ed-sub">
@@ -176,13 +231,76 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
         </div>
       ) : null}
 
-      {selected ? <ObjectPanel object={selected} sprites={sprites} edits={edits} onDone={() => editor.selectObject(null)} /> : null}
+      {selection.length > 0 || editor.clipboard !== null ? (
+        <SelectionBar
+          count={selection.length}
+          canPaste={editor.clipboard !== null}
+          onCopy={() => editor.setClipboard(edits.copy(selection))}
+          onPaste={() => editor.clipboard && edits.paste(editor.clipboard, null)}
+          onDuplicate={() => edits.paste(edits.copy(selection), null)}
+          onDelete={() => edits.removeSelection(selection)}
+          onClear={() => editor.select([])}
+        />
+      ) : null}
+
+      {selected ? <ObjectPanel object={selected} sprites={sprites} edits={edits} onDone={() => editor.select([])} /> : null}
 
       {editor.error ? (
         <p role="alert" className="cm-alert cm-m0">
           {editor.error}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * What to do with the selection, as buttons for touch screens (the keyboard has Ctrl / ⌘ + C, V, D and Delete):
+ * copy, paste, duplicate, delete, deselect.
+ */
+function SelectionBar({
+  count,
+  canPaste,
+  onCopy,
+  onPaste,
+  onDuplicate,
+  onDelete,
+  onClear,
+}: {
+  count: number;
+  canPaste: boolean;
+  onCopy: () => void;
+  onPaste: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="cm-ed-sel" role="group" aria-label="Selection" data-testid="combat-selection-bar">
+      <span className="cm-lbl" aria-live="polite">
+        {count === 0 ? "Nothing selected" : count === 1 ? "1 item selected" : `${count} items selected`}
+      </span>
+      <div className="cm-ed-row">
+        <BrandButton type="button" variant="neutral" size="sm" disabled={count === 0} title="Copy (Ctrl / ⌘ + C)" onClick={onCopy}>
+          Copy
+        </BrandButton>
+        <BrandButton type="button" variant="neutral" size="sm" disabled={!canPaste} title="Paste (Ctrl / ⌘ + V)" onClick={onPaste}>
+          Paste
+        </BrandButton>
+        <BrandButton type="button" variant="neutral" size="sm" disabled={count === 0} title="Duplicate (Ctrl / ⌘ + D)" onClick={onDuplicate}>
+          Duplicate
+        </BrandButton>
+        {count > 1 ? (
+          <BrandButton type="button" variant="danger" size="sm" title="Delete" onClick={onDelete}>
+            Delete {count}
+          </BrandButton>
+        ) : null}
+        {count > 0 ? (
+          <BrandButton type="button" variant="cancel" size="sm" title="Deselect (Esc)" onClick={onClear}>
+            Deselect
+          </BrandButton>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -391,10 +509,7 @@ function ObjectPanel({
           type="button"
           variant="danger"
           size="sm"
-          onClick={() => {
-            edits.remove(object._id);
-            onDone();
-          }}
+          onClick={() => edits.removeSelection([{ type: "object", id: object._id }])}
         >
           Delete
         </BrandButton>
