@@ -32,6 +32,8 @@ import { TerrainToolOptions } from "./terrain-tools";
 import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 import { WallPanel, WallToolOptions } from "./wall-tools";
+import { AreaToolOptions } from "./area-tools";
+import { ResizeMap } from "./resize-dialog";
 
 /** The board's tool buttons; an uploaded image has no painted terrain or drawn objects, so it gets the sight tools only. */
 const TOOLS: readonly { tool: EditTool; label: string; painted: boolean; key: string }[] = [
@@ -40,6 +42,7 @@ const TOOLS: readonly { tool: EditTool; label: string; painted: boolean; key: st
   { tool: "terrain", label: "🖌 Terrain", painted: true, key: "B" },
   { tool: "object", label: "🌲 Objects", painted: true, key: "O" },
   { tool: "wall", label: "🧱 Walls", painted: false, key: "W" },
+  { tool: "area", label: "⬠ Areas", painted: true, key: "A" },
   { tool: "block", label: "▦ Block sight", painted: false, key: "" },
   { tool: "eraseTerrain", label: "⌫ Erase terrain", painted: true, key: "" },
   { tool: "eraseBlock", label: "⌫ Clear sight", painted: false, key: "" },
@@ -142,6 +145,12 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
         </p>
       ) : null}
 
+      {isImage ? null : (
+        <div className="cm-ed-row">
+          <ResizeMap campaignId={campaignId} layout={layout} />
+        </div>
+      )}
+
       <div className="cm-ed-tools" role="group" aria-label="Edit tool">
         {tools.map((t) => (
           <BrandButton
@@ -201,6 +210,8 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
       ) : null}
 
       {tool === "wall" ? <WallToolOptions campaignId={campaignId} layout={layout} /> : null}
+
+      {tool === "area" ? <AreaToolOptions campaignId={campaignId} layout={layout} /> : null}
 
       {tool === "block" ? (
         <div className="cm-ed-sub">

@@ -12,11 +12,12 @@ import { INITIAL_WALL_TOOL, type WallToolState } from "./wall-model";
 
 /** The board's edit tools: move the view, select, paint terrain, place objects, paint sight blockers, erase painted
  * terrain, clear sight blockers (two tools, user 2026-10-20). Select (ME6) picks objects and wall runs. Walls (ME8)
- * draws and edits wall runs, on painted and image maps alike. */
-export type EditTool = "pan" | "select" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock" | "wall";
+ * draws and edits wall runs, on painted and image maps alike. Areas (ME10) selects, moves, reshapes, repaints and
+ * deletes a generated map's terrain areas (painted maps only). */
+export type EditTool = "pan" | "select" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock" | "wall" | "area";
 
 /** Tools that need the painter (terrain, drawn objects): an uploaded image offers the sight tools only. */
-const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "object"]);
+const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "object", "area"]);
 
 /** The tool in effect on a map: a painter tool on an image map falls back to moving the view. */
 export function toolFor(tool: EditTool, isImage: boolean): EditTool {
@@ -48,6 +49,8 @@ export type EditorState = {
   clipboard: Clipboard | null;
   /** The wall tool's mode, kind, style, snap and the run being drawn (ME8, `wall-model.ts`). */
   wall: WallToolState;
+  /** The Areas tool's selected terrain area (its stable id, a history name; ME10). */
+  areaId: string | null;
   /** The last failed edit's message, shown in the Edit tools card. */
   error: string | null;
 };
@@ -64,6 +67,7 @@ type EditorContextValue = EditorState & {
   select: (selection: Selection | ((current: Selection) => Selection)) => void;
   setClipboard: (clipboard: Clipboard | null) => void;
   setWall: (update: (current: WallToolState) => WallToolState) => void;
+  setAreaId: (areaId: string | null) => void;
   setError: (message: string | null) => void;
 };
 
@@ -98,6 +102,7 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
     selection: EMPTY_SELECTION,
     clipboard: null,
     wall: INITIAL_WALL_TOOL,
+    areaId: null,
     error: null,
   });
   const [history] = useState<HistoryContextValue>(() => {
@@ -135,6 +140,7 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
       select: (selection) => setState((s) => ({ ...s, selection: typeof selection === "function" ? selection(s.selection) : selection })),
       setClipboard: (clipboard) => setState((s) => ({ ...s, clipboard })),
       setWall: (update) => setState((s) => ({ ...s, wall: update(s.wall) })),
+      setAreaId: (areaId) => setState((s) => ({ ...s, areaId })),
       setError: (error) => setState((s) => ({ ...s, error })),
     }),
     [state],

@@ -29,6 +29,7 @@ import {
   type PlaceableKind,
   type SpritePlacement,
 } from "./edit-model";
+import { useAreaExecutor } from "./area-tools";
 import { useEditHistory, useEditor, useRegisterExecutor, type Clipboard, type EditTarget, type TargetExecutor } from "./editor-state";
 import { isOptimisticId, needsMoveAfterAdd, newRef, pairDraftIds, snapshotOf, specOf, stepOf, wallSpecOf, type Intent, type ObjectSpec, type WallSpec } from "./history";
 import { selectedIds, type Selection, type SelectionItem } from "./selection";
@@ -279,6 +280,8 @@ export function useEditExecutor(): TargetExecutor {
     }
   });
   const removeWall = useMutation(api.combatMapWalls.remove).withOptimisticUpdate((store, args) => updateWallInLists(store, args.wallId, () => null));
+  // Terrain areas and resizing (ME10, area-tools.tsx).
+  const runArea = useAreaExecutor();
 
   /** The layout and runs the GM's client holds right now (the draft view), for pairing ids. */
   function local(target: EditTarget) {
@@ -383,6 +386,12 @@ export function useEditExecutor(): TargetExecutor {
           if (intent.afterRef !== null) alias(intent.afterRef, after);
           added.push(after);
         }
+        break;
+      }
+      case "area": {
+        const rows = await runArea(intent.call, target, { resolve, alias }, local(target));
+        added.push(...rows.added);
+        removed.push(...rows.removed);
         break;
       }
     }

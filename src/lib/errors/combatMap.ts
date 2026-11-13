@@ -45,6 +45,8 @@ export const combatMapMessages = {
   COMBAT_WALL_NOT_FOUND: "That wall isn't on the map anymore.",
   /** MAX_WALL_RUNS per map (plan map-editor ME4). */
   COMBAT_WALL_LIMIT: "This map already has 400 walls. Remove one first.",
+  /** A terrain area id that is not on the map (plan map-editor ME10: removed meanwhile, or the map was regenerated). */
+  COMBAT_AREA_NOT_FOUND: "That terrain area isn't on the map anymore.",
   /** A stored combat map blob that cannot be read (CD2). */
   COMBAT_MAP_CORRUPT: "This map's saved data can't be read.",
 } as const satisfies Record<string, string>;

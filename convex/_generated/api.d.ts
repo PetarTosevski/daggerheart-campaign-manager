@@ -53,6 +53,7 @@ import type * as combatFeatures from "../combatFeatures.js";
 import type * as combatFeaturesReads from "../combatFeaturesReads.js";
 import type * as combatHazards from "../combatHazards.js";
 import type * as combatHud from "../combatHud.js";
+import type * as combatMapAreaEdit from "../combatMapAreaEdit.js";
 import type * as combatMapDraft from "../combatMapDraft.js";
 import type * as combatMapEdit from "../combatMapEdit.js";
 import type * as combatMapGenerate from "../combatMapGenerate.js";
@@ -356,6 +357,7 @@ declare const fullApi: ApiFromModules<{
   combatFeaturesReads: typeof combatFeaturesReads;
   combatHazards: typeof combatHazards;
   combatHud: typeof combatHud;
+  combatMapAreaEdit: typeof combatMapAreaEdit;
   combatMapDraft: typeof combatMapDraft;
   combatMapEdit: typeof combatMapEdit;
   combatMapGenerate: typeof combatMapGenerate;

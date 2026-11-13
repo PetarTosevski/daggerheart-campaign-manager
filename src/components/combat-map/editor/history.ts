@@ -16,9 +16,10 @@
 
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import type { WallStyle, WallView } from "../../../../convex/lib/combatMapWalls";
-import { TEXTURE_CODES, type ObjectLight, type SightMode, type SpriteRef } from "../../../../convex/lib/validators/combatMaps";
+import { TEXTURE_CODES, type CombatArea, type ObjectLight, type SightMode, type SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 import type { WallKind, WallSide } from "../../../lib/domain/combat-map/walls";
 import { BLOCK_CODE, CELL_TILE_ROWS, CELL_UNPAINTED, terrainOfCode } from "../map-view/cells";
+import { areaInverse, type AreaCall } from "./area-model";
 import { PLACEABLE_OBJECTS, placePoint, type PaintValue, type PlaceableKind, type TexturePaint } from "./edit-model";
 
 /** Steps kept per map (plan header: 100 while the editor is open). */
@@ -84,7 +85,9 @@ export type Intent =
       kind: WallKind;
       openingRef: string;
       afterRef: string | null;
-    };
+    }
+  /** A terrain-area edit or a map resize (ME10, `area-model.ts`); area ids are stable, an insert may alias a new one. */
+  | { op: "area"; call: AreaCall };
 
 /** One intent of a step and the intents that undo it (null: it cannot be undone, see `Step.irreversible`). */
 export type StepItem = { redo: Intent; undo: Intent[] | null };
@@ -103,6 +106,8 @@ export type Snapshot = {
   cells: CombatMapLayout["cells"];
   textureCells: NonNullable<CombatMapLayout["textureCells"]>;
   texturePalette: readonly SpriteRef[];
+  /** The layout's terrain areas (ME10); absent where a step cannot touch them. */
+  areas?: readonly CombatArea[];
 };
 
 export function snapshotOf(layout: CombatMapLayout, walls: readonly WallView[]): Snapshot {
@@ -114,6 +119,7 @@ export function snapshotOf(layout: CombatMapLayout, walls: readonly WallView[]):
     cells: layout.cells,
     textureCells: layout.textureCells ?? [],
     texturePalette: layout.texturePalette ?? [],
+    areas: layout.areas,
   };
 }
 
@@ -323,6 +329,8 @@ export function inverseOf(intent: Intent, snap: Snapshot, resolve: (id: string) 
         { op: "setWallPoints", id: intent.id, points: pointsOf(w) },
       ];
     }
+    case "area":
+      return areaInverse(intent.call, snap, resolve, inverseOf);
   }
 }
 

@@ -250,6 +250,15 @@ waves:
           - tests/convex/combat-map-area-edit*.test.ts
           - tests/convex/authz/combat-map-area-edit.entries.ts
           - docs/tasks/TASK-ME10.md
+          - src/components/combat-map/editor/area-model.ts
+          - src/components/combat-map/editor/history.ts
+          - src/components/combat-map/editor/use-edit-mutations.ts
+          - src/components/combat-map/editor/editor-state.tsx
+          - src/components/combat-map/editor/edit-tools-panel.tsx
+          - src/components/combat-map/editor/editor-layer.tsx
+          - src/lib/errors/combatMap.ts
+          - src/lib/errors/refusals.ts
+          - tests/convex/authz/combat-map-area-edit.test.ts
         reads:
           - convex/lib/combatMapDraft.ts
         acceptance:

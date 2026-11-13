@@ -37,6 +37,7 @@ import { useTerrainStroke } from "./terrain-tools";
 import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 import { useWallTool } from "./wall-tools";
+import { useAreaTool } from "./area-tools";
 
 /** The board's overlay colours. */
 const COLORS = {
@@ -153,6 +154,8 @@ function gestureTool(tool: EditTool): GestureTool {
   if (tool === "pan" || tool === "select" || tool === "object") return tool;
   // Walls (ME8): taps, drags and boxes as with Select; the wall tool answers them first (`wall-tools.tsx`).
   if (tool === "wall") return "select";
+  // Areas (ME10): the same; the area tool answers them (`area-tools.tsx`).
+  if (tool === "area") return "select";
   return "paint";
 }
 
@@ -213,7 +216,8 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     select,
     redraw: redrawOverlay,
   });
-  const wallDraw = tool === "wall" ? wallTool.draw : null;
+  const areaTool = useAreaTool({ campaignId, layout, pxPerSquare: viewport.cell * zoom, toSquares: viewport.toSquares, redraw: redrawOverlay });
+  const wallDraw = tool === "wall" ? wallTool.draw : tool === "area" ? areaTool.draw : null;
   const overlay = (extra: Partial<Overlay> = {}): Overlay => ({ layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, extra: wallDraw, ...extra });
 
   function redrawOverlay() {
@@ -271,6 +275,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   function apply(effects: readonly GestureEffect[]) {
     for (const fx of effects) {
       if (tool === "wall" && fx.type !== "pan" && fx.type !== "zoom" && wallTool.effect(fx)) continue;
+      if (tool === "area" && fx.type !== "pan" && fx.type !== "zoom" && areaTool.effect(fx)) continue;
       switch (fx.type) {
         case "stroke":
           // Brushes, fill, rectangle, polygon and line (ME9): each one intent and one undo step.
@@ -373,7 +378,12 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
       y: e.clientY,
       t: performance.now(),
       shift: e.shiftKey,
-      hit: tool === "wall" ? wallTool.press(e.clientX, e.clientY, kind) : tool === "select" || tool === "object" ? hitAt(p.x, p.y) : null,
+      hit:
+        tool === "wall"
+          ? wallTool.press(e.clientX, e.clientY, kind)
+          : tool === "area"
+            ? areaTool.press(e.clientX, e.clientY, kind)
+            : tool === "select" || tool === "object" ? hitAt(p.x, p.y) : null,
     });
     if (!handled) return;
     e.preventDefault();
@@ -411,6 +421,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (typing(e.target)) return;
     if (tool === "wall" && wallTool.key(e)) return;
+    if (tool === "area" && areaTool.key(e)) return;
     // A polygon or line being drawn takes Enter, Backspace / Delete and Escape first (ME9).
     if (!e.ctrlKey && !e.metaKey && terrain.onKey(e)) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -460,6 +471,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     else if (key === "b" && !isImage) editor.setTool("terrain");
     else if (key === "o" && !isImage) editor.setTool("object");
     else if (key === "w") editor.setTool("wall");
+    else if (key === "a" && !isImage) editor.setTool("area");
   });
   useEffect(() => {
     const listener = (e: KeyboardEvent) => onKey(e);
