@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, waitFor, within } from "@testing-library/react-native";
+import { ConvexError } from "convex/values";
 
 import { resetMotionTest } from "../../theme/mock-reanimated";
 import { PhotoImportFlow } from "../../../src/features/party/create/photo-import/flow";
 import { ReviewForm } from "../../../src/features/party/create/photo-import/review";
-import type { AdvancementTick, ImportDraft } from "../../../../../src/lib/import/draft";
+import type { AdvancementTick, ImportDraft, PhotoReadResult } from "../../../../../src/lib/import/draft";
 import { MAX_PHOTOS } from "../../../../../src/lib/import/draft";
-import type { Id } from "../../../src/convex";
-import { renderAsGm } from "../../harness";
+import { unreachableMessage } from "../../../../../src/lib/errors/photoImport";
+import { api, type Id } from "../../../src/convex";
+import { fn, renderAsGm } from "../../harness";
 import { validDraft } from "../../../../../tests/fixtures/photo-import";
 
 // dcm-7njn: the phone's photo import review as the website's PI2 (tier grid, exact card count, card photos, flags) and
@@ -237,5 +239,175 @@ describe("photo import: Take photo", () => {
     expect(screen.getByText(/1 left out/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Take photo" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Choose photos" })).toBeDisabled();
+  });
+});
+
+// dcm-07u2: pronouns, mixed ancestry, secondary weapon, gold, inventory and description on the phone review, with the
+// website's flags, so a flagged or unmatched value can be fixed here.
+describe("photo import review: the website's remaining fields", () => {
+  test("flagged pronouns, mixed ancestry, secondary weapon, gold, inventory and description can be fixed and are saved", async () => {
+    const { screen, onSave, save } = await renderForm({
+      initial: validDraft({
+        ancestry: { kind: "mixed", first: "", second: "elf", name: "" },
+        secondaryWeaponId: undefined,
+        inventory: ["Torch"],
+        description: "Tall",
+      }),
+      unreadable: ["gold.handfuls"],
+      uncertain: ["pronouns", "gold.chest", "description"],
+      unmatched: [
+        { field: "ancestry.first", text: "Dwarfish" },
+        { field: "secondaryWeaponId", text: "Shieldy" },
+      ],
+    });
+    expect(screen.getByText("Check every field against the paper sheet. Fields in red need your input.")).toBeTruthy();
+    expect(screen.getByLabelText("Gender")).toHaveDisplayValue("she/her");
+    expect(screen.getAllByText("Not sure this is right: check it against the sheet.")).toHaveLength(3);
+    expect(screen.getByText("Read as “Dwarfish”, which matched nothing: choose it.")).toBeTruthy();
+    expect(screen.getByText("Read as “Shieldy”, which matched nothing: choose it.")).toBeTruthy();
+    expect(screen.getByText("Couldn't read this: fill it in.")).toBeTruthy();
+    expect(screen.getByLabelText("Handfuls of gold")).toHaveDisplayValue("");
+    expect(within(screen.getByLabelText("Ancestry type")).getByRole("button", { name: "Mixed ancestry" })).toBeTruthy();
+    expect(save()).toBeDisabled();
+
+    await fireEvent.changeText(screen.getByLabelText("Gender"), "they/them");
+    await fireEvent.press(within(screen.getByLabelText("First ancestry")).getByRole("button", { name: "Dwarf" }));
+    await fireEvent.press(within(screen.getByLabelText("Secondary weapon")).getByRole("button", { name: "Improved Round Shield" }));
+    await fireEvent.changeText(screen.getByLabelText("Handfuls of gold"), "4");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Chest of gold" }));
+    await fireEvent.changeText(screen.getByLabelText("Inventory (one item per line)"), "Torch\n  Rope \n\nLantern");
+    await fireEvent.changeText(screen.getByLabelText("Description"), "Tall, scarred");
+    expect(save()).not.toBeDisabled();
+    await fireEvent.press(save());
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pronouns: "they/them",
+        ancestry: { kind: "mixed", first: "dwarf", second: "elf", name: "" },
+        secondaryWeaponId: "improved-round-shield",
+        gold: { handfuls: 4, bags: 1, chest: true },
+        inventory: ["Torch", "Rope", "Lantern"],
+        description: "Tall, scarred",
+      }),
+      GM,
+    );
+  });
+
+  test("None clears the secondary weapon and armor, and the ancestry type switches between single and mixed", async () => {
+    const { screen, onSave, save } = await renderForm({ initial: validDraft() });
+    await fireEvent.press(within(screen.getByLabelText("Secondary weapon")).getByRole("button", { name: "None" }));
+    await fireEvent.press(within(screen.getByLabelText("Armor")).getByRole("button", { name: "None" }));
+    await fireEvent.press(within(screen.getByLabelText("Ancestry type")).getByRole("button", { name: "Mixed ancestry" }));
+    expect(screen.getByLabelText("First ancestry")).toBeTruthy();
+    expect(save()).toBeDisabled();
+    await fireEvent.press(within(screen.getByLabelText("Ancestry type")).getByRole("button", { name: "Single ancestry" }));
+    await fireEvent.press(within(screen.getByLabelText("Ancestry")).getByRole("button", { name: "Dwarf" }));
+    await fireEvent.press(save());
+    const saved = onSave.mock.calls[0]?.[0] as ImportDraft;
+    expect(saved.ancestry).toEqual({ kind: "single", id: "dwarf" });
+    expect(saved).not.toHaveProperty("secondaryWeaponId");
+    expect(saved).not.toHaveProperty("armorId");
+  });
+});
+
+// dcm-5k8f: PS2 on the phone. An unreachable importer keeps the photos and offers Try again (read again, no upload).
+describe("photo import: importer can't be reached", () => {
+  const readResult: PhotoReadResult = {
+    draft: validDraft({ name: "" }),
+    unreadable: ["name"],
+    uncertain: [],
+    unmatched: [],
+    blank: true,
+    photos: [{ kind: "sheet" }],
+    photoCards: [],
+  };
+
+  test("the reason shows, Try again reads again without uploading, and a blank read says so", async () => {
+    mockPicker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ uri: "file:///a.jpg" }] });
+    const realFetch = global.fetch;
+    const fetchMock = jest.fn(async (url: unknown) =>
+      url === "file:///a.jpg"
+        ? ({ blob: async () => ({ type: "image/jpeg" }) } as unknown as Response)
+        : ({ ok: true, json: async () => ({ storageId: "storage-1" }) } as unknown as Response),
+    );
+    global.fetch = fetchMock;
+    let reads = 0;
+    const read = jest.fn(() => {
+      reads += 1;
+      if (reads === 1) {
+        throw new ConvexError({ code: "PHOTO_IMPORT_UNREACHABLE", reason: "overloaded", message: unreachableMessage("overloaded") });
+      }
+      return readResult;
+    });
+    const uploadUrl = jest.fn(() => "https://upload.example/1");
+    const discard = jest.fn(async () => null);
+    try {
+      const screen = await renderAsGm(
+        <PhotoImportFlow campaignId={"campaign-1" as Id<"campaigns">} hopeAndFear={false} onClose={() => undefined} />,
+        {
+          mutations: {
+            [fn(api.photoImport.uploadUrl)]: uploadUrl,
+            [fn(api.photoImport.claim)]: () => ({ ok: true }),
+            [fn(api.photoImport.discard)]: discard,
+          },
+          actions: { [fn(api.photoImport.read)]: read },
+        },
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "Choose photos" }));
+      await waitFor(() => expect(screen.getByText(`1 of ${MAX_PHOTOS} photos`)).toBeTruthy());
+      await fireEvent.press(screen.getByRole("button", { name: "Read photos" }));
+      await waitFor(() => expect(screen.getByText("Importer can't be reached: the API is overloaded.")).toBeTruthy());
+      expect(screen.queryByRole("button", { name: "Read photos" })).toBeNull();
+      // The photos were kept: only the discard before the upload ran.
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(uploadUrl).toHaveBeenCalledTimes(1);
+
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.getByText("Claude couldn’t read anything from these photos. Fill in the sheet by hand.")).toBeTruthy());
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(uploadUrl).toHaveBeenCalledTimes(1);
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Couldn't read this: fill it in.")).toBeTruthy();
+    } finally {
+      global.fetch = realFetch;
+    }
+  });
+
+  test("removing a photo after an unreachable read discards the kept photos and brings back Read photos", async () => {
+    mockPicker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ uri: "file:///a.jpg" }, { uri: "file:///b.jpg" }] });
+    const realFetch = global.fetch;
+    global.fetch = jest.fn(async (url: unknown) =>
+      typeof url === "string" && url.startsWith("file://")
+        ? ({ blob: async () => ({ type: "image/jpeg" }) } as unknown as Response)
+        : ({ ok: true, json: async () => ({ storageId: "storage-1" }) } as unknown as Response),
+    );
+    const discard = jest.fn(async () => null);
+    try {
+      const screen = await renderAsGm(
+        <PhotoImportFlow campaignId={"campaign-1" as Id<"campaigns">} hopeAndFear={false} onClose={() => undefined} />,
+        {
+          mutations: {
+            [fn(api.photoImport.uploadUrl)]: () => "https://upload.example/1",
+            [fn(api.photoImport.claim)]: () => ({ ok: true }),
+            [fn(api.photoImport.discard)]: discard,
+          },
+          actions: {
+            [fn(api.photoImport.read)]: () => {
+              throw new ConvexError({ code: "PHOTO_IMPORT_UNREACHABLE", reason: "timeout", message: unreachableMessage("timeout") });
+            },
+          },
+        },
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "Choose photos" }));
+      await waitFor(() => expect(screen.getByText(`2 of ${MAX_PHOTOS} photos`)).toBeTruthy());
+      await fireEvent.press(screen.getByRole("button", { name: "Read photos" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy());
+      expect(screen.getByText("Importer can't be reached: the request timed out.")).toBeTruthy();
+      expect(discard).toHaveBeenCalledTimes(1);
+      await fireEvent.press(screen.getByRole("button", { name: "Remove photo 2" }));
+      expect(discard).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("button", { name: "Read photos" })).toBeTruthy();
+    } finally {
+      global.fetch = realFetch;
+    }
   });
 });

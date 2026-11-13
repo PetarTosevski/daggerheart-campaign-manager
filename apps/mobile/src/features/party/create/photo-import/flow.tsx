@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import { errorMessage } from "../../../../../../../src/lib/convex-errors";
-import { photoImportMessages } from "../../../../../../../src/lib/errors/photoImport";
+import { photoImportMessages, unreachableReasonOf } from "../../../../../../../src/lib/errors/photoImport";
 import { MAX_PHOTOS, type ImportDraft, type PhotoReadResult } from "../../../../../../../src/lib/import/draft";
 import { api } from "../../../../convex";
 import type { Id } from "../../../../convex";
@@ -38,6 +38,8 @@ export function PhotoImportFlow({
   const [uris, setUris] = useState<string[]>([]);
   const [step, setStep] = useState<Step>({ kind: "pick" });
   const [error, setError] = useState<string | null>(null);
+  /** PS2: the server kept the uploaded photos because Claude couldn't be reached; Try again reads them again. */
+  const [kept, setKept] = useState(false);
   const reading = useRef(false);
 
   const owners: Owner[] = roster
@@ -46,9 +48,19 @@ export function PhotoImportFlow({
 
   /** Chosen and taken photos join one list, up to MAX_PHOTOS (PI2); extras are left out with a message. */
   function addPhotos(picked: string[]) {
+    if (picked.length === 0) return;
     const room = MAX_PHOTOS - uris.length;
     setError(picked.length > room ? `At most ${MAX_PHOTOS} photos: ${picked.length - Math.max(room, 0)} left out. Remove one to add another.` : null);
-    setUris((list) => [...list, ...picked].slice(0, MAX_PHOTOS));
+    changePhotos((list) => [...list, ...picked].slice(0, MAX_PHOTOS));
+  }
+
+  /** A new photo list. Photos the server kept for Try again no longer match it, so they are deleted (as the website). */
+  function changePhotos(next: (list: string[]) => string[]) {
+    if (kept) {
+      setKept(false);
+      void discard({ campaignId }).catch(() => undefined);
+    }
+    setUris(next);
   }
 
   async function pickPhotos() {
@@ -80,32 +92,47 @@ export function PhotoImportFlow({
     }
   }
 
-  async function readPhotos() {
-    if (reading.current || uris.length === 0) return;
+  /** Uploads the photos (unless `again`: the server kept them when the importer couldn't be reached) and reads them. */
+  async function readPhotos(again = false) {
+    if (reading.current || (!again && uris.length === 0)) return;
     reading.current = true;
     setError(null);
-    setStep({ kind: "reading", note: "Preparing the photos…" });
+    setStep({ kind: "reading", note: again ? "Trying again…" : "Preparing the photos…" });
     try {
-      await discard({ campaignId });
-      for (const [i, uri] of uris.entries()) {
-        setStep({ kind: "reading", note: `Uploading photo ${i + 1} of ${uris.length}…` });
-        const blob = await (await fetch(uri)).blob();
-        const url = await uploadUrl({ campaignId });
-        const response = await fetch(url, { method: "POST", headers: { "Content-Type": blob.type || "image/jpeg" }, body: blob });
-        if (!response.ok) throw new Error("An upload failed. Try again.");
-        const { storageId } = (await response.json()) as { storageId: Id<"_storage"> };
-        const claimed = await claim({ campaignId, storageId });
-        if (!claimed.ok) throw new Error(photoImportMessages[claimed.code]);
+      if (!again) {
+        await discard({ campaignId });
+        setKept(false);
+        for (const [i, uri] of uris.entries()) {
+          setStep({ kind: "reading", note: `Uploading photo ${i + 1} of ${uris.length}…` });
+          const blob = await (await fetch(uri)).blob();
+          const url = await uploadUrl({ campaignId });
+          const response = await fetch(url, { method: "POST", headers: { "Content-Type": blob.type || "image/jpeg" }, body: blob });
+          if (!response.ok) throw new Error("An upload failed. Try again.");
+          const { storageId } = (await response.json()) as { storageId: Id<"_storage"> };
+          const claimed = await claim({ campaignId, storageId });
+          if (!claimed.ok) throw new Error(photoImportMessages[claimed.code]);
+        }
       }
       setStep({ kind: "reading", note: "Claude is reading the sheet… this can take a minute." });
-      setStep({ kind: "review", result: await read({ campaignId }) });
+      const result = await read({ campaignId });
+      setKept(false);
+      setStep({ kind: "review", result });
     } catch (e) {
+      // PS2: "Importer can't be reached: <reason>." comes as the error's message; the photos stay for Try again.
+      const unreachable = unreachableReasonOf(e) !== null;
       setError(e instanceof Error && !("data" in e) ? e.message : errorMessage(e));
       setStep({ kind: "pick" });
-      await discard({ campaignId }).catch(() => undefined);
+      setKept(unreachable);
+      if (!unreachable) await discard({ campaignId }).catch(() => undefined);
     } finally {
       reading.current = false;
     }
+  }
+
+  /** Cancel: photos the server kept for Try again are deleted now (the cleanup cron catches any that slip through). */
+  function cancel() {
+    if (kept) void discard({ campaignId }).catch(() => undefined);
+    onClose();
   }
 
   async function save(draft: ImportDraft, ownerId: Id<"users">) {
@@ -169,7 +196,7 @@ export function PhotoImportFlow({
               <Button
                 accessibilityLabel={`Remove photo ${i + 1}`}
                 disabled={busy}
-                onPress={() => setUris((list) => list.filter((_, j) => j !== i))}
+                onPress={() => changePhotos((list) => list.filter((_, j) => j !== i))}
                 variant="danger"
               >
                 Remove
@@ -189,10 +216,16 @@ export function PhotoImportFlow({
         </Text>
       ) : null}
       <View style={{ flexDirection: "row", gap: 12 }}>
-        <Button disabled={busy || uris.length === 0} onPress={() => void readPhotos()} variant="primary">
-          Read photos
-        </Button>
-        <Button disabled={busy} onPress={onClose} variant="outline">
+        {kept ? (
+          <Button disabled={busy} onPress={() => void readPhotos(true)} variant="primary">
+            Try again
+          </Button>
+        ) : (
+          <Button disabled={busy || uris.length === 0} onPress={() => void readPhotos()} variant="primary">
+            Read photos
+          </Button>
+        )}
+        <Button disabled={busy} onPress={cancel} variant="outline">
           Cancel
         </Button>
       </View>

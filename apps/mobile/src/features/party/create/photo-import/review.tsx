@@ -13,6 +13,7 @@ import { TIERED_ARMOR, TIERED_WEAPONS } from "../../../../../../../src/lib/srd/e
 import { ANCESTRIES, COMMUNITIES } from "../../../../../../../src/lib/srd/heritage";
 import { SUBCLASSES } from "../../../../../../../src/lib/srd/subclasses";
 import { TRAIT_IDS, type Source } from "../../../../../../../src/lib/srd/types";
+import { pronounsFieldLabel } from "../../../../../../../src/lib/validation/characters";
 import type { Id } from "../../../../convex";
 import { colors } from "../../../../theme/colors";
 import { type } from "../../../../theme/fonts";
@@ -28,6 +29,14 @@ const MAX_EXPERIENCES = 12;
 
 /** Whole numbers from a text field; anything else becomes NaN, which the draft check refuses. */
 const toInt = (value: string) => (/^-?\d+$/.test(value.trim()) ? Number.parseInt(value, 10) : Number.NaN);
+
+/** The draft with an optional item set, or removed when `id` is empty ("None"), as the website's review. */
+function withOptional(draft: ImportDraft, key: "secondaryWeaponId" | "armorId", id: string): ImportDraft {
+  const next = { ...draft };
+  if (id) next[key] = id;
+  else delete next[key];
+  return next;
+}
 
 /** The numbers read off the sheet, with their labels (as the website's review). */
 const NUMBERS = [
@@ -85,11 +94,14 @@ export function ReviewForm({
     if (has("level")) next.level = Number.NaN;
     for (const [key] of NUMBERS) if (has(key)) next[key] = Number.NaN;
     for (const t of TRAIT_IDS) if (has(`traits.${t}`)) next.traits[t] = Number.NaN;
+    if (has("gold.handfuls")) next.gold.handfuls = Number.NaN;
+    if (has("gold.bags")) next.gold.bags = Number.NaN;
     next.experiences = initial.experiences.map((e, i) => (has(`experiences.${i}.value`) ? { ...e, value: Number.NaN } : e));
     const level = Number.isInteger(initial.level) ? initial.level : 1;
     while (next.experiences.length < Math.min(MAX_EXPERIENCES, experiencesNeeded(level))) next.experiences.push({ name: "", value: 2 });
     return next;
   });
+  const [inventoryText, setInventoryText] = useState(initial.inventory.join("\n"));
   const [ownerId, setOwnerId] = useState<Id<"users"> | "">(defaultOwner ?? "");
   const sources: Source[] = hopeAndFear ? ["core", "hope-and-fear"] : ["core"];
   const usable = <T extends { source: Source }>(list: readonly T[]) => list.filter((item) => sources.includes(item.source));
@@ -104,6 +116,7 @@ export function ReviewForm({
   };
   const flagged = unreadable.length > 0 || uncertain.length > 0 || unmatched.length > 0;
 
+  const ancestries = usable(ANCESTRIES).map((a) => ({ id: a.id, name: a.name }));
   const tier = tierForLevel(Number.isInteger(draft.level) ? Math.min(10, Math.max(1, draft.level)) : 1);
   const cls = CLASSES.find((c) => c.id === draft.classId);
   const weapons = usable(ALL_WEAPONS).filter((w) => w.tier <= tier && (!w.classId || w.classId === draft.classId));
@@ -170,6 +183,17 @@ export function ReviewForm({
       <Field label="Name" note={note("name")}>
         {(red) => <TextInput accessibilityLabel="Name" onChangeText={(name) => set("name", name)} style={[s.input, red]} value={draft.name} />}
       </Field>
+      {/* The default label (dcm-bxp.35), as the website; the sheet's switch relabels it once the character is saved. */}
+      <Field label={pronounsFieldLabel(undefined)} note={note("pronouns")}>
+        {(red) => (
+          <TextInput
+            accessibilityLabel={pronounsFieldLabel(undefined)}
+            onChangeText={(pronouns) => set("pronouns", pronouns)}
+            style={[s.input, red]}
+            value={draft.pronouns}
+          />
+        )}
+      </Field>
       {numberField("Level", draft.level, "level", (level) => set("level", level))}
       <PickRow
         label="Class"
@@ -188,12 +212,39 @@ export function ReviewForm({
         value={draft.subclassId}
       />
       <PickRow
-        label="Ancestry"
-        note={note("ancestry.id")}
-        onPick={(id) => set("ancestry", { kind: "single", id })}
-        options={usable(ANCESTRIES).map((a) => ({ id: a.id, name: a.name }))}
-        value={draft.ancestry.kind === "single" ? draft.ancestry.id : ""}
+        label="Ancestry type"
+        note={null}
+        onPick={(kind) => {
+          // Switching the type clears the ancestry, as the website's select; picking the current type changes nothing.
+          if (kind === "mixed" && draft.ancestry.kind !== "mixed") set("ancestry", { kind: "mixed", first: "", second: "", name: "" });
+          if (kind === "single" && draft.ancestry.kind !== "single") set("ancestry", { kind: "single", id: "" });
+        }}
+        options={[
+          { id: "single", name: "Single ancestry" },
+          { id: "mixed", name: "Mixed ancestry" },
+        ]}
+        value={draft.ancestry.kind === "mixed" ? "mixed" : "single"}
       />
+      {draft.ancestry.kind === "mixed" ? (
+        <>
+          <PickRow
+            label="First ancestry"
+            note={note("ancestry.first")}
+            onPick={(first) => setDraft((d) => (d.ancestry.kind === "mixed" ? { ...d, ancestry: { ...d.ancestry, first } } : d))}
+            options={ancestries}
+            value={draft.ancestry.first}
+          />
+          <PickRow
+            label="Second ancestry"
+            note={note("ancestry.second")}
+            onPick={(second) => setDraft((d) => (d.ancestry.kind === "mixed" ? { ...d, ancestry: { ...d.ancestry, second } } : d))}
+            options={ancestries}
+            value={draft.ancestry.second}
+          />
+        </>
+      ) : draft.ancestry.kind === "single" ? (
+        <PickRow label="Ancestry" note={note("ancestry.id")} onPick={(id) => set("ancestry", { kind: "single", id })} options={ancestries} value={draft.ancestry.id} />
+      ) : null}
       <PickRow
         label="Community"
         note={note("communityId")}
@@ -219,13 +270,33 @@ export function ReviewForm({
         value={draft.primaryWeaponId}
       />
       <PickRow
+        label="Secondary weapon"
+        none="None"
+        note={note("secondaryWeaponId")}
+        onPick={(id) => setDraft((d) => withOptional(d, "secondaryWeaponId", id))}
+        options={weapons.filter((w) => w.slot === "secondary").map((w) => ({ id: w.id, name: w.name }))}
+        value={draft.secondaryWeaponId ?? ""}
+      />
+      <PickRow
         label="Armor"
+        none="None"
         note={note("armorId")}
-        onPick={(armorId) => set("armorId", armorId)}
+        onPick={(id) => setDraft((d) => withOptional(d, "armorId", id))}
         options={usable(ALL_ARMOR)
           .filter((a) => a.tier <= tier)
           .map((a) => ({ id: a.id, name: a.name }))}
         value={draft.armorId ?? ""}
+      />
+      <Text style={s.label}>Gold</Text>
+      <View style={wrap}>
+        {numberField("Handfuls of gold", draft.gold.handfuls, "gold.handfuls", (handfuls) => setDraft((d) => ({ ...d, gold: { ...d.gold, handfuls } })))}
+        {numberField("Bags of gold", draft.gold.bags, "gold.bags", (bags) => setDraft((d) => ({ ...d, gold: { ...d.gold, bags } })))}
+      </View>
+      <CheckRow
+        checked={draft.gold.chest}
+        label="Chest of gold"
+        note={note("gold.chest")}
+        onChange={(chest) => setDraft((d) => ({ ...d, gold: { ...d.gold, chest } }))}
       />
 
       <View style={{ gap: 8 }} testID="import-experiences">
@@ -330,6 +401,38 @@ export function ReviewForm({
         })}
       </View>
 
+      <Field label="Inventory (one item per line)" note={note("inventory")}>
+        {(red) => (
+          <TextInput
+            accessibilityLabel="Inventory (one item per line)"
+            multiline
+            onChangeText={(text) => {
+              setInventoryText(text);
+              set(
+                "inventory",
+                text
+                  .split("\n")
+                  .map((line) => line.trim())
+                  .filter((line) => line !== ""),
+              );
+            }}
+            style={[s.input, s.textArea, red]}
+            value={inventoryText}
+          />
+        )}
+      </Field>
+      <Field label="Description" note={note("description")}>
+        {(red) => (
+          <TextInput
+            accessibilityLabel="Description"
+            multiline
+            onChangeText={(description) => set("description", description)}
+            style={[s.input, s.textArea, red]}
+            value={draft.description}
+          />
+        )}
+      </Field>
+
       <Text style={s.label}>Character for</Text>
       <View style={wrap}>
         {owners.map((o) => (
@@ -418,24 +521,56 @@ function Field({ label, note, children }: { label: string; note: string | null; 
   );
 }
 
+/** A boxed yes/no field (the chest of gold); a flagged one is red with its note (PS2). */
+function CheckRow({ label, note, checked, onChange }: { label: string; note: string | null; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Pressable
+        accessibilityHint={note ?? undefined}
+        accessibilityLabel={label}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked }}
+        onPress={() => onChange(!checked)}
+        style={{ alignItems: "center", flexDirection: "row", gap: 10, minHeight: 44 }}
+      >
+        <View
+          style={{
+            backgroundColor: checked ? colors.brandInk : "#fffef8",
+            borderColor: note ? colors.danger : "#8a7350",
+            borderRadius: 4,
+            borderWidth: note ? 3 : 2,
+            height: 24,
+            width: 24,
+          }}
+        />
+        <Text style={[s.lead, note ? { color: colors.danger } : null]}>{label}</Text>
+      </Pressable>
+      {note ? <Text style={redText}>{note}</Text> : null}
+    </View>
+  );
+}
+
+/** A row of choice buttons; `none` adds a first button that clears the value (the website's "None" option). */
 function PickRow({
   label,
   note,
   value,
   options,
   onPick,
+  none,
 }: {
   label: string;
   note: string | null;
   value: string;
   options: { id: string; name: string }[];
   onPick: (id: string) => void;
+  none?: string;
 }) {
   return (
     <Field label={label} note={note}>
       {() => (
-        <View style={wrap}>
-          {options.map((o) => (
+        <View accessibilityLabel={label} style={wrap}>
+          {(none === undefined ? options : [{ id: "", name: none }, ...options]).map((o) => (
             <Button key={o.id} onPress={() => onPick(o.id)} variant={value === o.id ? "solid" : "outline"}>
               {o.name}
             </Button>
