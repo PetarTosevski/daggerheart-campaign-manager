@@ -4,7 +4,9 @@ import { useId, useState, type ReactNode } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { tierForLevel } from "@/lib/domain/characters";
-import type { ImportDraft, Unmatched } from "@/lib/import/draft";
+import { unlockLevel } from "@/lib/domain/level-up";
+import { experiencesNeeded, importCardsAllowed } from "@/lib/import/advancements";
+import type { AdvancementTick, ImportDraft, Unmatched } from "@/lib/import/draft";
 import { importProblem } from "@/lib/import/sheet";
 import { CLASSES } from "@/lib/srd/classes";
 import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
@@ -17,6 +19,8 @@ import { cn } from "@/lib/utils";
 import { pronounsFieldLabel } from "@/lib/validation/characters";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
+
+import { AdvancementGrid } from "./advancement-grid";
 
 export type Owner = { userId: Id<"users">; name: string };
 
@@ -52,7 +56,20 @@ function withUnreadableEmpty(draft: ImportDraft, unreadable: string[]): ImportDr
   if (has("gold.handfuls")) next.gold.handfuls = Number.NaN;
   if (has("gold.bags")) next.gold.bags = Number.NaN;
   next.experiences = draft.experiences.map((e, i) => (has(`experiences.${i}.value`) ? { ...e, value: Number.NaN } : e));
+  // PI2: a level 2+ character has an Experience per achievement (levels 2, 5, 8); the missing rows open empty to fill in.
+  const level = Number.isInteger(draft.level) ? draft.level : 1;
+  while (next.experiences.length < Math.min(12, experiencesNeeded(level))) next.experiences.push({ name: "", value: 2 });
   return next;
+}
+
+/** "experiences" ticks' targets (positions) once Experience `removed` left the list: it is dropped, later ones move up. */
+function withoutExperience(ticks: readonly AdvancementTick[] | undefined, removed: number): AdvancementTick[] | undefined {
+  if (!ticks) return undefined;
+  return ticks.map((t) =>
+    t.option === "experiences" && t.targets
+      ? { ...t, targets: t.targets.filter((x) => Number(x) !== removed).map((x) => (Number(x) > removed ? String(Number(x) - 1) : x)) }
+      : t,
+  );
 }
 
 /** The note of a flagged field: what is wrong, in the words the GM reads (PS2, user 2026-11-13). */
@@ -63,6 +80,8 @@ type Props = {
   unreadable: string[];
   uncertain?: string[];
   unmatched: Unmatched[];
+  /** PI1: cards recognised on card photos (already in the draft's cards); an `uncertain` one is red. */
+  photoCards?: { id: string; uncertain: boolean }[];
   /** Nothing usable came back: every field is flagged and the form says so at the top. */
   blank?: boolean;
   hopeAndFear: boolean;
@@ -78,7 +97,7 @@ type Props = {
  * (its guess kept) or couldn't match are red, each with a note asking for the GM's input (PS2). The GM picks the
  * owner, and Save stays disabled until the draft passes the same checks the server runs.
  */
-export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, blank = false, hopeAndFear, owners, defaultOwner, saving, error, onSave }: Props) {
+export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, photoCards = [], blank = false, hopeAndFear, owners, defaultOwner, saving, error, onSave }: Props) {
   const [draft, setDraft] = useState<ImportDraft>(() => withUnreadableEmpty(initial, unreadable));
   const [inventoryText, setInventoryText] = useState(initial.inventory.join("\n"));
   const [ownerId, setOwnerId] = useState<Id<"users"> | "">(defaultOwner ?? "");
@@ -101,12 +120,23 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, bla
   const tier = tierForLevel(Number.isInteger(draft.level) ? Math.min(10, Math.max(1, draft.level)) : 1);
   const cls = CLASSES.find((c) => c.id === draft.classId);
   const weapons = usable(ALL_WEAPONS).filter((w) => w.tier <= tier && (!w.classId || w.classId === draft.classId));
+  const ticks = draft.advancementTicks ?? [];
+  // A multiclass counts only with its tick; its domain's cards come within reach at half the level (Book, CB 110).
+  const multiclass = ticks.some((t) => t.option === "multiclass") ? draft.multiclass : undefined;
+  const reach = { classId: draft.classId, multiclass };
   const cards = usable(DOMAIN_CARDS)
-    .filter((c) => cls?.domains.includes(c.domain) && c.level <= draft.level)
+    .filter((c) => (cls?.domains.includes(c.domain) || c.domain === multiclass?.domainId) && (unlockLevel(reach, c) ?? Infinity) <= draft.level)
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-  const missedCards = unmatched.filter((u) => u.field.startsWith("domainCards."));
+  // Chosen cards the class or level no longer reaches stay listed, ticked, so they can be unticked.
+  const outOfReach = draft.domainCards.filter((id) => !cards.some((c) => c.id === id));
+  const cardsAllowed = importCardsAllowed(draft.level, ticks);
+  const cardsChosen = draft.domainCards.length;
+  const cardsCountId = useId();
+  const missedCards = unmatched.filter((u) => u.field.startsWith("domainCards.") || u.field === "photoCards");
   const cardsNote = note("domainCards");
   const cardsFlagged = cardsNote !== null || missedCards.length > 0;
+  const fromPhoto = (id: string) => photoCards.find((p) => p.id === id);
+  const needExperiences = Number.isInteger(draft.level) && draft.level >= 2 ? experiencesNeeded(draft.level) : null;
   const experiencesNote = note("experiences");
   const problem = importProblem(draft, hopeAndFear) ?? (ownerId === "" ? "Choose who owns the character." : null);
 
@@ -264,37 +294,6 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, bla
       </Section>
 
       <fieldset
-        className={cn("m-0 flex flex-col gap-2 border-0 p-0", cardsFlagged && "rounded-lg border border-danger p-3")}
-        aria-describedby={cardsFlagged ? cardsNoteId : undefined}
-      >
-        <legend className="mb-2 font-display text-[18px] font-bold">Domain cards</legend>
-        {cardsFlagged ? (
-          <div id={cardsNoteId} className="flex flex-col gap-1 text-[14px] text-danger">
-            {cardsNote ? <p className="m-0">{cardsNote}</p> : null}
-            {missedCards.map((m) => (
-              <p key={m.field} className="m-0">
-                Read as “{m.text}”, which matched nothing: choose it.
-              </p>
-            ))}
-          </div>
-        ) : null}
-        {cards.length === 0 ? <p className="m-0 text-[14px] text-[#9fb2b6]">Choose a class to list its domain cards.</p> : null}
-        <div className="grid max-h-[240px] grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-1 overflow-y-auto">
-          {cards.map((c) => (
-            <label key={c.id} className="flex items-center gap-2 text-[14px]">
-              <input
-                type="checkbox"
-                checked={draft.domainCards.includes(c.id)}
-                aria-invalid={cardsFlagged ? true : undefined}
-                onChange={(e) => set("domainCards", e.target.checked ? [...draft.domainCards, c.id] : draft.domainCards.filter((id) => id !== c.id))}
-              />
-              {c.name} <span className="text-[#9fb2b6]">(level {c.level})</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <fieldset
         className={cn("m-0 flex flex-col gap-2 border-0 p-0", experiencesNote && "rounded-lg border border-danger p-3")}
         aria-describedby={experiencesNote ? experiencesNoteId : undefined}
       >
@@ -302,6 +301,11 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, bla
         {experiencesNote ? (
           <p id={experiencesNoteId} className="m-0 text-[14px] text-danger">
             {experiencesNote}
+          </p>
+        ) : null}
+        {needExperiences !== null ? (
+          <p className={cn("m-0 text-[14px]", draft.experiences.length < needExperiences ? "text-[#e0b84a]" : "text-[#9fb2b6]")}>
+            A level {draft.level} character has {needExperiences} Experiences: two to start, one more at levels 2, 5 and 8 ({draft.experiences.length} listed).
           </p>
         ) : null}
         {draft.experiences.map((exp, i) => (
@@ -323,7 +327,18 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, bla
                 />
               )}
             </Field>
-            <BrandButton variant="danger" size="sm" onClick={() => set("experiences", draft.experiences.filter((_, j) => j !== i))} aria-label={`Remove Experience ${i + 1}`}>
+            <BrandButton
+              variant="danger"
+              size="sm"
+              onClick={() =>
+                setDraft((d) => {
+                  const next = { ...d, experiences: d.experiences.filter((_, j) => j !== i) };
+                  const moved = withoutExperience(d.advancementTicks, i);
+                  return moved ? { ...next, advancementTicks: moved } : next;
+                })
+              }
+              aria-label={`Remove Experience ${i + 1}`}
+            >
               Remove
             </BrandButton>
           </div>
@@ -331,6 +346,59 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, bla
         <BrandButton variant="neutral" size="sm" className="self-start" disabled={draft.experiences.length >= 12} onClick={() => set("experiences", [...draft.experiences, { name: "", value: 2 }])}>
           Add Experience
         </BrandButton>
+      </fieldset>
+
+      <AdvancementGrid
+        draft={draft}
+        hopeAndFear={hopeAndFear}
+        initialTicks={initial.advancementTicks ?? []}
+        unreadable={unreadable}
+        uncertain={uncertain}
+        onTicks={(next) => set("advancementTicks", next)}
+        onMulticlass={(mc) =>
+          setDraft((d) => {
+            const next = { ...d };
+            if (mc) next.multiclass = mc;
+            else delete next.multiclass;
+            return next;
+          })
+        }
+      />
+
+      <fieldset
+        className={cn("m-0 flex flex-col gap-2 border-0 p-0", cardsFlagged && "rounded-lg border border-danger p-3")}
+        aria-describedby={cardsFlagged ? `${cardsNoteId} ${cardsCountId}` : cardsCountId}
+      >
+        <legend className="mb-2 font-display text-[18px] font-bold">Domain cards</legend>
+        <p id={cardsCountId} aria-live="polite" className={cn("m-0 text-[14px]", cardsChosen === cardsAllowed ? "text-[#9fb2b6]" : "text-[#e0b84a]")}>
+          {cardsChosen} of {cardsAllowed} chosen
+          {ticks.some((t) => t.option === "domainCard") ? " (with the additional domain card advancement)" : ""}
+        </p>
+        {cardsFlagged ? (
+          <div id={cardsNoteId} className="flex flex-col gap-1 text-[14px] text-danger">
+            {cardsNote ? <p className="m-0">{cardsNote}</p> : null}
+            {missedCards.map((m, i) => (
+              <p key={`${m.field}-${i}`} className="m-0">
+                {m.field === "photoCards" ? "A card photo reads" : "Read as"} “{m.text}”, which matched nothing: choose it.
+              </p>
+            ))}
+          </div>
+        ) : null}
+        {cards.length === 0 ? <p className="m-0 text-[14px] text-[#9fb2b6]">Choose a class to list its domain cards.</p> : null}
+        <div className="grid max-h-[240px] grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-1 overflow-y-auto">
+          {[...outOfReach.map((id) => ({ id, name: DOMAIN_CARDS.find((c) => c.id === id)?.name ?? id, level: null })), ...cards].map((c) => (
+            <CardBox
+              key={c.id}
+              name={c.name}
+              detail={c.level === null ? "out of reach: untick it" : `level ${c.level}`}
+              checked={draft.domainCards.includes(c.id)}
+              full={cardsChosen >= cardsAllowed}
+              flagged={cardsFlagged}
+              photo={fromPhoto(c.id)}
+              onChange={(on) => set("domainCards", on ? [...draft.domainCards, c.id] : draft.domainCards.filter((id) => id !== c.id))}
+            />
+          ))}
+        </div>
       </fieldset>
 
       <Field label="Inventory (one item per line)" note={note("inventory")}>
@@ -389,6 +457,52 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <legend className="mb-2 font-display text-[18px] font-bold">{title}</legend>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3">{children}</div>
     </fieldset>
+  );
+}
+
+/**
+ * One domain card's checkbox. An unticked card can't be ticked once the count is full ("k of n chosen"); a card read
+ * off a card photo says so, and is red with its note when Claude wasn't sure of the name (PS2).
+ */
+function CardBox({
+  name,
+  detail,
+  checked,
+  full,
+  flagged,
+  photo,
+  onChange,
+}: {
+  name: string;
+  detail: string;
+  checked: boolean;
+  full: boolean;
+  flagged: boolean;
+  photo: { uncertain: boolean } | undefined;
+  onChange: (checked: boolean) => void;
+}) {
+  const noteId = useId();
+  const unsure = photo?.uncertain === true;
+  return (
+    <label className={cn("flex items-center gap-2 text-[14px]", unsure && "text-danger", full && !checked && "opacity-60")}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={full && !checked}
+        aria-invalid={flagged || unsure ? true : undefined}
+        aria-describedby={photo ? noteId : undefined}
+        className={cn(unsure && "outline-2 outline-offset-1 outline-danger")}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        {name} <span className={unsure ? undefined : "text-[#9fb2b6]"}>({detail})</span>
+        {photo ? (
+          <span id={noteId} className={cn("block text-[12px]", unsure ? "text-danger" : "text-[#9fb2b6]")}>
+            {unsure ? "From a card photo, not sure of the name: check it." : "From a card photo"}
+          </span>
+        ) : null}
+      </span>
+    </label>
   );
 }
 

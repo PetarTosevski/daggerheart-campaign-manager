@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
+import { TakePhoto } from "./camera-capture";
 import { ReviewForm, type Owner } from "./review";
 
 /** Photos are shrunk to this many pixels on the long side: plenty to read handwriting, far under the server's 3.5 MB limit. */
@@ -47,7 +48,9 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
   const create = useIntent(api.photoImport.create);
   const roster = useQuery(api.members.roster, { campaignId });
   const input = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<File[]>([]);
+  /** The photos to read, chosen or taken with the camera, in order; `key` keeps a row's identity across removals. */
+  const [files, setFiles] = useState<{ key: number; file: File }[]>([]);
+  const nextKey = useRef(0);
   const [step, setStep] = useState<Step>({ kind: "pick" });
   const [error, setError] = useState<string | null>(null);
   /** PS2: the server kept the uploaded photos because Claude couldn't be reached; Try again reads them again. */
@@ -57,6 +60,23 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
   const owners: Owner[] = roster
     ? [{ userId: roster.gm.userId, name: `${roster.gm.name} (GM)` }, ...roster.players.map((p) => ({ userId: p.userId, name: p.name }))]
     : [];
+
+  /** A new photo list. Photos the server kept for Try again no longer match it, so they are deleted. */
+  function changePhotos(next: { key: number; file: File }[]) {
+    if (kept) {
+      setKept(false);
+      void discard({ campaignId }).catch(() => undefined);
+    }
+    setFiles(next);
+  }
+
+  /** Chosen or captured photos join the list, up to MAX_PHOTOS (PI2: the camera's shots count like chosen photos). */
+  function addPhotos(picked: File[]) {
+    if (picked.length === 0) return;
+    const room = MAX_PHOTOS - files.length;
+    setError(picked.length > room ? `At most ${MAX_PHOTOS} photos: ${picked.length - Math.max(room, 0)} left out. Remove one to add another.` : null);
+    changePhotos([...files, ...picked.slice(0, Math.max(room, 0)).map((file) => ({ key: nextKey.current++, file }))]);
+  }
 
   /** Uploads the picked photos (unless `again`: the server still has them) and reads them. */
   async function readPhotos(again = false) {
@@ -70,7 +90,7 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
         // Leftovers from an earlier, interrupted import would count against the four.
         await discard({ campaignId });
         setKept(false);
-        for (const [i, file] of files.entries()) {
+        for (const [i, { file }] of files.entries()) {
           setStep({ kind: "reading", note: `Uploading photo ${i + 1} of ${files.length}…` });
           const blob = await shrinkToJpeg(file);
           const url = await uploadUrl({ campaignId });
@@ -133,6 +153,7 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
         unreadable={step.result.unreadable}
         uncertain={step.result.uncertain}
         unmatched={step.result.unmatched}
+        photoCards={step.result.photoCards}
         blank={step.result.blank}
         hopeAndFear={hopeAndFear}
         owners={owners}
@@ -148,12 +169,12 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-[15px] text-[#c9d2cf]">
-        Take up to {MAX_PHOTOS} clear photos of a filled-in character sheet. Claude reads them into a draft you check and edit before anything is saved; the photos are deleted
+        Take up to {MAX_PHOTOS} clear photos of a filled-in character sheet, and of its domain cards if you like. Claude reads them into a draft you check and edit before anything is saved; the photos are deleted
         right after reading.
       </p>
       {/* The native picker renders its button and "No file chosen" in one plain font, so it is hidden (still focusable,
           still labelled) behind a glass button; the choice reads on the far right. */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <label
           className={brandButton({
             variant: "neutral",
@@ -170,27 +191,28 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
             className="sr-only"
             disabled={busy}
             onChange={(e) => {
-              const picked = Array.from(e.target.files ?? []);
-              // New photos replace the ones kept for Try again.
-              if (kept) {
-                setKept(false);
-                void discard({ campaignId }).catch(() => undefined);
-              }
-              setError(picked.length > MAX_PHOTOS ? `Choose at most ${MAX_PHOTOS} photos.` : null);
-              setFiles(picked.slice(0, MAX_PHOTOS));
+              addPhotos(Array.from(e.target.files ?? []));
+              // Choosing the same file again (after removing it) must fire again.
+              e.target.value = "";
             }}
           />
           <ImagePlus aria-hidden="true" className="size-[18px]" />
-          {files.length > 0 ? "Choose other photos" : "Choose photos"}
+          {files.length > 0 ? "Choose more photos" : "Choose photos"}
         </label>
+        <TakePhoto remaining={MAX_PHOTOS - files.length} disabled={busy} onPhotos={addPhotos} />
         <span aria-live="polite" className="ml-auto text-right text-[14px] text-[#9aa5a1]">
           {files.length === 0 ? "No photos chosen" : files.length === 1 ? "1 photo chosen" : `${files.length} photos chosen`}
         </span>
       </div>
       {files.length > 0 ? (
-        <ul className="m-0 list-disc pl-5 text-[14px] text-[#c9d2cf]">
-          {files.map((f) => (
-            <li key={`${f.name}-${f.size}-${f.lastModified}`}>{f.name}</li>
+        <ul aria-label="Photos to read" className="m-0 flex list-none flex-col gap-1 p-0 text-[14px] text-[#c9d2cf]">
+          {files.map((f, i) => (
+            <li key={f.key} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate">{f.file.name}</span>
+              <BrandButton variant="danger" size="sm" disabled={busy} aria-label={`Remove photo ${i + 1}: ${f.file.name}`} onClick={() => changePhotos(files.filter((x) => x.key !== f.key))}>
+                Remove
+              </BrandButton>
+            </li>
           ))}
         </ul>
       ) : null}

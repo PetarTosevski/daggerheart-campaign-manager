@@ -1,0 +1,92 @@
+# Photo import of a level 2+ character (bug dcm-d5tz, user 2026-11-13): "If a higher level character is imported the
+# app does not register the advancement options ticks. This lvl 3 character ... does not have marked stats & all of its
+# advancement ticks are left unticked, this causes problems when levelling up. Furthermore I am allowed to draft as many
+# domain cards as I wish ... Allow the users to only select the correct amount of cards depending on level (increase the
+# cap if the correct advancement option is ticked), also allow the importer to accept pictures of the domain cards, and
+# if any pictures are sent automatically select those domain cards." Then: "allow the picture importer to work straight
+# from the camera". Format: docs/workflow.md.
+#
+# Cause today: src/lib/import/sheet.ts sheetFromImport saves traitMarks: {} and no advancements at any level, and only
+# checks each card's domain and level, never how many.
+#
+# User decisions (2026-11-13, multiple choice):
+#   - Advancements: Claude reads the ticked advancement boxes and marked traits off the sheet photo; the review shows the
+#     tier grid like the paper sheet, prefilled (unsure ticks red, PS2 style), and the player corrects it. Save needs
+#     exactly the picks the level implies (2 slots per level gained; a 2-slot option fills both).
+#   - Card count: exactly cardsAllowed (src/lib/domain/level-up/index.ts: 2 at level 1, +1 per level gained, +1 per
+#     "domainCard" advancement). The checkboxes stop at the cap ("3 of 4 chosen") and Save stays disabled until exact.
+#   - Card photos: the same picker; Claude tells sheet pages from domain card photos, and every card it recognises is
+#     ticked in the review (unsure ones red). Photos of cards count toward the existing photo limit.
+#   - Camera: a "Take photo" button beside "Choose photos". Touch devices: a file input with capture="environment"
+#     (opens the camera app). Mouse devices: a live preview (getUserMedia, rear camera preferred) with Capture and Done;
+#     each shot is added like a chosen photo. No camera or permission denied: the button explains and the picker stays.
+#
+# Orchestrator defaults (user can override):
+#   - The draft stores ticks per tier the way the paper sheet does ({tier, option, slot, targets?}); sheetFromImport
+#     turns them into sheet.advancements level by level (tier 2 = levels 2-4, 3 = 5-7, 4 = 8-10), in OPTION_ORDER,
+#     reusing the level-up rules (availableOptions / validateLevelUp / OPTION_RULES), so a later level-up continues
+#     exactly as if the character had levelled up in the app. "traits" picks carry their two traits; traitMarks follow
+#     from them with markEpoch. Level cards: the imported cards, lowest level first, fill the starting two and then one
+#     per level whose card level <= that level; a "domainCard" pick takes the next. Achievement Experiences (2, 5, 8)
+#     point at the imported Experiences in order. Imported advancements carry no "at" (not undoable as a session level-up).
+#   - Multiclass and subclass-upgrade picks are imported like the rest (offersOption decides availability).
+#   - The phone app import (apps/mobile) is out of scope: a follow-up bead.
+plan: import-advancements
+waves:
+  - wave: 1
+    tracers:
+      - id: PI1
+        bead: dcm-d5tz.1
+        goal: "A reviewed import draft at level N carries the advancement ticks and recognised domain cards; sheetFromImport saves a sheet whose advancements, traitMarks and card count are exactly what levelling up in the app would have produced (rules errors as PHOTO_IMPORT_RULE); Claude's reading (structured output, still within the 16-union limit) adds the ticked advancements per tier with their trait targets, the marked traits, a per-photo kind (sheet or domain card) and the domain card names read from card photos, with unsure/unreadable paths as in PS2."
+        depends_on: []
+        owns:
+          - src/lib/import/draft.ts
+          - src/lib/import/sheet.ts
+          - src/lib/import/advancements.ts
+          - src/lib/import/sheet-photo.ts
+          - src/lib/import/photo-types.ts
+          - convex/photoImport.ts
+          - tests/unit/sheet-photo.test.ts
+          - tests/unit/import-advancements*.test.ts
+          - tests/unit/import-sheet*.test.ts
+          - tests/convex/photo-import.test.ts
+          - docs/tasks/TASK-PI1.md
+          - tests/fixtures/photo-import/index.ts
+          - tests/unit/equipment-rules.test.ts
+        reads:
+          - src/lib/domain/level-up/index.ts
+          - src/lib/validation/character-schemas.ts
+          - docs/tasks/TASK-PS1.md
+          - docs/tasks/TASK-PS2.md
+        acceptance:
+          - a level 3 import with "traits" (agility, finesse) and "hp" ticked in tier 2 saves advancements for levels 2 and 3 and traitMarks for agility and finesse; applyLevelUp to level 4 then offers exactly what an in-app level 3 character is offered (unit test compares the two sheets' availableOptions and isMarked)
+          - the card count is exact - one too many or too few is PHOTO_IMPORT_RULE; a "domainCard" tick raises the count by one
+          - a reply naming domain cards from a card photo puts their ids in the draft (unmatched names flagged as in PS2); the schema union count stays <= 16 (existing test)
+          - lint, typecheck, vitest (--maxWorkers=2) on the touched tests pass
+  - wave: 2
+    tracers:
+      - id: PI2
+        bead: dcm-d5tz.2
+        goal: "The review shows the tier advancement grid (prefilled, red when unsure, slots per level enforced), the domain card list stops at cardsAllowed with a 'k of n chosen' counter and cards from card photos ticked, Save stays disabled until both are exact; the upload step has 'Take photo' (camera) beside 'Choose photos'. Each tick that needs targets gets its picker: 'traits' two traits, 'experiences' two Experiences; a multiclass tick opens a multiclass picker (class, domain, subclass, spellcast trait) filling draft.multiclass; flagged ticks (advancementTicks.<i>, multiclass) show red as in PS2. Uses the PI1 helpers in src/lib/import/advancements.ts (picksNeeded, picksTicked, importCardsAllowed, experiencesNeeded, importAdvancements problems)."
+        depends_on: [PI1]
+        owns:
+          - src/components/party/import/review.tsx
+          - src/components/party/import/flow.tsx
+          - src/components/party/import/advancement-grid.tsx
+          - src/components/party/import/camera-capture.tsx
+          - src/components/party/import/index.tsx
+          - tests/unit/photo-import-review.test.tsx
+          - tests/unit/photo-import-flow.test.tsx
+          - tests/unit/photo-import-camera*.test.tsx
+          - tests/unit/photo-import-advancements*.test.tsx
+          - tests/e2e/photo-import*.spec.ts
+          - docs/tasks/TASK-PI2.md
+          - src/lib/import/sheet.ts
+        reads:
+          - src/components/party/level-up/tier-pickers.tsx
+          - src/components/party/level-up/history.tsx
+          - src/lib/import/advancements.ts
+        acceptance:
+          - a level 3 draft shows tier 2's grid; ticking a third pick or a fifth card is impossible; Save is disabled until picks and cards are exact (unit tests)
+          - Take photo on a touch device is an input with capture="environment"; on a mouse device it opens the live preview and a captured frame joins the photo list (unit test with a mocked getUserMedia); denied permission shows the message and keeps the picker
+          - axe passes on the review and the camera dialog; lint, typecheck, vitest (--maxWorkers=2) pass

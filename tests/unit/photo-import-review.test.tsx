@@ -92,7 +92,8 @@ describe("photo import review", () => {
     expect(screen.getByText("Claude couldn't read anything from these photos. Fill in the sheet by hand.")).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Chest of gold")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByRole("group", { name: "Domain cards" })).toHaveAccessibleDescription("Couldn't read this: fill it in.");
+    // PI2: the card count describes the list too.
+    expect(screen.getByRole("group", { name: "Domain cards" })).toHaveAccessibleDescription(expect.stringContaining("Couldn't read this: fill it in."));
   });
 
   it("disables Save again for a rules problem and shows why", () => {
@@ -101,7 +102,7 @@ describe("photo import review", () => {
     // Level 4 is Tier 2: the Tier 3 Advanced Broadsword no longer fits.
     fireEvent.change(screen.getByLabelText("Level"), { target: { value: "4" } });
     expect(save()).toBeDisabled();
-    expect(screen.getByText(/Tier 3/)).toBeInTheDocument();
+    expect(save()).toHaveAccessibleDescription(/Tier 3/);
     fireEvent.change(screen.getByLabelText("Level"), { target: { value: "x" } });
     expect(save()).toBeDisabled();
   });

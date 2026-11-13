@@ -129,7 +129,9 @@ export function sheetFromImport(input: ImportDraft, allowExpansion: boolean, new
 /** The first problem with a draft as a message, or null when it would save. For the review screen. */
 export function importProblem(draft: ImportDraft, allowExpansion: boolean): string | null {
   try {
-    sheetFromImport(draft, allowExpansion, () => "check");
+    // Distinct ids: an "experiences" pick needs two different Experiences (PI2 found one shared id refused every one).
+    let next = 0;
+    sheetFromImport(draft, allowExpansion, () => `check-${next++}`);
     return null;
   } catch (error) {
     if (error instanceof RuleError) return error.message;
