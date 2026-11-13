@@ -306,3 +306,30 @@ waves:
           - src/components/combat-map/editor/**
         acceptance:
           - all new specs pass with E2E_REUSE_SERVERS=1; the existing edit specs pass against the draft flow
+  - wave: 6
+    tracers:
+      - id: MF1
+        bead: dcm-5rhs.18
+        goal: "Server follow-ups for walls and objects in drafts: toggleWallDoor mirrors open through copyOf (doors switched in the editor reach players; publish keeps it); atomic combatMapWalls.insertOpening; combatMapWalls.setPoints (undo of split/opening keeps the run id and copyOf, dcm-5rhs.10); combatMapEdit.restoreObject (undo delete of generated objects, dcm-5rhs.10); combatVision.setObjectLight goes through the draft (dcm-5rhs.11); the editor's history uses the new intents; the first wall on a draft-less map shows at once; history ends when another tab publishes or discards."
+        depends_on: [ME8, ME9]
+        owns:
+          - convex/combatMapWalls.ts
+          - convex/lib/combatMapWalls.ts
+          - convex/combatMapEdit.ts
+          - convex/combatVision.ts
+          - convex/lib/combatMapDraft.ts
+          - src/components/combat-map/editor/history.ts
+          - src/components/combat-map/editor/use-edit-mutations.ts
+          - src/components/combat-map/editor/wall-tools.tsx
+          - src/components/combat-map/editor/wall-model.ts
+          - src/components/combat-map/editor/index.tsx
+          - src/components/combat-map/editor/draft-bar.tsx
+          - src/components/combat-map/map-view/map-canvas.tsx
+          - tests/convex/combat-map-walls*.test.ts
+          - tests/convex/combat-map-draft*.test.ts
+          - tests/convex/combat-map-edit*.test.ts
+          - tests/convex/combat-vision*.test.ts
+          - tests/convex/authz/combat-maps.entries.ts
+          - tests/unit/editor-history*.test.ts
+          - tests/unit/wall-model*.test.ts
+          - docs/tasks/TASK-MF1.md
