@@ -20,6 +20,8 @@ import { openIncomingHit, partyMembers, seededRng } from "../../convex/lib/incom
 import { pcSeverity, stepDown, hpForSeverity } from "../../src/lib/domain/adversary-actions/index";
 import { derivedThresholds } from "../../src/lib/domain/characters/derived";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
+import type { AdversaryFeatureEffect } from "../../src/lib/domain/adversary-effects/types";
+import { ADVERSARY_EFFECTS } from "../../src/lib/srd/adversary-effects/index";
 import { allowWorldEmails, buildWorld, type Client } from "./authz/world";
 import { errorCode, key } from "./helpers";
 
@@ -607,6 +609,53 @@ describe("AA2b: death move, riders, after-hit cards, scene limits", () => {
     expect(s.hp).toBeGreaterThan(0);
     expect(s.featureUses.some((u) => u.key.startsWith("card:bold-presence"))).toBe(true);
   });
+
+  /**
+   * dcm-e7at: the Bear's Bite with its Restrained ending on the Bear's Severe damage (like Envelop, CB p.218), for `run`'s
+   * span. The condition gets an `ac:` marker (convex/lib/cardRows.ts) and both ride on the hit waiting in the window.
+   */
+  async function withEndingBite(run: () => Promise<void>) {
+    const map = ADVERSARY_EFFECTS as Map<string, readonly AdversaryFeatureEffect[]>;
+    const list = map.get("bear")!;
+    map.set(
+      "bear",
+      list.map((f) =>
+        f.feature !== "Bite"
+          ? f
+          : { ...f, uses: f.uses.map((u) => ({ ...u, steps: u.steps.map((s) => (s.kind === "condition" ? { ...s, endsOnCaster: ["takeSevere" as const] } : s)) })) },
+      ),
+    );
+    try {
+      await run();
+    } finally {
+      map.set("bear", list);
+    }
+  }
+
+  it("Bold Presence refusing a condition with an end the server runs drops its ac: marker too (dcm-e7at)", () =>
+    withEndingBite(async () => {
+      const a = await arena();
+      await a.edit(() => ({ domainCards: { owned: ["bold-presence"], loadout: ["bold-presence"] } }));
+      const r = resolved(await a.feature(a.bear, "Bite", [a.w.characterA]));
+      const requestId = r.targets[0]!.requestId!;
+      expect((await a.respond(a.player, requestId, a.w.characterA, { kind: "card", cardId: "bold-presence", useId: "condition" })).status).toBe("open");
+      expect((await a.respond(a.player, requestId, a.w.characterA, { kind: "noArmor" })).status).toBe("resolved");
+      const s = await a.sheet();
+      expect(s.hp).toBeGreaterThan(0);
+      expect(s.conditions).not.toContain("restrained");
+      expect(s.effects.filter((e) => e.id.startsWith("ac:"))).toEqual([]);
+    }));
+
+  it("without Bold Presence the same hit lands the condition with its ac: marker (dcm-e7at)", () =>
+    withEndingBite(async () => {
+      const a = await arena();
+      const r = resolved(await a.feature(a.bear, "Bite", [a.w.characterA]));
+      const requestId = r.targets[0]!.requestId!;
+      expect((await a.respond(a.player, requestId, a.w.characterA, { kind: "noArmor" })).status).toBe("resolved");
+      const s = await a.sheet();
+      expect(s.conditions).toContain("restrained");
+      expect(s.effects.filter((e) => e.id.startsWith("ac:"))).toHaveLength(1);
+    }));
 
   it("Unbreakable (CB p.342) is offered after the hit marks the last HP: the row waits for it; using it clears HP and vaults the card", async () => {
     const a = await arena();

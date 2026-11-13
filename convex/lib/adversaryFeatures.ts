@@ -42,7 +42,7 @@ import { pathMoveRange } from "../../src/lib/domain/adversary-actions/path-targe
 import type { AdversaryBefore } from "./validators/actionLog";
 import type { HitRider } from "./validators/combatRequests";
 import { MAX_INSTANCE_FEATURE_USES, type InstanceEffect, type InstanceFeatureUse } from "./validators/encounters";
-import { effectSource, instanceEffectSource, srdUses } from "./cardRows";
+import { adversaryMarkerOf, effectSource, instanceEffectSource, srdUses } from "./cardRows";
 
 
 // ---------------------------------------------------------------- the stat block
@@ -300,7 +300,8 @@ export function storedUses(instance: Doc<"encounterAdversaries">, encounter: Doc
 
 /**
  * The riders a plan puts on a hit PC (AA2b): what `writeSheetChanges` would add to their sheet (conditions, effects,
- * Hope), as stored riders. A card tag's effect is marked `fromCondition` (Bold Presence avoids it with the conditions).
+ * Hope), as stored riders. A card tag's effect and a condition's `ac:` marker (cardRows.ts) are marked `fromCondition`:
+ * Bold Presence avoids them with the conditions, so a marker never lands without its condition (dcm-e7at).
  */
 export function ridersOf(before: CharacterSheet, after: CharacterSheet, steps: readonly PlanStep[], who: string): HitRider[] {
   const out: HitRider[] = [];
@@ -308,7 +309,8 @@ export function ridersOf(before: CharacterSheet, after: CharacterSheet, steps: r
   const tags = new Set(steps.flatMap((s) => (s.kind === "condition" && s.targetId === who && s.condition.kind === "tag" ? [s.condition.tag] : [])));
   for (const e of after.effects) {
     if (before.effects.some((b) => b.id === e.id)) continue;
-    out.push({ kind: "effect", effect: e, ...(tags.has(e.text.split(";")[0] ?? "") ? { fromCondition: true } : {}) });
+    const fromCondition = tags.has(e.text.split(";")[0] ?? "") || adversaryMarkerOf(e) !== null;
+    out.push({ kind: "effect", effect: e, ...(fromCondition ? { fromCondition: true } : {}) });
   }
   if (after.hope !== before.hope) out.push({ kind: "hope", delta: after.hope - before.hope });
   return out;
