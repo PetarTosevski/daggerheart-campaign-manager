@@ -189,6 +189,7 @@ waves:
           - src/components/combat-map/map-view/map-canvas.tsx
           - tests/unit/walls-painter*.test.ts
           - docs/tasks/TASK-ME7.md
+          - docs/tasks/ME7/*.png
         reads:
           - src/lib/combat-map/painter.ts
           - src/lib/combat-map/sprites/painter.ts
