@@ -38,6 +38,7 @@ import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 import { useWallTool } from "./wall-tools";
 import { useAreaTool } from "./area-tools";
+import { useFurnishTool } from "./furnish-panel";
 
 /** The board's overlay colours. */
 const COLORS = {
@@ -156,6 +157,8 @@ function gestureTool(tool: EditTool): GestureTool {
   if (tool === "wall") return "select";
   // Areas (ME10): the same; the area tool answers them (`area-tools.tsx`).
   if (tool === "area") return "select";
+  // Furnish (ME11): a tap picks a room, a box draws one (`furnish-panel.tsx`).
+  if (tool === "furnish") return "select";
   return "paint";
 }
 
@@ -217,7 +220,8 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     redraw: redrawOverlay,
   });
   const areaTool = useAreaTool({ campaignId, layout, pxPerSquare: viewport.cell * zoom, toSquares: viewport.toSquares, redraw: redrawOverlay });
-  const wallDraw = tool === "wall" ? wallTool.draw : tool === "area" ? areaTool.draw : null;
+  const furnishTool = useFurnishTool({ campaignId, layout, walls, toSquares: viewport.toSquares, redraw: redrawOverlay });
+  const wallDraw = tool === "wall" ? wallTool.draw : tool === "area" ? areaTool.draw : tool === "furnish" ? furnishTool.draw : null;
   const overlay = (extra: Partial<Overlay> = {}): Overlay => ({ layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, extra: wallDraw, ...extra });
 
   function redrawOverlay() {
@@ -276,6 +280,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     for (const fx of effects) {
       if (tool === "wall" && fx.type !== "pan" && fx.type !== "zoom" && wallTool.effect(fx)) continue;
       if (tool === "area" && fx.type !== "pan" && fx.type !== "zoom" && areaTool.effect(fx)) continue;
+      if (tool === "furnish" && fx.type !== "pan" && fx.type !== "zoom" && furnishTool.effect(fx)) continue;
       switch (fx.type) {
         case "stroke":
           // Brushes, fill, rectangle, polygon and line (ME9): each one intent and one undo step.

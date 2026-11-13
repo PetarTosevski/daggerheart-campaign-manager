@@ -33,6 +33,7 @@ import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 import { WallPanel, WallToolOptions } from "./wall-tools";
 import { AreaToolOptions } from "./area-tools";
+import { FurnishPanel } from "./furnish-panel";
 import { ResizeMap } from "./resize-dialog";
 
 /** The board's tool buttons; an uploaded image has no painted terrain or drawn objects, so it gets the sight tools only. */
@@ -43,6 +44,7 @@ const TOOLS: readonly { tool: EditTool; label: string; painted: boolean; key: st
   { tool: "object", label: "🌲 Objects", painted: true, key: "O" },
   { tool: "wall", label: "🧱 Walls", painted: false, key: "W" },
   { tool: "area", label: "⬠ Areas", painted: true, key: "A" },
+  { tool: "furnish", label: "✨ Furnish", painted: true, key: "" },
   { tool: "block", label: "▦ Block sight", painted: false, key: "" },
   { tool: "eraseTerrain", label: "⌫ Erase terrain", painted: true, key: "" },
   { tool: "eraseBlock", label: "⌫ Clear sight", painted: false, key: "" },
@@ -212,6 +214,8 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
       {tool === "wall" ? <WallToolOptions campaignId={campaignId} layout={layout} /> : null}
 
       {tool === "area" ? <AreaToolOptions campaignId={campaignId} layout={layout} /> : null}
+
+      {tool === "furnish" ? <FurnishPanel campaignId={campaignId} layout={layout} /> : null}
 
       {tool === "block" ? (
         <div className="cm-ed-sub">

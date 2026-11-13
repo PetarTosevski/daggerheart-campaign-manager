@@ -3,21 +3,22 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { Terrain } from "@/lib/domain/combat-map/spec";
+import type { FurnishRoom } from "@/lib/combat-map/furnish";
 import type { SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 
 import type { Brush, PaintMode, PlaceableKind } from "./edit-model";
-import { createHistoryRunner, createHistoryStore, EMPTY_HISTORY, forMap, resolveId, resetHistory, type HistoryState, type Intent, type ObjectSpec, type Step, type WallSpec } from "./history";
+import { addAlias, createHistoryRunner, createHistoryStore, EMPTY_HISTORY, forMap, pushStep, resolveId, resetHistory, type HistoryState, type Intent, type ObjectSpec, type Step, type WallSpec } from "./history";
 import { EMPTY_SELECTION, type Selection } from "./selection";
 import { INITIAL_WALL_TOOL, type WallToolState } from "./wall-model";
 
 /** The board's edit tools: move the view, select, paint terrain, place objects, paint sight blockers, erase painted
  * terrain, clear sight blockers (two tools, user 2026-10-20). Select (ME6) picks objects and wall runs. Walls (ME8)
  * draws and edits wall runs, on painted and image maps alike. Areas (ME10) selects, moves, reshapes, repaints and
- * deletes a generated map's terrain areas (painted maps only). */
-export type EditTool = "pan" | "select" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock" | "wall" | "area";
+ * deletes a generated map's terrain areas (painted maps only). Furnish (ME11) picks a room and lets Claude furnish it. */
+export type EditTool = "pan" | "select" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock" | "wall" | "area" | "furnish";
 
 /** Tools that need the painter (terrain, drawn objects): an uploaded image offers the sight tools only. */
-const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "object", "area"]);
+const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "object", "area", "furnish"]);
 
 /** The tool in effect on a map: a painter tool on an image map falls back to moving the view. */
 export function toolFor(tool: EditTool, isImage: boolean): EditTool {
@@ -51,6 +52,8 @@ export type EditorState = {
   wall: WallToolState;
   /** The Areas tool's selected terrain area (its stable id, a history name; ME10). */
   areaId: string | null;
+  /** The Furnish tool's room (ME11): a dragged rectangle, a closed wall run or an area, as a polygon. */
+  furnishRoom: FurnishRoom | null;
   /** The last failed edit's message, shown in the Edit tools card. */
   error: string | null;
 };
@@ -68,6 +71,7 @@ type EditorContextValue = EditorState & {
   setClipboard: (clipboard: Clipboard | null) => void;
   setWall: (update: (current: WallToolState) => WallToolState) => void;
   setAreaId: (areaId: string | null) => void;
+  setFurnishRoom: (room: FurnishRoom | null) => void;
   setError: (message: string | null) => void;
 };
 
@@ -103,6 +107,7 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
     clipboard: null,
     wall: INITIAL_WALL_TOOL,
     areaId: null,
+    furnishRoom: null,
     error: null,
   });
   const [history] = useState<HistoryContextValue>(() => {
@@ -141,6 +146,7 @@ export function EditorStateProvider({ children }: { children: ReactNode }) {
       setClipboard: (clipboard) => setState((s) => ({ ...s, clipboard })),
       setWall: (update) => setState((s) => ({ ...s, wall: update(s.wall) })),
       setAreaId: (areaId) => setState((s) => ({ ...s, areaId })),
+      setFurnishRoom: (furnishRoom) => setState((s) => ({ ...s, furnishRoom })),
       setError: (error) => setState((s) => ({ ...s, error })),
     }),
     [state],
@@ -183,6 +189,11 @@ export type EditHistory = {
   /** The id a history name stands for now. */
   resolve: (id: string) => string;
   perform: (step: Step) => Promise<void>;
+  /**
+   * Records a step the server already carried out (ME11: a furnishing written in one mutation), with the ids its
+   * history names now stand for, without running it again.
+   */
+  record: (step: Step, aliases: readonly (readonly [string, string])[]) => void;
   undo: () => Promise<boolean>;
   redo: () => Promise<boolean>;
   /** Ends the history (Publish, Discard). */
@@ -214,6 +225,10 @@ export function useEditHistory(target: EditTarget): EditHistory {
       perform: (step) => {
         bind();
         return runner.perform(mapId, step);
+      },
+      record: (step, aliases) => {
+        bind();
+        store.set((s) => aliases.reduce((acc, [from, to]) => addAlias(acc, from, to), pushStep(s, mapId, step)));
       },
       undo: () => {
         bind();

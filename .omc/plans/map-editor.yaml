@@ -277,6 +277,13 @@ waves:
           - tests/convex/combat-map-furnish*.test.ts
           - tests/convex/authz/combat-map-furnish.entries.ts
           - docs/tasks/TASK-ME11.md
+          - convex/tables/campaigns.ts
+          - src/components/combat-map/editor/editor-state.tsx
+          - src/components/combat-map/editor/editor-layer.tsx
+          - src/components/combat-map/editor/edit-tools-panel.tsx
+          - src/components/combat-map/hud/tools/index.tsx
+          - tests/convex/authz/combat-map-furnish.test.ts
+          - docs/data-model.md
         reads:
           - convex/lib/claude.ts
           - convex/combatMapGenerate.ts

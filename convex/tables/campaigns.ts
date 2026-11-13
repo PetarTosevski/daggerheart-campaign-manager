@@ -42,6 +42,11 @@ export const campaignTables = {
      * the `options` key of the same name (`migrations/handSharing:moveSwitch`).
      */
     playersSeeHands: v.optional(v.boolean()),
+    /**
+     * The GM's Combat Map setting "AI furnishing" (map editor ME11): what Furnish may add to a room. Unset = "objects"
+     * (user decision 2026-11-13); "floor" adds a floor, "room" also inner walls and doors.
+     */
+    combatFurnish: v.optional(v.union(v.literal("objects"), v.literal("floor"), v.literal("room"))),
     /** Custom frame only: the GM's own tome chapters (plain text). */
     tome: v.optional(tomeValidator),
     /** When the GM last cleared the roll feed (`feed.clear`): the feed shows only rows after it. */

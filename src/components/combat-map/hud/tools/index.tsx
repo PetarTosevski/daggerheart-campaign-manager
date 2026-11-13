@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../../convex/_generated/dataModel";
+import { FurnishSetting } from "../../settings/furnish-setting";
 import { HandSharingSwitch } from "../../settings/hand-sharing";
 import type { CombatRole } from "../../slots";
 import { useHud } from "../state";
@@ -75,6 +76,7 @@ export function HudTools({ role, campaignId, children }: { role: CombatRole; cam
       <SidePanel open={toolsOpen} onClose={() => setToolsOpen(false)} title={label} label={label} side="left" testId="hud-tools">
         {children}
         {role === "gm" && campaignId ? <HandSharingSwitch campaignId={campaignId} /> : null}
+        {role === "gm" && campaignId ? <FurnishSetting campaignId={campaignId} /> : null}
       </SidePanel>
     </div>
   );
