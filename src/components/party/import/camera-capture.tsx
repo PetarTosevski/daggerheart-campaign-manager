@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 
 import { BrandButton, brandButton } from "@/components/brand/buttons";
 import { cn } from "@/lib/utils";
+import { TOUCH_QUERY } from "@/lib/zoom-media.mjs";
 
 // "Take photo" beside "Choose photos" (PI2, user 2026-11-13: "allow the picture importer to work straight from the
 // camera"). Touch devices get a file input with capture="environment", which opens the camera app; mouse devices a
@@ -14,20 +15,22 @@ import { cn } from "@/lib/utils";
 /** Frames are taken at this many pixels on the long side at most (the flow shrinks to the same size before upload). */
 const MAX_SIDE = 2000;
 
-const COARSE = "(pointer: coarse)";
-
 function subscribePointer(onChange: () => void) {
   if (typeof window.matchMedia !== "function") return () => undefined;
-  const query = window.matchMedia(COARSE);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
+  const query = TOUCH_QUERY;
+  const list = window.matchMedia(query);
+  list.addEventListener("change", onChange);
+  return () => list.removeEventListener("change", onChange);
 }
 
 /** True on a device whose main pointer is a finger (phones, tablets): the camera app is the better camera there. */
 function useTouchDevice(): boolean {
   return useSyncExternalStore(
     subscribePointer,
-    () => typeof window.matchMedia === "function" && window.matchMedia(COARSE).matches,
+    () => {
+      const query = TOUCH_QUERY;
+      return typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+    },
     () => false,
   );
 }
