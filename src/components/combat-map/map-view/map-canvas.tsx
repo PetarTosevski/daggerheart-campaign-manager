@@ -20,6 +20,7 @@ import type { PaintObject, PaintSpec, PaintedTerrain } from "@/lib/combat-map/ra
 import { spriteImages } from "@/lib/combat-map/sprites/loader";
 import * as sprites from "@/lib/combat-map/sprites/painter";
 import { renderScale } from "@/lib/combat-map/render-scale";
+import { paintWalls, wallBounds, type PaintWall, type WallLook } from "@/lib/combat-map/walls-painter";
 import { rootScale } from "@/lib/css-zoom";
 import { prefersReducedMotion } from "@/lib/use-reduced-motion";
 import { TOUCH_QUERY } from "@/lib/zoom-media.mjs";
@@ -368,6 +369,12 @@ type MapCanvasProps = {
   grid: ImageGrid | null;
   zoom: number;
   pad: number;
+  /**
+   * The drawn walls (ME7). Absent: read with `combatMapWalls.list`, from the map's draft when `wallsDraft` is true
+   * (default: when `layout` is the draft's, ME5 `draft: true`). Given: drawn as they are, no read (an editor's preview).
+   */
+  walls?: readonly PaintWall[];
+  wallsDraft?: boolean;
 };
 
 /**
@@ -424,6 +431,8 @@ function CanvasView({
   pad,
   uploaded,
   packExtends = null,
+  walls,
+  wallsDraft,
 }: MapCanvasProps & { uploaded: sprites.UploadedSprites; packExtends?: string | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<CanvasState>(null);
@@ -533,15 +542,80 @@ function CanvasView({
   }, [style]);
 
   const step = MAP_CELL * zoom;
+  const walled: WallsCanvasProps = { layout, zoom, pad, cell, look: style === "sprites" ? "sprites" : "classic" };
+  return (
+    <>
+      <canvas
+        ref={canvas}
+        className="cm-canvas"
+        data-testid="combat-map-canvas"
+        data-style={style}
+        data-scale={cell / MAP_CELL}
+        aria-hidden="true"
+        style={{ left: pad * step, top: pad * step, width: layout.w * step, height: layout.h * step }}
+      />
+      {walls !== undefined ? (
+        <WallsCanvas {...walled} walls={walls} />
+      ) : (
+        <SourcesBoundary resetKey={`${layout._id}:${String(wallsDraft ?? layout.draft === true)}`} fallback={null}>
+          <QueriedWalls {...walled} draft={wallsDraft ?? layout.draft === true} />
+        </SourcesBoundary>
+      )}
+    </>
+  );
+}
+
+// ---- drawn walls (plan map-editor ME7): their own canvas over the map, so the terrain's paint (the HD5 worker, the
+// dirty-rect repaints) never has to know about them, and a wall edit repaints only the walls.
+
+type WallsCanvasProps = { layout: CombatMapLayout; zoom: number; pad: number; cell: number; look: WallLook };
+
+const NO_WALLS: readonly PaintWall[] = [];
+
+/** The map's wall runs from the server: the published map's, or (GM editor) its draft's. A failed read draws none. */
+function QueriedWalls({ draft, ...props }: WallsCanvasProps & { draft: boolean }) {
+  const { campaignId } = useParams<{ campaignId: Id<"campaigns"> }>();
+  const data = useQuery(api.combatMapWalls.list, { campaignId, mapId: props.layout._id, ...(draft ? { draft: true } : {}) });
+  return <WallsCanvas {...props} walls={data?.walls ?? NO_WALLS} />;
+}
+
+/**
+ * The walls on a transparent canvas cropped to the squares they cover (wallBounds, clipped to the map), at the map's
+ * render scale; nothing at all without walls. Above the map canvas, under the areas, tokens and fog.
+ */
+function WallsCanvas({ layout, zoom, pad, cell, look, walls }: WallsCanvasProps & { walls: readonly PaintWall[] }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const box = useMemo(() => {
+    const b = wallBounds(walls);
+    if (b === null) return null;
+    const x = Math.max(0, b.x);
+    const y = Math.max(0, b.y);
+    const w = Math.min(layout.w, b.x + b.w) - x;
+    const h = Math.min(layout.h, b.y + b.h) - y;
+    return w > 0 && h > 0 ? { x, y, w, h } : null;
+  }, [walls, layout.w, layout.h]);
+
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || box === null) return;
+    const ctx = el.getContext("2d");
+    if (!ctx) return;
+    // Setting the size clears the canvas, also when it is unchanged.
+    el.width = box.w * cell;
+    el.height = box.h * cell;
+    paintWalls(ctx, walls, { cell, look, origin: { x: box.x, y: box.y } });
+  }, [walls, box, cell, look]);
+
+  if (box === null) return null;
+  const step = MAP_CELL * zoom;
   return (
     <canvas
       ref={canvas}
       className="cm-canvas"
-      data-testid="combat-map-canvas"
-      data-style={style}
+      data-testid="combat-map-walls"
       data-scale={cell / MAP_CELL}
       aria-hidden="true"
-      style={{ left: pad * step, top: pad * step, width: layout.w * step, height: layout.h * step }}
+      style={{ left: (pad + box.x) * step, top: (pad + box.y) * step, width: box.w * step, height: box.h * step, pointerEvents: "none" }}
     />
   );
 }
