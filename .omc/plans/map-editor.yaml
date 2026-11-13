@@ -176,6 +176,8 @@ waves:
           - tests/unit/editor-history*.test.ts
           - tests/unit/editor-selection*.test.ts
           - docs/tasks/TASK-ME6.md
+          - src/components/combat-map/map-view/map-board.tsx
+          - src/components/combat-map/editor/use-sprite-editing.ts
         reads:
           - convex/combatMapDraft.ts
         acceptance:
