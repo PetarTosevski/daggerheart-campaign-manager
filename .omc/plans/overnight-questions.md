@@ -376,3 +376,15 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | D1 | dcm-5rhs.16 | Phone players had no door controls | New "Doors" section in combat actions (wall + object doors) | apps/mobile/.../play/doors-panel.tsx |
 | D2 | dcm-5rhs.16 | Secret door reveal on the phone | "Secret doors" row in the GM's Vision panel (live play) | gm/vision-panel.tsx |
 | D3 | dcm-5rhs.16 | Wall door names | "Wall door N", by first point, after object doors and gates | doors.ts |
+| E1 | dcm-5rhs.14 | Crop: wall run partly outside | Removed whole, not clipped | area-model.ts |
+| E2 | dcm-5rhs.14 | Crop: area / object partly outside | Area kept if any part inside (painter clips); object kept if its centre is inside | area-model.ts |
+| E3 | dcm-5rhs.14 | Area move/handle snapping | Quarter squares; arrow keys nudge 1 square (Shift: quarter) | area-tools.tsx |
+| E4 | dcm-5rhs.14 | Resize on uploaded-image maps | Refused (INVALID) | convex/combatMapAreaEdit.ts |
+| E5 | dcm-5rhs.14 | Centre anchor with an odd change | Extra square goes right / below | area-model.ts |
+| E6 | dcm-5rhs.14 | Textures on Classic maps | Refused, like the brush | convex/combatMapAreaEdit.ts |
+| F1 | dcm-5rhs.18 | Door objects (not just wall doors) mirror open/closed between draft and published | Yes | convex/lib/combatMapDraft.ts |
+| F2 | dcm-5rhs.10 | Another tab ends the draft | Editor history resets silently, no notice | draft-bar.tsx |
+| G1 | dcm-5rhs.7 | Setting Claude picks when generating into the draft | Applies live to players at once (style/setting are live) | convex/combatMapGenerate.ts |
+| G2 | dcm-5rhs.7 | Generate into the draft: walls, fog | Draft's wall runs stay; fog/explored untouched (Publish recuts) | convex/combatMapGenerate.ts |
+| G3 | dcm-5rhs.7 | Generate into the draft on an uploaded-image map | Refused (INVALID) | convex/combatMapGenerate.ts |
+| G4 | dcm-5rhs.4 | Huge preset size | 64 x 48 | convex/lib/combatMaps.ts |
