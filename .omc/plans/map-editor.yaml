@@ -107,7 +107,12 @@ waves:
           - convex/lib/combatMovement.ts
           - convex/combatVision.ts
           - convex/lib/combatActions.ts
+          - convex/lib/combatVision.ts
+          - convex/lib/combatMaps.ts
           - convex/schema.ts
+          - src/lib/errors/refusals.ts
+          - tests/convex/authz/combat-maps.test.ts
+          - tests/convex/schema-guard.test.ts
           - src/lib/errors/combatMap.ts
           - tests/convex/combat-map-walls*.test.ts
           - tests/convex/authz/combat-maps.entries.ts
@@ -133,6 +138,19 @@ waves:
           - tests/convex/combat-map-draft*.test.ts
           - tests/convex/authz/combat-maps.entries.ts
           - docs/tasks/TASK-ME5.md
+          - convex/adminExport.ts
+          - convex/lib/combatMaps.ts
+          - tests/convex/helpers.ts
+          - tests/convex/authz/combat.test.ts
+          - tests/convex/cloaked-move.test.ts
+          - tests/convex/combat-doors.test.ts
+          - tests/convex/combat-map-edit-sprites.test.ts
+          - tests/convex/combat-map-edit.test.ts
+          - tests/convex/combat-map-walls.test.ts
+          - tests/convex/combat-maps-size.test.ts
+          - tests/convex/combat-vision.test.ts
+          - tests/convex/lane4-e4-areas-light.test.ts
+          - tests/convex/rules-map-movement.test.ts
         reads:
           - convex/lib/combatMaps.ts
           - convex/combatTokens.ts
