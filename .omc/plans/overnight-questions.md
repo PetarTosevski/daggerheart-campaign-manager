@@ -430,3 +430,4 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - E1 crop clips wall runs at the edge; E2 crop clips areas and objects (change -> dcm-5rhs.28). E3 quarter-square snapping (kept).
 - E4 resize on image maps: re-fit the grid with AI upscaling so the image isn't stretched (change -> dcm-5rhs.29; upscaler and aspect handling to be asked).
 - E5 odd centre resize: ask in the dialog; E6 Classic maps allow textured areas; F2 toast when the draft ends elsewhere (changes -> dcm-5rhs.30). F1 door objects mirror to the draft (kept).
+- G1 generated style/setting reach players on Publish; G2 ask keep/replace drawn walls; G3 image maps: generate objects/walls only (changes -> ). G4 Huge 64 x 48 (kept).
