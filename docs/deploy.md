@@ -324,6 +324,16 @@ npx convex run --prod migrations/run:run '{fn: "migrations/slotBonuses:applySlot
 npx convex run --prod migrations/run:run '{fn: "migrations/motherboardEconomy:addTetherAndQuantum"}'
 ```
 
+M4 Out-of-range targets moved from `tableSettings.outOfRange` to `ruleModes.outOfRange` (bead dcm-bxp.134). Copy
+first, then unset the old field; both must have finished on dev and prod before the deploy that narrows
+`storedTableSettingsValidator` (bead dcm-bxp.134.1), because Convex refuses a schema that no longer allows a stored
+field. Dev first (drop `--prod`), then prod:
+
+```bash
+npx convex run --prod migrations/run:run '{fn: "migrations/outOfRange:copyTableSetting"}'
+npx convex run --prod migrations/run:run '{fn: "migrations/outOfRange:unsetTableSetting"}'
+```
+
 Status: `npx convex run --prod --component migrations lib:getStatus --watch`. If the migrations folder has gained
 files since this was written, run `ls convex/migrations` and add them.
 

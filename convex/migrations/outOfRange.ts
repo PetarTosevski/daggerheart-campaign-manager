@@ -23,3 +23,24 @@ export const copyTableSetting = migrations.define({
     return { ruleModes: { ...(row.ruleModes ?? {}), outOfRange: wanted } };
   },
 });
+
+/**
+ * M4 narrow, step 1 (bead dcm-bxp.134.1): `copyTableSetting` copies but leaves `tableSettings.outOfRange` stored, and
+ * nothing reads it any more (WF moved every reader to `ruleMode(campaign, "outOfRange")`). This unsets it on every
+ * campaign (deleted and archived ones too) so the narrow can drop the field from `storedTableSettingsValidator`:
+ * Convex refuses a schema push that no longer allows a stored field. The other table settings stay as they are; a
+ * `tableSettings` left empty is unset as a whole (unset resolves to the defaults, as `{}` does). A campaign without
+ * the field is not written. Idempotent, so `reset: true` is safe. Run it on dev, then prod, after `copyTableSetting`
+ * and before the deploy that ships the narrow (CD4 widen -> migrate -> narrow):
+ *   npx convex run migrations/run:run '{fn: "migrations/outOfRange:unsetTableSetting", dryRun: true}'
+ *   npx convex run migrations/run:run '{fn: "migrations/outOfRange:unsetTableSetting"}'
+ */
+export const unsetTableSetting = migrations.define({
+  table: "campaigns",
+  migrateOne: (_ctx, row) => {
+    if (row.tableSettings?.outOfRange === undefined) return;
+    const rest = { ...row.tableSettings };
+    delete rest.outOfRange;
+    return { tableSettings: Object.keys(rest).length > 0 ? rest : undefined };
+  },
+});

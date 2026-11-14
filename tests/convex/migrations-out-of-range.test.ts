@@ -77,3 +77,41 @@ describe("migrations/outOfRange:copyTableSetting", () => {
     expect(await read()).toEqual(after);
   });
 });
+
+describe("migrations/outOfRange:unsetTableSetting", () => {
+  useAllowlist();
+
+  const unsetFn = "migrations/outOfRange:unsetTableSetting";
+  async function unset(t: T, extra: { dryRun?: boolean; reset?: boolean } = {}) {
+    await t.mutation(internal.migrations.run.run, { fn: unsetFn, ...extra });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  }
+
+  it("unsets the old table setting, keeps every other field and skips rows without it", async () => {
+    const setup = await setupWithCampaign();
+    const { t } = setup;
+    const none = await campaign(setup, "None", {});
+    const other = await campaign(setup, "Other", { tableSettings: { playersSeeFear: false } });
+    const mixed = await campaign(setup, "Mixed", { tableSettings: { outOfRange: "ask", playersSeeFear: false }, ruleModes: { outOfRange: "refuse" } });
+    const only = await campaign(setup, "Only", { tableSettings: { outOfRange: "refuse" }, ruleModes: { outOfRange: "refuse" } });
+    const deleted = await campaign(setup, "Deleted", { tableSettings: { outOfRange: "refuse" }, deletedAt: 1 });
+
+    const ids = [none, other, mixed, only, deleted];
+    const read = () => t.run((ctx) => Promise.all(ids.map((id) => ctx.db.get("campaigns", id))));
+    const before = await read();
+
+    await unset(t, { dryRun: true });
+    expect(await read()).toEqual(before);
+
+    await unset(t);
+    const after = await read();
+    expect(after.map((c) => c!.tableSettings)).toEqual([undefined, { playersSeeFear: false }, { playersSeeFear: false }, undefined, undefined]);
+    expect(after.map((c) => c!.ruleModes)).toEqual([undefined, undefined, { outOfRange: "refuse" }, { outOfRange: "refuse" }, undefined]);
+    for (const i of [0, 1]) expect(after[i]).toEqual(before[i]);
+    expect(after[4]!.deletedAt).toBe(1);
+
+    await unset(t);
+    await unset(t, { reset: true });
+    expect(await read()).toEqual(after);
+  });
+});
