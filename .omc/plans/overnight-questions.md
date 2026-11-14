@@ -424,3 +424,6 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - C1 round brush disc 2n-1 (kept). C2 soft rim random per stroke (kept).
 - Campaign export/import (dcm-bxp.118): later, stays P3.
 - C3 Fill stops at drawn walls (change -> dcm-5rhs.25). C4 River preset gets the deep channel (change -> dcm-5rhs.25). C5 soft terrains blend only (kept).
+- C6 full shape preview while drawing polygon/line/path/river (change -> dcm-5rhs.25).
+- D1 phone doors: Doors section AND tap the door on the map (change -> dcm-5rhs.26). D2 secret doors in the Vision panel (kept).
+- D3 door names by room/area, GM can rename (change -> dcm-5rhs.27).
