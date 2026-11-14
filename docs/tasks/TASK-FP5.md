@@ -36,15 +36,24 @@ snapshot), the instances the reactions wrote (the oldest `adversaryBefore`) and 
 
 ## Q5: F5 Manual drops the Fear inside a use's steps
 
-`runOrThrow` (convex/lib/adversaryFeatures.ts) under `fearFeatures: "manual"` runs the use with the fixed Fear costs of
-its `pay` steps and `optional` steps taken out (`withoutStepFear`; not a `paidBy` / `by` payer's, and a Fear amount read
+The adversary runner (`run` in src/lib/domain/adversary-effects/run.ts, `manualStepFear`; moved there from
+convex/lib/adversaryFeatures.ts by dcm-bxp.134.9) under `fearFeatures: "manual"` runs the use with the fixed Fear costs
+of its `pay` steps and `optional` steps taken out (not a `paidBy` payer's other than the adversary, and a Fear amount read
 at run time stays the runner's). Nothing is refused or skipped for want of Fear. Where such a step runs (a `pay` that went
 through, a taken `optional`), a stand-in manual step records the amount; the stand-ins are removed from the plan and their
-sum returned as `stepFear`. Clicked uses (`adversaryAction`'s `byHand`) and triggered uses (`noteTriggeredFear`) add it
-to the "Spend N Fear by hand" note (`fearFeatureNote` / `fearByHandText`). Book is unchanged (`stepFear` 0).
+sum returned as `plan.stepFear` (`runOrThrow` passes the plan on). Clicked uses (`adversaryAction`'s `byHand`) and
+triggered uses (`noteTriggeredFear`) add it to the "Spend N Fear by hand" note (`fearFeatureNote` / `fearByHandText`).
+Book is unchanged (`stepFear` 0).
 
-The runner itself (src/lib/domain/adversary-effects/run.ts) is not changed: the stand-in rides through it as a manual
-prompt.
+dcm-bxp.134.9 (user 2026-11-14):
+
+- An `either` cost in such a step is resolved to the GM's pick before the run (`pickedCosts`, entries of `eitherCosts`
+  in the order `featureAsk` asks them: the upfront costs' first, then the steps' in walk order), so the Fear of the
+  picked option is dropped and noted exactly; a picked option without Fear is paid as in Book. (Book's card runner takes
+  the picks in the order it meets the costs; the two orders differ only when a step with an `either` cost is skipped
+  before another one.)
+- A per-chooser `optional` (`by`): its stand-in names the chooser (`to: "chooser"`) and counts only when the chooser is
+  the acting adversary, as Book's `payBy` (src/lib/domain/card-effects/run.ts) takes Fear from the adversary only.
 
 ## Q6: a triggered use's note joins the attack's group
 
@@ -65,17 +74,18 @@ None. (FP1's `actionLog.undoEntry` change, read here, already declines the `serv
 - `tests/convex/fear-features-manual-triggered.test.ts`: a clicked use's `pay` and `optional` step Fear (Book spends 2;
   Manual spends none at 0 Fear, the optional still runs, the note says 2); an opted-in reaction whose only Fear is a step
   (Book spends; Manual notes it in the attack's group); the triggered note in the attack's group and removed by its undo.
+  dcm-bxp.134.9: an `either` pay step (2 Fear or a Stress) picked either way in Book and Manual (Manual notes 2 Fear for
+  the Fear pick, nothing for the Stress pick); a `by` optional the Rat and an ally both take (Book spends 1; Manual
+  notes 1, not 2).
+- `tests/unit/adversary-effects-step-fear.test.ts` (dcm-bxp.134.9): the runner's `stepFear` for `either` picks in `pay`
+  and `optional` steps, the steps' picks after the upfront costs', and `by` choosers with and without the adversary.
 
 ## Open questions
 
-1. Targets of a path attack are not re-checked for line of sight from the square the move ends on. Should they be (a
-   target behind a wall from the new square would then be refused, COMBAT_NO_LINE_OF_SIGHT, after the GM picked it)?
+1. Answered (user 2026-11-14): targets of a path attack are not re-checked for line of sight from the square the move
+   ends on (they are crossed on the way); kept as built.
 2. A pull the reactions make (Hold the Line's `pullIntoMelee`, through `forcedMove`) writes its own rows outside the use's
    group (only when the move was shortened); the token goes back with the use's `serverMove` anyway.
-3. `optional` steps paid by each chooser (`by`) and `either` costs holding Fear keep their Fear in Manual (no printed
-   adversary step has either today). Done for `by` (2026-11-14, leftovers): the stand-in is the first of the optional's
-   steps, so the note counts the Fear once per chooser who takes it (an adversary use passes no chooser picks, so only a
-   `defaultOn` one runs). Note: Book spends a `by` chooser's Fear from the GM's pool only when the chooser is the acting
-   adversary itself (`payBy` in src/lib/domain/card-effects/run.ts takes Stress / HP / Armor / Hope from other choosers,
-   never Fear). `either` still open: the stand-in cannot see which option the GM picked (`eitherCosts`), so the note
-   amount needs the runner to report the pick.
+3. Answered (user 2026-11-14, dcm-bxp.134.9; see Q5 above): `either` costs holding Fear in a step are dropped and noted
+   with the picked option's Fear (the runner resolves the pick); a per-chooser (`by`) optional's Fear is noted only for
+   the acting adversary, as Book spends it.

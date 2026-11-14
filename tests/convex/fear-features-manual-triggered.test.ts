@@ -8,6 +8,9 @@
  * attack's undo group (undoing the attack removes it); a run with no group (a PC roll's, called without one) keeps a
  * note of its own, never undoable.
  *
+ * dcm-bxp.134.9 (user 2026-11-14): an `either` step cost holding Fear is noted with the picked option's Fear (Test Toll),
+ * and a per-chooser (`by`) optional's Fear only for the acting adversary (Test Muster), as Book spends it.
+ *
  * No printed adversary has an automatic use with a Fear cost (every Fear-cost trigger is a reaction the GM opts into), so
  * the Giant Rat gets test-only uses: an automatic one on its own attack's hit or miss (exactly one fires), a reaction
  * before the damage the GM opts into with the attack, an automatic one on a PC's roll, and (FP5) a clicked action with a
@@ -58,6 +61,33 @@ const TEST_EFFECTS: AdversaryFeatureEffect[] = [
       } as AdversaryFeatureUse,
     ],
   },
+  {
+    adversaryId: "giant-rat",
+    feature: "Test Toll",
+    uses: [
+      {
+        id: "main",
+        activation: { kind: "action" },
+        needsSpotlight: false,
+        steps: [
+          { kind: "pay", costs: [{ kind: "either", options: [[{ kind: "fear", amount: { kind: "fixed", value: 2 } }], [{ kind: "stress", amount: { kind: "fixed", value: 1 } }]] }] },
+          { kind: "manual", to: "self", text: "Toll paid" },
+        ],
+      } as AdversaryFeatureUse,
+    ],
+  },
+  {
+    adversaryId: "giant-rat",
+    feature: "Test Muster",
+    uses: [
+      {
+        id: "main",
+        activation: { kind: "action" },
+        needsSpotlight: false,
+        steps: [{ kind: "optional", id: "muster", label: "Spend a Fear to muster", by: { to: "selfAndAllies" }, defaultOn: true, costs: ONE_FEAR, steps: [{ kind: "manual", to: "chooser", text: "Muster taken" }] }],
+      } as AdversaryFeatureUse,
+    ],
+  },
   { adversaryId: "giant-rat", feature: "Test Ward", uses: [{ ...testUse("main", "reaction", { kind: "onAttack", stage: "beforeDamage", attack: "standard" }), costs: [], steps: [{ kind: "pay", costs: ONE_FEAR }] } as AdversaryFeatureUse] },
 ];
 
@@ -85,29 +115,34 @@ async function arena(manual: boolean, fear: number) {
     }
   });
   const encounterId = await t.run((ctx) => ctx.db.insert("encounters", { campaignId, name: "Cellar", status: "running", pcs: 2, adjustments: [], gmTurn: 1, createdAt: now, updatedAt: now, startedAt: now }));
-  const rat = await t.run((ctx) =>
-    ctx.db.insert("encounterAdversaries", {
-      campaignId,
-      encounterId,
-      source: { kind: "srd", adversaryId: "giant-rat" },
-      label: "Rat",
-      order: 0,
-      summoned: false,
-      stats: RAT,
-      hp: 0,
-      stress: 0,
-      defeated: false,
-      conditions: [],
-      tags: [],
-      spotlights: 0,
-      spotlightTurn: 0,
-      updatedAt: now,
-    }),
-  );
+  const addRat = (label: string, order: number) =>
+    t.run((ctx) =>
+      ctx.db.insert("encounterAdversaries", {
+        campaignId,
+        encounterId,
+        source: { kind: "srd", adversaryId: "giant-rat" },
+        label,
+        order,
+        summoned: false,
+        stats: RAT,
+        hp: 0,
+        stress: 0,
+        defeated: false,
+        conditions: [],
+        tags: [],
+        spotlights: 0,
+        spotlightTurn: 0,
+        updatedAt: now,
+      }),
+    );
+  const rat = await addRat("Rat", 0);
   const fearNow = () => t.run(async (ctx) => (await campaignFearState(ctx, campaignId)).fear);
   const notes = () => t.run(async (ctx) => (await ctx.db.query("actionLog").collect()).filter((r) => r.kind === "rule" && r.ruleId === "fearFeatures"));
   const attack = (extra: Record<string, unknown> = {}) => gm.mutation(api.adversaryActions.attack, { campaignId, instanceId: rat, targets: [w.characterA], idempotencyKey: key(), ...extra });
   const levy = () => gm.mutation(api.adversaryActions.useFeature, { campaignId, instanceId: rat, feature: "Test Levy", targets: [], optionals: ["more"], idempotencyKey: key() });
+  const toll = (pick: number) => gm.mutation(api.adversaryActions.useFeature, { campaignId, instanceId: rat, feature: "Test Toll", targets: [], eitherCosts: [pick], idempotencyKey: key() });
+  const muster = (allies: string[]) => gm.mutation(api.adversaryActions.useFeature, { campaignId, instanceId: rat, feature: "Test Muster", targets: [], allies, idempotencyKey: key() });
+  const ratStress = (id = rat) => t.run(async (ctx) => (await ctx.db.get("encounterAdversaries", id))!.stress);
   const rally = () => gm.mutation(api.adversaryActions.useFeature, { campaignId, instanceId: rat, feature: "Test Rally", targets: [], idempotencyKey: key() });
   const groupOf = (entryId: string) => t.run(async (ctx) => (await ctx.db.query("actionLog").collect()).find((r) => r._id === entryId)!.groupId);
   const undo = (entryId: Doc<"actionLog">["_id"]) => gm.mutation(api.actionLog.undo, { entryId, idempotencyKey: key() });
@@ -116,7 +151,7 @@ async function arena(manual: boolean, fear: number) {
       const campaign = (await ctx.db.get("campaigns", campaignId))! as Doc<"campaigns">;
       return pcRollAdversaryUses(ctx, campaign, { characterId: w.characterA, roll: { kind: "action", hope: 5, fear: 7, total: 12, withHope: false, critical: false } as never, actorId: w.users.gm });
     });
-  return { w, t, campaignId, gm, rat, fearNow, notes, attack, pcRolls, levy, rally, groupOf, undo };
+  return { w, t, campaignId, gm, rat, addRat, fearNow, notes, attack, pcRolls, levy, rally, toll, muster, ratStress, groupOf, undo };
 }
 
 describe("FP4: F5 fearFeatures for uses that run on their own", () => {
@@ -239,6 +274,56 @@ describe("FP5: F5 fearFeatures and the Fear inside a use's steps (Q5)", () => {
       expect(r.prompts.some((p) => p.text.includes("fearFeatures"))).toBe(false);
       expect(await a.fearNow()).toBe(0);
       expect((await a.notes()).map((n) => n.summary)).toEqual(["Rat used Test Rally: Spend 1 Fear by hand"]);
+    });
+  });
+
+  describe("dcm-bxp.134.9: an either cost in a pay step (Test Toll: 2 Fear or a Stress)", () => {
+    it("Book: picking the Fear spends 2 Fear; picking the Stress marks it and spends none", async () => {
+      const a = await arena(false, 3);
+      expect((await a.toll(0)).status).toBe("resolved");
+      expect([await a.fearNow(), await a.ratStress()]).toEqual([1, 0]);
+      const b = await arena(false, 3);
+      expect((await b.toll(1)).status).toBe("resolved");
+      expect([await b.fearNow(), await b.ratStress()]).toEqual([3, 1]);
+      expect([...(await a.notes()), ...(await b.notes())]).toEqual([]);
+    });
+
+    it("Manual: picking the Fear at 0 Fear runs, spends nothing and notes the picked 2 Fear", async () => {
+      const a = await arena(true, 0);
+      const r = await a.toll(0);
+      if (r.status !== "resolved") throw new Error(r.status);
+      expect(r.prompts.some((p) => p.text.includes("Toll paid"))).toBe(true);
+      expect([await a.fearNow(), await a.ratStress()]).toEqual([0, 0]);
+      expect((await a.notes()).map((n) => n.summary)).toEqual(["Rat used Test Toll: Spend 2 Fear by hand"]);
+    });
+
+    it("Manual: picking the Stress marks it; no Fear, no note", async () => {
+      const a = await arena(true, 0);
+      expect((await a.toll(1)).status).toBe("resolved");
+      expect([await a.fearNow(), await a.ratStress()]).toEqual([0, 1]);
+      expect(await a.notes()).toEqual([]);
+    });
+  });
+
+  describe("dcm-bxp.134.9: a per-chooser optional the Rat and an ally both take (Test Muster: 1 Fear each, `selfAndAllies`)", () => {
+    it("Book: only the acting Rat's Fear is spent", async () => {
+      const a = await arena(false, 3);
+      const ally = await a.addRat("Rat 2", 1);
+      const r = await a.muster([ally]);
+      if (r.status !== "resolved") throw new Error(r.status);
+      expect(r.prompts.filter((p) => p.text.includes("Muster taken"))).toHaveLength(2);
+      expect(await a.fearNow()).toBe(2);
+      expect(await a.notes()).toEqual([]);
+    });
+
+    it("Manual: nothing spent; the note counts the acting Rat's 1 Fear only", async () => {
+      const a = await arena(true, 0);
+      const ally = await a.addRat("Rat 2", 1);
+      const r = await a.muster([ally]);
+      if (r.status !== "resolved") throw new Error(r.status);
+      expect(r.prompts.filter((p) => p.text.includes("Muster taken"))).toHaveLength(2);
+      expect(await a.fearNow()).toBe(0);
+      expect((await a.notes()).map((n) => n.summary)).toEqual(["Rat used Test Muster: Spend 1 Fear by hand"]);
     });
   });
 

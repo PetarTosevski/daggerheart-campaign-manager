@@ -185,6 +185,58 @@ export function withoutFearCosts(costs: readonly AdversaryCost[] | undefined): r
   return costs.flatMap((c): AdversaryCost[] => (c.kind === "fear" ? [] : c.kind === "either" ? [{ ...c, options: c.options.map((o) => withoutFearCosts(o) ?? []) }] : [c]));
 }
 
+/** A cost of a fixed number of Fear ("Spend a Fear"), else null (a Fear amount read at run time stays the runner's). */
+function fixedFear(c: AdversaryCost): number | null {
+  return c.kind === "fear" && c.amount.kind === "fixed" ? c.amount.value : null;
+}
+
+/**
+ * dcm-bxp.134.9: `costs` with each `either` replaced by the option the GM picked (`pick()`, the next entry of
+ * `eitherCosts`; a missing or bad index is the first option), in the order `resolveCosts` meets them (a nested `either`
+ * takes the next entry).
+ */
+function pickedCosts(costs: readonly AdversaryCost[], pick: () => number): AdversaryCost[] {
+  return costs.flatMap((c): AdversaryCost[] => (c.kind === "either" ? pickedCosts(c.options[pick()] ?? c.options[0] ?? [], pick) : [c]));
+}
+
+/**
+ * Plan finish-in-progress FP5 (user 2026-11-10, Q5) and dcm-bxp.134.9 (user 2026-11-14), F5 `fearFeatures` Manual (CB
+ * p.154): the fixed Fear of a `pay` step the adversary pays and of an `optional` step costs nothing, so nothing is refused
+ * or skipped for want of Fear. Each `either` cost of those steps is first resolved to the GM's pick (`pickedCosts`), in
+ * the order the GM is asked for them (`featureAsk` in convex/lib/adversaryFeatures.ts: the upfront costs', then the
+ * steps' in walk order), so the Fear of the picked option is the Fear dropped. (Book's card runner takes the picks in the
+ * order it meets the costs; the two differ only when a step with an `either` cost is skipped before another one.) Where
+ * the step runs (a `pay` that went through, a taken `optional`) a stand-in manual step records the amount (`standIns`);
+ * `run` takes the stand-ins out of the plan and reports their sum as `stepFear`. A per-chooser
+ * optional's (`by`) stand-in names the chooser and counts only when the chooser is the acting adversary: Book pays a
+ * chooser's Fear only then (`payBy` in card-effects/run.ts takes no Fear from another chooser).
+ */
+function manualStepFear(step: AdversaryStep, pick: () => number, standIns: Map<Step, number>): AdversaryStep[] {
+  const split = (costs: readonly AdversaryCost[]) => {
+    const resolved = pickedCosts(costs, pick);
+    return { resolved, fear: resolved.reduce((n, c) => n + (fixedFear(c) ?? 0), 0), rest: resolved.filter((c) => fixedFear(c) === null) };
+  };
+  const standIn = (fear: number, to: "self" | "chooser", when: unknown): AdversaryStep => {
+    const s = { kind: "manual", to, text: "Spend Fear by hand", ...(when !== undefined ? { when } : {}) } as AdversaryStep;
+    standIns.set(s as Step, fear);
+    return s;
+  };
+  if (step.kind === "pay") {
+    const { resolved, fear, rest } = split(step.costs);
+    // Another payer (`paidBy`) keeps its costs: Book takes no Fear from a payer other than the adversary.
+    if (fear === 0 || (step.paidBy !== undefined && step.paidBy !== "self")) return [{ ...step, costs: resolved }];
+    return rest.length > 0 ? [{ ...step, costs: rest }, standIn(fear, "self", step.when)] : [standIn(fear, "self", step.when)];
+  }
+  if (step.kind === "optional" && step.costs !== undefined) {
+    const { resolved, fear, rest } = split(step.costs);
+    if (fear === 0) return [{ ...step, costs: resolved }];
+    const { costs: _costs, ...bare } = step;
+    void _costs;
+    return [{ ...bare, ...(rest.length > 0 ? { costs: rest } : {}), steps: [standIn(fear, step.by ? "chooser" : "self", undefined), ...step.steps] }];
+  }
+  return [step];
+}
+
 // ---------------------------------------------------------------- outputs
 
 /** The adversary-only steps, resolved. */
@@ -246,6 +298,11 @@ export interface AdversaryPlan {
   gmFearDelta: number;
   /** Fear paid by this use (feature costs, the Experience). */
   fearSpent: number;
+  /**
+   * F5 `fearFeatures` Manual (FP5 Q5, dcm-bxp.134.9): the fixed Fear of the use's `pay` / `optional` steps that ran, which
+   * the run dropped (`manualStepFear`), for the GM's "Spend N Fear by hand" note. Always 0 in Book.
+   */
+  stepFear: number;
   incoming: IncomingHitDraft[];
   /**
    * AA2b (AE-t2-core note 2): the PC reaction rolls the use asks for (its `prompt pcSave` steps) with the save as the
@@ -555,7 +612,13 @@ export function run(effect: AdversaryFeatureEffect, context: AdversaryRunContext
   // ---- translate the feature into a card use
   const prompts = new Map<Step, AdversaryOnlyStep>();
   const saves = new Map<Step, Extract<AdversaryStep, { kind: "save" }>>();
-  const translate = (list: readonly AdversaryStep[]): Step[] => list.map((s) => translateStep(s));
+  // dcm-bxp.134.9 (F5 Manual): the steps' `either` costs take the GM's picks after the upfront costs' (`manualStepFear`).
+  const manualFear = context.fearFeatures === "manual";
+  const standIns = new Map<Step, number>();
+  let eitherNext = 0;
+  const pick = () => context.eitherCosts?.[eitherNext++] ?? 0;
+  if (manualFear) pickedCosts(useCosts ?? [], pick);
+  const translate = (list: readonly AdversaryStep[]): Step[] => (manualFear ? list.flatMap((s) => manualStepFear(s, pick, standIns)) : list).map((s) => translateStep(s));
   const translateStep = (step: AdversaryStep): Step => {
     switch (step.kind) {
       case "summon":
@@ -707,7 +770,15 @@ export function run(effect: AdversaryFeatureEffect, context: AdversaryRunContext
       ...(context.creatures ? { creatures: rangeBlind(context.creatures, context.definedRanges) } : {}),
     });
   const num = (src: NumberSource) => resolveNumber(src, env(), context.rng);
-  const outSteps: AdversaryPlanStep[] = plan.steps.map((s): AdversaryPlanStep => {
+  // dcm-bxp.134.9: the stand-ins of `manualStepFear` leave the plan; their Fear is `stepFear` when the adversary pays it.
+  let stepFear = 0;
+  const kept = plan.steps.filter((s) => {
+    const fear = s.kind === "prompt" && s.step ? standIns.get(s.step) : undefined;
+    if (fear === undefined || s.kind !== "prompt") return true;
+    if (s.targetIds.includes(self.id)) stepFear += fear;
+    return false;
+  });
+  const outSteps: AdversaryPlanStep[] = kept.map((s): AdversaryPlanStep => {
     if (s.kind === "check") lastRoll = s.total;
     else if (s.kind === "damageRoll") lastRoll = s.record.total;
     const original = s.kind === "prompt" && s.step ? prompts.get(s.step) : undefined;
@@ -906,6 +977,7 @@ export function run(effect: AdversaryFeatureEffect, context: AdversaryRunContext
       creatures,
       gmFearDelta: plan.gmFearDelta,
       fearSpent,
+      stepFear,
       incoming,
       deathMoves,
       fled,
