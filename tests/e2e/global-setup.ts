@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import type { FullConfig } from "@playwright/test";
 
@@ -20,6 +23,22 @@ function syncSiteUrl(baseURL: string) {
   if (current !== siteUrl) convexE2E(["env", "set", "SITE_URL", siteUrl]);
 }
 
+/**
+ * Turns read-only mode off before any spec runs. Its one `appStatus` row lives in the shared e2e backend, so a run that
+ * stopped inside read-only-mode.spec (killed, crashed) left every later run refusing writes with READ_ONLY_MODE and
+ * refusing sign-ups. No row means read-only is off, so the table is replaced by an empty one.
+ */
+function resetReadOnly() {
+  const dir = mkdtempSync(path.join(tmpdir(), "e2e-app-status-"));
+  try {
+    const file = path.join(dir, "appStatus.jsonl");
+    writeFileSync(file, "");
+    convexE2E(["import", "--table", "appStatus", "--replace", "-y", file]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // Refuses to run e2e against anything but the local test backend.
 export default function globalSetup(config: FullConfig) {
   const url = process.env.E2E_CONVEX_URL ?? "";
@@ -33,4 +52,5 @@ export default function globalSetup(config: FullConfig) {
   }
   const baseURL = config.projects[0]?.use.baseURL;
   if (baseURL) syncSiteUrl(baseURL);
+  resetReadOnly();
 }
