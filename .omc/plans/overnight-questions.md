@@ -403,3 +403,6 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | M1 | dcm-9z28 | Default owner in the area draw form | First PC token on the map; "GM" only when there is none | src/components/combat-map/hud/areas/index.tsx |
 | M2 | dcm-9z28 | Who may remove a GM-owned area | Only the GM (player gets FORBIDDEN) | convex/combatAreaEdits.ts |
 | M3 | dcm-9z28 | Enter/cross steps of a GM-owned area | Skipped (no caster to act for them) | convex/lib/combatAreas.ts |
+| N1 | dcm-jkxa | Journal session date button at zoom 0.8 | Grows to 30 CSS px on mouse screens so it paints 24 screen px (WCAG 2.5.8 / axe target-size) | session-head.css |
+| N2 | dcm-jkxa | Environment Spend/Gain ink buttons on desktop | Stay 36 CSS px (about 29 screen px) with a mouse; 44 only on touch | ink-button.css |
+| N3 | dcm-jkxa | Codex tile: GM tool row wraps over the tile's middle on 150 px tiles | Left as is (spec clicks above it); alternative is an icon-only Revealed button on narrow tiles | codex tiles |
