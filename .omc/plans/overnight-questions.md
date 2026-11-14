@@ -435,3 +435,4 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - I1 phone camera gets a crop step (change -> dcm-maky). J1 width range, J2 split longest side, J3 Huge keyword density (kept).
 - K1 shapes that become areas, K2 erase paint under a new area (kept). K3 deep channel linked to its river (change -> dcm-5rhs.34).
 - L1 phone ancestry switch keeps the first pick (change -> dcm-q7gs).
+- M1 new area owner defaults to GM; M2 GM and co-GMs remove GM areas; M3 GM-owned area steps run with the GM as source (changes -> dcm-r5g7). N1 session date button 30 CSS px (kept).
