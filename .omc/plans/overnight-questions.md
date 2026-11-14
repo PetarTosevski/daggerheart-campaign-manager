@@ -436,3 +436,4 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - K1 shapes that become areas, K2 erase paint under a new area (kept). K3 deep channel linked to its river (change -> dcm-5rhs.34).
 - L1 phone ancestry switch keeps the first pick (change -> dcm-q7gs).
 - M1 new area owner defaults to GM; M2 GM and co-GMs remove GM areas; M3 GM-owned area steps run with the GM as source (changes -> dcm-r5g7). N1 session date button 30 CSS px (kept).
+- N2 ink buttons 36 CSS px on mouse (kept). N3 icon-only Revealed on narrow Codex tiles (change -> dcm-qdct). O1 fingerprint scope (kept).
