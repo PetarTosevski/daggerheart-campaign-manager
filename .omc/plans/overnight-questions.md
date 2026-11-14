@@ -433,3 +433,5 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - G1 generated style/setting reach players on Publish; G2 ask keep/replace drawn walls; G3 image maps: generate objects/walls only (changes -> dcm-5rhs.31). G4 Huge 64 x 48 (kept).
 - H1 furnishing floors may be textured on every style; H2 every wall kind, secret doors start hidden; H3 three-way radio Objects / Objects + floor / Whole room; H4 image maps: objects only (changes -> dcm-5rhs.33).
 - I1 phone camera gets a crop step (change -> dcm-maky). J1 width range, J2 split longest side, J3 Huge keyword density (kept).
+- K1 shapes that become areas, K2 erase paint under a new area (kept). K3 deep channel linked to its river (change -> dcm-5rhs.34).
+- L1 phone ancestry switch keeps the first pick (change -> dcm-q7gs).
