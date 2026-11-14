@@ -437,3 +437,11 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - L1 phone ancestry switch keeps the first pick (change -> dcm-q7gs).
 - M1 new area owner defaults to GM; M2 GM and co-GMs remove GM areas; M3 GM-owned area steps run with the GM as source (changes -> dcm-r5g7). N1 session date button 30 CSS px (kept).
 - N2 ink buttons 36 CSS px on mouse (kept). N3 icon-only Revealed on narrow Codex tiles (change -> dcm-qdct). O1 fingerprint scope (kept).
+
+## Answers 2026-11-14 (other open decisions)
+
+- Glass buttons Q3: (a) character sheets keep their buttons; dcm-q861.15 / .16 closed.
+- dcm-8hs6: build live-campaign counters (per GM + app-wide).
+- dcm-bxp.134.1: user approved running migrations/outOfRange:copyTableSetting on prod; ran 2026-11-14 (3 campaigns, no changes); narrow step in progress.
+- dcm-bxp.99.32 Combat UI overhaul: delivered by the Combat HUD; closed with dcm-bxp.99.
+- Rule-question beads dcm-903q, dcm-gzmo, dcm-trz9, dcm-xbtw were answered 2026-10-31; retitled as build tasks.
