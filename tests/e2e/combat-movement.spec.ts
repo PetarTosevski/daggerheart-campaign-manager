@@ -226,8 +226,18 @@ async function canvasHash(page: Page): Promise<number> {
   });
 }
 
-/** The canvas hash once it has stopped changing (sprite images arrive and repaint for a while after a load). */
+/**
+ * The canvas hash once the whole map is on it and it has stopped changing (sprite images arrive and repaint for a
+ * while after a load). The Classic full paint comes from the paint worker (HD5): until it arrives the canvas is blank
+ * at the default 300 x 150, which also hashes the same twice, so first wait for the map's backing-store width (22
+ * small-map squares of 48 px x the render scale in data-scale).
+ */
 async function stableHash(page: Page): Promise<number> {
+  await expect
+    .poll(() =>
+      page.getByTestId("combat-map-canvas").evaluate((el) => (el as HTMLCanvasElement).width === Math.round(22 * 48 * Number(el.getAttribute("data-scale")))),
+    )
+    .toBe(true);
   let last = -1;
   await expect
     .poll(

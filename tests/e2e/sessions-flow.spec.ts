@@ -15,8 +15,8 @@ import { gmJoinCode } from "./config/helpers";
 // lands on its Log & recap, adds a log line, raises Fear (the tally follows), places the session encounter with the
 // Combat Map's '＋ Session encounter' (its scene turns 'Playing now', Q7), ends it from the Journal's live chip keeping
 // the Wither tokens on the sheets, and writes the recap and the loot. The player sees 'Session 1 in progress' while it
-// runs, then the recap and the log on the dashboard and in the Journal, and never the plan, the prep, the loot or the
-// GM controls (Q5). The pieces are covered in depth by the journal-* specs; this one checks they join up.
+// runs, then the recap and the log on the dashboard and in the Journal, the loot read-only under After the session
+// (JF2), and never the plan, the prep or the GM controls (Q5). The pieces are covered in depth by the journal-* specs; this one checks they join up.
 
 const PLAYER = "e2e-player@example.test";
 const RECAP = "The party held the ford against the Jagged Knife Bandits and Seren's prayers turned the tide.";
@@ -235,10 +235,14 @@ for (const viewport of [
           await expect(logOf(player).getByRole("listitem").filter({ hasText: LOG_LINE })).toHaveCount(1);
           await expect(player.getByRole("tablist", { name: "Session view" })).toHaveCount(0);
           // The played scene shows in the log (its encounter and "Scene 1 began", Q7); the unplayed one nowhere.
-          for (const hidden of [PREP, "Bargain with the ferryman", LOOT]) await expect(player.getByText(hidden)).toHaveCount(0);
+          for (const hidden of [PREP, "Bargain with the ferryman"]) await expect(player.getByText(hidden)).toHaveCount(0);
           // JF1 (dcm-z9rz.25): players now see the session tally; the spotlight follows the GM setting (off here).
           await expect(player.getByRole("region", { name: "Session tally" })).toBeVisible();
-          for (const region of ["Planned scenes", "Spotlight", "After the session"]) await expect(player.getByRole("region", { name: region })).toHaveCount(0);
+          for (const region of ["Planned scenes", "Spotlight"]) await expect(player.getByRole("region", { name: region })).toHaveCount(0);
+          // JF2 (dcm-z9rz.32, user 2026-11-06): players read After the session, the loot included, but cannot edit it.
+          const playerAfter = player.getByRole("region", { name: "After the session" });
+          await expect(playerAfter.getByText(LOOT)).toBeVisible();
+          await expect(playerAfter.getByRole("button", { name: /^Edit loot/ })).toHaveCount(0);
           await expect(player.getByRole("button", { name: /^Start session/ })).toHaveCount(0);
           await expect(logOf(player).getByRole("textbox")).toHaveCount(0);
         }

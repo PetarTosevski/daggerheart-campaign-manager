@@ -137,7 +137,8 @@ test("the GM attacks Mira from the HUD stat block: the window shows on the Encou
     const player = s.player!;
     await player.setViewportSize({ width: 1440, height: 900 });
     await player.goto(s.mapUrl);
-    await expect(player.getByRole("region", { name: "Battle map" }).getByRole("button", { name: /^Open Mira’s sheet/ })).toBeVisible({ timeout: 30_000 });
+    // Mira's own token opens her action ring, so it reads "Mira (your character): actions, …" (dcm-bxp.99.32.21).
+    await expect(player.getByRole("region", { name: "Battle map" }).getByRole("button", { name: /^Mira \(your character\): actions/ })).toBeVisible({ timeout: 30_000 });
     await recordFlashes(player);
 
     await page.setViewportSize({ width: 1440, height: 900 });

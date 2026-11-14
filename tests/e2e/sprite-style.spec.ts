@@ -24,6 +24,33 @@ async function generatedMap(page: Page, prompt: string) {
 /** The canvas's pixels as a data URL (to compare two paints of the same map). */
 const pixels = (canvas: Locator) => canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
 
+/** Small map: 22 squares wide. */
+const SMALL_W = 22;
+
+/**
+ * Waits for the whole Classic map on the canvas: the paint worker (HD5) paints it off the page, so until its picture
+ * arrives the canvas is still blank (300 x 150) or shows the previous picture. Its backing store is then 22 squares
+ * of 48 px x the render scale wide (data-scale), and the picture holds still.
+ */
+async function fullPaint(canvas: Locator): Promise<string> {
+  await expect
+    .poll(() => canvas.evaluate((el, w) => (el as HTMLCanvasElement).width === Math.round(w * 48 * Number(el.getAttribute("data-scale"))), SMALL_W))
+    .toBe(true);
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const now = await pixels(canvas);
+        const same = now === last;
+        last = now;
+        return same;
+      },
+      { intervals: [300, 500, 800] },
+    )
+    .toBe(true);
+  return last;
+}
+
 /** Waits until the sprite images the map asked for have arrived and been repainted. */
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle");
@@ -39,7 +66,7 @@ test("the GM switches a generated map to Sprites and back; a player sees it chan
   await openMapTools(page);
   const style = page.getByRole("group", { name: "Map style" });
   await expect(style.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true");
-  const classicBefore = await pixels(canvas);
+  const classicBefore = await fullPaint(canvas);
 
   // A player on the live map: no switch, the map in its style.
   const context = await browser.newContext();
@@ -72,7 +99,8 @@ test("the GM switches a generated map to Sprites and back; a player sees it chan
     await expect(canvas).toHaveAttribute("data-style", "classic");
     await expect.poll(async () => (await client.query(api.combatMaps.get, { campaignId, mapId }))?.style).toBe("classic");
     await expect(playerCanvas).toHaveAttribute("data-style", "classic");
-    expect(await pixels(canvas)).toBe(classicBefore);
+    // The worker's Classic picture replaces the Sprites one when it arrives (HD5).
+    await expect.poll(() => pixels(canvas)).toBe(classicBefore);
   } finally {
     await context.close();
   }
