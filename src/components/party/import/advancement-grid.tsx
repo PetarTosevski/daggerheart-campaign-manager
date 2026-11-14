@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 
-import { multiclassSpellcastOption } from "@/lib/domain/characters/spellcast";
+import { multiclassSpellcastOption, type MulticlassSpellcastMode } from "@/lib/domain/characters/spellcast";
 import { offersOption, OPTION_ORDER, OPTION_RULES, TIERS, type MulticlassChoice, type Tier } from "@/lib/domain/level-up";
 import { OPTION_NAMES, picksNeeded, picksTicked } from "@/lib/import/advancements";
 import type { AdvancementTick, ImportDraft } from "@/lib/import/draft";
@@ -31,6 +31,8 @@ const EMPTY_MC: MulticlassChoice = { classId: "", domainId: "", subclassId: "" }
 type Props = {
   draft: ImportDraft;
   hopeAndFear: boolean;
+  /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72; unset = Book). */
+  multiclassSpellcast?: MulticlassSpellcastMode;
   /** The ticks as Claude read them: flags (`advancementTicks.<i>`) are by their position here. */
   initialTicks: readonly AdvancementTick[];
   unreadable: readonly string[];
@@ -46,7 +48,7 @@ type Props = {
  * no box tickable past the tier's picks. Ticks of `traits` and `experiences` get their two targets chosen under the
  * row; a `multiclass` tick opens the multiclass chooser.
  */
-export function AdvancementGrid({ draft, hopeAndFear, initialTicks, unreadable, uncertain, onTicks, onMulticlass }: Props) {
+export function AdvancementGrid({ draft, hopeAndFear, multiclassSpellcast = "book", initialTicks, unreadable, uncertain, onTicks, onMulticlass }: Props) {
   const ticks = draft.advancementTicks ?? [];
   const needed = picksNeeded(draft.level);
   const gridNoteId = useId();
@@ -92,6 +94,7 @@ export function AdvancementGrid({ draft, hopeAndFear, initialTicks, unreadable, 
               needed={needed[tier]}
               flags={flags}
               hopeAndFear={hopeAndFear}
+              multiclassSpellcast={multiclassSpellcast}
               multiclassFlag={unreadable.includes("multiclass") || uncertain.includes("multiclass")}
               onToggle={toggle}
               onTargets={setTargets}
@@ -111,6 +114,7 @@ function TierBox({
   needed,
   flags,
   hopeAndFear,
+  multiclassSpellcast,
   multiclassFlag,
   onToggle,
   onTargets,
@@ -122,6 +126,7 @@ function TierBox({
   needed: number;
   flags: ReadonlyMap<string, string>;
   hopeAndFear: boolean;
+  multiclassSpellcast: MulticlassSpellcastMode;
   multiclassFlag: boolean;
   onToggle: (tier: Tier, option: AdvancementOption, slot: number, on: boolean) => void;
   onTargets: (tick: AdvancementTick, targets: string[]) => void;
@@ -178,7 +183,7 @@ function TierBox({
                 ) : option === "experiences" ? (
                   <ExperienceTargets key={tick.slot} tick={tick} experiences={draft.experiences} onTargets={onTargets} flagged={flags.has(keyOf(tick))} />
                 ) : option === "multiclass" ? (
-                  <MulticlassPicker key={tick.slot} draft={draft} hopeAndFear={hopeAndFear} flagged={multiclassFlag} onMulticlass={onMulticlass} />
+                  <MulticlassPicker key={tick.slot} draft={draft} hopeAndFear={hopeAndFear} mode={multiclassSpellcast} flagged={multiclassFlag} onMulticlass={onMulticlass} />
                 ) : null,
               )}
             </li>
@@ -319,7 +324,19 @@ function ExperienceTargets({
 }
 
 /** Multiclass (CB 110-111), as the level-up's chooser: another class, one of its domains the class lacks, its foundation card and, when both have one, the Spellcast trait. */
-function MulticlassPicker({ draft, hopeAndFear, flagged, onMulticlass }: { draft: ImportDraft; hopeAndFear: boolean; flagged: boolean; onMulticlass: (mc: MulticlassChoice | undefined) => void }) {
+function MulticlassPicker({
+  draft,
+  hopeAndFear,
+  mode,
+  flagged,
+  onMulticlass,
+}: {
+  draft: ImportDraft;
+  hopeAndFear: boolean;
+  mode: MulticlassSpellcastMode;
+  flagged: boolean;
+  onMulticlass: (mc: MulticlassChoice | undefined) => void;
+}) {
   // The incomplete choice lives here; the draft gets it once class, domain and subclass are set.
   const [mc, setMc] = useState<MulticlassChoice>(() => draft.multiclass ?? EMPTY_MC);
   const ids = { cls: useId(), domain: useId(), sub: useId() };
@@ -330,7 +347,7 @@ function MulticlassPicker({ draft, hopeAndFear, flagged, onMulticlass }: { draft
     setMc(next);
     onMulticlass(next.classId && next.domainId && next.subclassId ? next : undefined);
   };
-  const spell = mc.subclassId ? multiclassSpellcastOption(draft.subclassId, mc.subclassId) : null;
+  const spell = mc.subclassId ? multiclassSpellcastOption(draft.subclassId, mc.subclassId, mode) : null;
   const red = flagged && !draft.multiclass;
   return (
     <Panel
@@ -396,6 +413,20 @@ function MulticlassPicker({ draft, hopeAndFear, flagged, onMulticlass }: { draft
           ).map(([trait, from]) => (
             <button key={trait} type="button" className={chip} aria-pressed={mc.spellcastTrait === trait} onClick={() => change({ ...mc, spellcastTrait: trait })}>
               {traitLabel(trait)} <span className="text-[12px] text-[#9fb2b6]">({from})</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {spell?.kind === "any" ? (
+        <div role="group" aria-label="Spellcast trait for Spellcast Rolls" className="flex flex-wrap gap-1">
+          <p className="m-0 w-full text-[12px] text-[#9fb2b6]">
+            House rule (not in the books): without a Spellcast trait before, any trait may be used
+            {spell.halved ? `; one other than ${getSubclass(mc.subclassId)?.name ?? "the new subclass"}'s counts half (rounded down)` : ""}.
+          </p>
+          {TRAIT_IDS.map((trait) => (
+            <button key={trait} type="button" className={chip} aria-pressed={(mc.spellcastTrait ?? spell.added) === trait} onClick={() => change({ ...mc, spellcastTrait: trait })}>
+              {traitLabel(trait)}
+              {trait === spell.added ? <span className="text-[12px] text-[#9fb2b6]"> ({getSubclass(mc.subclassId)?.name ?? "the new subclass"})</span> : null}
             </button>
           ))}
         </div>

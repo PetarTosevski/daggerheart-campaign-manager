@@ -28,6 +28,7 @@
 import { RuleError } from "../../errors/app-error";
 import type { CharacterSheet } from "../../validation/characters";
 import { applyResourceDelta, tierForLevel } from "../characters/index";
+import type { MulticlassSpellcastMode } from "../characters/spellcast";
 import { featureEffect } from "../../srd/feature-effects/index";
 import type { Step, Trigger } from "../card-effects/types";
 import { owned, type OwnedScope, type OwnedSheet } from "../feature-effects/owned";
@@ -244,13 +245,20 @@ export function applyMovesWithDice(
   input: Readonly<Record<string, CharacterSheet>>,
   choices: readonly RestChoice[],
   rng: Rng,
+  spellcastMode: MulticlassSpellcastMode = "book",
 ): MovesResult & { dice: DowntimeDie[] } {
   const rolls: { sides: number; value: number }[] = [];
-  const result = applyMoves(kind, input, choices, (sides) => {
-    const value = rng(sides);
-    rolls.push({ sides, value });
-    return value;
-  });
+  const result = applyMoves(
+    kind,
+    input,
+    choices,
+    (sides) => {
+      const value = rng(sides);
+      rolls.push({ sides, value });
+      return value;
+    },
+    spellcastMode,
+  );
   const slots: Pick<DowntimeDie, "characterId" | "move" | "targetId" | "bonus">[] = [];
   for (const choice of choices) {
     const mover = input[choice.characterId];

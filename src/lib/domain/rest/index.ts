@@ -17,6 +17,7 @@ import type { ModeOf } from "../../rules/registry";
 import type { CharacterSheet } from "../../validation/characters";
 import { applyResourceDelta, hopeMax, tierForLevel, type UnconsciousMode } from "../characters/index";
 import { expire } from "../characters/expiry";
+import type { MulticlassSpellcastMode } from "../characters/spellcast";
 import { favorOf, warlockSpellcast } from "../class-features/classes/warlock";
 import { onRest } from "../class-features/hooks";
 import type { Registry } from "../class-features/index";
@@ -217,7 +218,8 @@ export type MovesResult = {
  * `gainMartialPreparationDie`). Make a Feast, Keep Watch
  * and halting lycanthropy are applied by the frame hooks, not here.
  */
-export function applyMoves(kind: RestKind, input: Readonly<Record<string, CharacterSheet>>, choices: readonly RestChoice[], rng: Rng): MovesResult {
+/** `spellcastMode`: the campaign's `multiclassSpellcast` house rule (Tribute's Favor reads the Spellcast value; dcm-jh6d.72). */
+export function applyMoves(kind: RestKind, input: Readonly<Record<string, CharacterSheet>>, choices: readonly RestChoice[], rng: Rng, spellcastMode: MulticlassSpellcastMode = "book"): MovesResult {
   const sheets: Record<string, CharacterSheet> = { ...input };
   const lines: Record<string, string[]> = {};
   const projects: ProjectWork[] = [];
@@ -285,7 +287,7 @@ export function applyMoves(kind: RestKind, input: Readonly<Record<string, Charac
         case "tribute": {
           const self = sheets[choice.characterId]!;
           const favor = favorOf(self);
-          const next = Math.min(99, favor + warlockSpellcast(self));
+          const next = Math.min(99, favor + warlockSpellcast(self, spellcastMode));
           sheets[choice.characterId] = { ...self, classState: { ...self.classState, favor: next } };
           say(choice.characterId, `Tribute: +${next - favor} Favor (${favor} to ${next})`);
           break;

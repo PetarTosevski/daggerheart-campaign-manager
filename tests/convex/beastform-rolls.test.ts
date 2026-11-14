@@ -80,8 +80,8 @@ describe("DA19: a Beastform's trait bonus reaches the rolls", { timeout: 60_000 
     // The map attack goes through prepareDuality too (combatActions.attack).
     expect(prepareDuality(after, agilityArgs, SCOPE, null).input.trait).toBe(before.traits.agility + 1);
     // The drawer's form attack and every card / feature run read cardActor.
-    expect(cardActor("pc", after, "", undefined).traits.agility).toBe(before.traits.agility + 1);
-    expect(cardActor("pc", before, "", undefined).traits.agility).toBe(before.traits.agility);
+    expect(cardActor("pc", after, "", undefined, "book").traits.agility).toBe(before.traits.agility + 1);
+    expect(cardActor("pc", before, "", undefined, "book").traits.agility).toBe(before.traits.agility);
 
     // Dropping out takes the bonus with it.
     await env.gm.mutation(api.classFeatures.endEffect, { characterId: env.id, effectId: "beastform", idempotencyKey: key() });
@@ -95,7 +95,7 @@ describe("DA19: a Beastform's trait bonus reaches the rolls", { timeout: 60_000 
       const s = readSheet((await ctx.db.get("characters", env.id))!.sheet);
       await saveSheet(ctx, env.id, { ...s, effects: [{ id: "beastform", source: "Beastform", text: "Agile Scout: +2 Evasion, +1 agility.", until: "manual", mods: { evasion: 2, trait: { id: "agility", delta: 1 } } }] });
     });
-    expect(cardActor("pc", await env.sheet(), "", undefined).traits.agility).toBe(base + 1);
+    expect(cardActor("pc", await env.sheet(), "", undefined, "book").traits.agility).toBe(base + 1);
   });
 
   it("Legendary Beast on Agile Scout: Agility +2; the drawer lists and the runner accepts only the Agile Scout uses", async () => {
@@ -103,7 +103,7 @@ describe("DA19: a Beastform's trait bonus reaches the rolls", { timeout: 60_000 
     const base = (await env.sheet()).traits.agility;
     await env.transform("legendary-beast/agile-scout");
     const sheet = await env.sheet();
-    expect(cardActor("pc", sheet, "", undefined).traits.agility).toBe(base + 2);
+    expect(cardActor("pc", sheet, "", undefined, "book").traits.agility).toBe(base + 2);
 
     const features = (await env.drawer()).features;
     const attack = features.find((f) => f.featureId === "beastform:legendary-beast:attack")!;

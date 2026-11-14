@@ -10,6 +10,7 @@
 
 import { run, type RunPlan } from "../../src/lib/domain/card-effects/run";
 import type { CardUse } from "../../src/lib/domain/card-effects/types";
+import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import type { Rng } from "../../src/lib/domain/dice/index";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { runFeature } from "../../src/lib/domain/feature-effects/run";
@@ -27,6 +28,7 @@ import { actorSheetAfter, cardActor, cardIdOfEffect, tokenKeyOf } from "./cardRu
 import { loadCharacter, readSheet, saveSheet } from "./characterSheet";
 import { assertMayAct } from "./spotlight";
 import { markStressOn, unshakableText, type UnshakableRoll } from "./unshakable";
+import { ruleMode } from "./ruleModes";
 import { reductionOf } from "./cardHandView";
 
 export {
@@ -147,8 +149,9 @@ const MAX_RECALL_RIDERS = 5;
  * `<id>:<useId>`). Each runs through the runner (its limit and costs; one that can't run is skipped, a rider the player
  * took refuses with INVALID) and takes its `reduceRecallCost` amount off. Never below 0.
  */
-export function recallReductions(sheet: CharacterSheet, campaign: Pick<Doc<"campaigns">, "frameId" | "options">, cost: number, riders: readonly string[]): { sheet: CharacterSheet; cost: number; names: string[] } {
+export function recallReductions(sheet: CharacterSheet, campaign: Pick<Doc<"campaigns">, "frameId" | "options" | "ruleModes">, cost: number, riders: readonly string[]): { sheet: CharacterSheet; cost: number; names: string[] } {
   if (riders.length > MAX_RECALL_RIDERS) throw appError("INVALID", "Too many recall riders.");
+  const spellcastMode = ruleMode(campaign, "multiclassSpellcast");
   let next = sheet;
   let left = cost;
   const names: string[] = [];
@@ -172,7 +175,7 @@ export function recallReductions(sheet: CharacterSheet, campaign: Pick<Doc<"camp
     if (effect === undefined) continue;
     for (const use of effect.uses) {
       const kind = takes(id, use);
-      if (kind !== null && left > 0) apply(kind, use.name, run(effect, { actor: cardActor("self", next, id, undefined), gmFear: 0, useId: use.id, targets: [], rng: () => 1 }), use);
+      if (kind !== null && left > 0) apply(kind, use.name, run(effect, { actor: cardActor("self", next, id, undefined, spellcastMode), gmFear: 0, useId: use.id, targets: [], rng: () => 1 }), use);
     }
   }
   for (const held of owned(sheet, { hopeAndFear: resolveOptions(campaign.frameId, campaign.options).hopeAndFear })) {
@@ -180,7 +183,7 @@ export function recallReductions(sheet: CharacterSheet, campaign: Pick<Doc<"camp
     if (entry === undefined) continue;
     for (const use of entry.uses) {
       const kind = takes(held.featureId, use);
-      if (kind !== null && left > 0) apply(kind, held.name, runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined), gmFear: 0, targets: [], rng: () => 1 }), use);
+      if (kind !== null && left > 0) apply(kind, held.name, runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined, spellcastMode), gmFear: 0, targets: [], rng: () => 1 }), use);
     }
   }
   return { sheet: next, cost: left, names };
@@ -200,8 +203,9 @@ export type RestTiming = "afterRest" | "afterLongRest";
  * Runs the loadout cards' `auto` uses timed `at` this point of a rest on the sheet (requirements unmet → skipped, e.g.
  * Wild Surge without its effect). Returns the sheet after them and one line per use that changed it, for the PC's rest
  * row. Pure: the caller saves the sheet and logs it in the rest's group (so the rest's undo takes it back).
+ * `spellcastMode`: the campaign's `multiclassSpellcast` house rule (dcm-jh6d.72).
  */
-export function runRestTiming(sheet: CharacterSheet, actorId: string, at: RestTiming, rng: Rng): { sheet: CharacterSheet; lines: string[] } {
+export function runRestTiming(sheet: CharacterSheet, actorId: string, at: RestTiming, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const cardId of sheet.domainCards.loadout) {
@@ -211,7 +215,7 @@ export function runRestTiming(sheet: CharacterSheet, actorId: string, at: RestTi
     for (const use of effect.uses) {
       const trigger = use.activation.kind === "auto" ? use.activation.trigger : undefined;
       if (trigger?.kind !== "timing" || trigger.at !== at) continue;
-      const result = run(effect, { actor: cardActor(actorId, next, cardId, undefined), gmFear: 0, useId: use.id, targets: [], rng });
+      const result = run(effect, { actor: cardActor(actorId, next, cardId, undefined, spellcastMode), gmFear: 0, useId: use.id, targets: [], rng });
       if (!result.ok) continue;
       // DA10: an Unshakable PC rolls a d6 for each Stress the use marks (Wild Surge's rest Stress), with the rest's dice.
       const rolled: UnshakableRoll[] = [];
@@ -222,7 +226,7 @@ export function runRestTiming(sheet: CharacterSheet, actorId: string, at: RestTi
       lines.push(rolled.length > 0 ? `${use.name} (${rolled.map(unshakableText).join("; ")})` : use.name);
     }
   }
-  const features = runFeatureTokenTiming(next, actorId, at, rng);
+  const features = runFeatureTokenTiming(next, actorId, at, rng, spellcastMode);
   return { sheet: features.sheet, lines: [...lines, ...features.lines] };
 }
 
@@ -234,7 +238,7 @@ export function runRestTiming(sheet: CharacterSheet, actorId: string, at: RestTi
  * Point, the rest-time moves) belongs to the rest flow (`convex/rests.ts`, SD-R) and is skipped here. Focus is not
  * cleared by a rest: HF p.12 clears it only when the Martial Artist refocuses. Pure, like `runRestTiming`.
  */
-function runFeatureTokenTiming(sheet: CharacterSheet, actorId: string, at: RestTiming, rng: Rng): { sheet: CharacterSheet; lines: string[] } {
+function runFeatureTokenTiming(sheet: CharacterSheet, actorId: string, at: RestTiming, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const held of owned(sheet)) {
@@ -244,7 +248,7 @@ function runFeatureTokenTiming(sheet: CharacterSheet, actorId: string, at: RestT
       const trigger = use.activation.kind === "auto" ? use.activation.trigger : undefined;
       if (trigger?.kind !== "timing" || trigger.at !== at) continue;
       if (use.steps.length === 0 || use.steps.some((step) => step.kind !== "tokens")) continue;
-      const result = runFeature(entry, use.id, { actor: cardActor(actorId, next, tokenKeyOf(held.featureId), undefined), gmFear: 0, targets: [], rng });
+      const result = runFeature(entry, use.id, { actor: cardActor(actorId, next, tokenKeyOf(held.featureId), undefined, spellcastMode), gmFear: 0, targets: [], rng });
       if (!result.ok) continue;
       const after = actorSheetAfter(next, result.plan, actorId, held.name, { rng });
       if (JSON.stringify(after) === JSON.stringify(next)) continue;

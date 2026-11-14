@@ -73,6 +73,7 @@ import { rollDie } from "./dice";
 import { campaignLight } from "./campaignLight";
 import { featureScope } from "./featureScope";
 import { postRuleNote, ruleMode, ruleModesOf } from "./ruleModes";
+import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import { campaignFearState, gainFear } from "./fear";
 import { applyRule } from "./mechanics";
 import { actorSheetAfter, cardActor, cardIdOfEffect, conditionMarkerOf, endConditionsOnRoll, endRollOf, featureIdOfEffect, tokenKeyOf, type HostRoll } from "./cardRunner";
@@ -232,7 +233,8 @@ function nestedSteps(steps: readonly Step[]): Step[] {
 
 /** The requirement state of a sheet for a passive use's conditions (situations are the player's: none confirmed). */
 function passiveState(sheet: CharacterSheet) {
-  const actor = cardActor("self", sheet, "", undefined);
+  // Reads no Spellcast value (armor, domains, effects only), so the house rule's mode doesn't matter here.
+  const actor = cardActor("self", sheet, "", undefined, "book");
   return { hp: sheet.hp, hpMax: sheet.hpMax, stress: sheet.stress, stressMax: sheet.stressMax, armor: sheet.armorMarked, hope: sheet.hope, armorWorn: actor.armorWorn, loadoutDomains: actor.loadoutDomains, activeCardEffects: actor.activeCardEffects, situations: [] };
 }
 
@@ -357,7 +359,7 @@ function selfOnly(use: CardUse): boolean {
  * roll). Success and failure need the Difficulty: without one only the Hope / Fear and critical filters can hold. A use
  * that can't run (its limit, a condition, a situation the player has not confirmed) is skipped quietly.
  */
-export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack">, roll: RollRecord, scope: Pick<FeatureScope, "hopeAndFear">, gmFear: number, rng: Rng): { sheet: CharacterSheet; names: string[]; gmFearDelta: number } {
+export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack">, roll: RollRecord, scope: Pick<FeatureScope, "hopeAndFear">, gmFear: number, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; names: string[]; gmFearDelta: number } {
   const host = hostRollOfRecord(roll);
   let next = sheet;
   const names: string[] = [];
@@ -375,7 +377,7 @@ export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "k
     if (effect === undefined) continue;
     for (const use of effect.uses) {
       if (!fires(use)) continue;
-      const result = runCardUse(effect, { actor: cardActor("self", next, cardId, undefined), gmFear, useId: use.id, targets: [], rng });
+      const result = runCardUse(effect, { actor: cardActor("self", next, cardId, undefined, spellcastMode), gmFear, useId: use.id, targets: [], rng });
       if (!result.ok) continue;
       next = actorSheetAfter(next, result.plan, "self", use.name, { rng });
       gmFearDelta += result.plan.gmFearDelta;
@@ -387,7 +389,7 @@ export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "k
     if (entry === undefined) continue;
     for (const use of entry.uses) {
       if (!fires(use)) continue;
-      const result = runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined), gmFear, targets: [], rng });
+      const result = runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined, spellcastMode), gmFear, targets: [], rng });
       if (!result.ok) continue;
       next = actorSheetAfter(next, result.plan, "self", held.name, { rng });
       gmFearDelta += result.plan.gmFearDelta;
@@ -539,13 +541,13 @@ function changesText(before: CharacterSheet, after: CharacterSheet): string {
  * the server's (`rng`, as Slayer Dice: a typed-in roll types only its own dice). A cost the bearer can't pay refuses the
  * roll (DICE_RULE); a rider the runner can't run stays a reminder line.
  */
-export function bearerRiderRuns(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, rng: Rng): { sheet: CharacterSheet; lines: string[] } {
+export function bearerRiderRuns(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const { label, mod } of sheetBearerMods(sheet)) {
     if (mod.kind !== "bearerRider" || !bearerRiderFires(mod.rider, args)) continue;
     const use: CardUse = { id: "bearer", name: label, activation: { kind: "action" }, ...(mod.rider.costs ? { costs: mod.rider.costs } : {}), steps: mod.rider.steps };
-    const result = runCardUse({ cardId: `bearer-${label}`, uses: [use] } as never, { actor: cardActor("self", next, "", undefined), gmFear: 0, useId: "bearer", targets: [], rng });
+    const result = runCardUse({ cardId: `bearer-${label}`, uses: [use] } as never, { actor: cardActor("self", next, "", undefined, spellcastMode), gmFear: 0, useId: "bearer", targets: [], rng });
     if (!result.ok) {
       if (result.reason === "cost") throw new DiceRuleError(`${label}: pay its cost to make this roll (${riderStepsText(mod.rider.steps) || "a cost"}).`);
       lines.push(`${label}: ${riderStepsText(mod.rider.steps)} (not automated)`);
@@ -745,7 +747,7 @@ export async function resolveDuality(ctx: QueryCtx, loaded: Loaded, args: Dualit
   const scope = featureScope(campaign);
   const ikonis = args.ikonis ? await loadIkonis(ctx, campaign, character, sheet) : null;
   // E1.4b (dcm-l1er): the bearer's riders on this roll run first, with the server's dice, on the sheet the roll pays from.
-  const riders = rules(() => bearerRiderRuns(sheet, args, rollDie));
+  const riders = rules(() => bearerRiderRuns(sheet, args, rollDie, ruleMode(campaign, "multiclassSpellcast")));
   // Plan rule-switches WR: R6 (the Experiences' Hope) and R2 (the critical's Hope and Stress), read next to R3.
   const experienceCost = ruleMode(campaign, "experienceCost");
   const critical = criticalModeOf(campaign);
@@ -881,7 +883,7 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
     rolledNext = placeTideToken(applyDualityEffects(paid, effects), roll.outcome, args.kind).sheet;
   }
   // Plan lanes, E1: the automatic uses the roll sets off (Courage), with the server's dice, in the same row (undo reverts them).
-  const autos = plainRollAutos(rolledNext, args, roll, scope, (await campaignFearState(ctx, campaign._id)).fear, rollDie);
+  const autos = plainRollAutos(rolledNext, args, roll, scope, (await campaignFearState(ctx, campaign._id)).fear, rollDie, ruleMode(campaign, "multiclassSpellcast"));
   // Plan lanes-2, E1 (dcm-wn7): the roller's effects and sourced conditions that end on this roll (Spectral Mist, HF p.181:
   // "until you make an action roll"; Reliable Backup, CB p.43: "a Presence Roll"; duration nextRoll), in the same row.
   // E1.3b (dcm-6qrn): an attack roll with a named weapon is a weapon attack with that weapon; without one, "other".

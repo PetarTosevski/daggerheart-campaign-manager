@@ -152,7 +152,7 @@ describe("class-feature hooks", () => {
     expect(hooks.weaponOverrides(none)).toEqual([]);
     expect(hooks.afterDualityRoll(none, { hope: 5, fear: 5, roll })).toEqual([]);
     expect(hooks.onRest(none, "long")).toBe(none);
-    expect(hooks.onSessionStart(none, () => 1)).toBe(none);
+    expect(hooks.onSessionStart(none, () => 1, "book")).toBe(none);
     expect(hooks.onSessionEnd(none)).toBe(none);
     expect(hooks.hopeFeature(none)).toBeUndefined();
     expect(hooks.classActions(none)).toEqual([]);

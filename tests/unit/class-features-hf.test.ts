@@ -206,8 +206,8 @@ describe("Brawler (HF 10)", () => {
 describe("Warlock (HF 14)", () => {
   it("Favor starts at 3 and pays for the Patron Die, d6 then d8 from level 5", () => {
     const sheet = sheetOf("warlock");
-    expect(onSessionStart(sheet, dice()).classState.favor).toBe(3);
-    expect(onSessionStart({ ...sheet, classState: { favor: 1 } }, dice()).classState.favor).toBe(1);
+    expect(onSessionStart(sheet, dice(), "book").classState.favor).toBe(3);
+    expect(onSessionStart({ ...sheet, classState: { favor: 1 } }, dice(), "book").classState.favor).toBe(1);
 
     const called = act(sheet, "patronsPact").sheet;
     expect(called.classState.favor).toBe(2);
@@ -227,8 +227,8 @@ describe("Warlock (HF 14)", () => {
   it("tribute is a rest move, not a class action; its gain is the Spellcast trait, never negative", () => {
     const sheet = sheetOf("warlock", { classState: { favor: 1 } });
     expect(findFeature(sheet, "tribute")).toBeUndefined();
-    expect(warlockSpellcast(sheet)).toBe(2);
-    expect(warlockSpellcast({ ...sheet, traits: { ...sheet.traits, presence: -1 } })).toBe(0);
+    expect(warlockSpellcast(sheet, "book")).toBe(2);
+    expect(warlockSpellcast({ ...sheet, traits: { ...sheet.traits, presence: -1 } }, "book")).toBe(0);
   });
 
   it("a success with Hope can take a Favor instead of the Hope, once per roll", () => {

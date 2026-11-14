@@ -267,7 +267,7 @@ describe("S2.4: Armored Shell reduces physical damage by the Armor Score (dcm-i9
     // Retract into the shell through the real use (it marks an Armor Slot and writes the "retracted" effect).
     resolved(await a.use("beastform:armored-sentry:armored-shell", { useId: "retract" }));
     const s = await a.sheet();
-    const actor = featureActor("pc", s);
+    const actor = featureActor("pc", s, "book");
     const armor = actor.stats!.armorScore;
     expect(armor).toBeGreaterThan(0);
     const entry = featureEffect("beastform:armored-sentry:armored-shell")!;

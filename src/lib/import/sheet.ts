@@ -2,6 +2,7 @@
 // checks the server applies (the review screen runs the same checks to keep
 // Save disabled). Pure: no framework imports, relative imports only.
 
+import type { MulticlassSpellcastMode } from "../domain/characters/spellcast";
 import { unlockLevel } from "../domain/level-up/index";
 import { assertEquipment, assertSource as assertSourceRule } from "../equipment-rules";
 import { RuleError } from "../errors/app-error";
@@ -31,9 +32,15 @@ function assertSource(source: Source, allowExpansion: boolean, what: string) {
  * levelling up in the app would have made them, and the card count must be
  * exactly what the level and ticks allow (`importAdvancements`; its first
  * problem is the refusal). Throws a `ZodError` for a malformed draft and a
- * `RuleError` (PHOTO_IMPORT_RULE) for a rules problem.
+ * `RuleError` (PHOTO_IMPORT_RULE) for a rules problem. `multiclassSpellcast`: the campaign's house rule (dcm-jh6d.72;
+ * off Book, a multiclass without an original Spellcast trait may have picked any trait).
  */
-export function sheetFromImport(input: ImportDraft, allowExpansion: boolean, newId: () => string = () => crypto.randomUUID()): CharacterSheetInput {
+export function sheetFromImport(
+  input: ImportDraft,
+  allowExpansion: boolean,
+  newId: () => string = () => crypto.randomUUID(),
+  multiclassSpellcast: MulticlassSpellcastMode = "book",
+): CharacterSheetInput {
   const draft = importDraftSchema.parse(input);
   const cls = getClass(draft.classId);
   if (!cls) refuse("Choose a class.");
@@ -85,6 +92,7 @@ export function sheetFromImport(input: ImportDraft, allowExpansion: boolean, new
   const advanced = importAdvancements(
     { level: draft.level, classId: cls.id, subclassId: sub.id, ...(multiclass ? { multiclass } : {}), ticks, domainCards: draft.domainCards, experiences },
     allowExpansion,
+    multiclassSpellcast,
   );
   if (advanced.problems.length > 0) refuse(advanced.problems[0]!);
 
@@ -127,11 +135,11 @@ export function sheetFromImport(input: ImportDraft, allowExpansion: boolean, new
 }
 
 /** The first problem with a draft as a message, or null when it would save. For the review screen. */
-export function importProblem(draft: ImportDraft, allowExpansion: boolean): string | null {
+export function importProblem(draft: ImportDraft, allowExpansion: boolean, multiclassSpellcast: MulticlassSpellcastMode = "book"): string | null {
   try {
     // Distinct ids: an "experiences" pick needs two different Experiences (PI2 found one shared id refused every one).
     let next = 0;
-    sheetFromImport(draft, allowExpansion, () => `check-${next++}`);
+    sheetFromImport(draft, allowExpansion, () => `check-${next++}`, multiclassSpellcast);
     return null;
   } catch (error) {
     if (error instanceof RuleError) return error.message;

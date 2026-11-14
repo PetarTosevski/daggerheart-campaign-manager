@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
-import { multiclassSpellcastOption } from "../../../../../../../src/lib/domain/characters/spellcast";
+import { multiclassSpellcastOption, type MulticlassSpellcastMode } from "../../../../../../../src/lib/domain/characters/spellcast";
 import { offersOption, OPTION_ORDER, OPTION_RULES, TIERS, type MulticlassChoice, type Tier } from "../../../../../../../src/lib/domain/level-up";
 import { OPTION_NAMES, picksNeeded, picksTicked } from "../../../../../../../src/lib/import/advancements";
 import type { AdvancementTick, ImportDraft } from "../../../../../../../src/lib/import/draft";
@@ -31,6 +31,8 @@ const keyOf = (t: Pick<AdvancementTick, "tier" | "option" | "slot">) => `${t.tie
 type Props = {
   draft: ImportDraft;
   hopeAndFear: boolean;
+  /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72; unset = Book). */
+  multiclassSpellcast?: MulticlassSpellcastMode;
   /** The ticks as Claude read them: flags (`advancementTicks.<i>`) are by their position here. */
   initialTicks: readonly AdvancementTick[];
   unreadable: readonly string[];
@@ -45,7 +47,7 @@ type Props = {
  * per slot (Proficiency and Multiclass: one box that takes both of a level's picks) and a "k of n picks" line. A box
  * past the tier's picks can't be ticked; a ticked one can always be unticked.
  */
-export function AdvancementGrid({ draft, hopeAndFear, initialTicks, unreadable, uncertain, onTicks, onMulticlass }: Props) {
+export function AdvancementGrid({ draft, hopeAndFear, multiclassSpellcast = "book", initialTicks, unreadable, uncertain, onTicks, onMulticlass }: Props) {
   const ticks = draft.advancementTicks ?? [];
   const needed = picksNeeded(draft.level);
   // Flags stay with the box Claude read, not its position, so editing other ticks keeps them on the right box.
@@ -132,7 +134,7 @@ export function AdvancementGrid({ draft, hopeAndFear, initialTicks, unreadable, 
                     if (option === "experiences")
                       return <ExperienceTargets experiences={draft.experiences} flagged={flagged} key={tick.slot} onTargets={setTargets} tick={tick} />;
                     if (option === "multiclass")
-                      return <MulticlassPicker draft={draft} flagged={multiclassFlag} hopeAndFear={hopeAndFear} key={tick.slot} onMulticlass={onMulticlass} />;
+                      return <MulticlassPicker draft={draft} flagged={multiclassFlag} hopeAndFear={hopeAndFear} key={tick.slot} mode={multiclassSpellcast} onMulticlass={onMulticlass} />;
                     return null;
                   })}
                 </View>
@@ -289,11 +291,13 @@ function ExperienceTargets({
 function MulticlassPicker({
   draft,
   hopeAndFear,
+  mode,
   flagged,
   onMulticlass,
 }: {
   draft: ImportDraft;
   hopeAndFear: boolean;
+  mode: MulticlassSpellcastMode;
   flagged: boolean;
   onMulticlass: (mc: MulticlassChoice | undefined) => void;
 }) {
@@ -306,7 +310,7 @@ function MulticlassPicker({
     setMc(next);
     onMulticlass(next.classId && next.domainId && next.subclassId ? next : undefined);
   };
-  const spell = mc.subclassId ? multiclassSpellcastOption(draft.subclassId, mc.subclassId) : null;
+  const spell = mc.subclassId ? multiclassSpellcastOption(draft.subclassId, mc.subclassId, mode) : null;
   const unsure = flagged && !draft.multiclass;
   return (
     <Panel
@@ -370,6 +374,21 @@ function MulticlassPicker({
             </Button>
           ))}
         </View>
+      ) : null}
+      {spell?.kind === "any" ? (
+        <>
+          <Text style={s.hint}>
+            House rule (not in the books): without a Spellcast trait before, any trait may be used
+            {spell.halved ? `; one other than ${getSubclass(mc.subclassId)?.name ?? "the new subclass"}’s counts half (rounded down)` : ""}.
+          </Text>
+          <View accessibilityLabel="Spellcast trait for Spellcast Rolls" style={row}>
+            {TRAIT_IDS.map((trait) => (
+              <Button key={trait} onPress={() => change({ ...mc, spellcastTrait: trait })} variant={(mc.spellcastTrait ?? spell.added) === trait ? "solid" : "outline"}>
+                {trait === spell.added ? `${traitLabel(trait)} (${getSubclass(mc.subclassId)?.name ?? "the new subclass"})` : traitLabel(trait)}
+              </Button>
+            ))}
+          </View>
+        </>
       ) : null}
     </Panel>
   );

@@ -305,11 +305,11 @@ describe("E1: automatic uses on a plain roll (Courage, dcm-5z3)", () => {
 
   it("gains a Hope on a failure with Fear, not with Hope, not without a Difficulty", () => {
     const s = sheetOf();
-    expect(plainRollAutos(s, args, record("failFear", 15), NO_HF, 0, () => 1)).toMatchObject({ names: ["Courage"] });
-    expect(plainRollAutos(s, args, record("failFear", 15), NO_HF, 0, () => 1).sheet.hope).toBe(3);
-    expect(plainRollAutos(s, args, record("failHope", 15), NO_HF, 0, () => 1).names).toEqual([]);
-    expect(plainRollAutos(s, args, record("failFear"), NO_HF, 0, () => 1).names).toEqual([]);
-    expect(plainRollAutos(sheetOf({ classId: "bard", subclassId: "troubadour" } as never), args, record("failFear", 15), NO_HF, 0, () => 1).names).toEqual([]);
+    expect(plainRollAutos(s, args, record("failFear", 15), NO_HF, 0, () => 1, "book")).toMatchObject({ names: ["Courage"] });
+    expect(plainRollAutos(s, args, record("failFear", 15), NO_HF, 0, () => 1, "book").sheet.hope).toBe(3);
+    expect(plainRollAutos(s, args, record("failHope", 15), NO_HF, 0, () => 1, "book").names).toEqual([]);
+    expect(plainRollAutos(s, args, record("failFear"), NO_HF, 0, () => 1, "book").names).toEqual([]);
+    expect(plainRollAutos(sheetOf({ classId: "bard", subclassId: "troubadour" } as never), args, record("failFear", 15), NO_HF, 0, () => 1, "book").names).toEqual([]);
   });
 });
 

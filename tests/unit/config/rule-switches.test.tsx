@@ -229,6 +229,18 @@ describe("rule rows: the GM", () => {
     expect(within(row("domainCardLevels")).getByRole("radio", { name: "Manual" })).toBeInTheDocument();
   });
 
+  it("offers the multiclass Spellcast house rule: Book and two variants not in the books, no Manual (dcm-jh6d.72)", async () => {
+    setUp("witherwild", { multiclassSpellcast: "anyTraitHalved" });
+    render(<Section />);
+    const group = within(row("multiclassSpellcast")).getByRole("radiogroup", { name: "Multiclass Spellcast trait" });
+    expect(within(group).getByRole("radio", { name: "Book" })).toBeInTheDocument();
+    expect(within(group).getByRole("radio", { name: `Any trait, halved ${RULE_ROWS_TEXT.notInBooks}` })).toBeChecked();
+    expect(within(group).queryByRole("radio", { name: "Manual" })).toBeNull();
+    fireEvent.click(within(group).getByRole("radio", { name: `Any trait ${RULE_ROWS_TEXT.notInBooks}` }));
+    await waitFor(() => expect(view().modes.multiclassSpellcast).toBe("anyTrait"));
+    expect(calls.at(-1)).toEqual({ name: "ruleSettings:set", args: { campaignId: C1, change: { key: "multiclassSpellcast", value: "anyTrait" } } });
+  });
+
   it("makes X2 read-only while X1 is Manual", () => {
     wire("deathMovePrompt");
     wire("deathMoveResolve");

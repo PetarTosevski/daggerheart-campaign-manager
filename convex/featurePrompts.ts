@@ -98,7 +98,7 @@ export const rollCount = keyedCampaignMutation({
       if (limitUsed(sheet, args.featureId)) throw appError("FEATURE_EXHAUSTED");
       const choices = args.choices ?? {};
       if (Object.keys(choices).length > 10 || Object.values(choices).some((n) => !Number.isInteger(n) || n < 0 || n > 99)) throw appError("INVALID", "Each chosen number is a whole number from 0 to 99.");
-      return rollAndStoreCount(ctx, { campaignId: campaign._id, character, sheet, featureId: args.featureId, use, userId: ctx.user._id, choices });
+      return rollAndStoreCount(ctx, { campaignId: campaign._id, character, sheet, featureId: args.featureId, use, userId: ctx.user._id, choices, spellcastMode: ruleMode(campaign, "multiclassSpellcast") });
     }),
 });
 

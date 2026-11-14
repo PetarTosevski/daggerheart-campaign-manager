@@ -238,6 +238,24 @@ The application may store:
 The initial character slice may implement only an approved subset. Do not store
 the whole character sheet as an unvalidated JSON object.
 
+### Multiclass Spellcast trait (CB p.111) and its house rule
+
+Book: a multiclass whose foundation card has a Spellcast trait lets the player use either that trait or the original
+subclass's; without an original Spellcast trait the new subclass's is forced. House rule `multiclassSpellcast`
+(user 2026-11-14, bead dcm-jh6d.72, `docs/tasks/TASK-RULES-MCS.md`; every campaign and frame, House rules, both
+variants labelled "not in the books"):
+
+- **Book** (default): as printed.
+- **Any trait**: only when the original subclass has no Spellcast trait and the multiclass subclass has one, the player
+  picks any of the six traits at the multiclass level-up (no pick = the new subclass's trait).
+- **Any trait, halved**: as Any trait, but a picked trait other than the new subclass's counts half its value,
+  rounded down (`Math.floor`: +3 → +1, +1 → 0, −1 → −1).
+- The mode is read live, never written to sheets: back on Book, a stored pick Book doesn't allow resolves as the new
+  subclass's trait (the stored value stays).
+- One value everywhere (`effectiveSpellcast`): Spellcast Rolls and every other reader of the Spellcast trait's value
+  (dice "equal to your Spellcast trait", Seraph Prayer Dice, Warlock Tribute Favor, Witch Hex maximum and Commune
+  dice) use the same effective, possibly halved, value (default taken for the open sub-point; the user may revise).
+
 ## Wither tokens
 
 The official Witherwild frame introduces Wither tokens attached to individual

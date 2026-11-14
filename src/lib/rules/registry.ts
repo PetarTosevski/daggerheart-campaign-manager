@@ -259,6 +259,21 @@ export const RULES = [
   { id: "levelAchievements", code: "L1", area: "levelUp", kind: "bookOnly", title: "Achievements at levels 2, 5, 8", does: "Level-up adds a +2 Experience and +1 Proficiency; at 5 and 8 trait marks clear.", refs: [CB(109)] },
   { id: "levelUpPicks", code: "L2", area: "levelUp", kind: "bookOnly", title: "Two picks per level from the tier list", does: "Each level offers two picks with per-tier slot limits.", refs: [CB(110)] },
   { id: "domainCardLevels", code: "L3", area: "levelUp", kind: "switch", title: "Domain card levels", does: "New domain cards are limited to the character's level (multiclass domain: half).", refs: [CB(111)], modes: BOOK_MANUAL },
+  {
+    // House rule (user 2026-11-14, dcm-jh6d.72): not from the registry list, so no code; no Manual (nothing to note).
+    // Applies only when the original subclass has no Spellcast trait and the multiclass subclass has one.
+    id: "multiclassSpellcast",
+    area: "levelUp",
+    kind: "switch",
+    title: "Multiclass Spellcast trait",
+    does: "Without a Spellcast trait before, a multiclass uses the new subclass's Spellcast trait.",
+    refs: [CB(111)],
+    modes: [
+      BOOK,
+      { id: "anyTrait", label: "Any trait", notInBooks: true },
+      { id: "anyTraitHalved", label: "Any trait, halved", notInBooks: true },
+    ],
+  },
 
   // ------------------------------------------------------------ 11. Countdowns
   { id: "countdownTicks", code: "K1", area: "countdowns", kind: "switch", title: "Countdowns tick on action rolls", does: "An armed countdown ticks down after every PC action roll and fires at 0.", refs: [CB(162), CB(97)], modes: BOOK_MANUAL },

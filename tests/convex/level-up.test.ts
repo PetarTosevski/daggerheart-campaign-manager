@@ -159,6 +159,28 @@ describe("levelUp", () => {
     expect((await sheetOf(b)).primaryWeaponId).toBe(magic);
   });
 
+  it("house rule multiclassSpellcast (dcm-jh6d.72): off Book a Warrior may pick any trait; Book refuses it; the stored pick survives a switch back", async () => {
+    const { t, gm, campaignId, b, sheetOf } = await setup();
+    await t.run(async (ctx) => {
+      const c = (await ctx.db.get("characters", b))!;
+      await ctx.db.patch("characters", b, { sheet: { ...c.sheet, level: 4 } });
+    });
+    const wizard = { classId: "wizard", domainId: "codex", subclassId: "school-of-knowledge" };
+    const choice = {
+      picks: [{ option: "multiclass" as const, tier: 3 }],
+      experienceName: "Bookish",
+      cardId: cardsForDomains(["blade"], 5).find((c) => c.level === 5)!.id,
+      multiclass: { ...wizard, spellcastTrait: "strength" as const },
+    };
+    expect(await failure(gm.mutation(api.levelUp.apply, { characterId: b, choice, idempotencyKey: key() }))).toBe("LEVEL_UP_RULE");
+    await gm.mutation(api.ruleSettings.set, { campaignId, change: { key: "multiclassSpellcast", value: "anyTraitHalved" } });
+    expect(await gm.mutation(api.levelUp.apply, { characterId: b, choice, idempotencyKey: key() })).toEqual({ level: 5 });
+    expect((await sheetOf(b)).multiclass).toEqual({ ...wizard, spellcastTrait: "strength" });
+    // Back on Book: the sheet keeps its stored pick (resolved as Knowledge where it is read).
+    await gm.mutation(api.ruleSettings.set, { campaignId, change: { key: "multiclassSpellcast", value: "book" } });
+    expect((await sheetOf(b)).multiclass?.spellcastTrait).toBe("strength");
+  });
+
   it("an invalid choice is LEVEL_UP_RULE", async () => {
     const { gm, a } = await setup();
     const bad = { ...CHOICE, picks: [{ option: "traits" as const, tier: 2, targets: ["agility", "agility"] }, { option: "hp" as const, tier: 2 }] };

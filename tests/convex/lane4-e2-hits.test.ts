@@ -229,8 +229,8 @@ describe("dcm-i9c1: the window's feature actor carries the sheet's stats", () =>
   it("Armor Score, thresholds and Evasion are bound", async () => {
     const a = await arena();
     const s = await a.sheet(a.w.characterA);
-    expect(featureActor("pc", s).stats).toMatchObject({ armorScore: expect.any(Number), majorThreshold: 8, severeThreshold: 16 });
-    expect(featureActor("pc", s).stats!.armorScore).toBeGreaterThan(0);
+    expect(featureActor("pc", s, "book").stats).toMatchObject({ armorScore: expect.any(Number), majorThreshold: 8, severeThreshold: 16 });
+    expect(featureActor("pc", s, "book").stats!.armorScore).toBeGreaterThan(0);
   });
 });
 

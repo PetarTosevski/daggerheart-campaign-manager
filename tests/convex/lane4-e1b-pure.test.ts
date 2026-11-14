@@ -119,7 +119,7 @@ describe("dcm-kso9 / dcm-j5aw: Lead by Example's benefit (CB p.342)", () => {
 
   it("clearing a Stress runs on the attacker", async () => {
     const sheet = { ...(await aSheet()), stress: 2 };
-    const out = attackerStepsRun(sheet, "Lead by Example", benefitSteps([choose], "stress")!, () => 1);
+    const out = attackerStepsRun(sheet, "Lead by Example", benefitSteps([choose], "stress")!, () => 1, "book");
     expect(out.sheet.stress).toBe(1);
     expect(out.line).toBe("Lead by Example: clears 1 Stress");
   });

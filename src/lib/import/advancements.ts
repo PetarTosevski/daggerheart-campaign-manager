@@ -16,6 +16,7 @@
 //   the advancement record and what follows from it. Imported advancements carry no `at`, so they can't be undone as a
 //   session's level-up.
 
+import type { MulticlassSpellcastMode } from "../domain/characters/spellcast";
 import { tierForLevel } from "../domain/characters/index";
 import {
   ACHIEVEMENT_LEVELS,
@@ -186,8 +187,9 @@ function pickOf(tick: AdvancementTick, input: ImportAdvancementsInput): PickChoi
 /**
  * The advancement record of an imported character at `input.level`, built level by level with the level-up rules, and
  * every problem with it. `allowExpansion`: the campaign uses Hope & Fear (cards and multiclass classes).
+ * `multiclassSpellcast`: the campaign's house rule for the multiclass Spellcast trait (dcm-jh6d.72).
  */
-export function importAdvancements(input: ImportAdvancementsInput, allowExpansion: boolean): ImportedAdvancements {
+export function importAdvancements(input: ImportAdvancementsInput, allowExpansion: boolean, multiclassSpellcast: MulticlassSpellcastMode = "book"): ImportedAdvancements {
   const empty: ImportedAdvancements = { advancements: [], traitMarks: {}, subclassRank: "foundation", problems: [] };
   if (!Number.isInteger(input.level) || input.level < 1 || input.level > 10) return { ...empty, problems: ["Fill in the level."] };
 
@@ -227,7 +229,7 @@ export function importAdvancements(input: ImportAdvancementsInput, allowExpansio
   };
   const starting = Array.from({ length: STARTING_CARDS }, () => takeCard(1, undefined)).filter((id) => id !== "");
   let sheet = standIn(input, starting);
-  const ctx = { allowExpansion, domainCardLevels: "book" as const };
+  const ctx = { allowExpansion, domainCardLevels: "book" as const, multiclassSpellcast };
   let achievement = STARTING_EXPERIENCES;
 
   for (let level = 2; level <= input.level; level++) {

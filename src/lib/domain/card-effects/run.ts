@@ -61,6 +61,7 @@
 
 import { MAX_FEAR } from "../fear/index";
 import { criticalExtra, dualityEffects, rollDamage, rollDuality, weaponDice, type CriticalDamageMode, type CriticalMode, type DicePool, type DualityEffects, type HopeFearMode, type Rng } from "../dice/index";
+import type { MulticlassSpellcastMode } from "../characters/spellcast";
 import type { RollOutcome, RollRecord } from "../duality";
 import { parseDamage } from "../adversaries/index";
 import { applyDamageTo, applyHpTo, applyStressTo, clearTrack, type Combatant, type DamageResult, type DamageRules } from "../combat-actions/damage";
@@ -142,8 +143,13 @@ export interface ActorState extends Combatant {
   readonly armor: number;
   readonly armorMax: number;
   readonly traits: Readonly<Record<TraitId, number>>;
-  /** The value of the Spellcast trait (CB p.98). */
+  /** The value of the Spellcast trait (CB p.98): `effectiveSpellcast`, halved under the house rule's halved mode (dcm-jh6d.72). */
   readonly spellcast: number;
+  /**
+   * The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72), for the class features a card or feature runs (Hex,
+   * Commune read the Spellcast value from the sheet). Unset (an adversary's stand-in actor) reads as Book.
+   */
+  readonly spellcastMode?: MulticlassSpellcastMode;
   readonly proficiency: number;
   readonly level: number;
   readonly tier: 1 | 2 | 3 | 4;
@@ -214,6 +220,8 @@ export interface DelegateSnapshot {
   focus?: number;
   heldDice: readonly HeldDieState[];
   featureUses: readonly FeatureUse[];
+  /** The campaign's `multiclassSpellcast` house rule (from `ActorState.spellcastMode`; dcm-jh6d.72), for Hex and Commune. */
+  spellcastMode?: MulticlassSpellcastMode;
 }
 
 /** What a `delegate` step asks: the D5 `FeatureMeta.key`, its `FeatureParams`, and the actor's resources now. */
@@ -872,6 +880,7 @@ export function run(effect: CardEffect, context: RunContext): RunResult {
     featureUses: actor.featureUses,
     ...(actor.favor !== undefined ? { favor: actor.favor } : {}),
     ...(actor.focus !== undefined ? { focus: actor.focus } : {}),
+    ...(actor.spellcastMode !== undefined ? { spellcastMode: actor.spellcastMode } : {}),
   });
   const steps: PlanStep[] = [];
   const choices: Record<string, number> = { ...(context.choices ?? {}) };

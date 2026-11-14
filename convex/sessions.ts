@@ -57,7 +57,7 @@ import { rollDie } from "./lib/dice";
 import { featureScope } from "./lib/featureScope";
 import { campaignFearState, gainFear } from "./lib/fear";
 import { campaignQuery, keyedGmMutation } from "./lib/functions";
-import { ruleModesOf } from "./lib/ruleModes";
+import { ruleMode, ruleModesOf } from "./lib/ruleModes";
 import { addSessionPages } from "./lib/notes";
 import { insertSession, liveSession, loadSession, newestPlannedSession, tallyRows } from "./lib/sessions";
 import { MAX_LOG_ENTRIES, SESSION_TEXT_MAX } from "./lib/validators/sessions";
@@ -406,7 +406,9 @@ export const start = keyedGmMutation({
       const members = await party(ctx, campaignId);
       const active = members.filter(({ character }) => character.status === "active");
       // Class hooks first (Prayer Dice, Rally), then the session features on the result (F0: a changed sheet is a new reference).
-      const hooked = active.map((c) => onSessionStart(c.sheet, rollDie));
+      // House rule (dcm-jh6d.72): Prayer Dice count the effective (maybe halved) Spellcast value.
+      const spellcastMode = ruleMode(ctx.campaign, "multiclassSpellcast");
+      const hooked = active.map((c) => onSessionStart(c.sheet, rollDie, spellcastMode));
       const { sheets, notes: features } = sessionStartFeatures(hooked, rollDie, featureScope(ctx.campaign));
       const changes = active.map((c, i) => ({ ...c, next: sheets[i] }));
       await saveChanged(ctx, { campaignId, actorId: ctx.user._id, groupId, summary: "session start" }, changes);

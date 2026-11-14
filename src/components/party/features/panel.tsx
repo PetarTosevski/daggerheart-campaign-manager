@@ -148,7 +148,9 @@ function FeatureCard({ feature, props, blocked, variant }: { feature: FeatureMet
   // DA7: Rogue's Dodge can't be used again while its +2 holds (user 2026-10-30).
   const active = feature.key === rogue.hopeFeature?.key && roguesDodgeActive({ effects: character.sheet.effects ?? [] });
   // DA7: Hex at the maximum ends the oldest, or the Hex picked here (`amount`, user 2026-10-29).
-  const hexDrops = feature.key === "hex" && parsed.success ? hexDropOptions(parsed.data) : null;
+  // House rule (dcm-jh6d.72): the Hex maximum reads the effective (maybe halved) Spellcast value.
+  const spellcastMode = useQuery(api.ruleSettings.get, { campaignId })?.modes.multiclassSpellcast ?? "book";
+  const hexDrops = feature.key === "hex" && parsed.success ? hexDropOptions(parsed.data, spellcastMode) : null;
   // A hard block (dead, away, unconscious) wins over the last result; the result wins over "Needs N Hope".
   const activeText = active ? `Active: ${ROGUES_DODGE_BACK.charAt(0).toLowerCase()}${ROGUES_DODGE_BACK.slice(1)}.` : null;
   const message = canEdit ? (blocked ?? activeText ?? done ?? (short ? `Needs ${feature.cost?.hope} Hope.` : null)) : done;

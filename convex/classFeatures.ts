@@ -38,6 +38,7 @@ import { gainFear, revertFear } from "./lib/fear";
 import { keyedUserMutation, userQuery } from "./lib/functions";
 import { fearFor } from "./lib/fearVisibility";
 import { atLeast } from "./lib/permissions";
+import { ruleMode } from "./lib/ruleModes";
 import { rollValidator, type StoredRoll } from "./lib/validators/actionLog";
 
 /** How far back the latest live roll is looked for. */
@@ -140,7 +141,7 @@ export const use = keyedUserMutation({
       const subjectId = (feature.target === "ally" ? others[0]?.id : undefined) ?? character._id;
       const roll = (await latestRoll(ctx, subjectId)) ?? undefined;
 
-      const used = feature.use({ sheet: paid, params, rng: rollDie, others: others.map(({ characterId, sheet }) => ({ characterId, sheet })), roll });
+      const used = feature.use({ sheet: paid, params, rng: rollDie, others: others.map(({ characterId, sheet }) => ({ characterId, sheet })), roll, spellcastMode: ruleMode(campaign, "multiclassSpellcast") });
       // Plan lanes-2 E6.3 (dcm-v17): once a D5 Unstoppable action removed the die, the feature's sheet effect ends too.
       const lapsed = UNSTOPPABLE_ACTIONS.has(featureKey) ? { ...used, sheet: afterUnstoppable(used.sheet) } : used;
       // Plan lanes-2 wave 10, E6.4 (dcm-lztq): the effects this use writes record their caster, on the user's sheet and

@@ -144,6 +144,8 @@ export const WIRED_RULES: ReadonlySet<string> = new Set([
   "fearFeatures",
   "hordes",
   "outOfRange",
+  // House rule MCS (dcm-jh6d.72): multiclass Spellcast trait.
+  "multiclassSpellcast",
 ]);
 
 export type RuleGroup = { area: RuleArea; label: string; rules: readonly RuleDef[] };

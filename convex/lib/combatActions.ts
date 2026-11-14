@@ -105,7 +105,8 @@ import { featureScope } from "./featureScope";
 import { campaignFearState, gainFear, spendFear } from "./fear";
 import { afterPcActionRoll, fearWithheldBy } from "./rollAftermath";
 import { helpersField, payHelpers, planHelp } from "./helpAnAlly";
-import { postRuleNote, ruleModesOf } from "./ruleModes";
+import { postRuleNote, ruleMode, ruleModesOf } from "./ruleModes";
+import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import { hiddenAttackNote, hiddenEndsManual, hiddenLabel } from "./combatMovement";
 import { closeRequest, openAfterRoll, openMinionOffer, openRiderPick } from "./combatRequests";
 import { bandsOnMap, partyMembers } from "./adversaryHits";
@@ -1015,7 +1016,8 @@ export const DEFAULT_ON_RIDERS: ReadonlySet<string> = new Set(["subclass:call-of
 
 /** The requirement state of a sheet (Hit Points, Stress, Hope, Armor) for a default-on rider's condition. */
 function sheetState(sheet: CharacterSheet) {
-  const actor = { ...cardActor("self", sheet, "", undefined), ...actorExtras(sheet) };
+  // Reads no Spellcast value (armor, domains, effects only), so the house rule's mode doesn't matter here.
+  const actor = { ...cardActor("self", sheet, "", undefined, "book"), ...actorExtras(sheet) };
   return { hp: sheet.hp, hpMax: sheet.hpMax, stress: sheet.stress, stressMax: sheet.stressMax, armor: sheet.armorMarked, hope: sheet.hope, armorWorn: actor.armorWorn, loadoutDomains: actor.loadoutDomains, activeCardEffects: actor.activeCardEffects, situations: [] };
 }
 
@@ -1786,7 +1788,7 @@ function ownRollTrigger(trigger: Trigger, host: Host): boolean {
 export function afterRollOffers(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, roll: RollRecord, hostRoll: HostRoll, target: CheckedTarget | undefined, rollUsedExperience: boolean, from?: Doc<"combatTokens">, scene?: AttackScene): AfterRollOffer[] {
   const offers: AfterRollOffer[] = [];
   const hopeDie = roll.dice.find((d) => d.role === "hope")?.value ?? 0;
-  const actor = { ...cardActor("self", sheet, "", undefined), ...actorExtras(sheet) };
+  const actor = { ...cardActor("self", sheet, "", undefined, ruleMode(campaign, "multiclassSpellcast")), ...actorExtras(sheet) };
   // Plan lanes-2, E1 (dcm-aeg): the attacking weapon's range (Surrounded, HF p.10: "an attack with a Melee weapon").
   const own = factsOf(sheet, rollUsedExperience);
   const weapons = host.weaponRange !== null ? { weapons: { ...(own.weapons ?? {}), attacking: host.weaponRange } } : {};
@@ -2101,9 +2103,9 @@ export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries"
  * E1.4b (dcm-kso9): runs a rider benefit's steps on the attacker (`self`), as a card use would, with the attack's dice.
  * `line` names what changed ("Lead by Example: clears 1 Stress").
  */
-export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: readonly Step[], rng: Rng): { sheet: CharacterSheet; line: string } {
+export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: readonly Step[], rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; line: string } {
   const use: CardUse = { id: "benefit", name: label, activation: { kind: "action" }, steps };
-  const result = runCardUse({ cardId: `benefit-${label}`, uses: [use] } as never, { actor: cardActor("self", sheet, "", undefined), gmFear: 0, useId: "benefit", targets: [], rng });
+  const result = runCardUse({ cardId: `benefit-${label}`, uses: [use] } as never, { actor: cardActor("self", sheet, "", undefined, spellcastMode), gmFear: 0, useId: "benefit", targets: [], rng });
   if (!result.ok) return { sheet, line: `${label}: ${riderStepsText(steps)} (not automated)` };
   const after = actorSheetAfter(sheet, result.plan, "self", label, { rng });
   const parts: string[] = [];
@@ -2889,7 +2891,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
         benefitLines.push(`${label}: no benefit taken`);
         continue;
       }
-      const ran = attackerStepsRun(sheet, label, steps, hope.rng);
+      const ran = attackerStepsRun(sheet, label, steps, hope.rng, ruleMode(campaign, "multiclassSpellcast"));
       sheet = ran.sheet;
       benefitLines.push(ran.line);
     }

@@ -21,6 +21,7 @@
  * Reads go through `openRequests` (bounded, indexed by campaign and status).
  */
 import { pickUse, rollTargetCount } from "../../src/lib/domain/card-effects/run";
+import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import type { CardUse, Cost, Step } from "../../src/lib/domain/card-effects/types";
 import { actorExtras, asCardEffect, featureCostShort, featureCostShortfalls } from "../../src/lib/domain/feature-effects/run";
 import { appError } from "../../src/lib/errors/app-error";
@@ -118,13 +119,15 @@ export async function rollAndStoreCount(
     userId: Id<"users">;
     /** Plan lanes-2 E8 (dcm-q3t1): the player's numbers the count reads (Otherworldly Ire's Favor), by choice id. */
     choices?: Readonly<Record<string, number>>;
+    /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72): a count can read the Spellcast value. */
+    spellcastMode: MulticlassSpellcastMode;
   },
 ): Promise<{ requestId: Id<"combatRequests">; count: number }> {
   for (const row of await countRows(ctx, input.campaignId, input.character._id, input.featureId, input.use.id)) {
     if (sameScene(row, input.sheet)) throw appError("INVALID", "You already rolled for this use: use it first.");
     await closeRequest(ctx, row._id, "declined", input.userId);
   }
-  const actor = { ...cardActor(input.character._id, input.sheet, `feat:${input.featureId}`, undefined), ...actorExtras(input.sheet) };
+  const actor = { ...cardActor(input.character._id, input.sheet, `feat:${input.featureId}`, undefined, input.spellcastMode), ...actorExtras(input.sheet) };
   const chosen = countChoices(input.use, input.choices ?? {});
   // Plan lanes-2 E8.3 (dcm-atiu, user answer 2026-10-31): the costs that read the count's chosen numbers are paid at the
   // roll, with no backing out; the use then skips them (`withoutRollCosts`). The player must hold them now.

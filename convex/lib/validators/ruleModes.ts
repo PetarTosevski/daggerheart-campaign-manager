@@ -25,6 +25,8 @@ export const tagTeamModeValidator = v.union(v.literal("book"), v.literal("noSess
 /** M4: `book` is "Ask the GM" (the old `tableSettings.outOfRange` `ask`), `refuse` the old `refuse`. */
 export const outOfRangeModeValidator = v.union(v.literal("book"), v.literal("refuse"), v.literal("manual"));
 export const doomTrackModeValidator = v.union(v.literal("book"), v.literal("everyNSessions"), v.literal("manual"));
+/** House rule (dcm-jh6d.72): the multiclass Spellcast trait without an original one; no Manual. */
+export const multiclassSpellcastModeValidator = v.union(v.literal("book"), v.literal("anyTrait"), v.literal("anyTraitHalved"));
 export const sharedDomainCardsValidator = v.union(v.literal("allow"), v.literal("warn"), v.literal("refuse"));
 
 /** Every field, each in its resolved (required) form. */
@@ -73,6 +75,8 @@ const fields = {
   tagTeam: tagTeamModeValidator,
   outOfRange: outOfRangeModeValidator,
   doomTrack: doomTrackModeValidator,
+  // house rule (dcm-jh6d.72; widened)
+  multiclassSpellcast: multiclassSpellcastModeValidator,
   // optional rules
   massiveDamage: v.boolean(),
   spotlightTracker: v.boolean(),
@@ -154,6 +158,7 @@ export const ruleChangeValidator = v.union(
   change("tagTeam"),
   change("outOfRange"),
   change("doomTrack"),
+  change("multiclassSpellcast"),
   change("massiveDamage"),
   change("spotlightTracker"),
   change("fallingDamage"),

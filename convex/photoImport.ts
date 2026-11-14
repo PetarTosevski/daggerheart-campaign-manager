@@ -18,6 +18,7 @@ import { storedSheet } from "./lib/characterSheet";
 import { claimFile, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/files";
 import { gmMutation, gmQuery, keyedGmMutation, userAction } from "./lib/functions";
 import { campaignAccess } from "./lib/permissions";
+import { ruleMode } from "./lib/ruleModes";
 import { goldValidator, traitIdValidator, traitsValidator } from "./lib/validators/characters";
 
 /**
@@ -348,7 +349,8 @@ export const create = keyedGmMutation({
   returns: v.object({ characterId: v.id("characters") }),
   handler: async (ctx, { draft, ownerId }) => {
     const hopeAndFear = resolveOptions(ctx.campaign.frameId, ctx.campaign.options).hopeAndFear;
-    const sheet = characterSheetSchema.parse(sheetFromImport(draft, hopeAndFear));
+    // House rule (dcm-jh6d.72): off Book, a multiclass without an original Spellcast trait may have picked any trait.
+    const sheet = characterSheetSchema.parse(sheetFromImport(draft, hopeAndFear, () => crypto.randomUUID(), ruleMode(ctx.campaign, "multiclassSpellcast")));
     sheet.armorMarked = Math.min(sheet.armorMarked, derivedDefense(sheet).armorScore);
     const owner = await ownerFor(ctx, ctx.campaign, ctx.user._id, ownerId);
     return ctx.once("photo_import_create", { draft, owner }, async () => {

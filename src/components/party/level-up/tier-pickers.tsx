@@ -3,7 +3,7 @@
 import { useLevelUpDraft } from "@/app/(gm)/campaigns/[campaignId]/party/[characterId]/level-up-draft";
 import { HeroCard } from "@/components/party/hero-card";
 import { Label, paperField, Small } from "@/components/party/sheet-ui";
-import { multiclassSpellcastOption } from "@/lib/domain/characters/spellcast";
+import { multiclassSpellcastOption, type MulticlassSpellcastMode } from "@/lib/domain/characters/spellcast";
 import { isMarked, MARK_CLEAR_LEVELS, type MulticlassChoice } from "@/lib/domain/level-up";
 import { getSubclass, PORTRAITS } from "@/lib/srd";
 import { CLASSES } from "@/lib/srd/classes";
@@ -123,7 +123,7 @@ const EMPTY_MC: MulticlassChoice = { classId: "", domainId: "", subclassId: "" }
 
 /** Multiclass (CB 110): another class, one of its domains the character lacks, and its foundation card. */
 function MulticlassPicker({ sheet, hopeAndFear }: { sheet: CharacterSheet; hopeAndFear: boolean }) {
-  const { level, draft, setMulticlass } = useLevelUpDraft();
+  const { level, draft, setMulticlass, multiclassSpellcast } = useLevelUpDraft();
   const mc = draft.multiclass ?? EMPTY_MC;
   const sources = sourcesFor(hopeAndFear);
   const own = CLASSES.find((c) => c.id === sheet.classId);
@@ -171,18 +171,39 @@ function MulticlassPicker({ sheet, hopeAndFear }: { sheet: CharacterSheet; hopeA
           ))}
         </select>
       </label>
-      {mc.subclassId ? <SpellcastChoice sheet={sheet} mc={mc} onPick={(t) => setMulticlass({ ...mc, spellcastTrait: t })} /> : null}
+      {mc.subclassId ? <SpellcastChoice sheet={sheet} mc={mc} mode={multiclassSpellcast} onPick={(t) => setMulticlass({ ...mc, spellcastTrait: t })} /> : null}
     </fieldset>
   );
 }
 
 /**
  * CB 111: with a Spellcast trait on both foundation cards, the player picks which one Spellcast Rolls use; without
- * one before, the new subclass's is used (a note). Nothing shows when nothing changes.
+ * one before, the new subclass's is used (a note). Nothing shows when nothing changes. House rule `multiclassSpellcast`
+ * (dcm-jh6d.72): off Book, a character without one before picks any of the six traits (no pick = the new subclass's).
  */
-function SpellcastChoice({ sheet, mc, onPick }: { sheet: CharacterSheet; mc: MulticlassChoice; onPick: (trait: TraitId) => void }) {
-  const option = multiclassSpellcastOption(sheet.subclassId, mc.subclassId);
+function SpellcastChoice({ sheet, mc, mode, onPick }: { sheet: CharacterSheet; mc: MulticlassChoice; mode: MulticlassSpellcastMode; onPick: (trait: TraitId) => void }) {
+  const option = multiclassSpellcastOption(sheet.subclassId, mc.subclassId, mode);
   const added = getSubclass(mc.subclassId);
+  if (option.kind === "any") {
+    const picked = mc.spellcastTrait ?? option.added;
+    return (
+      <div className="adv-field">
+        <Label>Spellcast trait for Spellcast Rolls</Label>
+        <Small as="p">
+          House rule (not in the books): you had no Spellcast trait, so you may use any trait.
+          {option.halved ? ` A trait other than ${added?.name ?? "the new subclass"}'s counts half (rounded down).` : ""}
+        </Small>
+        <div className="lu-chips" role="group" aria-label="Spellcast trait for Spellcast Rolls">
+          {TRAIT_IDS.map((trait) => (
+            <button key={trait} type="button" className="lu-opt" aria-pressed={picked === trait} onClick={() => onPick(trait)}>
+              {traitLabel(trait)}
+              {trait === option.added ? <span className="lu-opt-note"> ({added?.name ?? "the new subclass"})</span> : option.halved ? <span className="lu-opt-note"> (halved)</span> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
   if (option.kind === "forced") {
     return (
       <Small as="p">

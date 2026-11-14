@@ -21,7 +21,7 @@
 // // T3 rests.finish, after expire(sheet, "longRest")
 // sheet = onRest(sheet, "long");
 // // T5 sessions.start / sessions.end
-// sheet = onSessionStart(sheet, rollDie);
+// sheet = onSessionStart(sheet, rollDie, ruleMode(campaign, "multiclassSpellcast"));
 // sheet = onSessionEnd(expire(sheet, "session"));
 // // T8a features panel / classFeatures.use
 // const hope = hopeFeature(sheet);            // undefined → nothing to show
@@ -31,6 +31,7 @@
 // Tests pass their own registry as the third argument.
 
 import type { CharacterSheet } from "../../validation/characters";
+import type { MulticlassSpellcastMode } from "../characters/spellcast";
 import { slayerStorePrompt, waxingMoonOption } from "../session-features/dice-hooks";
 import { heldDiceOptions } from "./held-dice";
 import { CLASS_FEATURES, classFeaturesAvailable, type Registry } from "./index";
@@ -83,8 +84,8 @@ export function onRest(sheet: CharacterSheet, kind: "short" | "long", registry: 
   return modulesFor(sheet, registry).reduce((s, m) => m.onRest?.(s, kind) ?? s, sheet);
 }
 
-export function onSessionStart(sheet: CharacterSheet, rng: Rng, registry: Registry = CLASS_FEATURES): CharacterSheet {
-  return modulesFor(sheet, registry).reduce((s, m) => m.onSessionStart?.(s, rng) ?? s, sheet);
+export function onSessionStart(sheet: CharacterSheet, rng: Rng, spellcastMode: MulticlassSpellcastMode, registry: Registry = CLASS_FEATURES): CharacterSheet {
+  return modulesFor(sheet, registry).reduce((s, m) => m.onSessionStart?.(s, rng, spellcastMode) ?? s, sheet);
 }
 
 export function onSessionEnd(sheet: CharacterSheet, registry: Registry = CLASS_FEATURES): CharacterSheet {

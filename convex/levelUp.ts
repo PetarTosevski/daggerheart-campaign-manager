@@ -16,6 +16,7 @@ import type { QueryCtx } from "./_generated/server";
 import { assertCardsUnshared } from "./characters";
 import { logAction } from "./lib/actionLog";
 import { loadCharacter, readSheet, saveSheet } from "./lib/characterSheet";
+import type { MulticlassSpellcastMode } from "../src/lib/domain/characters/spellcast";
 import { campaignFearState } from "./lib/fear";
 import { keyedGmMutation, keyedUserMutation, userQuery } from "./lib/functions";
 import { applyRule } from "./lib/mechanics";
@@ -69,13 +70,19 @@ function assertSmall(choice: { picks: unknown[]; experienceName?: string; cardCh
  * permanent picks (src/lib/domain/level-up/on-choose.ts): Vitality's slots and threshold bonus, and the card to the vault
  * (CB p.330). A pick the use still needs is LEVEL_UP_RULE. Cards without such a use change nothing.
  */
-function withChosenCards(sheet: CharacterSheet, characterId: string, cardIds: readonly string[], cardChoices: Record<string, Record<string, string[]>> = {}): { sheet: CharacterSheet; lines: string[] } {
+function withChosenCards(
+  sheet: CharacterSheet,
+  characterId: string,
+  cardIds: readonly string[],
+  cardChoices: Record<string, Record<string, string[]>>,
+  spellcastMode: MulticlassSpellcastMode,
+): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const cardId of cardIds) {
     const entry = cardEffect(cardId);
     if (entry === undefined || onChooseUse(entry) === undefined) continue;
-    const actor = cardActor(characterId, next, cardId, undefined);
+    const actor = cardActor(characterId, next, cardId, undefined, spellcastMode);
     const out = runOnChoose(entry, { actor, gmFear: 0, rng: rollDie, targets: [], options: cardChoices[cardId] ?? {} });
     if (out === null) continue;
     if (!out.ok) throw appError("LEVEL_UP_RULE", out.detail);
@@ -142,15 +149,17 @@ export const apply = keyedUserMutation({
       const allowExpansion = resolveOptions(campaign.frameId, campaign.options).hopeAndFear;
       // L3 (rule switches WS, CB p.111): Manual lets the level take a card above its reach; the GM gets a note per card.
       const domainCardLevels = ruleMode(campaign, "domainCardLevels");
+      // House rule (dcm-jh6d.72): without an original Spellcast trait, the multiclass may pick any trait.
+      const multiclassSpellcast = ruleMode(campaign, "multiclassSpellcast");
       const { cardChoices, ...levelChoice } = choice;
       const leveled = applyRule("LEVEL_UP_RULE", LevelUpRuleError, () =>
-        applyLevelUp(sheet, levelChoice, { allowExpansion, domainCardLevels, newId: () => crypto.randomUUID(), at: Date.now() }),
+        applyLevelUp(sheet, levelChoice, { allowExpansion, domainCardLevels, multiclassSpellcast, newId: () => crypto.randomUUID(), at: Date.now() }),
       );
       // dcm-31hq: a gained card's "when you choose this card" picks (Vitality) are written with the level.
       const gained = cardsGained({ cardId: levelChoice.cardId, picks: levelChoice.picks, ...(levelChoice.trade ? { tradeIn: levelChoice.trade.in } : {}) });
       // Shared domain cards (CB p.21, plan rule-switches OSC): under Refuse, a card another character holds can't be taken.
       await assertCardsUnshared(ctx, campaign, gained, "LEVEL_UP_RULE", character._id);
-      const { sheet: next, lines } = withChosenCards(leveled, character._id, gained, cardChoices);
+      const { sheet: next, lines } = withChosenCards(leveled, character._id, gained, cardChoices ?? {}, multiclassSpellcast);
       await saveSheet(ctx, character._id, next);
       await logAction(ctx, {
         campaignId: campaign._id,

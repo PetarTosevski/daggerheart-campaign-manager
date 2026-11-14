@@ -7,16 +7,18 @@
 // `params.dieIndexes` picks Prayer Dice by their order on the sheet (default: the first one).
 import { applyResourceDelta } from "../../characters/index";
 import { actionOutcome } from "../../duality";
-import { spellcastTraitOf } from "../../characters/spellcast";
+import { effectiveSpellcast, type MulticlassSpellcastMode } from "../../characters/spellcast";
 import type { CharacterSheet, HeldDie } from "../../../validation/characters";
 import type { ClassFeatures, FeatureInput, FeatureMeta, FeatureParams, Rng } from "../types";
 import { dualityDie, HOPE_COST, refuse } from "./shared";
 
-/** The number of Prayer Dice for a Seraph (or a Seraph multiclass): the Spellcast trait (`spellcastTraitOf`, CB 111), 0 when ≤ 0. */
-export function prayerDiceCount(sheet: CharacterSheet): number {
+/**
+ * The number of Prayer Dice for a Seraph (or a Seraph multiclass): the Spellcast trait's value (`effectiveSpellcast`,
+ * CB 111; halved under the house rule "Any trait, halved", dcm-jh6d.72), 0 when ≤ 0. Base traits, no effects.
+ */
+export function prayerDiceCount(sheet: CharacterSheet, mode: MulticlassSpellcastMode): number {
   const seraph = sheet.classId === "seraph" || sheet.multiclass?.classId === "seraph";
-  const trait = seraph ? spellcastTraitOf(sheet) : null;
-  return trait ? Math.max(0, sheet.traits[trait]) : 0;
+  return seraph ? Math.max(0, effectiveSpellcast(sheet, mode).value) : 0;
 }
 
 /**
@@ -29,9 +31,9 @@ export function hasDevout(sheet: Pick<CharacterSheet, "subclassId" | "subclassRa
 }
 
 /** The sheet with fresh Prayer Dice rolled (earlier ones replaced); with Devout one die more is rolled and the lowest dropped. */
-export function rollPrayerDice(sheet: CharacterSheet, rng: Rng): CharacterSheet {
+export function rollPrayerDice(sheet: CharacterSheet, rng: Rng, mode: MulticlassSpellcastMode): CharacterSheet {
   const kept = sheet.heldDice.filter((d) => d.kind !== "prayer");
-  const count = Math.min(prayerDiceCount(sheet), 20 - kept.length);
+  const count = Math.min(prayerDiceCount(sheet, mode), 20 - kept.length);
   const rolled = Array.from({ length: count + (hasDevout(sheet) ? 1 : 0) }, () => rng(4));
   if (rolled.length > count) rolled.splice(rolled.indexOf(Math.min(...rolled)), 1);
   const prayer = rolled.map((value, i): HeldDie => ({ id: `prayer-${i + 1}`, kind: "prayer", sides: 4, value, until: "session" }));

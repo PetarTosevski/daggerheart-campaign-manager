@@ -372,6 +372,37 @@ describe("multiclass Spellcast trait (SS2, CB 111)", () => {
     expect(check(druid, sorcerer)).toEqual([]);
     expect(up(druid, pick, { multiclass: sorcerer }).multiclass).toEqual(sorcerer);
   });
+
+  // House rule `multiclassSpellcast` (dcm-jh6d.72): the BASE Warrior (no Spellcast trait) into School of Knowledge.
+  describe("house rule: any trait without an original Spellcast trait", () => {
+    const ruled = (mode: "book" | "anyTrait" | "anyTraitHalved") => ({ ...CTX, multiclassSpellcast: mode });
+    const checkIn = (mode: "book" | "anyTrait" | "anyTraitHalved", sheet: CharacterSheet, multiclass: LevelUpChoice["multiclass"]) =>
+      validateLevelUp(sheet, { picks: pick, cardId: freshCard(sheet, 5), experienceName: "x", multiclass }, ruled(mode));
+    const applyIn = (mode: "anyTrait" | "anyTraitHalved", sheet: CharacterSheet, multiclass: LevelUpChoice["multiclass"]) =>
+      applyLevelUp(sheet, { picks: pick, cardId: freshCard(sheet, 5), experienceName: "x", ...(multiclass ? { multiclass } : {}) }, { ...ruled(mode), newId: () => `new-${++ids}` });
+
+    it("Any trait and Any trait, halved accept any of the six traits; Book still refuses one", () => {
+      const at4 = climb(BASE, 4);
+      for (const mode of ["anyTrait", "anyTraitHalved"] as const) {
+        for (const trait of ["agility", "strength", "finesse", "instinct", "presence", "knowledge"] as const) expect(checkIn(mode, at4, { ...wizard, spellcastTrait: trait }), `${mode} ${trait}`).toEqual([]);
+        expect(checkIn(mode, at4, wizard), mode).toEqual([]);
+      }
+      expect(checkIn("book", at4, { ...wizard, spellcastTrait: "strength" })).toContain("Without a Spellcast trait before, you must use your new subclass's.");
+    });
+
+    it("stores the pick, or the new subclass's trait without one", () => {
+      const at4 = climb(BASE, 4);
+      expect(applyIn("anyTraitHalved", at4, { ...wizard, spellcastTrait: "strength" }).multiclass).toEqual({ ...wizard, spellcastTrait: "strength" });
+      expect(applyIn("anyTrait", at4, wizard).multiclass).toEqual({ ...wizard, spellcastTrait: "knowledge" });
+    });
+
+    it("a character with an own Spellcast trait keeps the book's choice of two in every mode", () => {
+      const at4 = rogue();
+      expect(checkIn("anyTrait", at4, { ...wizard, spellcastTrait: "strength" })).toContain("Choose the Spellcast trait of one of your subclasses.");
+      expect(checkIn("anyTraitHalved", at4, wizard)).toContain("Choose the Spellcast trait for Spellcast Rolls.");
+      expect(checkIn("anyTraitHalved", at4, { ...wizard, spellcastTrait: "finesse" })).toEqual([]);
+    });
+  });
 });
 
 describe("domain card caps (CB 110-111)", () => {

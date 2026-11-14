@@ -16,6 +16,7 @@ import { derivedDefense } from "../../src/lib/domain/characters/derived";
 import { withEffects } from "../../src/lib/domain/characters/effects";
 import { hopeMax } from "../../src/lib/domain/characters/index";
 import { ROGUES_DODGE_BACK, roguesDodgeActive } from "../../src/lib/domain/class-features/classes/rogue";
+import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import { hexDropOptions } from "../../src/lib/domain/class-features/classes/witch";
 import { CLASS_STATE_LABELS } from "../../src/lib/domain/class-features/index";
 import { featureKey } from "../../src/lib/domain/feature-effects/ids";
@@ -31,6 +32,7 @@ import { FOCUS_HOLD_MAX } from "../../src/lib/validation/character-constants";
 import type { Doc, Id } from "../_generated/dataModel";
 import { FLYING_EFFECT_ID, ownedHere } from "./featureOwned";
 import { costText, limitText } from "./badges";
+import { ruleMode } from "./ruleModes";
 
 export { costText, limitText };
 
@@ -146,8 +148,8 @@ const ACTIVE_WHILE: Readonly<Record<string, { holds: (sheet: CharacterSheet) => 
 };
 
 /** The picks a number choice offers, read from the sheet (Hex at the maximum: the current Hexes), or undefined. */
-function choiceOptions(sheet: CharacterSheet, choiceId: string): { value: number; label: string }[] | undefined {
-  if (choiceId === HEX_DROP_CHOICE.id) return hexDropOptions(sheet) ?? undefined;
+function choiceOptions(sheet: CharacterSheet, choiceId: string, spellcastMode: MulticlassSpellcastMode): { value: number; label: string }[] | undefined {
+  if (choiceId === HEX_DROP_CHOICE.id) return hexDropOptions(sheet, spellcastMode) ?? undefined;
   return undefined;
 }
 
@@ -157,7 +159,7 @@ function choiceOptions(sheet: CharacterSheet, choiceId: string): { value: number
  * The drawer of one character (their own sheet only, U1). `augments`: the character's installed Motherboard augments
  * (`installedAugments`), counted in the Armor maximum as `characters.adjustResource` counts them (SD6 QUESTION 4).
  */
-export function drawerOf(characterId: Id<"characters">, sheet: CharacterSheet, campaign: Pick<Doc<"campaigns">, "frameId" | "options">, augments: readonly string[] = []): Drawer {
+export function drawerOf(characterId: Id<"characters">, sheet: CharacterSheet, campaign: Pick<Doc<"campaigns">, "frameId" | "options" | "ruleModes">, augments: readonly string[] = []): Drawer {
   const held = ownedHere(sheet, campaign);
   const features = held.map((f) => {
     const entry = featureEffect(f.featureId);
@@ -181,7 +183,7 @@ export function drawerOf(characterId: Id<"characters">, sheet: CharacterSheet, c
         rolls: u.roll !== undefined,
         targets: spec ? { side: spec.side, range: spec.range, count: spec.count.kind } : null,
         choices: (u.choices ?? []).map((c) => {
-          const options = choiceOptions(sheet, c.id);
+          const options = choiceOptions(sheet, c.id, ruleMode(campaign, "multiclassSpellcast"));
           return { id: c.id, label: c.label, min: c.min, ...(options ? { options } : {}) };
         }),
         costs: (u.costs ?? []).map(costText),

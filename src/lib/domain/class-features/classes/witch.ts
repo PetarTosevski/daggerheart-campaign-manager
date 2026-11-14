@@ -13,14 +13,13 @@
 import type { CharacterSheet } from "../../../validation/characters";
 import { applyResourceDelta, tierForLevel } from "../../characters/index";
 import { withEffects } from "../../characters/effects";
-import { spellcastTraitOf } from "../../characters/spellcast";
+import { effectiveSpellcast, type MulticlassSpellcastMode } from "../../characters/spellcast";
 import type { ClassFeatures } from "../types";
 import { HOPE_COST, refuse } from "./shared";
 
-/** The Spellcast trait value (with effects; the multiclass choice, CB 111, via `spellcastTraitOf`), or 0 when it is not positive. */
-export function witchSpellcast(sheet: CharacterSheet): number {
-  const trait = spellcastTraitOf(sheet);
-  return trait ? Math.max(0, withEffects(sheet).traits[trait]) : 0;
+/** The Spellcast trait value (with effects; the multiclass choice, CB 111, and the house rule `mode`, via `effectiveSpellcast`), or 0 when it is not positive. */
+export function witchSpellcast(sheet: CharacterSheet, mode: MulticlassSpellcastMode): number {
+  return Math.max(0, effectiveSpellcast(sheet, mode, withEffects(sheet).traits).value);
 }
 
 /** Commune's chart (HF 16). */
@@ -56,9 +55,9 @@ export function hexesToEnd(hexes: readonly string[], max: number, pick: number |
  * The Hex to end before casting at the maximum, as picker options (`value`: the `amount` to send): the oldest first
  * (the default), then every current Hex by its place. Null below the maximum, when a new Hex ends nothing.
  */
-export function hexDropOptions(sheet: CharacterSheet): { value: number; label: string }[] | null {
+export function hexDropOptions(sheet: CharacterSheet, spellcastMode: MulticlassSpellcastMode): { value: number; label: string }[] | null {
   const hexes = sheet.classState.hexes ?? [];
-  const max = witchSpellcast(sheet);
+  const max = witchSpellcast(sheet, spellcastMode);
   if (max === 0 || hexes.length === 0 || hexes.length < max) return null;
   return [{ value: 0, label: `The oldest (${hexes[0]})` }, ...hexes.map((h, i) => ({ value: i + 1, label: h }))];
 }
@@ -94,9 +93,9 @@ export const witch: ClassFeatures = {
       automation: "auto",
       target: "none",
       inputs: [{ kind: "text", param: "choice", label: "Target name", placeholder: "Target 1" }],
-      use: ({ sheet, params }) => {
+      use: ({ sheet, params, spellcastMode }) => {
         const held = sheet.classState.hexes ?? [];
-        const max = witchSpellcast(sheet);
+        const max = witchSpellcast(sheet, spellcastMode ?? "book");
         if (max === 0) refuse("Your Spellcast trait allows no Hexes.");
         const named = params.choice?.trim().slice(0, 80);
         if (named && held.includes(named)) refuse(`${named} is already Hexed.`);
@@ -131,8 +130,8 @@ export const witch: ClassFeatures = {
       cost: { use: { key: "commune", until: "longRest" } },
       automation: "auto",
       target: "self",
-      use: ({ sheet, rng }) => {
-        const count = witchSpellcast(sheet);
+      use: ({ sheet, rng, spellcastMode }) => {
+        const count = witchSpellcast(sheet, spellcastMode ?? "book");
         if (count === 0) refuse("Your Spellcast trait gives no dice to roll.");
         const results = Array.from({ length: count }, () => rng(6));
         const best = Math.max(...results);

@@ -118,22 +118,22 @@ describe("Devout (CB p.44): roll an additional Prayer Die and discard the lowest
     const sheet = seraph("foundation");
     expect(sheet.traits.strength).toBe(2);
     // The Divine Wielder casts with Strength (CB p.44): two d4s.
-    expect(dice(rollPrayerDice(sheet, rolls([3, 1, 4])))).toEqual([3, 1]);
+    expect(dice(rollPrayerDice(sheet, rolls([3, 1, 4]), "book"))).toEqual([3, 1]);
   });
 
   it("with Devout rolls one more die and discards the lowest (3, 1, 4 -> 3 and 4)", () => {
-    const after = rollPrayerDice(seraph("specialization"), rolls([3, 1, 4]));
+    const after = rollPrayerDice(seraph("specialization"), rolls([3, 1, 4]), "book");
     expect(dice(after)).toEqual([3, 4]);
     expect(after.heldDice.map((d) => d.until)).toEqual(["session", "session"]);
   });
 
   it("with Devout and a lowest die first (1, 2, 4 -> 2 and 4); a tie drops one of them", () => {
-    expect(dice(rollPrayerDice(seraph("mastery"), rolls([1, 2, 4])))).toEqual([2, 4]);
-    expect(dice(rollPrayerDice(seraph("mastery"), rolls([2, 2, 3])))).toEqual([2, 3]);
+    expect(dice(rollPrayerDice(seraph("mastery"), rolls([1, 2, 4]), "book"))).toEqual([2, 4]);
+    expect(dice(rollPrayerDice(seraph("mastery"), rolls([2, 2, 3]), "book"))).toEqual([2, 3]);
   });
 
   it("with Devout and a Spellcast trait of 0 keeps no die (the extra die is the one discarded)", () => {
     const sheet = { ...seraph("specialization"), traits: { ...base.traits, strength: 0 } } as typeof base;
-    expect(dice(rollPrayerDice(sheet, rolls([4])))).toEqual([]);
+    expect(dice(rollPrayerDice(sheet, rolls([4]), "book"))).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { tierForLevel } from "../../../../../../../src/lib/domain/characters";
+import type { MulticlassSpellcastMode } from "../../../../../../../src/lib/domain/characters/spellcast";
 import { unlockLevel } from "../../../../../../../src/lib/domain/level-up";
 import { experiencesNeeded, importCardsAllowed } from "../../../../../../../src/lib/import/advancements";
 import type { ImportDraft, Unmatched } from "../../../../../../../src/lib/import/draft";
@@ -60,6 +61,8 @@ type Props = {
   /** Nothing usable came back: every field is flagged and the form says so at the top. */
   blank?: boolean;
   hopeAndFear: boolean;
+  /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72; unset = Book), as the server checks the draft. */
+  multiclassSpellcast?: MulticlassSpellcastMode;
   owners: Owner[];
   defaultOwner?: Id<"users">;
   saving: boolean;
@@ -80,6 +83,7 @@ export function ReviewForm({
   photoCards = [],
   blank = false,
   hopeAndFear,
+  multiclassSpellcast = "book",
   owners,
   defaultOwner,
   saving,
@@ -135,7 +139,7 @@ export function ReviewForm({
   const cardsNote = note("domainCards");
   const cardsFlagged = cardsNote !== null || missedCards.length > 0;
   const needExperiences = Number.isInteger(draft.level) && draft.level >= 2 ? experiencesNeeded(draft.level) : null;
-  const problem = importProblem(draft, hopeAndFear) ?? (ownerId === "" ? "Choose who owns the character." : null);
+  const problem = importProblem(draft, hopeAndFear, multiclassSpellcast) ?? (ownerId === "" ? "Choose who owns the character." : null);
 
   /** Removing an Experience drops it from the "experiences" ticks' targets (positions) and moves later ones up. */
   function removeExperience(index: number) {
@@ -352,6 +356,7 @@ export function ReviewForm({
       <AdvancementGrid
         draft={draft}
         hopeAndFear={hopeAndFear}
+        multiclassSpellcast={multiclassSpellcast}
         initialTicks={initial.advancementTicks ?? []}
         onMulticlass={(mc) =>
           setDraft((d) => {

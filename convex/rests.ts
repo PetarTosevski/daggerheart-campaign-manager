@@ -232,7 +232,7 @@ async function applyRest(ctx: MutationCtx & { user: Doc<"users">; campaign: Doc<
   for (const [id, sheet] of before) input[id] = sheet;
   // T3 Manual (Q10 a): the core moves are listed for the table, never rolled or applied; the other moves still run.
   const { applied, byHand } = splitManualMoves(choices, modes.downtimeMoveEffects);
-  const moved = applyMovesWithDice(kind, input, applied, rollDie);
+  const moved = applyMovesWithDice(kind, input, applied, rollDie, modes.multiclassSpellcast);
   // The dice's ids are the resting PCs' (the moves' keys): map them back to typed ids without a cast (CD7).
   const pcIds = new Map<string, Id<"characters">>(pcs.map((c) => [c._id, c._id]));
   const storedDie = (d: DowntimeDie): StoredDie => {
@@ -256,7 +256,7 @@ async function applyRest(ctx: MutationCtx & { user: Doc<"users">; campaign: Doc<
   const wakeNotes: { characterId: Id<"characters">; summary: string }[] = [];
   for (const pc of pcs) {
     const sheet = moved.sheets[pc._id] ?? before.get(pc._id)!;
-    const timed = runRestTiming(sheet, pc._id, "afterRest", rollDie);
+    const timed = runRestTiming(sheet, pc._id, "afterRest", rollDie, modes.multiclassSpellcast);
     let rested = restedSheet(timed.sheet, kind, undefined, modes.unconscious);
     const lines = [...timed.lines];
     // Hardy (HF 29): "When you take a rest, you clear a Hit Point." Any rest; an interrupted long rest is a short one.
@@ -264,7 +264,7 @@ async function applyRest(ctx: MutationCtx & { user: Doc<"users">; campaign: Doc<
     rested = hardy.sheet;
     if (hardy.line !== null) lines.push(hardy.line);
     if (kind === "long") {
-      const long = runRestTiming(rested, pc._id, "afterLongRest", rollDie);
+      const long = runRestTiming(rested, pc._id, "afterLongRest", rollDie, modes.multiclassSpellcast);
       rested = long.sheet;
       lines.push(...long.lines);
     }

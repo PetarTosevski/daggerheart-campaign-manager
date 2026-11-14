@@ -53,7 +53,7 @@ import { darknessEdge, underwaterDisadvantage } from "../../src/lib/domain/comba
 import { derivedDefense, derivedThresholds, withPassiveTraits } from "../../src/lib/domain/characters/derived";
 import { withEffects } from "../../src/lib/domain/characters/effects";
 import { hopeMax, tierForLevel } from "../../src/lib/domain/characters/index";
-import { spellcastTraitOf } from "../../src/lib/domain/characters/spellcast";
+import { effectiveSpellcast, type MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import { gainSlots, type SlotCounts } from "../../src/lib/domain/characters/slots";
 import { minionValue } from "../../src/lib/domain/adversaries/index";
 import { assertTypedModifier, criticalDamageNote, experienceBonus, experienceNote, spendHope, type Rng } from "../../src/lib/domain/dice/index";
@@ -192,12 +192,13 @@ export function pcCombatant(id: string, sheet: CharacterSheet): Combatant & { ar
 
 /**
  * The PC using the card, with the values the runner reads (traits after effects, Spellcast value, the card's tokens).
- * `cardId` is the `cardTokens` id: the card id, or `feat:<featureId>` for a feature (SD3).
+ * `cardId` is the `cardTokens` id: the card id, or `feat:<featureId>` for a feature (SD3). `spellcastMode`: the
+ * campaign's `multiclassSpellcast` house rule (`ruleMode(campaign, "multiclassSpellcast")`), which `effectiveSpellcast`
+ * reads for the Spellcast value (dcm-jh6d.72).
  */
-export function cardActor(id: string, sheet: CharacterSheet, cardId: string, trait: TraitId | undefined): ActorState {
+export function cardActor(id: string, sheet: CharacterSheet, cardId: string, trait: TraitId | undefined, spellcastMode: MulticlassSpellcastMode): ActorState {
   // DA19 (B1, dcm-bxp.99.19.19): traits with the passive features' bonuses (a Beastform's statistics, CB p.30).
   const live = withPassiveTraits(withEffects(sheet));
-  const spellTrait = spellcastTraitOf(sheet);
   const domainsOf = (ids: readonly string[]) => ids.flatMap((c) => (getDomainCard(c) ? [getDomainCard(c)!.domain as DomainId] : []));
   const vault = sheet.domainCards.owned.filter((c) => !sheet.domainCards.loadout.includes(c));
   const primary = getWeapon(sheet.primaryWeaponId);
@@ -215,7 +216,8 @@ export function cardActor(id: string, sheet: CharacterSheet, cardId: string, tra
     hope: sheet.hope,
     hopeMax: hopeMax(sheet.scars, sheet.hopeSlotBonus),
     traits: live.traits,
-    spellcast: spellTrait ? live.traits[spellTrait] : 0,
+    spellcast: effectiveSpellcast(sheet, spellcastMode, live.traits).value,
+    spellcastMode,
     proficiency: sheet.proficiency,
     level: sheet.level,
     tier: tierForLevel(sheet.level),
@@ -751,7 +753,7 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   if ((roll.helpers?.length ?? 0) > 0 && use.roll === undefined) throw invalid("This card makes no roll to help.");
   const help = use.roll === undefined && (roll.help ?? 0) === 0 ? NO_HELP : await planHelp(ctx, req.campaign, { characterId: req.character._id, name: sheet.name }, { kind: use.roll?.kind === "reaction" ? "reaction" : "action", help: roll.help ?? 0, ...(roll.helpers !== undefined ? { helpers: roll.helpers } : {}) });
   const paidSheet = rules(() => spendHope(sheet, exp.hope));
-  const base = cardActor(actorTokenId, paidSheet, pick.limitKey, roll.trait);
+  const base = cardActor(actorTokenId, paidSheet, pick.limitKey, roll.trait, modes.multiclassSpellcast);
   const own = pick.actor ? pick.actor(base) : base;
   // Plan lanes E4 (SD-A, Q14): the live map areas the actor stands in at this roll (`inArea` checks).
   const mapAreas = scene ? await activeAreasOnMap(ctx, scene.scene.map._id) : [];

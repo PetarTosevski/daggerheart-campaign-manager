@@ -90,7 +90,7 @@ describe("Hex (HF p.16): at the maximum the new Hex ends the oldest, or the pick
 
   it("below the maximum nothing ends", () => {
     expect(act(witch(["Ghoul"]), "hex", { params: { choice: "Bandit" } }).sheet.classState.hexes).toEqual(["Ghoul", "Bandit"]);
-    expect(hexDropOptions(witch(["Ghoul"]))).toBeNull();
+    expect(hexDropOptions(witch(["Ghoul"]), "book")).toBeNull();
   });
 
   it("by default the oldest ends; the summary says so", () => {

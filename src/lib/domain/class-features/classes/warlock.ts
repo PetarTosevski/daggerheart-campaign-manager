@@ -16,7 +16,7 @@
 import type { CharacterSheet } from "../../../validation/characters";
 import { applyResourceDelta } from "../../characters/index";
 import { withEffects } from "../../characters/effects";
-import { spellcastTraitOf } from "../../characters/spellcast";
+import { effectiveSpellcast, type MulticlassSpellcastMode } from "../../characters/spellcast";
 import { actionOutcome, type RolledDie, type RollRecord } from "../../duality";
 import type { ClassFeatures } from "../types";
 import { dieContribution, HOPE_COST, isFailure, refuse, rollGains } from "./shared";
@@ -35,10 +35,9 @@ const withFavor = (sheet: CharacterSheet, favor: number): CharacterSheet => ({ .
 /** The Patron Die: d6, d8 from level 5 (HF 14). */
 export const patronDie = (level: number): 6 | 8 => (level >= 5 ? 8 : 6);
 
-/** The Spellcast trait value (with effects; the multiclass choice, CB 111, via `spellcastTraitOf`), or 0 when it is not positive. */
-export function warlockSpellcast(sheet: CharacterSheet): number {
-  const trait = spellcastTraitOf(sheet);
-  return trait ? Math.max(0, withEffects(sheet).traits[trait]) : 0;
+/** The Spellcast trait value (with effects; the multiclass choice, CB 111, and the house rule `mode`, via `effectiveSpellcast`), or 0 when it is not positive. */
+export function warlockSpellcast(sheet: CharacterSheet, mode: MulticlassSpellcastMode): number {
+  return Math.max(0, effectiveSpellcast(sheet, mode, withEffects(sheet).traits).value);
 }
 
 const succeededWithHope = (roll: RollRecord | undefined): roll is RollRecord => roll?.kind === "action" && (roll.outcome === "successHope" || roll.outcome === "critical");

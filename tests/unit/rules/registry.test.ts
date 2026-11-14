@@ -27,7 +27,9 @@ describe("the rule registry", () => {
     expect(optional.map((r) => r.id).sort()).toEqual(
       ["massiveDamage", "spotlightTracker", "fallingDamage", "underwater", "goldCoins", "fateRolls", "pcConflict", "horizonEncounterBonuses", "sharedDomainCards", "definedRanges"].sort(),
     );
-    expect(all).toHaveLength(71);
+    // Plus the house rule without a registry code (dcm-jh6d.72).
+    expect(all.filter((r) => r.code === undefined && r.kind !== "optional").map((r) => r.id)).toEqual(["multiclassSpellcast"]);
+    expect(all).toHaveLength(72);
   });
 
   it("has unique ids and codes, a book page for every rule, and codes per area as listed", () => {
@@ -43,9 +45,12 @@ describe("the rule registry", () => {
   });
 
   it("lists every switch's modes as book, variants, manual; a variant not in the books says so", () => {
+    // The multiclass Spellcast house rule has no Manual: there is nothing for a GM note to replace (dcm-jh6d.72).
+    const noManual = new Set(["multiclassSpellcast"]);
     for (const r of all.filter(isSwitchRule)) {
       expect(r.modes[0]!.id, r.id).toBe("book");
-      expect(r.modes[r.modes.length - 1]!.id, r.id).toBe("manual");
+      if (noManual.has(r.id)) expect(r.modes.some((m) => m.id === "manual"), r.id).toBe(false);
+      else expect(r.modes[r.modes.length - 1]!.id, r.id).toBe("manual");
       expect(new Set(r.modes.map((m) => m.id)).size, r.id).toBe(r.modes.length);
     }
     expect(ruleDef("minions")).toMatchObject({ modes: [{ id: "book" }, { id: "gmPicks", notInBooks: true }, { id: "manual" }] });
@@ -73,6 +78,20 @@ describe("the rule registry", () => {
       modes: [{ id: "book" }, { id: "everyNSessions", label: "Every N sessions", notInBooks: true }, { id: "manual" }],
       param: { key: "doomTrackSessions", min: 1, max: 4, default: 1 },
     });
+  });
+
+  it("gives the multiclass Spellcast house rule Book, Any trait and Any trait, halved, in every frame (dcm-jh6d.72)", () => {
+    expect(ruleDef("multiclassSpellcast")).toMatchObject({
+      kind: "switch",
+      area: "levelUp",
+      refs: [{ book: "CB", page: 111 }],
+      modes: [{ id: "book", notInBooks: false }, { id: "anyTrait", label: "Any trait", notInBooks: true }, { id: "anyTraitHalved", label: "Any trait, halved", notInBooks: true }],
+    });
+    expect(ruleDef("multiclassSpellcast")!.frames).toBeUndefined();
+    for (const frameId of FRAME_IDS) {
+      expect(rulesFor(frameId).map((r) => r.id), frameId).toContain("multiclassSpellcast");
+      expect(resolveRuleModes(frameId, { multiclassSpellcast: "anyTraitHalved" }).multiclassSpellcast, frameId).toBe("anyTraitHalved");
+    }
   });
 
   it("names the frame of every frame rule and hides it elsewhere", () => {

@@ -126,6 +126,7 @@ import {
 import { rollDie } from "./dice";
 import { criticalDamageNote } from "../../src/lib/domain/dice/index";
 import { postRuleNote, ruleMode } from "./ruleModes";
+import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import { fearByHandText, hordeNote, unconsciousTargetText } from "../../src/lib/domain/adversary-actions/rule-notes";
 import { crossedBy, pathMoveRange } from "../../src/lib/domain/adversary-actions/path-targets";
 import { moveToken } from "../../src/components/combat-map/tokens/geometry";
@@ -1068,12 +1069,12 @@ function holdable(args: ActionArgs): boolean {
 }
 
 /** One PC's before-roll defences that fit this attack (Q2): ready, affordable, the trigger's subjects within range. */
-function preRollDefences(member: PartyMember, picks: readonly PcPick[], scene: ActionScene, self: Combatant, hopeAndFear: boolean): string[] {
+function preRollDefences(member: PartyMember, picks: readonly PcPick[], scene: ActionScene, self: Combatant, hopeAndFear: boolean, spellcastMode: MulticlassSpellcastMode): string[] {
   const id = member.character._id;
   const token = scene.map?.scene.tokens.find((t) => t.ref.kind === "pc" && t.ref.characterId === id);
   const toAttacker = scene.map && token ? rangeCheck(token, scene.map.selfToken, "melee").band : undefined;
   const targets = picks.map((p) => ({ id: p.member.character._id, ...(p.member.character._id !== id ? optionalBand(scene.bands(id, p.member.character._id)) : {}) }));
-  const actor = featureActor(id, member.sheet);
+  const actor = featureActor(id, member.sheet, spellcastMode);
   const out: string[] = [];
   for (const effect of answeringFeatures(member.sheet, hopeAndFear)) {
     const fits = effect.uses.find((u) => {
@@ -1101,9 +1102,10 @@ async function holdForPreRoll(
 ): Promise<ActionResult | null> {
   if (h.picks.length === 0) return null;
   const hopeAndFear = resolveOptions(h.campaign.frameId, h.campaign.options).hopeAndFear;
+  const spellcastMode = ruleMode(h.campaign, "multiclassSpellcast");
   const self = selfCombatant(h.instance, h.block);
   const responders = h.scene.party.flatMap((m) => {
-    const featureIds = preRollDefences(m, h.picks, h.scene, self, hopeAndFear);
+    const featureIds = preRollDefences(m, h.picks, h.scene, self, hopeAndFear, spellcastMode);
     return featureIds.length > 0 ? [{ characterId: m.character._id, featureIds: featureIds.slice(0, 10) }] : [];
   });
   if (responders.length === 0) return null;
@@ -1965,7 +1967,7 @@ export async function respondPreRoll(ctx: MutationCtx, input: { row: PreRollRow;
     if (!subject) throw appError("NOT_A_RESPONDER", choice.featureId);
     const subjectCombatant = pcCombatant(subject.character._id, subject.sheet);
     const result = runFeature(effect, use.id, {
-      actor: actorWithSubject(featureActor(characterId, member.sheet), subjectCombatant),
+      actor: actorWithSubject(featureActor(characterId, member.sheet, ruleMode(campaign, "multiclassSpellcast")), subjectCombatant),
       gmFear: 0,
       ...featureChoices(choice.choices),
       trigger: { amount: 0, subject: subjectCombatant, source: attacker.combatant },
@@ -2029,7 +2031,7 @@ export async function replayHeld(ctx: MutationCtx, row: PreRollRow, by: Id<"user
     const subject = party.find((m) => subjects.includes(m.character._id));
     const subjectCombatant = subject ? pcCombatant(subject.character._id, subject.sheet) : undefined;
     const result = runFeature(effect, use.id, {
-      actor: actorWithSubject(featureReplayActor(member, effect.featureId, choice.choices), subjectCombatant),
+      actor: actorWithSubject(featureReplayActor(member, effect.featureId, choice.choices, ruleMode(campaign, "multiclassSpellcast")), subjectCombatant),
       gmFear: 0,
       ...featureChoices(choice.choices),
       trigger: { amount: 0, ...(subjectCombatant ? { subject: subjectCombatant } : {}), source: attacker.combatant },

@@ -220,6 +220,7 @@ export function createDelegator(input: DelegatorInput): Delegator {
         rng: input.rng,
         others: pass,
         ...(roll ? { roll } : {}),
+        spellcastMode: actor.spellcastMode ?? "book",
       });
     } catch (error) {
       // A D5 refusal is a RuleError with the player's words; anything else is a bug and goes on up.

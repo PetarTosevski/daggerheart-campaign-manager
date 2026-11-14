@@ -21,6 +21,7 @@
 // };
 // ```
 
+import type { MulticlassSpellcastMode } from "../characters/spellcast";
 import type { RollKind, RollRecord } from "../duality";
 import type { CharacterSheet, HeldDie } from "../../validation/characters";
 
@@ -123,6 +124,11 @@ export type FeatureUseInput = {
   others: OtherSheet[];
   /** The roll the feature acts on, when it needs one (Volatile Magic, Patron's Boon, Witch's Charm), loaded by the dispatcher. */
   roll?: RollRecord;
+  /**
+   * The campaign's `multiclassSpellcast` house rule, for features that read the Spellcast value (Hex, Commune;
+   * dcm-jh6d.72). Unset reads as Book; both dispatchers (`classFeatures.use`, the D5 delegate) pass it.
+   */
+  spellcastMode?: MulticlassSpellcastMode;
 };
 
 export type FeatureUseResult = {
@@ -181,8 +187,8 @@ export type ClassFeatures = {
   afterDualityRoll?: (sheet: CharacterSheet, result: DualityRollResult) => RollPrompt[];
   /** After `expire(sheet, shortRest|longRest)`: class resets on a rest. */
   onRest?: (sheet: CharacterSheet, kind: "short" | "long") => CharacterSheet;
-  /** Session start (Prayer Dice). */
-  onSessionStart?: (sheet: CharacterSheet, rng: Rng) => CharacterSheet;
+  /** Session start (Prayer Dice: their count reads the Spellcast value under the house rule's `spellcastMode`). */
+  onSessionStart?: (sheet: CharacterSheet, rng: Rng, spellcastMode: MulticlassSpellcastMode) => CharacterSheet;
   /** Session end, after `expire(sheet, "session")`. */
   onSessionEnd?: (sheet: CharacterSheet) => CharacterSheet;
 };

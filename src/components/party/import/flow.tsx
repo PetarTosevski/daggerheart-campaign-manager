@@ -47,6 +47,8 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
   const read = useAction(api.photoImport.read);
   const create = useIntent(api.photoImport.create);
   const roster = useQuery(api.members.roster, { campaignId });
+  // House rule (dcm-jh6d.72): the review checks a multiclass Spellcast pick as the server will.
+  const multiclassSpellcast = useQuery(api.ruleSettings.get, { campaignId })?.modes.multiclassSpellcast ?? "book";
   const input = useRef<HTMLInputElement>(null);
   /** The photos to read, chosen or taken with the camera, in order; `key` keeps a row's identity across removals. */
   const [files, setFiles] = useState<{ key: number; file: File }[]>([]);
@@ -156,6 +158,7 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
         photoCards={step.result.photoCards}
         blank={step.result.blank}
         hopeAndFear={hopeAndFear}
+        multiclassSpellcast={multiclassSpellcast}
         owners={owners}
         defaultOwner={roster?.gm.userId}
         saving={create.pending}

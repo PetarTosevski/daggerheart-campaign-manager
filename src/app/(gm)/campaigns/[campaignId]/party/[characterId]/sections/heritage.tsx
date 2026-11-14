@@ -3,9 +3,14 @@
 import "./heritage.css";
 
 import { HeroCard } from "@/components/party/hero-card";
-import { spellcastTraitOf } from "@/lib/domain/characters/spellcast";
+import { useQuery } from "convex/react";
+
+import { withPassiveTraits } from "@/lib/domain/characters/derived";
+import { withEffects } from "@/lib/domain/characters/effects";
+import { effectiveSpellcast, spellcastTraitOf, type MulticlassSpellcastMode } from "@/lib/domain/characters/spellcast";
 import { getClass, getDomain, getSubclass, PORTRAITS, type SubclassDef } from "@/lib/srd";
 
+import { api } from "../../../../../../../../convex/_generated/api";
 import { useSheet } from "../sheet-context";
 import { heritageCards } from "../sheet-helpers";
 
@@ -14,22 +19,32 @@ import { heritageCards } from "../sheet-helpers";
 
 type Sheet = ReturnType<typeof useSheet>["sheet"];
 
+const titled = (trait: string) => `${trait[0]!.toUpperCase()}${trait.slice(1)}`;
+const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+
 /**
  * The card's Spellcast trait line. With two different Spellcast traits (a multiclass, CB 111) the one Spellcast Rolls
- * use (`spellcastTraitOf`) says so.
+ * use (`spellcastTraitOf`) says so. House rule `multiclassSpellcast` (dcm-jh6d.72): a multiclass that picked another
+ * trait says which, with the value Spellcast Rolls add (`effectiveSpellcast`, traits after effects as the rolls read
+ * them): "Spellcast Rolls: Strength, halved: +1".
  */
-function spellcastLine(sub: SubclassDef | undefined, sheet: Sheet): string | undefined {
+function spellcastLine(sub: SubclassDef | undefined, sheet: Sheet, mode: MulticlassSpellcastMode): string | undefined {
   const trait = sub?.spellcastTrait;
   if (!trait) return undefined;
-  const line = `Spellcast trait: ${trait[0].toUpperCase()}${trait.slice(1)}`;
+  const line = `Spellcast trait: ${titled(trait)}`;
   const own = getSubclass(sheet.subclassId)?.spellcastTrait;
   const added = sheet.multiclass ? getSubclass(sheet.multiclass.subclassId)?.spellcastTrait : undefined;
+  if (!own && added === trait) {
+    const eff = effectiveSpellcast(sheet, mode, withPassiveTraits(withEffects(sheet)).traits);
+    if (eff.trait && (eff.trait !== trait || eff.halved)) return `${line} · Spellcast Rolls: ${titled(eff.trait)}${eff.halved ? ", halved" : ""}: ${signed(eff.value)}`;
+    return line;
+  }
   const twoTraits = Boolean(own && added && own !== added);
-  return twoTraits && spellcastTraitOf(sheet) === trait ? `${line} (used for Spellcast Rolls)` : line;
+  return twoTraits && spellcastTraitOf(sheet, mode) === trait ? `${line} (used for Spellcast Rolls)` : line;
 }
 
 /** Multiclass (CB 111): the second class's class feature and chosen domain, and one foundation card. */
-function MulticlassCards({ multiclass, sheet }: { multiclass: NonNullable<Sheet["multiclass"]>; sheet: Sheet }) {
+function MulticlassCards({ multiclass, sheet, mode }: { multiclass: NonNullable<Sheet["multiclass"]>; sheet: Sheet; mode: MulticlassSpellcastMode }) {
   const cls = getClass(multiclass.classId);
   const sub = getSubclass(multiclass.subclassId);
   const domain = getDomain(multiclass.domainId)?.name ?? multiclass.domainId;
@@ -49,7 +64,7 @@ function MulticlassCards({ multiclass, sheet }: { multiclass: NonNullable<Sheet[
           kind="Multiclass subclass"
           name={sub?.name ?? multiclass.subclassId}
           tier="Foundation"
-          sub={spellcastLine(sub, sheet)}
+          sub={spellcastLine(sub, sheet, mode)}
           features={sub?.foundation ?? []}
           art={PORTRAITS[`sub-${multiclass.subclassId}`]}
         />
@@ -64,11 +79,13 @@ export function heritageCardCount(sheet: Sheet): number {
 }
 
 export function HeritageSection() {
-  const { sheet } = useSheet();
+  const { sheet, slot } = useSheet();
+  // House rule (dcm-jh6d.72): the multiclass Spellcast line follows the campaign's mode.
+  const mode = useQuery(api.ruleSettings.get, { campaignId: slot.campaignId })?.modes.multiclassSpellcast ?? "book";
   const subclass = getSubclass(sheet.subclassId);
   const subArt = PORTRAITS[`sub-${sheet.subclassId}`];
   const heritage = heritageCards(sheet);
-  const spellcast = spellcastLine(subclass, sheet);
+  const spellcast = spellcastLine(subclass, sheet, mode);
   // Upgraded subclass cards (CB 110); multiclassing crosses out the mastery card (CB 111).
   const rank = sheet.subclassRank;
   const specializationLock = rank === "foundation" ? "Unlocks with your first upgraded subclass card" : undefined;
@@ -106,7 +123,7 @@ export function HeritageSection() {
             </div>
           </>
         ) : null}
-        {sheet.multiclass ? <MulticlassCards multiclass={sheet.multiclass} sheet={sheet} /> : null}
+        {sheet.multiclass ? <MulticlassCards multiclass={sheet.multiclass} sheet={sheet} mode={mode} /> : null}
         {heritage.map((c) => (
           <div role="listitem" key={c.key}>
             <HeroCard kind={c.kind} name={c.name} features={c.features} art={c.art} note={c.note} />

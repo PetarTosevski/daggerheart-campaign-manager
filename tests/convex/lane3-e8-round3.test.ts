@@ -77,7 +77,7 @@ describe("dcm-atiu / dcm-nw7h: Otherworldly Ire pays its Favor at the roll", () 
       const character = (await ctx.db.get("characters", w.characterA))!;
       const sheet = { ...readSheet(character.sheet), classState: { favor: 4 } };
       await saveSheet(ctx, w.characterA, sheet);
-      const rolled = await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 } });
+      const rolled = await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book" });
       const after = readSheet((await ctx.db.get("characters", w.characterA))!.sheet);
       const rows = await ctx.db
         .query("actionLog")
@@ -100,7 +100,7 @@ describe("dcm-atiu / dcm-nw7h: Otherworldly Ire pays its Favor at the roll", () 
       const character = (await ctx.db.get("characters", w.characterA))!;
       const sheet = { ...readSheet(character.sheet), classState: { favor: 1 } };
       try {
-        await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 } });
+        await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book" });
       } catch (e) {
         return (e as { data?: { code?: string } }).data?.code;
       }

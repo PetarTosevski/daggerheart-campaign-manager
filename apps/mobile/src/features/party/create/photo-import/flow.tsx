@@ -35,6 +35,8 @@ export function PhotoImportFlow({
   const read = useAction(api.photoImport.read);
   const create = useIntent(api.photoImport.create);
   const roster = useQuery(api.members.roster, { campaignId });
+  // House rule (dcm-jh6d.72): the review checks a multiclass Spellcast pick as the server will.
+  const multiclassSpellcast = useQuery(api.ruleSettings.get, { campaignId })?.modes.multiclassSpellcast ?? "book";
   const [uris, setUris] = useState<string[]>([]);
   const [step, setStep] = useState<Step>({ kind: "pick" });
   const [error, setError] = useState<string | null>(null);
@@ -159,6 +161,7 @@ export function PhotoImportFlow({
         hopeAndFear={hopeAndFear}
         blank={step.result.blank}
         initial={step.result.draft}
+        multiclassSpellcast={multiclassSpellcast}
         onSave={(draft, ownerId) => void save(draft, ownerId)}
         owners={owners}
         photoCards={step.result.photoCards}

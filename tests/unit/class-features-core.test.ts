@@ -197,9 +197,9 @@ describe("Seraph Prayer Dice (CB 44; settled rule)", () => {
   const held = (...values: number[]) => values.map((value, i) => ({ id: `prayer-${i + 1}`, kind: "prayer" as const, sides: 4, value, until: "session" as const }));
 
   it("rolls Spellcast-trait d4s at session start, none at 0 or less, cleared at session end", () => {
-    const sheet = onSessionStart(seraph({ traits: { agility: 0, strength: 2, finesse: 1, instinct: 1, presence: 0, knowledge: -1 } }), dice(3, 1));
+    const sheet = onSessionStart(seraph({ traits: { agility: 0, strength: 2, finesse: 1, instinct: 1, presence: 0, knowledge: -1 } }), dice(3, 1), "book");
     expect(sheet.heldDice).toEqual(held(3, 1));
-    expect(onSessionStart(seraph({ traits: { agility: 2, strength: -1, finesse: 1, instinct: 1, presence: 0, knowledge: 0 } }), dice()).heldDice).toEqual([]);
+    expect(onSessionStart(seraph({ traits: { agility: 2, strength: -1, finesse: 1, instinct: 1, presence: 0, knowledge: 0 } }), dice(), "book").heldDice).toEqual([]);
     expect(onSessionEnd(expire(sheet, "session")).heldDice).toEqual([]);
   });
 

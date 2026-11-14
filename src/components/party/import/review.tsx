@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { tierForLevel } from "@/lib/domain/characters";
+import type { MulticlassSpellcastMode } from "@/lib/domain/characters/spellcast";
 import { unlockLevel } from "@/lib/domain/level-up";
 import { experiencesNeeded, importCardsAllowed } from "@/lib/import/advancements";
 import type { AdvancementTick, ImportDraft, Unmatched } from "@/lib/import/draft";
@@ -85,6 +86,8 @@ type Props = {
   /** Nothing usable came back: every field is flagged and the form says so at the top. */
   blank?: boolean;
   hopeAndFear: boolean;
+  /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72; unset = Book), as the server checks the draft. */
+  multiclassSpellcast?: MulticlassSpellcastMode;
   owners: Owner[];
   defaultOwner?: Id<"users">;
   saving: boolean;
@@ -97,7 +100,7 @@ type Props = {
  * (its guess kept) or couldn't match are red, each with a note asking for the GM's input (PS2). The GM picks the
  * owner, and Save stays disabled until the draft passes the same checks the server runs.
  */
-export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, photoCards = [], blank = false, hopeAndFear, owners, defaultOwner, saving, error, onSave }: Props) {
+export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, photoCards = [], blank = false, hopeAndFear, multiclassSpellcast = "book", owners, defaultOwner, saving, error, onSave }: Props) {
   const [draft, setDraft] = useState<ImportDraft>(() => withUnreadableEmpty(initial, unreadable));
   const [inventoryText, setInventoryText] = useState(initial.inventory.join("\n"));
   const [ownerId, setOwnerId] = useState<Id<"users"> | "">(defaultOwner ?? "");
@@ -138,7 +141,7 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
   const fromPhoto = (id: string) => photoCards.find((p) => p.id === id);
   const needExperiences = Number.isInteger(draft.level) && draft.level >= 2 ? experiencesNeeded(draft.level) : null;
   const experiencesNote = note("experiences");
-  const problem = importProblem(draft, hopeAndFear) ?? (ownerId === "" ? "Choose who owns the character." : null);
+  const problem = importProblem(draft, hopeAndFear, multiclassSpellcast) ?? (ownerId === "" ? "Choose who owns the character." : null);
 
   const number = (label: string, key: (typeof NUMBER_KEYS)[number]) => (
     <Field label={label} note={note(key)}>
@@ -351,6 +354,7 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
       <AdvancementGrid
         draft={draft}
         hopeAndFear={hopeAndFear}
+        multiclassSpellcast={multiclassSpellcast}
         initialTicks={initial.advancementTicks ?? []}
         unreadable={unreadable}
         uncertain={uncertain}

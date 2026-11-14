@@ -67,6 +67,7 @@ import {
 } from "../../src/lib/domain/adversary-actions/index";
 import type { PlanStep, RunPlan, RunRefusal } from "../../src/lib/domain/card-effects/run";
 import { expire, payMaintain, takenSeverity, type EndOccurrence } from "../../src/lib/domain/characters/expiry";
+import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import { activeBeastform, owned } from "../../src/lib/domain/feature-effects/owned";
 import { beastformEndsOn } from "../../src/lib/srd/feature-effects/beastforms";
 import { runFeature } from "../../src/lib/domain/feature-effects/run";
@@ -99,6 +100,7 @@ import {
   goldForHpOf,
   hitRulesOf,
   hopeAndFearOf,
+  spellcastModeOf,
   isFeatureId,
   progressAmount,
   resolveRerolls,
@@ -244,6 +246,7 @@ export async function openIncomingHit(ctx: MutationCtx, input: OpenHitInput): Pr
   const riders = (input.riders ?? []).slice(0, MAX_RIDERS);
   // SD4: the PCs carry their features (owned, with effect entries) and their band to the attacker.
   const hopeAndFear = await hopeAndFearOf(ctx, input.campaignId);
+  const spellcastMode = await spellcastModeOf(ctx, input.campaignId);
   const toAttacker = await attackerBandsOnMap(ctx, input.mapId, input.attacker);
   // Plan lanes-2, E2: the hit's keyword (dcm-dv6) and the areas the attacker stands in (dcm-nt4), as `rebuildWindow`.
   // E2.4 (dcm-sk4r): the step's own keyword wins; a guarded target on a hit the data can't settle gets the GM's ask.
@@ -251,7 +254,7 @@ export async function openIncomingHit(ctx: MutationCtx, input: OpenHitInput): Pr
   const keywordAsk = openingKeywordAsk(info, input.hit.keyword, input.party.find((m) => m.character._id === input.targetCharacterId), hopeAndFear);
   const keyword = effectiveKeyword(input.hit.keyword !== undefined ? { keyword: input.hit.keyword, known: true } : info, keywordAsk ? { keywordAsk } : {});
   const attackerAreas = await attackerAreasOnMap(ctx, input.mapId, input.attacker);
-  const party = windowParty(respondingParty(input.party, input.attacker), input.targetCharacterId, input.bands, { hopeAndFear, toAttacker, ...(keyword ? { keyword } : {}), ...(attackerAreas ? { attackerAreas } : {}) });
+  const party = windowParty(respondingParty(input.party, input.attacker), input.targetCharacterId, input.bands, { hopeAndFear, spellcastMode, toAttacker, ...(keyword ? { keyword } : {}), ...(attackerAreas ? { attackerAreas } : {}) });
   const attacker = await openingAttacker(ctx, input);
   // E2 (dcm-s77): the attacker's dearer Armor Slots, re-read from its stat block (as `rebuildWindow`).
   const armorCost = await armorCostOf(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } });
@@ -420,7 +423,7 @@ export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promi
     const card = cardEffect(choice.cardId);
     const target = members.find((m) => m.character._id === state.targetId);
     if (!card || !target) throw appError("NOT_A_RESPONDER", choice.cardId);
-    const actor = cardActor(characterId, member.sheet, card.cardId, undefined);
+    const actor = cardActor(characterId, member.sheet, card.cardId, undefined, rebuilt.spellcastMode);
     const creatures = { target: pcCombatant(target.character._id, target.sheet), ...(attacker ? { attacker: attacker.combatant } : {}) };
     const run = runReactionCard(card, actor, state, creatures, seededRng(`${row._id}:${row.responses.length}`), choice.useId);
     if (!run.result.ok) throw cardRefusal(run.result);
@@ -442,7 +445,7 @@ export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promi
     if (!effect || !target || !defense || !now) throw appError("NOT_A_RESPONDER", choice.featureId);
     const creatures = { target: pcCombatant(target.character._id, target.sheet), ...(attacker ? { attacker: attacker.combatant } : {}) };
     const index = row.responses.length;
-    const ran = runReactionFeature(effect, featureActor(characterId, member.sheet), state, creatures, seededRng(`${row._id}:${index}`), { useId: now.useId, amount: progressAmount(state, defense), ...featureChoices(choice.choices) });
+    const ran = runReactionFeature(effect, featureActor(characterId, member.sheet, rebuilt.spellcastMode), state, creatures, seededRng(`${row._id}:${index}`), { useId: now.useId, amount: progressAmount(state, defense), ...featureChoices(choice.choices) });
     if (!ran.result.ok) throw featureRefusal(ran.result);
     assertPicked(ran.result.plan);
     const damage = ran.folds.some((f) => f.kind === "rerollDamage") ? await standardDamageOf(ctx, row, attacker) : null;
@@ -661,7 +664,7 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     const uses = afterHitUses(windowPcOf({ character: target.character, sheet: next }), facts);
     const laterRolls: UnshakableRoll[] = [];
     for (const [i, u] of uses.auto.entries()) {
-      const ran = runAfterHitCard(target, next, u.cardId, u.useId, { amount: result.taken, ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}) }, `${row._id}:after:${i}`);
+      const ran = runAfterHitCard(target, next, u.cardId, u.useId, { amount: result.taken, ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}) }, `${row._id}:after:${i}`, rebuilt.spellcastMode);
       if ("ok" in ran) continue;
       const shook = unshakePlan(next, sheetAfterCard(next, ran.plan, target.character._id, ran.cardName), ran.plan, target.character._id, true);
       if (shook.roll) laterRolls.push(shook.roll);
@@ -671,14 +674,14 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     // SD4: after-hit feature uses: autos run now (Unshakable, Elemental Incarnation's Fire); reactions are offered.
     const scope = { hopeAndFear: await hopeAndFearOf(ctx, row.campaignId), toAttacker: await attackerBandsOnMap(ctx, row.mapId, p.attacker) };
     const toAttacker = scope.toAttacker(target.character._id);
-    const pcNow = windowPcOf({ character: target.character, sheet: next }, undefined, { hopeAndFear: scope.hopeAndFear, ...(toAttacker !== undefined ? { bandToAttacker: toAttacker } : {}) });
+    const pcNow = windowPcOf({ character: target.character, sheet: next }, undefined, { hopeAndFear: scope.hopeAndFear, spellcastMode: rebuilt.spellcastMode, ...(toAttacker !== undefined ? { bandToAttacker: toAttacker } : {}) });
     const featureUses = afterHitFeatures(pcNow, facts, { ...(pcNow.actor ? { subject: pcNow.actor } : {}), ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}), taken: result.taken });
     for (const [i, u] of featureUses.auto.entries()) {
       // DA10: Unshakable already rolled on each Stress above (`unshake`).
       if (u.featureId === UNSHAKABLE_ID) continue;
       const effect = pcNow.features?.find((f) => f.featureId === u.featureId);
       if (!effect) continue;
-      const ran = runAfterHitFeature(effect, u.useId, { character: target.character, sheet: next }, facts, result.taken, rebuilt.attacker?.combatant, `${row._id}:afterFeature:${i}`, [], laterRolls);
+      const ran = runAfterHitFeature(effect, u.useId, { character: target.character, sheet: next }, facts, result.taken, rebuilt.attacker?.combatant, `${row._id}:afterFeature:${i}`, [], rebuilt.spellcastMode, laterRolls);
       if (!ran.ok) continue;
       next = ran.sheet;
       autos.push(ran.plan.name);
@@ -1016,13 +1019,14 @@ export function runAfterHitFeature(
   source: Combatant | undefined,
   seed: string,
   choices: readonly CardChoice[],
+  spellcastMode: MulticlassSpellcastMode,
   unshaken?: UnshakableRoll[],
 ): ({ ok: true; plan: RunPlan; sheet: CharacterSheet }) | RunRefusal {
   const use = featureUse(effect, useId);
   if (!use) return { ok: false, reason: "noUse", detail: effect.featureId };
   const sheet = member.sheet;
   const subject = pcCombatant(member.character._id, sheet);
-  const actor = featureActor(member.character._id, sheet);
+  const actor = featureActor(member.character._id, sheet, spellcastMode);
   const parsed = featureChoices(choices);
   const result = runFeature(effect, use.id, {
     actor: { ...actor, facts: { ...(actor.facts ?? {}), subject: { conditions: subject.conditions, ...(subject.tags ? { tags: subject.tags } : {}), hp: subject.hp, hpMax: subject.hpMax } } },
@@ -1081,8 +1085,9 @@ export async function respondAfterHit(ctx: MutationCtx, input: RespondInput & { 
   let next: CharacterSheet;
   let name: string;
   let stored: AnswerChoice = choice;
+  const spellcastMode = await spellcastModeOf(ctx, row.campaignId);
   if (choice.kind === "card") {
-    const ran = runAfterHitCard(member, member.sheet, choice.cardId, choice.useId, { amount: offer.hpMarked }, `${row._id}:afterHit`);
+    const ran = runAfterHitCard(member, member.sheet, choice.cardId, choice.useId, { amount: offer.hpMarked }, `${row._id}:afterHit`, spellcastMode);
     if ("ok" in ran) throw cardRefusal(ran);
     const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, ran.plan, characterId, ran.cardName), ran.plan, characterId, true);
     if (u.roll) unshaken.push(u.roll);
@@ -1093,7 +1098,7 @@ export async function respondAfterHit(ctx: MutationCtx, input: RespondInput & { 
     const use = effect ? featureUse(effect, choice.useId) : undefined;
     if (!effect || !use) throw appError("NOT_A_RESPONDER", choice.featureId);
     const attacker = await attackerCombatant(ctx, row, members);
-    const ran = runAfterHitFeature(effect, use.id, member, { hpMarked: offer.hpMarked }, offer.hpMarked, attacker?.combatant, `${row._id}:afterHit`, choice.choices, unshaken);
+    const ran = runAfterHitFeature(effect, use.id, member, { hpMarked: offer.hpMarked }, offer.hpMarked, attacker?.combatant, `${row._id}:afterHit`, choice.choices, spellcastMode, unshaken);
     if (!ran.ok) throw featureRefusal(ran);
     assertPicked(ran.plan);
     next = ran.sheet;

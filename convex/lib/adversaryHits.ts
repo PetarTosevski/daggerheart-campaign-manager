@@ -52,7 +52,8 @@ import { cardActor, cardIdOfEffect, effectOption, endConditionsOnRoll, endedCond
 import { partyOf, readSheet } from "./characterSheet";
 import { tokensOnMap } from "./combatMaps";
 import { activeAreasOnMap, areaFactsFor } from "./combatAreas";
-import { ruleModesOf } from "./ruleModes";
+import { ruleMode, ruleModesOf } from "./ruleModes";
+import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import type { RuleModes } from "../../src/lib/rules/registry";
 import type { AdversaryAttacker, HazardAttacker, HitRider, IncomingHitPayload, PcAttacker } from "./validators/combatRequests";
 
@@ -141,15 +142,15 @@ const ADVERSARY_SHEET_EFFECT = /^card:([^/:]+)\/(.+):\d+$/;
  * What a PC's feature answers need besides the sheet (SD4): the campaign's Hope & Fear option, the band to the attacker.
  * Plan lanes-2, E2: the hit's keyword (dcm-dv6) and the areas the attacker stands in (dcm-nt4), for the PC's resistance.
  */
-export type FeatureScope = { hopeAndFear: boolean; bandToAttacker?: Range; keyword?: DamageKeyword; attackerAreas?: readonly string[] };
+export type FeatureScope = { hopeAndFear: boolean; spellcastMode: MulticlassSpellcastMode; bandToAttacker?: Range; keyword?: DamageKeyword; attackerAreas?: readonly string[] };
 
 /**
  * SD4: the PC as the card runner's actor for a feature answer: the card actor (resources, traits), SD1's Favor, Focus and
  * held dice, and the facts NV7 requirements read (conditions, tags, Flying (Q16), feature effects such as Channeling).
  */
-export function featureActor(id: string, sheet: CharacterSheet): ActorState {
+export function featureActor(id: string, sheet: CharacterSheet, spellcastMode: MulticlassSpellcastMode): ActorState {
   return {
-    ...cardActor(id, sheet, "", undefined),
+    ...cardActor(id, sheet, "", undefined, spellcastMode),
     ...actorExtras(sheet),
     // Plan lanes-2, E2.4 (dcm-i9c1): the sheet's derived stats (`stat` numbers: Armored Shell's Armor Score, CB p.33),
     // with the active effects (a Beastform's armor) counted, as the feature path's `actorFill` binds them.
@@ -194,6 +195,12 @@ export function answeringFeatures(sheet: CharacterSheet, hopeAndFear: boolean): 
 export async function hopeAndFearOf(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<boolean> {
   const campaign = await ctx.db.get("campaigns", campaignId);
   return campaign === null ? true : resolveOptions(campaign.frameId, campaign.options).hopeAndFear;
+}
+
+/** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72) for the PCs' answers; a campaign that is gone reads the Book. */
+export async function spellcastModeOf(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<MulticlassSpellcastMode> {
+  const campaign = await ctx.db.get("campaigns", campaignId);
+  return campaign === null ? "book" : ruleMode(campaign, "multiclassSpellcast");
 }
 
 /** The rule modes a hit on a PC follows (plan rule-switches RC2): A1, D2, D4, D5 and Massive Damage, from `ruleModesOf`. */
@@ -252,7 +259,7 @@ export function windowPcOf(member: PartyMember, bandToTarget?: Range, scope?: Fe
     ...(bandToTarget !== undefined ? { bandToTarget } : {}),
     // Plan lanes-2, E2.4 (dcm-sk4r): keyword guards (Fireproof) aren't answers: a hit carrying the keyword applies them as
     // immunity (`pcResistance`), and on a hit whose keyword is unknown the GM decides (`keywordAsk`).
-    ...(scope ? { actor: featureActor(character._id, sheet), features: answeringFeatures(sheet, scope.hopeAndFear).filter((f) => !isKeywordGuardFeature(f)) } : {}),
+    ...(scope ? { actor: featureActor(character._id, sheet, scope.spellcastMode), features: answeringFeatures(sheet, scope.hopeAndFear).filter((f) => !isKeywordGuardFeature(f)) } : {}),
     ...(scope?.bandToAttacker !== undefined ? { bandToAttacker: scope.bandToAttacker } : {}),
   };
 }
@@ -669,13 +676,14 @@ export function windowParty(
   party: readonly PartyMember[],
   targetId: Id<"characters">,
   bands: BandBetween,
-  features?: { hopeAndFear: boolean; toAttacker: BandToAttacker; keyword?: DamageKeyword; attackerAreas?: readonly string[] },
+  features?: { hopeAndFear: boolean; spellcastMode: MulticlassSpellcastMode; toAttacker: BandToAttacker; keyword?: DamageKeyword; attackerAreas?: readonly string[] },
 ): WindowPc[] {
   return party.map((m) => {
     const toAttacker = features?.toAttacker(m.character._id);
     const scope: FeatureScope | undefined = features
       ? {
           hopeAndFear: features.hopeAndFear,
+          spellcastMode: features.spellcastMode,
           ...(toAttacker !== undefined ? { bandToAttacker: toAttacker } : {}),
           ...(features.keyword !== undefined ? { keyword: features.keyword } : {}),
           ...(features.attackerAreas !== undefined ? { attackerAreas: features.attackerAreas } : {}),
@@ -801,7 +809,7 @@ export async function attackerCombatant(ctx: QueryCtx, row: { campaignId: Id<"ca
 }
 
 /** The responder's sheet with its card's resources topped up, so re-running a paid card for its folds can't refuse. */
-function replayActor(member: PartyMember, cardId: string) {
+function replayActor(member: PartyMember, cardId: string, spellcastMode: MulticlassSpellcastMode) {
   const s = member.sheet;
   const sheet: CharacterSheet = {
     ...s,
@@ -811,7 +819,7 @@ function replayActor(member: PartyMember, cardId: string) {
     armorMarked: 0,
     featureUses: s.featureUses.filter((u) => !u.key.startsWith(`card:${cardId}`)),
   };
-  return cardActor(member.character._id, sheet, cardId, undefined);
+  return cardActor(member.character._id, sheet, cardId, undefined, spellcastMode);
 }
 
 /** Feature ids carry their source (`<source>:<owner>:<slug>`); card ids are plain slugs. */
@@ -825,7 +833,7 @@ export const SPENT_DICE = "spentDice";
  * Favor and Focus full, tracks clear, the feature's own limit entries gone, and the held dice it spent (their values, kept
  * in the stored answer) back in hand, so Prayer Dice reduce by the same amount every time.
  */
-export function featureReplayActor(member: PartyMember, featureId: string, choices: readonly CardChoice[]): ActorState {
+export function featureReplayActor(member: PartyMember, featureId: string, choices: readonly CardChoice[], spellcastMode: MulticlassSpellcastMode): ActorState {
   const s = member.sheet;
   const sheet: CharacterSheet = { ...s, hope: hopeMax(s.scars, s.hopeSlotBonus), stress: 0, hp: 0, armorMarked: 0, featureUses: s.featureUses.filter((u) => !u.key.startsWith(`feat:${featureId}`)) };
   const spent = choices.find((c) => c.id === SPENT_DICE);
@@ -835,7 +843,7 @@ export function featureReplayActor(member: PartyMember, featureId: string, choic
         return kind && sides && value ? [{ id: `replay-${i}`, kind: kind as HeldDieState["kind"], sides: Number(sides), value: Number(value) }] : [];
       })
     : [];
-  const actor = featureActor(member.character._id, sheet);
+  const actor = featureActor(member.character._id, sheet, spellcastMode);
   return { ...actor, favor: 99, focus: 6, heldDice: [...held, ...(actor.heldDice ?? [])] };
 }
 
@@ -913,7 +921,8 @@ export function resolveRerolls(folds: readonly Fold[], seed: string, attack: Rol
   });
 }
 
-export type Rebuilt = { state: WindowState; party: WindowPc[]; members: PartyMember[]; attacker: Awaited<ReturnType<typeof attackerCombatant>> };
+/** `spellcastMode`: the campaign's `multiclassSpellcast` house rule (dcm-jh6d.72), for running the PCs' answers. */
+export type Rebuilt = { state: WindowState; party: WindowPc[]; members: PartyMember[]; attacker: Awaited<ReturnType<typeof attackerCombatant>>; spellcastMode: MulticlassSpellcastMode };
 
 /**
  * The standard attack's damage text of an adversary hit (Not This Time's damage reroll); null for a feature or a PC. Plan
@@ -939,11 +948,12 @@ export async function rebuildWindow(ctx: QueryCtx, row: HitRow, attackTotal?: nu
   const members = [...respondingParty(everyone, p.attacker)];
   const bands = await bandsOnMap(ctx, row.mapId);
   const hopeAndFear = await hopeAndFearOf(ctx, row.campaignId);
+  const spellcastMode = await spellcastModeOf(ctx, row.campaignId);
   const toAttacker = await attackerBandsOnMap(ctx, row.mapId, p.attacker);
   // Plan lanes-2, E2: the hit's keyword (dcm-dv6) and the attacker's areas (dcm-nt4), re-read like the armor cost.
   const keyword = await hitKeywordOf(ctx, row);
   const attackerAreas = await attackerAreasOnMap(ctx, row.mapId, p.attacker);
-  const party = windowParty(members, p.targetCharacterId, bands, { hopeAndFear, toAttacker, ...(keyword ? { keyword } : {}), ...(attackerAreas ? { attackerAreas } : {}) });
+  const party = windowParty(members, p.targetCharacterId, bands, { hopeAndFear, spellcastMode, toAttacker, ...(keyword ? { keyword } : {}), ...(attackerAreas ? { attackerAreas } : {}) });
   const attacker = await attackerCombatant(ctx, row, everyone);
   const attackRoll = isAdversaryAttacker(p.attacker) ? await attackRollOf(ctx, row) : null;
   // DA8 (DA1 follow-up 2): the target's own total, stored with the hit, before the whole roll's.
@@ -974,7 +984,7 @@ export async function rebuildWindow(ctx: QueryCtx, row: HitRow, attackTotal?: nu
     if (answer.choice.kind === "card") {
       const card = cardEffect(answer.choice.cardId);
       if (card && member && creatures) {
-        const actor = replayActor(member, card.cardId);
+        const actor = replayActor(member, card.cardId, spellcastMode);
         folds = runReactionCard(card, actor, state, creatures, seededRng(`${row._id}:${i}`), answer.choice.useId).folds;
       }
     } else if (answer.choice.kind === "feature") {
@@ -982,7 +992,7 @@ export async function rebuildWindow(ctx: QueryCtx, row: HitRow, attackTotal?: nu
       const effect = party.find((x) => x.id === answer.characterId)?.features?.find((f) => f.featureId === choice.featureId);
       const defense = party.find((x) => x.id === state.targetId);
       if (effect && member && creatures && defense) {
-        const actor = featureReplayActor(member, effect.featureId, choice.choices);
+        const actor = featureReplayActor(member, effect.featureId, choice.choices, spellcastMode);
         const amount = progressAmount(state, defense);
         const ran = runReactionFeature(effect, actor, state, creatures, seededRng(`${row._id}:${i}`), { ...(choice.useId ? { useId: choice.useId } : {}), amount, ...featureChoices(choice.choices) });
         if (ran.folds.some((f) => f.kind === "rerollDamage") && damage === undefined) damage = await standardDamageOf(ctx, row, attacker);
@@ -992,7 +1002,7 @@ export async function rebuildWindow(ctx: QueryCtx, row: HitRow, attackTotal?: nu
     const next = windowRespond(state, { characterId: answer.characterId, choice: answer.choice, ...(folds ? { folds } : {}) }, { replay: true });
     if (next.ok) state = next.state;
   }
-  return { state, party, members, attacker };
+  return { state, party, members, attacker, spellcastMode };
 }
 
 /** The damage the window's answers so far left (the trigger amount of the next feature answer). */
@@ -1125,10 +1135,18 @@ export function applyRiders(
 }
 
 /** Runs one of the hit PC's after-hit card uses with the hit as its trigger (dice seeded from the row: no fishing). */
-export function runAfterHitCard(member: PartyMember, sheet: CharacterSheet, cardId: string, useId: string | undefined, trigger: { amount: number; source?: Combatant }, seed: string): { plan: RunPlan; cardName: string } | RunRefusal {
+export function runAfterHitCard(
+  member: PartyMember,
+  sheet: CharacterSheet,
+  cardId: string,
+  useId: string | undefined,
+  trigger: { amount: number; source?: Combatant },
+  seed: string,
+  spellcastMode: MulticlassSpellcastMode,
+): { plan: RunPlan; cardName: string } | RunRefusal {
   const card = cardEffect(cardId);
   if (!card) return { ok: false, reason: "noUse", detail: cardId };
-  const actor = cardActor(member.character._id, sheet, cardId, undefined);
+  const actor = cardActor(member.character._id, sheet, cardId, undefined, spellcastMode);
   const reactionUse = useId ?? card.uses.find((u) => u.activation.kind === "reaction")?.id;
   const result = runCardUse(card, { actor, gmFear: 0, ...(reactionUse ? { useId: reactionUse } : {}), trigger: { amount: trigger.amount, subject: pcCombatant(member.character._id, sheet), ...(trigger.source ? { source: trigger.source } : {}) }, rng: seededRng(seed) });
   if (!result.ok) return result;
