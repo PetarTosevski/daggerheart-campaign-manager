@@ -414,3 +414,7 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - A2 domain card out of class/level reach: drop it from the import (change -> dcm-d5tz.3).
 - A3 missing achievement Experiences: empty rows, Save waits (kept).
 - A4 same trait in two 'traits' boxes: disabled in the other chooser (kept).
+- A5 removing an Experience a tick targets: warn the GM first; if they go ahead, drop it from the tick (change -> dcm-d5tz.3).
+- A6 multiclass set once class, domain and foundation card are chosen (kept).
+- A7 camera details (kept).
+- B1 double-tap: 300 ms (change -> dcm-5rhs.24); 12/24 px kept.
