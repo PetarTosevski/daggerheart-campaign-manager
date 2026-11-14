@@ -21,6 +21,7 @@ import {
   TABLET_VIEWPORTS,
   type A11yOptions,
 } from "./a11y";
+import { publishMapDraft } from "./fixtures";
 import { createSessionEncounter } from "./journal/helpers";
 import { gmAndPlayer, type LiveTable } from "./live";
 import { emulateTouch, touchTwin } from "./zoom";
@@ -104,6 +105,8 @@ test.beforeAll(async ({ browser }) => {
   const { objectId: doorId } = await seed(() => client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "door", x: 24.5, y: 10.5 }));
   await seed(() => client.mutation(api.combatMapEdit.updateObject, { campaignId, objectId: doorId, r: 1, rot: Math.PI / 2 }));
   await seed(() => client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "walltorch", x: 20.5, y: 12.5 }));
+  // ME5: the wall, door and torch land in the map's draft; publish them so Play and the player see them.
+  await seed(() => publishMapDraft(client, { campaignId, mapId }));
   for (let i = 0; i < 8; i++) await seed(() => client.mutation(api.campaignTime.advance, { campaignId, idempotencyKey: uuid() }));
 });
 

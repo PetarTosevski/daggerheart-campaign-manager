@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { api } from "../../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "../a11y";
+import { publishMapDraft } from "../fixtures";
 import { hudScene, HUD_MAP_W } from "../hud/helpers";
 import { TOUCH_FLOOR_ON_SCREEN } from "../zoom";
 
@@ -68,6 +69,8 @@ test("GLASS-G10 the Combat Map's edit side, the Map tools drawer and the player'
   try {
     const { objectId: crate } = await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "crate", x: 4, y: 16 });
     expect(crate).toBeTruthy();
+    // ME5: the crate lands in the map's draft; publish it so Play shows it too.
+    await publishMapDraft(client, { campaignId, mapId });
 
     // ── Play: the HUD's Map tools drawer holds the classic column (glass); the dock keeps the HUD's own buttons ──
     await gm.setViewportSize(VIEWPORTS[0]);

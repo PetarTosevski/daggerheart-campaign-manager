@@ -10,6 +10,7 @@ import { expect, type Browser, type Page } from "@playwright/test";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { characterDraft } from "../../fixtures/characters";
+import { publishMapDraft } from "../fixtures";
 import { gmAndPlayer, type LiveTable } from "../live";
 
 /** Map size of `combatMaps.create({ size: "medium" })`. */
@@ -121,6 +122,8 @@ export async function hudScene(browser: Browser, { moss }: { moss?: { classId: s
   await client.mutation(api.combatTokens.addParty, { campaignId, mapId, idempotencyKey: crypto.randomUUID() });
   await client.mutation(api.combatTokens.placeAdversaries, { campaignId, mapId, instanceIds: Object.values(instances), idempotencyKey: crypto.randomUUID() });
   await client.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: WALL, paint: "block" });
+  // ME5: the wall lands in the map's draft; publish it so Play and the player see it.
+  await publishMapDraft(client, { campaignId, mapId });
 
   const tokens = await client.query(api.combatTokensReads.list, { campaignId, mapId });
   const place = async (tokenId: TokenId, spot: { x: number; y: number }) => {

@@ -163,7 +163,9 @@ for (const viewport of [
       await expect(generated).toHaveCount(1);
       await expect(scene.getByLabel("Setting").locator("option[value='']")).toHaveText("Let Claude choose (chose: Dungeon)");
       const mapId = (await client.query(api.combatMaps.list, { campaignId })).find((r) => r.source === "generated")!._id as Id<"combatMaps">;
+      // The published map (Play and the player read it) and, while the GM edits, its draft (ME5: edits land in a draft).
       const get = async () => (await client.query(api.combatMaps.get, { campaignId, mapId }))!;
+      const getDraft = async () => (await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!;
       const layout = await get();
       expect(layout).toMatchObject({ style: "sprites", setting: { builtin: "dungeon" }, settingPicked: false });
       expect(folders(layout)).toContain("dungeon");
@@ -180,6 +182,12 @@ for (const viewport of [
       // ---- P9: edit by hand. A cracked-stone stroke from (6, 7) to (10, 7) and the uploaded Rune stone at (2, 6).
       const card = tools.getByRole("region", { name: "Edit by hand" });
       const stage = page.getByTestId("combat-stage");
+      /** Publish (ME5): the draft becomes the map Play and the player see. The bar goes at once (optimistic); the server's Publish follows. */
+      const publish = async () => {
+        await card.getByRole("group", { name: "Draft" }).getByRole("button", { name: "Publish" }).click();
+        await expect(card.getByTestId("combat-draft-none")).toBeVisible();
+        await expect.poll(() => client.query(api.combatMapDraft.status, { campaignId, mapId })).toBeNull();
+      };
       await card.getByRole("group", { name: "Edit tool" }).getByRole("button", { name: /Terrain/ }).click();
       await card.getByRole("group", { name: "Textures · This setting" }).getByRole("button", { name: "Cracked stone", exact: true }).click();
       await card.getByRole("button", { name: "Brush 3 × 3 squares" }).click();
@@ -190,14 +198,17 @@ for (const viewport of [
       await page.mouse.move(to.x, to.y, { steps: 6 });
       await page.mouse.up();
       await expect
-        .poll(async () => (await get()).texturePalette)
+        .poll(async () => (await getDraft()).texturePalette)
         .toEqual([{ builtin: "dungeon/dungeon-flagstones" }, { builtin: "dungeon/cracked-stone" }]);
       await card.getByRole("group", { name: "Edit tool" }).getByRole("button", { name: /Objects/ }).click();
       await card.getByRole("group", { name: "Sprites · Your sprites" }).getByRole("button", { name: "Rune stone" }).click();
       const runeAt = await squareCentre(stage, 2, 6);
       await page.mouse.click(runeAt.x, runeAt.y);
       await expect(card.getByRole("group", { name: "Selected object: Rune stone" })).toBeVisible();
-      await expect.poll(async () => (await get()).objects.map((o) => ({ kind: o.kind, sprite: o.sprite }))).toEqual([{ kind: "pillar", sprite: { uploaded: runeId } }]);
+      await expect.poll(async () => (await getDraft()).objects.map((o) => ({ kind: o.kind, sprite: o.sprite }))).toEqual([{ kind: "pillar", sprite: { uploaded: runeId } }]);
+      expect((await get()).objects.length).toBeGreaterThan(0);
+      await publish();
+      expect((await get()).objects.map((o) => ({ kind: o.kind, sprite: o.sprite }))).toEqual([{ kind: "pillar", sprite: { uploaded: runeId } }]);
 
       // ---- Set it live (R2), then the party and the encounter's adversaries (C6).
       await generated.getByRole("button", { name: "Set live" }).click();
@@ -285,6 +296,10 @@ for (const viewport of [
         const fireAt = await squareCentre(stage, 22, 10);
         await page.mouse.click(fireAt.x, fireAt.y);
         await expect(card.getByRole("group", { name: "Selected object: Iron brazier (lit)" })).toBeVisible();
+        // ME5: the brazier is in the draft; the player sees its light once the GM publishes.
+        await expect.poll(async () => (await getDraft()).objects.length).toBe(2);
+        await expect(playerBoard.getByRole("button", { name: /^Dire Wolf/ })).toHaveCount(0);
+        await publish();
         await expect(playerBoard.getByRole("button", { name: "Dire Wolf, Enemy" })).toBeVisible();
         await expect.poll(async () => (await fogPixel(player, PAD + 20.5, PAD + 10.5))[3]).toBeLessThan(10);
         expect((await fogPixel(player, PAD + 24.5, PAD + 10.5))[3]).toBeLessThan(10);
@@ -307,6 +322,9 @@ for (const viewport of [
         const pillar = card.getByRole("group", { name: "Selected object: Thick stone pillar" });
         await expect(pillar).toBeVisible();
         await expect(pillar.getByRole("button", { name: "Blocks sight" })).toHaveAttribute("aria-pressed", "true");
+        // ME5: the pillar is in the draft; it hides the Wolf from the player once the GM publishes.
+        await expect.poll(async () => (await getDraft()).objects.length).toBe(3);
+        await publish();
         await expect(playerBoard.getByRole("button", { name: /^Dire Wolf/ })).toHaveCount(0);
         await expect(playerBoard.getByRole("button", { name: /^Open Liriel’s sheet/ })).toBeVisible();
         await mode.getByRole("button", { name: /Play/ }).click();

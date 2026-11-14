@@ -5,7 +5,7 @@ import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { signInAsTestGm } from "../fixtures";
+import { publishMapDraft, signInAsTestGm } from "../fixtures";
 import { bardDraft, convexAs, D9_VIEWPORTS, openCombatMap, visual } from "./helpers";
 
 // Shots for the SP-P10 task doc (E2E_VISUAL=1): the end-to-end flow's dungeon hall (flagstones and a cracked-stone
@@ -75,6 +75,8 @@ test("SP-P10 the flow's dungeon hall at night for the GM and the player, Sprites
   await place({ builtin: "dungeon/urn" }, 24.5, 14.5);
   await place({ builtin: "dungeon/iron-cage" }, 26.5, 13.5);
   await place({ uploaded: runeId }, 2.5, 6.5);
+  // ME5: the terrain and sprites land in the map's draft; publish them so Play and the player see them.
+  await publishMapDraft(client, { campaignId, mapId });
   await client.mutation(api.combatMaps.setLive, { campaignId, mapId });
 
   const context = await browser.newContext({ viewport: D9_VIEWPORTS[0] });

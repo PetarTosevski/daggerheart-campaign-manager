@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { api } from "../../../convex/_generated/api";
-import { signInAsTestGm } from "../fixtures";
+import { publishMapDraft, signInAsTestGm } from "../fixtures";
 import { VIEWPORTS, bardDraft, convexAs, openCombatMap, visual } from "./helpers";
 
 // Shots for the MV-M1 task doc (E2E_VISUAL=1), at 1440 and 390: difficult terrain hatched in Classic and Sprites (the
@@ -42,6 +42,9 @@ test("MV-M1 difficult hatch, doors, Blocked, the GM's warning and the movement-r
   const { objectId: gateId } = await sprite("wooden-fence-gate", 24.5, 9.5);
   await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "rubble", x: 7.5, y: 16.5 });
   const { objectId: doorId } = await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "door", x: 10.5, y: 5.5 });
+  // ME5: the terrain, sprites and door land in the map's draft; publish them so Play and the player see them (new
+  // objects keep their ids).
+  await publishMapDraft(client, { campaignId, mapId });
 
   // The player and Ash, beside the garden plot.
   const context = await browser.newContext({ viewport: VIEWPORTS[0] });

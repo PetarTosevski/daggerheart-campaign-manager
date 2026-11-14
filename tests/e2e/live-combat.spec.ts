@@ -1,6 +1,7 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 
 import { api } from "../../convex/_generated/api";
+import { publishMapDraft } from "./fixtures";
 import { gmAndPlayer } from "./live";
 
 // D12 H19 (.omc/plans/d12-hardening.yaml; analysis section 4): the live combat map with the GM and the player side by
@@ -57,6 +58,8 @@ test("live combat map: map switch, tokens both ways, explored areas, fog, doors 
     const { objectId: doorId } = await seed(() => client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "door", x: 24.5, y: 10.5 }));
     // r = 1 so the door covers its own square (see combat-movement.spec.ts).
     await seed(() => client.mutation(api.combatMapEdit.updateObject, { campaignId, objectId: doorId, r: 1, rot: Math.PI / 2 }));
+    // ME5: the wall and door land in the map's draft; publish them so Play and the player see them (the door keeps its id).
+    await seed(() => publishMapDraft(client, { campaignId, mapId }));
 
     // ---- Both open the combat map once; from here on nobody reloads.
     const url = `/campaigns/${campaignId}/combat-map`;

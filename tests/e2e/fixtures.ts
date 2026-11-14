@@ -87,3 +87,12 @@ export async function openSettings(page: Page) {
   await page.getByRole("navigation", { name: "Main menu" }).getByRole("button", { name: /Settings/ }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 }
+
+/**
+ * Map editor ME5: GM map edits (`combatMapEdit`, `combatMapWalls`, `combatMapAreaEdit`, `combatVision.setObjectLight`)
+ * land in the map's draft; Play, the players and the HUD read the published map. Specs that seed a map through those
+ * mutations call this once the seeding is done, before any page reads Play. Without a draft it does nothing.
+ */
+export async function publishMapDraft(client: ConvexHttpClient, args: FunctionArgs<typeof api.combatMapDraft.publish>) {
+  await client.mutation(api.combatMapDraft.publish, args);
+}

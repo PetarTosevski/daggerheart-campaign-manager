@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { renderScale } from "../../src/lib/combat-map/render-scale";
+import { publishMapDraft } from "./fixtures";
 import { bardDraft, openCombatMap } from "./visual/helpers";
 
 // Plan sharp-4k HD1: on a HiDPI screen the Combat Map's canvases draw at render scale k = devicePixelRatio x the root
@@ -224,6 +225,8 @@ test("zooming a Large Classic map repaints off the main thread: no main-thread t
   await client.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: squares(W, H, (x, y) => (x + 2 * y) % 7 < 2), paint: "water" });
   await client.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: squares(W, H, (x, y) => (3 * x + y) % 11 === 0), paint: "stone" });
   await client.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: squares(W, H, (x, y) => x % 9 === 4 && y % 5 !== 2), paint: "wall" });
+  // ME5: the edits land in the map's draft; Play reads the published map.
+  await publishMapDraft(client, { campaignId, mapId });
   await page.goto(url);
   await expect(page.getByTestId("combat-hud")).toBeVisible();
   await expect(page.getByRole("region", { name: "Battle map" }).getByTestId("combat-map-canvas")).toBeVisible({ timeout: 30_000 });
@@ -284,6 +287,8 @@ test("the worker's Classic map has the same pixels as the main thread's (k = 2)"
   await client.mutation(api.combatMapEdit.paintCells, { campaignId, mapId, squares: squares(22, 15, (x, y) => x === 11 && y !== 7), paint: "wall" });
   await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "campfire", x: 5.5, y: 5.5 });
   await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "tree", x: 16.5, y: 4.5 });
+  // ME5: the edits land in the map's draft; Play reads the published map.
+  await publishMapDraft(client, { campaignId, mapId });
   const map = page.getByRole("region", { name: "Battle map" }).getByTestId("combat-map-canvas");
 
   await page.goto(url);

@@ -3,7 +3,7 @@ import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { signInAsTestGm } from "../fixtures";
+import { publishMapDraft, signInAsTestGm } from "../fixtures";
 import { openMapTools } from "../hud/helpers";
 import { D9_VIEWPORTS, bardDraft, convexAs, openCombatMap, visual } from "./helpers";
 
@@ -65,6 +65,8 @@ test("C8 fog of war, the player view, preview and fog brush at 1440, 1024 and 39
     await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "campfire", x: 28.5, y: 18.5 });
     await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "walltorch", x: 8.5, y: 4.5 });
     await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "rock", x: 13.5, y: 12.5 });
+    // ME5: the terrain and objects land in the map's draft; publish them so Play and the player see them.
+    await publishMapDraft(client, { campaignId, mapId });
     // Night (Moonrise): the Bandit in the dim band stays hidden until the GM reveals it below.
     await advance(client, campaignId, 8);
 

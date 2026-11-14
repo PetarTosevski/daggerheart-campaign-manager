@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../convex/_generated/api";
-import { signInAsTestGm } from "./fixtures";
+import { publishMapDraft, signInAsTestGm } from "./fixtures";
 import { bardDraft, convexAs, openCombatMap } from "./visual/helpers";
 import { squarePx } from "./zoom";
 
@@ -78,6 +78,9 @@ for (const viewport of VIEWPORTS) {
       // Along the wall. r = 1: a hand-placed Classic door (r 0.5) covers no vision sample, so it would block nothing
       // (M2 follow-up, reported); r 1 covers its own square.
       await client.mutation(api.combatMapEdit.updateObject, { campaignId, objectId: doorId, r: 1, rot: Math.PI / 2 });
+      // ME5: the walls, sprites and door land in the map's draft; publish them so Play and the player see them (new
+      // objects keep their ids).
+      await publishMapDraft(client, { campaignId, mapId });
 
       /** Puts Ash somewhere (the GM's move, never refused), facing east. */
       const place = async (x: number, y: number) => {
@@ -254,6 +257,8 @@ test("doors are drawn closed and swung open in Classic and Sprites; the repaint 
     (await client.mutation(api.combatMapEdit.addObject, { campaignId, mapId, sprite: { builtin: "town-street-and-market/wooden-fence-gate" }, x: 16.5, y: 7.5 }))
       .objectId,
   ];
+  // ME5: the wall and doors land in the map's draft; Play reads the published map (new objects keep their ids).
+  await publishMapDraft(client, { campaignId, mapId });
   const setAll = async (open: boolean) => {
     for (const objectId of doors) await client.mutation(api.combatVision.toggleDoor, { campaignId, objectId, open });
   };
