@@ -142,6 +142,29 @@ If the build fails with "next/font/google queries have exactly one entry", the
 Google-font cache in `.next-e2e-<port>` is broken: delete that directory and
 build again (outside the sandbox).
 
+### Read-only mode runs last
+
+`read-only-mode.spec.ts` turns app-wide read-only mode on in the shared e2e
+backend. While it is on, every other spec's writes fail with `READ_ONLY_MODE`,
+so with `--workers=2` it broke whichever spec ran beside it. It therefore runs
+in its own Playwright project, `read-only`, which is the teardown of the main
+project `chromium` (`playwright.config.ts`):
+
+- It starts only after every `chromium` test has finished, whatever
+  `--workers` is, and also when some of them failed. `pnpm test:e2e` still
+  runs everything.
+- Playwright does not apply file filters to a teardown, so a run of any other
+  spec (`playwright test tests/e2e/<spec>.spec.ts`) also runs it at the end.
+  Add `--no-deps` to leave it out.
+- Running it alone (`playwright test tests/e2e/read-only-mode.spec.ts`) runs
+  only it.
+- A dependency (`dependencies: ["chromium"]`) would also have ordered it, but
+  it skips the spec when any main test fails and runs the whole suite when you
+  ask for this one spec, so the teardown is used instead.
+
+`tests/e2e/global-setup.ts` and the spec's own `afterEach` still turn the mode
+off, in case a run is killed while it is on.
+
 ## Authorization matrix
 
 Rule 14 and TE2: every public Convex function is called as every role of its

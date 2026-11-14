@@ -71,7 +71,10 @@ test("a player casts a card through the picking panel: rule, rows, rider with it
     await expect(player.getByTestId("hud-result")).toBeVisible({ timeout: 30_000 }); // H4.1's result panel
     await expect(fanCard(player, "Vicious Entangle")).not.toContainText("Casting");
 
-    // Esc cancels another Use: the panel goes and the card lowers.
+    // Esc cancels another Use: the panel goes and the card lowers. A cast with Fear (or a miss) handed the GM the
+    // spotlight, and Use is then disabled ("The GM has the spotlight · reactions only", rule switch RS2): hand it back
+    // first, as hud-result.spec does (dcm-mag2).
+    await s.client.mutation(api.combatSpotlight.handToParty, { campaignId: s.campaignId, idempotencyKey: crypto.randomUUID() });
     await useCard(player, "Unleash Chaos");
     await player.keyboard.press("Escape");
     await expect(pickPanel(player)).toHaveCount(0);

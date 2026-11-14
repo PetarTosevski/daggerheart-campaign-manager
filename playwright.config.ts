@@ -60,6 +60,9 @@ const baseURL = `http://localhost:${PORT}`;
 // output, and each port has its own directory so parallel runs don't collide.
 const distDir = PORT === 3000 ? ".next-e2e" : `.next-e2e-${PORT}`;
 
+/** The one spec that switches the whole shared backend read-only; see `projects`. */
+const READ_ONLY_SPEC = /read-only-mode\.spec\.ts$/;
+
 export default defineConfig({
   testDir: "./tests/e2e",
   globalSetup: "./tests/e2e/global-setup.ts",
@@ -74,10 +77,21 @@ export default defineConfig({
     baseURL,
     trace: "on-first-retry",
   },
+  // read-only-mode.spec turns app-wide read-only on in the shared backend, which refuses every other spec's writes
+  // (READ_ONLY_MODE) while it runs. It is its own project, the main project's teardown: it starts only after every
+  // other test has finished (whatever --workers is, and also when some failed). Teardowns ignore file filters, so a run
+  // of other specs ends with it too; `--no-deps` leaves it out. docs/testing.md, "Read-only mode runs last".
   projects: [
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
+      testIgnore: READ_ONLY_SPEC,
+      teardown: "read-only",
+    },
+    {
+      name: "read-only",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: READ_ONLY_SPEC,
     },
   ],
   webServer: [

@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { expectFitsViewport, expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene } from "./hud/helpers";
+import { emulateTouch } from "./zoom";
 
 // Plan combat-actions CA8 (bead dcm-bxp.99.4), on the Combat HUD since the cut-over (plan combat-hud H8.1): axe on the
 // combat-action parts the other HUD specs leave unscanned. Bar (D12, docs/tasks/TASK-D12-H1.md): no serious or critical
@@ -23,6 +24,8 @@ const DICE_CANVAS = { exclude: "canvas", reason: "WebGL dice canvas: no DOM to c
 const agility = { kind: "action" as const, trait: "agility" as const, modifier: 0, experienceIds: [], advantage: 0, disadvantage: 0, help: 0, attack: false, options: [] };
 
 async function openPhone(page: Page, url: string) {
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize(PHONE);
   await page.goto(url);
   await expect(page.getByTestId("combat-hud")).toBeVisible({ timeout: 30_000 });
@@ -66,7 +69,9 @@ test("phone (390): the player's Attack and Dice tabs pass axe, with no sideways 
     await expectNoSeriousA11yViolations(player, { include: '[data-testid="hud-phone-tab-attack"]' });
     await expectFitsViewport(player);
 
-    // Dice, after a roll.
+    // Dice, after a roll. An attack with Fear (or a miss) hands the GM the spotlight, and the player's Roll is then a
+    // reaction-only action that does not roll (rule switch RS2): hand it back first, as hud-result.spec does (dcm-mag2).
+    await s.client.mutation(api.combatSpotlight.handToParty, { campaignId, idempotencyKey: crypto.randomUUID() });
     await tabs.getByRole("tab", { name: "Dice" }).click();
     const box = player.getByTestId("hud-phone-tab-dice").getByTestId("hud-dice-box");
     await expect(box).toBeVisible({ timeout: 30_000 });
