@@ -238,6 +238,10 @@ test("two players and the GM: attacks, cards, a Minion pick, a recall, a rest an
     await expect(page.getByTestId("hud-resolutions")).toBeVisible({ timeout: 30_000 });
     const resolution = (text: string) => page.getByTestId("hud-resolution").filter({ hasText: text });
     const banditToken = tokenOf((t) => t.instanceId === bandit)._id;
+    // A player roll with Fear (or a miss) hands the GM the spotlight, and players then wait: the next card Use or action
+    // is disabled ("The GM has the spotlight · reactions only", rule switch RS2). This spec does not test the spotlight,
+    // so the GM hands it back before each player step that follows a roll (dcm-mag2).
+    const handToParty = () => gm.mutation(api.combatSpotlight.handToParty, { campaignId, idempotencyKey: crypto.randomUUID() });
     const raiderToken = tokenOf((t) => t.instanceId === raider)._id;
 
     // ---- 1. Ash attacks the Bandit through the action ring: Hit, 2 HP on the GM's side only (R1, R3, U1).
@@ -252,6 +256,7 @@ test("two players and the GM: attacks, cards, a Minion pick, a recall, a rest an
     await expect(resolution("Bandit").first()).toContainText("Ash", { timeout: 30_000 });
 
     // ---- 2. Wild Flame (Book of Tyfar) on the Bandit and the Raider: one roll, both hit, 2d6 magic and a Stress each.
+    await handToParty();
     await useCard(a.page, "Book of Tyfar");
     const tyfar = pickPanel(a.page);
     await expect(tyfar).toBeVisible();
@@ -283,6 +288,7 @@ test("two players and the GM: attacks, cards, a Minion pick, a recall, a rest an
 
     // ---- 4. Recant (Book of Korvax): the Raider makes a Reaction Roll (15), rolled by the server (Q7); a Hope is spent.
     const hopeBefore = (await sheetOf(ash)).hope;
+    await handToParty();
     await useCard(a.page, "Book of Korvax");
     const korvax = pickPanel(a.page);
     await expect(korvax).toBeVisible();
@@ -305,6 +311,7 @@ test("two players and the GM: attacks, cards, a Minion pick, a recall, a rest an
 
     // ---- 5. Recall: Book of Illiat comes back from the vault for its Recall Cost in Stress (R7, CB p.101).
     const stressBefore = (await sheetOf(ash)).stress;
+    await handToParty();
     await handOf(a.page).getByRole("button", { name: "Open vault, 1 card" }).click();
     const vault = a.page.getByTestId("hud-hand-vault");
     await vault.getByRole("button", { name: "Recall · 2 Stress, Book of Illiat" }).click();
@@ -314,6 +321,7 @@ test("two players and the GM: attacks, cards, a Minion pick, a recall, a rest an
     // ---- 6. Bryn hits a Rat and picks the second Rat his damage defeats (Q6, CB p.201): the HUD's Minion offer.
     const rat1Token = tokenOf((t) => t.instanceId === rat1)._id;
     const rat2Token = tokenOf((t) => t.instanceId === rat2)._id;
+    await handToParty();
     await openAttack(b.page, "Bryn");
     await pickRow(b.page, rat1Token).click();
     await pickPanel(b.page).getByTestId("hud-pick-go").click();
@@ -336,6 +344,7 @@ test("two players and the GM: attacks, cards, a Minion pick, a recall, a rest an
     await expect.poll(async () => [(await instance(rat1)).defeated, (await instance(rat2)).defeated]).toEqual([true, true]);
 
     // ---- 7. Deft Maneuvers (once per rest) is used and shows so; the GM's rest brings it back (Q3, CB p.101, p.105).
+    await handToParty();
     await useCard(b.page, "Deft Maneuvers");
     const used = handOf(b.page).getByRole("article", { name: "Deft Maneuvers, used: Back after a rest" });
     await expect(used).toHaveAttribute("data-exhausted", "true", { timeout: 30_000 });
