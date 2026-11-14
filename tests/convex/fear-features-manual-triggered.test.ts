@@ -46,6 +46,18 @@ const TEST_EFFECTS: AdversaryFeatureEffect[] = [
       } as AdversaryFeatureUse,
     ],
   },
+  {
+    adversaryId: "giant-rat",
+    feature: "Test Rally",
+    uses: [
+      {
+        id: "main",
+        activation: { kind: "action" },
+        needsSpotlight: false,
+        steps: [{ kind: "optional", id: "rally", label: "Spend a Fear to rally", by: { to: "self" }, defaultOn: true, costs: ONE_FEAR, steps: [{ kind: "manual", to: "self", text: "Rally taken" }] }],
+      } as AdversaryFeatureUse,
+    ],
+  },
   { adversaryId: "giant-rat", feature: "Test Ward", uses: [{ ...testUse("main", "reaction", { kind: "onAttack", stage: "beforeDamage", attack: "standard" }), costs: [], steps: [{ kind: "pay", costs: ONE_FEAR }] } as AdversaryFeatureUse] },
 ];
 
@@ -96,6 +108,7 @@ async function arena(manual: boolean, fear: number) {
   const notes = () => t.run(async (ctx) => (await ctx.db.query("actionLog").collect()).filter((r) => r.kind === "rule" && r.ruleId === "fearFeatures"));
   const attack = (extra: Record<string, unknown> = {}) => gm.mutation(api.adversaryActions.attack, { campaignId, instanceId: rat, targets: [w.characterA], idempotencyKey: key(), ...extra });
   const levy = () => gm.mutation(api.adversaryActions.useFeature, { campaignId, instanceId: rat, feature: "Test Levy", targets: [], optionals: ["more"], idempotencyKey: key() });
+  const rally = () => gm.mutation(api.adversaryActions.useFeature, { campaignId, instanceId: rat, feature: "Test Rally", targets: [], idempotencyKey: key() });
   const groupOf = (entryId: string) => t.run(async (ctx) => (await ctx.db.query("actionLog").collect()).find((r) => r._id === entryId)!.groupId);
   const undo = (entryId: Doc<"actionLog">["_id"]) => gm.mutation(api.actionLog.undo, { entryId, idempotencyKey: key() });
   const pcRolls = () =>
@@ -103,7 +116,7 @@ async function arena(manual: boolean, fear: number) {
       const campaign = (await ctx.db.get("campaigns", campaignId))! as Doc<"campaigns">;
       return pcRollAdversaryUses(ctx, campaign, { characterId: w.characterA, roll: { kind: "action", hope: 5, fear: 7, total: 12, withHope: false, critical: false } as never, actorId: w.users.gm });
     });
-  return { w, t, campaignId, gm, rat, fearNow, notes, attack, pcRolls, levy, groupOf, undo };
+  return { w, t, campaignId, gm, rat, fearNow, notes, attack, pcRolls, levy, rally, groupOf, undo };
 }
 
 describe("FP4: F5 fearFeatures for uses that run on their own", () => {
@@ -205,6 +218,27 @@ describe("FP5: F5 fearFeatures and the Fear inside a use's steps (Q5)", () => {
       const notes = await a.notes();
       expect(notes.map((n) => n.summary)).toEqual(["Rat used Test Levy: Spend 2 Fear by hand"]);
       expect(notes[0]!.groupId).toBe(r.groupId);
+    });
+  });
+
+  describe("per-chooser optional (Test Rally: a 1-Fear `by` optional the Rat takes for itself)", () => {
+    it("Book: the chooser's Fear is spent; no note", async () => {
+      const a = await arena(false, 3);
+      const r = await a.rally();
+      if (r.status !== "resolved") throw new Error(r.status);
+      expect(r.prompts.some((p) => p.text.includes("Rally taken"))).toBe(true);
+      expect(await a.fearNow()).toBe(2);
+      expect(await a.notes()).toEqual([]);
+    });
+
+    it("Manual: at 0 Fear the optional still runs, nothing is spent, and the note counts its Fear", async () => {
+      const a = await arena(true, 0);
+      const r = await a.rally();
+      if (r.status !== "resolved") throw new Error(r.status);
+      expect(r.prompts.some((p) => p.text.includes("Rally taken"))).toBe(true);
+      expect(r.prompts.some((p) => p.text.includes("fearFeatures"))).toBe(false);
+      expect(await a.fearNow()).toBe(0);
+      expect((await a.notes()).map((n) => n.summary)).toEqual(["Rat used Test Rally: Spend 1 Fear by hand"]);
     });
   });
 

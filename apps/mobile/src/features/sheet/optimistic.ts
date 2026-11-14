@@ -1,6 +1,7 @@
 import { useQuery } from "convex/react";
 
 import { applyResourceDelta, type PcDamageRules } from "../../../../../src/lib/domain/characters/index";
+import type { RuleModes } from "../../../../../src/lib/rules/registry";
 import type { TraitId } from "../../../../../src/lib/srd/types";
 import { api, type Id } from "../../convex";
 import type { Resource, SheetCharacter } from "./types";
@@ -9,14 +10,22 @@ import type { Resource, SheetCharacter } from "./types";
 const TRAIT_MIN = -5;
 const TRAIT_MAX = 10;
 
+/** The R2 `criticalSuccess` and R3 `hopeFearFromRolls` modes the dice box words a roll's consequence with. */
+export type RollRules = Partial<Pick<RuleModes, "criticalSuccess" | "hopeFearFromRolls">>;
+
 /**
- * The campaign's D4 `stressOverflow` and D5 `fullStressVulnerable` modes from `ruleSettings.get` (every member reads
- * it). Unloaded reads as the Book (`{}`), which is also every campaign's default.
+ * The campaign's rule modes from `ruleSettings.get` (every member reads it), in one subscription: D4 `stressOverflow`
+ * and D5 `fullStressVulnerable` for the optimistic resource step, R2/R3 for the dice box (dcm-bxp.134.8). Unloaded
+ * reads as the Book (`{}`), which is also every campaign's default.
  */
-export function useStressRules(campaignId: Id<"campaigns">): PcDamageRules {
+export function useSheetRules(campaignId: Id<"campaigns">): { damage: PcDamageRules; roll: RollRules } {
   const settings = useQuery(api.ruleSettings.get, { campaignId });
-  if (!settings) return {};
-  return { stressOverflow: settings.modes.stressOverflow, fullStressVulnerable: settings.modes.fullStressVulnerable };
+  if (!settings) return { damage: {}, roll: {} };
+  const m = settings.modes;
+  return {
+    damage: { stressOverflow: m.stressOverflow, fullStressVulnerable: m.fullStressVulnerable },
+    roll: { criticalSuccess: m.criticalSuccess, hopeFearFromRolls: m.hopeFearFromRolls },
+  };
 }
 
 /**

@@ -361,7 +361,7 @@ const STEP_LISTS = ["steps", "then", "otherwise", "onFail", "onSuccess"] as cons
 
 /**
  * Plan finish-in-progress FP5 (user 2026-11-10, Q5; F5 `fearFeatures` Manual, CB p.154): the Fear inside a use's steps is
- * dropped too: a `pay` step's or an `optional` step's fixed Fear cost (the GM's, not a `paidBy` / `by` payer's) costs
+ * dropped too: a `pay` step's or an `optional` step's (also a per-chooser `by` one) fixed Fear cost (not a `paidBy` payer's) costs
  * nothing, so nothing is refused or skipped for want of Fear. Where the step runs (a `pay` that went through, a taken
  * `optional`), a stand-in manual step records the amount; `runOrThrow` takes the stand-ins out of the plan and reports
  * their sum as `stepFear` for the GM's "Spend N Fear by hand" note.
@@ -383,7 +383,9 @@ function withoutStepFear(steps: readonly AdversaryStep[]): AdversaryStep[] {
       const rest = costs.filter((c) => fixedFear(c) === null);
       return rest.length > 0 ? [{ ...out, costs: rest } as AdversaryStep, fearMark(fear, out.when)] : [fearMark(fear, out.when)];
     }
-    if (out.kind === "optional" && out.by === undefined && out.costs !== undefined) {
+    // dcm-bxp.134 FP5 leftover (Q5): a per-chooser optional (`by`) too; the stand-in is the first of its steps, so it
+    // runs (and counts) once for each chooser who takes it, as each would have paid for themselves.
+    if (out.kind === "optional" && out.costs !== undefined) {
       const costs = out.costs as readonly AdversaryCost[];
       const fear = costs.reduce((n, c) => n + (fixedFear(c) ?? 0), 0);
       if (fear === 0) return [out];

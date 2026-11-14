@@ -21,6 +21,7 @@ import { radius, space } from "../../../theme/spacing";
 import { Button } from "../../../ui/button";
 import { RollResult } from "../../../ui/roll-result";
 import { traitLabel } from "../catalog";
+import type { RollRules } from "../optimistic";
 import type { SheetCharacter } from "../types";
 import { useIntent } from "./intent";
 import { slayerResultSuffix, traitRollLabel } from "./roll-copy";
@@ -59,10 +60,13 @@ export function DiceBox({
   campaignId,
   character,
   hopeAndFear,
+  rollRules,
 }: {
   campaignId: Id<"campaigns">;
   character: SheetCharacter;
   hopeAndFear: boolean;
+  /** R2/R3 modes: Manual words the consequence as a note to do by hand, like the website's dice box (dcm-bxp.134.8). */
+  rollRules?: RollRules;
 }) {
   const writes = useWritesEnabled();
   const view = character.sheet;
@@ -221,6 +225,9 @@ export function DiceBox({
   const canRoll = !(unavailable || pendingRoll || notEnoughHope || modifierTooBig || !writes);
   const earlier = history.slice(1);
   const tone = result ? outcomeTone(result.roll) : "dmg";
+  const consequenceLine = result
+    ? consequence(result.roll, result.fearGained, fear === null, rollRules?.criticalSuccess === "manual", rollRules?.hopeFearFromRolls === "manual")
+    : "";
 
   return (
     <View accessibilityLabel="Dice" accessibilityRole="region" style={styles.box}>
@@ -422,9 +429,7 @@ export function DiceBox({
             {result.label}
             {partsText(result.roll) ? ` (${partsText(result.roll)})` : ""}
           </Text>
-          {consequence(result.roll, result.fearGained, fear === null) ? (
-            <Text style={styles.consequence}>{consequence(result.roll, result.fearGained, fear === null)}</Text>
-          ) : null}
+          {consequenceLine ? <Text style={styles.consequence}>{consequenceLine}</Text> : null}
           <RollPrompts characterId={character._id} prompts={result.prompts} />
         </View>
       ) : null}

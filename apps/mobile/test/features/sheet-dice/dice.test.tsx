@@ -329,3 +329,49 @@ test("Tag Team apply picks a roll for both characters", async () => {
   expect(screen.client.called).toContain(fn(api.rolls.tagTeamApply));
   expectNoGm(screen);
 });
+
+/** Rolls one action with these dice under these R2/R3 modes; returns the screen once the result shows. */
+async function rollAction(rollRules: SheetSlotProps["rollRules"], hope: number, fear: number, outcome: string) {
+  const screen = await renderAsPlayer(<DiceSlot {...slotProps({ rollRules })} />, {
+    queries: {
+      [fn(api.campaigns.fear)]: 2,
+      [fn(api.characterExtras.get)]: NO_EXTRAS,
+      [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
+    },
+    mutations: {
+      [fn(api.rolls.actionRoll)]: () => ({
+        entryId: "log-r",
+        roll: {
+          kind: "action",
+          dice: [
+            { role: "hope", sides: 12, value: hope },
+            { role: "fear", sides: 12, value: fear },
+          ],
+          modifier: 0,
+          total: hope + fear,
+          outcome,
+          manual: false,
+        },
+        prompts: [],
+        fearGained: outcome === "successFear" ? 1 : 0,
+      }),
+    },
+  });
+  await fireEvent.press(screen.getByRole("button", { name: "Roll Hope & Fear" }));
+  return screen;
+}
+
+test("R3 Book: the consequence says the Hope and Fear were gained", async () => {
+  expect((await rollAction(undefined, 8, 3, "successHope")).getByText("Rolled with Hope: you gain a Hope.")).toBeTruthy();
+  expect((await rollAction({ hopeFearFromRolls: "book" }, 3, 8, "successFear")).getByText("Rolled with Fear: the GM gains a Fear.")).toBeTruthy();
+});
+
+test("R3 Manual (dcm-bxp.134.8): the consequence asks for the Hope and Fear by hand", async () => {
+  expect((await rollAction({ hopeFearFromRolls: "manual" }, 8, 3, "successHope")).getByText("Rolled with Hope: add 1 Hope on your sheet.")).toBeTruthy();
+  expect((await rollAction({ hopeFearFromRolls: "manual" }, 3, 8, "successFear")).getByText("Rolled with Fear: the GM decides the Fear.")).toBeTruthy();
+});
+
+test("R2 Manual (dcm-bxp.134.8): a critical leaves its Hope and Stress to the GM", async () => {
+  expect((await rollAction({ criticalSuccess: "manual" }, 7, 7, "critical")).getByText("Critical success: the GM decides your Hope and Stress.")).toBeTruthy();
+  expect((await rollAction({ criticalSuccess: "book" }, 7, 7, "critical")).getByText("Critical success: you gain a Hope and clear a Stress.")).toBeTruthy();
+});

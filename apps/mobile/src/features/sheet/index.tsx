@@ -33,7 +33,7 @@ import { RestSlot } from "./rest";
 import { ResourcesSection } from "./resources";
 import { StatusSection } from "./status";
 import { StorySection } from "./story";
-import { stepResource, stepTrait, useStressRules } from "./optimistic";
+import { stepResource, stepTrait, useSheetRules } from "./optimistic";
 import { openRestFor, type Resource, type SheetCharacter, type SheetData } from "./types";
 
 const PAGES = [
@@ -97,7 +97,7 @@ function LoadedSheet({
   const rest = useQuery(api.restsReads.current, character.canEdit ? { campaignId } : "skip");
   const [page, setPage] = useState<PageId>("sheet");
   const [error, setError] = useState<string | null>(null);
-  const rules = useStressRules(campaignId);
+  const { damage: rules, roll: rollRules } = useSheetRules(campaignId);
   // Optimistic (dcm-gdzi.22): the sheet query moves at once with the website's `applyResourceDelta`, so Stress past
   // full marks a Hit Point under D4 Book and drops it under Manual (CB p.92, p.106); a failed call rolls it back.
   const adjustResource = withOptimistic(useMutation(api.characters.adjustResource), (store, args) => {
@@ -135,7 +135,7 @@ function LoadedSheet({
   const canEdit = character.canEdit && character.corrupt !== true;
   const openRest = canEdit ? openRestFor(rest, character._id) : null;
   const augments = extras?.motherboard?.installed ?? [];
-  const slot: SheetSlotProps = { campaignId, isGm, hopeAndFear, character, canEdit, augments };
+  const slot: SheetSlotProps = { campaignId, isGm, hopeAndFear, character, canEdit, augments, rollRules };
   const armorMax = defenseOf(sheet, augments).armorScore;
 
   function onStep(resource: Resource, delta: number) {

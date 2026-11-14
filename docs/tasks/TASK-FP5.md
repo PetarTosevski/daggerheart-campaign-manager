@@ -73,4 +73,9 @@ None. (FP1's `actionLog.undoEntry` change, read here, already declines the `serv
 2. A pull the reactions make (Hold the Line's `pullIntoMelee`, through `forcedMove`) writes its own rows outside the use's
    group (only when the move was shortened); the token goes back with the use's `serverMove` anyway.
 3. `optional` steps paid by each chooser (`by`) and `either` costs holding Fear keep their Fear in Manual (no printed
-   adversary step has either today).
+   adversary step has either today). Done for `by` (2026-11-14, leftovers): the stand-in is the first of the optional's
+   steps, so the note counts the Fear once per chooser who takes it (an adversary use passes no chooser picks, so only a
+   `defaultOn` one runs). Note: Book spends a `by` chooser's Fear from the GM's pool only when the chooser is the acting
+   adversary itself (`payBy` in src/lib/domain/card-effects/run.ts takes Stress / HP / Armor / Hope from other choosers,
+   never Fear). `either` still open: the stand-in cannot see which option the GM picked (`eitherCosts`), so the note
+   amount needs the runner to report the pick.
