@@ -407,3 +407,10 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 | N2 | dcm-jkxa | Environment Spend/Gain ink buttons on desktop | Stay 36 CSS px (about 29 screen px) with a mouse; 44 only on touch | ink-button.css |
 | N3 | dcm-jkxa | Codex tile: GM tool row wraps over the tile's middle on 150 px tiles | Left as is (spec clicks above it); alternative is an icon-only Revealed button on narrow tiles | codex tiles |
 | O1 | dcm-bxp.31 | Fingerprint check scope | Only between a group's rows and the next row outside it, and against the live sheet; rows inside one group (e.g. Tag Team roll + apply) and rows with the same timestamp are not compared; rows without a fingerprint skip it | convex/lib/actionLog.ts |
+
+## Answers 2026-11-14 (Afk 2026-11-13 list)
+
+- A1 unreachable advancement tier after lowering the level: auto-untick (change -> dcm-d5tz.3).
+- A2 domain card out of class/level reach: drop it from the import (change -> dcm-d5tz.3).
+- A3 missing achievement Experiences: empty rows, Save waits (kept).
+- A4 same trait in two 'traits' boxes: disabled in the other chooser (kept).
