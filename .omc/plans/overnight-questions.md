@@ -422,3 +422,5 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - B6 opening tools for every kind: door, window, secret door, low wall, one-way (change -> dcm-5rhs.24).
 - B7 corner handles on every run while the Walls tool is active (change -> dcm-5rhs.24).
 - C1 round brush disc 2n-1 (kept). C2 soft rim random per stroke (kept).
+- Campaign export/import (dcm-bxp.118): later, stays P3.
+- C3 Fill stops at drawn walls (change -> dcm-5rhs.25). C4 River preset gets the deep channel (change -> dcm-5rhs.25). C5 soft terrains blend only (kept).
