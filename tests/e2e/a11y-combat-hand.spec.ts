@@ -10,6 +10,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { expectFitsViewport, expectNoSeriousA11yViolations, expectTouchTargets, TABLET_VIEWPORTS } from "./a11y";
 import { hudScene } from "./hud/helpers";
+import { emulateTouch } from "./zoom";
 
 test.describe.configure({ timeout: 300_000 });
 // A stuck action names itself instead of running into the test timeout.
@@ -109,6 +110,9 @@ test("on tablets the HUD hand's side buttons are 44 px and clear of the map hint
   const s = await hudScene(browser);
   const { player } = s;
   try {
+    // Tablets are touch screens: zoom 1 and the breakpoints as written (dcm-jkxa); a mouse screen this narrow gets the
+    // desktop hand at 0.8.
+    await emulateTouch(player);
     await player.goto(s.url);
     const hand = player.getByTestId("hud-hand");
     await expect(hand).toHaveAttribute("data-mode", "own", { timeout: 30_000 });

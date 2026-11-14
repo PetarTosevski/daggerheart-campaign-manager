@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { HUD_MAP_W, hudScene } from "./hud/helpers";
+import { rootZoom } from "./zoom";
 
 // Plan combat-hud H5.3 (docs/tasks/TASK-HUD-H5.3.md; GMDesktop 'Areas' and 'End scene', CmpPromptsGM 'End the
 // scene?'): with the HUD on, the GM's Areas (the dock, H9.0) opens "Areas on the map" at the bottom right above the dock (H9.2) (draw, list, remove); End
@@ -43,9 +44,11 @@ test("the GM's Areas panel draws and lists areas; End scene names what ends and 
     await expect(panel).toContainText("No live area on this map.");
     const box = (await panel.boundingBox())!;
     const root = (await gm.getByTestId("combat-hud").boundingBox())!;
-    expect(Math.round(root.x + root.width - (box.x + box.width))).toBe(182);
-    expect(Math.round(root.y + root.height - (box.y + box.height))).toBe(80);
-    expect(Math.round(box.width)).toBe(360);
+    // CSS px: screen px over the root zoom (dcm-1i3z).
+    const z = await rootZoom(gm);
+    expect(Math.round((root.x + root.width - (box.x + box.width)) / z)).toBe(182);
+    expect(Math.round((root.y + root.height - (box.y + box.height)) / z)).toBe(80);
+    expect(Math.round(box.width / z)).toBe(360);
     await test.info().attach("gm-areas-panel", { body: await gm.screenshot(), contentType: "image/png" });
 
     // Draw "Smoke" (a circle, Close, blocks sight) on a square; it lists with its line.
@@ -65,7 +68,7 @@ test("the GM's Areas panel draws and lists areas; End scene names what ends and 
     await expect(fold).toHaveAttribute("aria-expanded", "false");
     await expect(row).toBeHidden();
     const folded = (await panel.boundingBox())!;
-    expect(folded.height).toBeLessThan(80);
+    expect(folded.height / z).toBeLessThan(80);
     await fold.click();
     await expect(row).toBeVisible();
     await expectNoSeriousA11yViolations(gm);

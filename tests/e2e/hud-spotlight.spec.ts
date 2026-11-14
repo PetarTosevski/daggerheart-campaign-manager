@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene } from "./hud/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch, rootZoom, TOUCH_FLOOR_ON_SCREEN } from "./zoom";
 
 // Plan combat-hud H9.1 (docs/tasks/TASK-HUD-H9.1.md; CmpTokens 'Spotlight', GMDesktop, GMTablet, Main, PlayerPhone;
 // user answers 2026-11-04 Q7 a, Q8 a, Q11 b). The spotlight disc hangs left of the day disc on every screen. The GM's
@@ -127,15 +127,20 @@ test("the disc's place: left of the day disc, clear of the dock, at 1440, 1024 a
       [1440, 900, 300],
       [1024, 768, 208],
     ] as const) {
+      // The tablet is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa); the desktop a mouse screen at 0.8.
+      const touch = width <= 1180;
+      await emulateTouch(gm, touch);
       await gm.setViewportSize({ width, height });
       await gm.goto(s.url);
       const disc = gm.getByTestId("hud-spotlight-disc");
       await expect(disc).toBeVisible({ timeout: 30_000 });
       const box = (await disc.boundingBox())!;
-      // The board: the disc's right edge `right` px from the HUD's right edge (the disc is the button's widest part or the label).
+      // The board: the disc's right edge `right` CSS px from the HUD's right edge (the disc is the button's widest part or
+      // the label); screen px over the root zoom (dcm-1i3z).
       const hud = (await gm.getByTestId("combat-hud").boundingBox())!;
-      expect(Math.abs(hud.x + hud.width - (box.x + box.width) - right)).toBeLessThan(40);
-      expect(box.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+      const z = await rootZoom(gm);
+      expect(Math.abs((hud.x + hud.width - (box.x + box.width)) / z - right)).toBeLessThan(40);
+      expect(box.height).toBeGreaterThanOrEqual(touch ? 44 : TOUCH_FLOOR_ON_SCREEN);
       // Clear of the dock (the GM's only map toolbar, H9.0).
       const dock = (await gm.getByRole("toolbar", { name: "Map controls" }).boundingBox())!;
       expect(intersects(box, dock)).toBe(false);
@@ -146,7 +151,7 @@ test("the disc's place: left of the day disc, clear of the dock, at 1440, 1024 a
       expect(pop.x + pop.width).toBeLessThanOrEqual(width);
       expect(intersects(pop, box)).toBe(false);
       // Tablet: 44 px tabs.
-      if (width === 1024) expect((await gm.getByRole("tab", { name: "Party" }).boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+      if (touch) expect((await gm.getByRole("tab", { name: "Party" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await gm.mouse.move(1, 400);
       await shot(gm, `gm-popover-party-${width}`);
       await expectNoSeriousA11yViolations(gm);
@@ -155,6 +160,7 @@ test("the disc's place: left of the day disc, clear of the dock, at 1440, 1024 a
 
     // Phone (390 × 844): the player's 44 px disc under the party strip, with the holder's name.
     await s.client.mutation(api.combatSpotlight.handTo, { campaignId: s.campaignId, characterId: s.characterId, idempotencyKey: crypto.randomUUID() });
+    await emulateTouch(player);
     await player.setViewportSize({ width: 390, height: 844 });
     await player.goto(s.url);
     const phoneDisc = player.getByRole("img", { name: "Spotlight: Moss" });

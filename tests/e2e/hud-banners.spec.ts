@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene } from "./hud/helpers";
+import { rootZoom } from "./zoom";
 
 // Plan combat-hud H1.1 (docs/tasks/TASK-HUD-H1.1.md): with the HUD on, the party hangs as banners from the gold rod
 // top-left (Main: x = 24, 182, 340, 498; yours 270 px, allies 238 px), each a button "Open <name>'s sheet" that opens
@@ -12,12 +13,14 @@ import { hudScene } from "./hud/helpers";
 const banners = (page: Page) => page.getByRole("list", { name: "The party" });
 const banner = (page: Page, name: string) => banners(page).getByRole("button", { name: `Open ${name}'s sheet` });
 
-/** A banner's x / width / height, relative to the HUD's top-left corner. */
+/** A banner's x / width / height, relative to the HUD's top-left corner, in CSS px (screen px over the root zoom, dcm-1i3z). */
 async function geometry(page: Page, name: string) {
   const hud = await page.getByTestId("combat-hud").boundingBox();
   const box = await banner(page, name).boundingBox();
   if (!hud || !box) throw new Error(`no box for ${name}`);
-  return { x: Math.round(box.x - hud.x), y: Math.round(box.y - hud.y), w: Math.round(box.width), h: Math.round(box.height) };
+  const z = await rootZoom(page);
+  const px = (n: number) => Math.round(n / z);
+  return { x: px(box.x - hud.x), y: px(box.y - hud.y), w: px(box.width), h: px(box.height) };
 }
 
 test("the party banners: Main's row, marked HP text, the sheet opens, changes show live on the other screen", async ({ browser }) => {

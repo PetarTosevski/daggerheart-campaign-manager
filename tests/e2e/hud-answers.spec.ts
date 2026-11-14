@@ -30,10 +30,13 @@ test("the action ring offers reactions, greyed with their reason until their tri
     const ring = player.getByRole("toolbar", { name: "Your actions (Moss)" });
     // The ring box has no size of its own (its buttons sit around the token): wait for Attack.
     await expect(ring.getByRole("button", { name: "Attack", exact: true })).toBeVisible();
-    // On the ring, or folded under "More actions (n)".
+    // On the ring, or folded under "More actions (n)". The reactions come with the sheet query, after Attack: wait
+    // for either before choosing.
     let iron = ring.getByTestId("hud-ar-button").and(player.getByRole("button", { name: "React with Iron Will", exact: true }));
+    const more = ring.getByRole("button", { name: /^More actions/ });
+    await expect(iron.or(more).first()).toBeVisible();
     if ((await iron.count()) === 0) {
-      await ring.getByRole("button", { name: /^More actions/ }).click();
+      await more.click();
       iron = ring.getByRole("group", { name: "More actions" }).getByRole("button", { name: "React with Iron Will", exact: true });
     }
     await expect(iron).toHaveAttribute("aria-disabled", "true");

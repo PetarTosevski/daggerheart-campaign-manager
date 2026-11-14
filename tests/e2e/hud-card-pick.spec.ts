@@ -12,6 +12,9 @@ import { hudScene } from "./hud/helpers";
 // classic list shows the card, live. Wiring after H3.3: a card that needs a square (Book of Tyfar's Mysterious Mist)
 // places it through the HUD's square picking (crosshair, banner and bar), with the keyboard.
 
+// A stuck action names itself instead of running into the test timeout.
+test.use({ actionTimeout: 30_000 });
+
 const hand = (page: Page) => page.getByTestId("hud-hand");
 const fanCard = (page: Page, name: string) => hand(page).getByTestId("hud-hand-card").filter({ has: page.getByRole("heading", { name, exact: true }) });
 const pickPanel = (page: Page) => page.getByTestId("hud-pick");

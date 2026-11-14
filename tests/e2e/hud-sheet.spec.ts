@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene, openMapTools } from "./hud/helpers";
+import { rootZoom } from "./zoom";
 
 // Plan combat-hud H2.1 (docs/tasks/TASK-HUD-H2.1.md): with the HUD on, a banner or a PC token opens that character's
 // sheet as a 400 px panel on the right (Main 'D · Sheet at hand', GMDesktop). Own sheet: steppers (one
@@ -38,7 +39,9 @@ test("a player: own sheet (steppers, hide my hand), an ally's view-only sheet fr
       await Promise.all(el.getAnimations().map((a) => a.finished));
     });
     const box = await own.boundingBox();
-    expect(Math.round(box!.width)).toBe(400);
+    // 400 CSS px wide, flush right: screen px over the root zoom (dcm-1i3z).
+    const z = await rootZoom(player);
+    expect(Math.round(box!.width / z)).toBe(400);
     expect(Math.round(box!.x + box!.width)).toBe(1440);
     await expect(own.getByTestId("hud-sheet-note")).toHaveCount(0);
     for (const section of ["Features", "Damage thresholds", "Experiences", "Conditions & lasting effects"]) {

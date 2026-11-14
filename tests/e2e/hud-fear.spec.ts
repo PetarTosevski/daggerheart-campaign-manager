@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene } from "./hud/helpers";
+import { emulateTouch, rootZoom } from "./zoom";
 
 // Plan combat-hud H1.2 (docs/tasks/TASK-HUD-H1.2.md): with the HUD on, the Fear banner hangs top-right (− / + on the
 // GM view only, no confirm: answer 6a), the day / time disc hangs left of it (the GM's opens the time arc with End day,
@@ -31,11 +32,12 @@ test("the GM's Fear − / + reach the player's banner live, without a confirm; d
       await expectFear(page, 5);
     }
 
-    // The banner sits top-right (right 24), the title at x = 690.
+    // The banner sits top-right (right 24), the title at x = 690 (CSS px: screen px over the root zoom, dcm-1i3z).
+    const z = await rootZoom(gm);
     const fearBox = await gm.locator(".hud-fb").boundingBox();
-    expect(fearBox && Math.round(1440 - (fearBox.x + fearBox.width))).toBe(24);
+    expect(fearBox && Math.round((1440 - (fearBox.x + fearBox.width)) / z)).toBe(24);
     const titleBox = await gm.getByTestId("hud-title").boundingBox();
-    expect(titleBox && Math.round(titleBox.x)).toBe(690);
+    expect(titleBox && Math.round(titleBox.x / z)).toBe(690);
 
     // Players read the Fear only.
     await expect(fearBanner(player).getByRole("button")).toHaveCount(0);
@@ -78,14 +80,17 @@ test("the GM's Fear − / + reach the player's banner live, without a confirm; d
     await expect(gm.getByRole("group", { name: "Time of day" })).toHaveCount(0);
     const hud = await gm.getByTestId("combat-hud").boundingBox();
     const pill = await gmTitle.boundingBox();
-    expect(hud && pill && Math.round(pill.y - hud.y)).toBe(16);
+    expect(hud && pill && Math.round((pill.y - hud.y) / z)).toBe(16);
     for (const name of ["Areas", "Fog", "Dice", "End scene"]) await expect(gm.getByRole("button", { name, exact: true })).toHaveCount(1);
     await expectNoSeriousA11yViolations(gm);
+    // A tablet is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(gm);
     await gm.setViewportSize({ width: 1024, height: 768 });
     const tabletHud = await gm.getByTestId("combat-hud").boundingBox();
     const tabletPill = await gmTitle.boundingBox();
     expect(tabletHud && tabletPill && Math.round(tabletPill.x - tabletHud.x)).toBe(484);
     await expectNoSeriousA11yViolations(gm);
+    await emulateTouch(gm, false);
     await gm.setViewportSize({ width: 1440, height: 900 });
 
     // Player: Live, Dice (their dice box), Sheet and the map controls on a row of their own.

@@ -4,6 +4,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene, type HudScene } from "./hud/helpers";
+import { emulateTouch, rootZoom } from "./zoom";
 
 // Plan combat-hud H5.1 (docs/tasks/TASK-HUD-H5.1.md; GMDesktop 'Requests', CmpPromptsGM): with the HUD on, everything
 // that waits on the GM lands in one "Waiting on you" queue. Plan combat-hud H9.2 (TASK-HUD-H9.2.md; GMDesktop / GMTablet
@@ -104,10 +105,12 @@ test("live: out-of-range uses pulse 'Waiting on you' and toast; the queue opens 
     await expect(gm.getByTestId("hud-resolutions")).toHaveCount(0);
     await expect(player.getByTestId("hud-waiting")).toHaveCount(0);
     const hud = (await gm.getByTestId("combat-hud").boundingBox())!;
+    // CSS px: screen px over the root zoom (dcm-1i3z).
+    const z = await rootZoom(gm);
     const bb = (await button.boundingBox())!;
-    expect(Math.round(bb.x - hud.x)).toBe(16);
-    expect(Math.round(hud.y + hud.height - (bb.y + bb.height))).toBe(16);
-    expect(Math.round(bb.height)).toBe(56);
+    expect(Math.round((bb.x - hud.x) / z)).toBe(16);
+    expect(Math.round((hud.y + hud.height - (bb.y + bb.height)) / z)).toBe(16);
+    expect(Math.round(bb.height / z)).toBe(56);
 
     // Two requests arrive: the count turns purple and a short toast names each (Q10a); the queue stays closed.
     await outOfRangeUses(s);
@@ -135,9 +138,9 @@ test("live: out-of-range uses pulse 'Waiting on you' and toast; the queue opens 
     await expectNoSeriousA11yViolations(gm, { include: "[data-testid=hud-waiting]" });
     const column = gm.getByTestId("hud-queue-column");
     const box = (await column.boundingBox())!;
-    expect(Math.round(box.x - hud.x)).toBe(16);
-    expect(Math.round(hud.y + hud.height - (box.y + box.height))).toBe(72);
-    expect(Math.round(box.width)).toBe(330);
+    expect(Math.round((box.x - hud.x) / z)).toBe(16);
+    expect(Math.round((hud.y + hud.height - (box.y + box.height)) / z)).toBe(72);
+    expect(Math.round(box.width / z)).toBe(330);
     const bannerBottoms = await gm.locator("[data-testid^=hud-banner-]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
     expect(box.y).toBeGreaterThanOrEqual(Math.max(...bannerBottoms));
     const db = (await dock(gm).boundingBox())!;
@@ -175,9 +178,9 @@ test("live: out-of-range uses pulse 'Waiting on you' and toast; the queue opens 
     await expect(resolutions).toHaveCount(1, { timeout: 30_000 });
     await expect(resolutions.first()).toContainText("Moss");
     const lb = (await gm.getByTestId("hud-log").boundingBox())!;
-    expect(Math.round(hud.x + hud.width - (lb.x + lb.width))).toBe(16);
-    expect(Math.round(hud.y + hud.height - (lb.y + lb.height))).toBe(80);
-    expect(Math.round(lb.width)).toBe(360);
+    expect(Math.round((hud.x + hud.width - (lb.x + lb.width)) / z)).toBe(16);
+    expect(Math.round((hud.y + hud.height - (lb.y + lb.height)) / z)).toBe(80);
+    expect(Math.round(lb.width / z)).toBe(360);
     await expectNoSeriousA11yViolations(gm, { include: "[data-testid=hud-log]" });
     await gm.screenshot({ path: `${OUT}/log-1440.png`, animations: "disabled" });
     await resolutions.first().getByRole("button", { name: /^Undo: / }).click();
@@ -242,13 +245,15 @@ test("Areas opens bottom right above the dock; its ✕ gives the focus back to t
     await gm.goto(s.url);
     await expect(gm.getByTestId("combat-hud")).toBeVisible();
     const hud = (await gm.getByTestId("combat-hud").boundingBox())!;
+    // CSS px: screen px over the root zoom (dcm-1i3z).
+    const z = await rootZoom(gm);
     const areasButton = dock(gm).getByRole("button", { name: "Areas" });
     await areasButton.click();
     const panel = gm.getByRole("dialog", { name: "Areas" });
     await expect(panel).toBeVisible();
     const ab = (await panel.boundingBox())!;
-    expect(Math.round(hud.x + hud.width - (ab.x + ab.width))).toBe(182);
-    expect(Math.round(hud.y + hud.height - (ab.y + ab.height))).toBe(80);
+    expect(Math.round((hud.x + hud.width - (ab.x + ab.width)) / z)).toBe(182);
+    expect(Math.round((hud.y + hud.height - (ab.y + ab.height)) / z)).toBe(80);
     await expectNoSeriousA11yViolations(gm, { include: "#hud-areas" });
     await gm.screenshot({ path: `${OUT}/areas-1440.png`, animations: "disabled" });
     await panel.getByRole("button", { name: "Close Areas" }).click();
@@ -258,6 +263,8 @@ test("Areas opens bottom right above the dock; its ✕ gives the focus back to t
 
     // Tablet (GMTablet): the button 52 px at left 12 / bottom 12, label hidden (still its name); the queue above it at
     // bottom 74, 300 px; Log at right 12 / bottom 74, 330 px; Areas at right 12 / bottom 74.
+    // A tablet is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(gm);
     await gm.setViewportSize({ width: 1024, height: 768 });
     const tab = (await gm.getByTestId("combat-hud").boundingBox())!;
     const button = waitingButton(gm);

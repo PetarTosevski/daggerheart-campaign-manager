@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene, type HudScene } from "./hud/helpers";
+import { rootZoom } from "./zoom";
 
 // Plan combat-hud H5.2 (docs/tasks/TASK-HUD-H5.2.md; GMDesktop 'Adversary acting'): with the HUD on, an enemy token on
 // the GM's map opens its stat block as the right panel (parchment: motives, Difficulty / Thresholds / Attack, HP /
@@ -42,7 +43,8 @@ test("the GM: an enemy token opens its stat block; marks, conditions, Spotlight;
       await Promise.all(el.getAnimations().map((a) => a.finished));
     });
     const box = (await block.boundingBox())!;
-    expect(Math.round(box.width)).toBe(400);
+    // 400 CSS px wide, flush right: screen px over the root zoom (dcm-1i3z).
+    expect(Math.round(box.width / (await rootZoom(gm)))).toBe(400);
     expect(Math.round(box.x + box.width)).toBe(1440);
     await expect(block).toContainText("Tier 1 Leader");
     await expect(block).toContainText("Bully, command, profit, reinforce");

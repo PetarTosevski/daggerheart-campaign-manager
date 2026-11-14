@@ -5,6 +5,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene, type HudScene } from "./hud/helpers";
+import { emulateTouch } from "./zoom";
 
 // Plan combat-hud H7.3 (docs/tasks/TASK-HUD-H7.3.md; PlayerPhone 'Picking a target' and 'You're hit', 390 × 844): on a
 // phone the picking panel (the player's pickers and the GM's purple one), the result panel and the hit window are
@@ -70,6 +71,8 @@ test("phone: the player's picker is a bottom sheet with Cancel + the primary; it
   try {
     // The Bandit steps next to Moss, within any weapon's reach.
     await client.mutation(api.combatTokens.move, { campaignId, tokenId: enemies.bandit.tokenId, x: 6, y: 10 });
+    // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(player);
     await player.setViewportSize(PHONE);
     await player.goto(s.url);
     await expect(player.getByTestId("combat-hud")).toBeVisible();
@@ -147,6 +150,8 @@ test("phone: the GM's purple picker is a bottom sheet over the stat block, with 
   const s = await hudScene(browser);
   const { gm } = s;
   try {
+    // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(gm);
     await gm.setViewportSize(PHONE);
     await gm.goto(s.url);
     await expect(gm.getByTestId("combat-hud")).toBeVisible();
@@ -228,6 +233,8 @@ test("phone: You're hit is a bottom sheet, Mark Armor over Take n HP at 48 px, o
   const moss = s.pcs.find((p) => p.name === "Moss")!;
   try {
     const instanceId = await addBrute(s);
+    // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(player);
     await player.setViewportSize(PHONE);
     await player.goto(s.url);
     await expect(player.getByTestId("combat-hud")).toBeVisible();

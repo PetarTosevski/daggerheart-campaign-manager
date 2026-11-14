@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { hudScene } from "./hud/helpers";
+import { emulateTouch, rootZoom } from "./zoom";
 
 // Plan combat-hud H4.1 (docs/tasks/TASK-HUD-H4.1.md): with the HUD on, a card's or an attack's result opens as the result
 // panel (Main 'Card result'): the card's art and name, "<actor> · <roll>", the outcome tag, the Hope and Fear dice with
@@ -53,10 +54,11 @@ test("a cast card's result: art, name, roll, tag, Hope / Fear dice, the target�
     // A hit shows the player's own damage ("1d8+1 → 7 physical"); a miss shows none.
     if (/Hit|Defeated/.test((await row.textContent()) ?? "")) await expect(row.getByTestId("hud-result-row-damage")).toHaveText(/^1d8\+1( \+8 critical)? → \d+ physical$/);
     await expect(result).not.toContainText(NUMBERS);
-    // Beside the hand, at the board's spot (Main `.res`: left 820, 440 wide).
+    // Beside the hand, at the board's spot (Main `.res`: left 820, 440 wide), in CSS px (screen px over the root zoom, dcm-1i3z).
     const box = (await result.boundingBox())!;
-    expect(Math.round(box.x)).toBe(820);
-    expect(Math.round(box.width)).toBe(440);
+    const z = await rootZoom(player);
+    expect(Math.round(box.x / z)).toBe(820);
+    expect(Math.round(box.width / z)).toBe(440);
     await expectNoSeriousA11yViolations(player);
 
     // The GM's screen opened after the use shows nothing old (the GM's result feed starts from what it saw first).
@@ -85,6 +87,8 @@ test("an attack's result through the action ring; on a phone the result is a bot
   try {
     // The Bandit steps next to Moss, within any weapon's reach.
     await client.mutation(api.combatTokens.move, { campaignId, tokenId: enemies.bandit.tokenId, x: 6, y: 10 });
+    // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(player);
     await player.setViewportSize({ width: 390, height: 844 });
     await player.goto(s.url);
     await expect(player.getByTestId("combat-hud")).toBeVisible();
