@@ -418,3 +418,7 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - A6 multiclass set once class, domain and foundation card are chosen (kept).
 - A7 camera details (kept).
 - B1 double-tap: 300 ms (change -> dcm-5rhs.24); 12/24 px kept.
+- B2 openings 1 square, snapped (kept). B3 tap first corner closes, 64 points (kept). B4 drag adds one segment (kept). B5 mark point then 'Split here' (kept).
+- B6 opening tools for every kind: door, window, secret door, low wall, one-way (change -> dcm-5rhs.24).
+- B7 corner handles on every run while the Walls tool is active (change -> dcm-5rhs.24).
+- C1 round brush disc 2n-1 (kept). C2 soft rim random per stroke (kept).
