@@ -57,7 +57,8 @@
   outline-offset: 2px;
 }
 .js-head-date-btn {
-  min-height: 24px;
+  /* 24 screen px under the root zoom (WCAG 2.5.8 target size, axe target-size; dcm-jkxa): 30 CSS px at 0.8. */
+  min-height: max(24px, 24px / var(--text-zoom));
   margin-left: 0;
   cursor: pointer;
 }

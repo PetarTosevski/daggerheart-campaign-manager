@@ -21,6 +21,7 @@ import { closeCampaignSettings, openPlayers } from "./config/helpers";
 import { openSettings, signInAsTestGm } from "./fixtures";
 import { gmAndPlayer } from "./live";
 import { convexAs } from "./visual/helpers";
+import { emulateTouch } from "./zoom";
 
 // Two sign-ins, a campaign per frame and a production build on a loaded machine: give each test room.
 test.setTimeout(180_000);
@@ -161,7 +162,8 @@ for (const viewport of TABLET_VIEWPORTS) {
   const size = `${viewport.width}x${viewport.height}`;
 
   test.describe(`tablet ${size}`, () => {
-    test.use({ viewport });
+    // A tablet is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    test.use({ viewport, hasTouch: true });
 
     /** No sideways scroll; the primary control is reachable by scrolling down only (in view once scrolled to) and 44 px. */
     async function check(page: Page, shot: string, primary: ReturnType<Page["getByRole"]>) {
@@ -170,6 +172,8 @@ for (const viewport of TABLET_VIEWPORTS) {
       await expect(primary).toBeInViewport({ ratio: 1 });
       await expectTouchTargets(primary);
       await page.screenshot({ path: `${SHOTS}/${shot}-${size}.png`, fullPage: true });
+      // A full-page shot that has to grow the viewport loses Chromium's touch emulation when it restores it: put it back.
+      await emulateTouch(page);
     }
 
     test(`entry pages at ${size}`, async ({ page }) => {
@@ -186,6 +190,7 @@ for (const viewport of TABLET_VIEWPORTS) {
       await expectFitsViewport(page);
       await expectTouchTargets(settings.getByRole("button", { name: "Close settings" }));
       await page.screenshot({ path: `${SHOTS}/settings-${size}.png`, fullPage: true });
+      await emulateTouch(page);
       await settings.getByRole("button", { name: "Close settings" }).click();
 
       await page.goto("/new");
@@ -216,6 +221,8 @@ for (const viewport of TABLET_VIEWPORTS) {
           [table.gm, "gm"],
           [table.player, "player"],
         ] as const) {
+          // gmAndPlayer opens its own contexts, so test.use's hasTouch doesn't reach them.
+          await emulateTouch(page);
           await page.setViewportSize(viewport);
           await page.goto(`/campaigns/${table.campaignId}`);
           await expect(page.getByTestId("hero-session")).toBeVisible();

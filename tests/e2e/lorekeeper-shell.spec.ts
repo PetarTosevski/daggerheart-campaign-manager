@@ -1,5 +1,6 @@
 import { expect as baseExpect, test, type Browser, type Page } from "@playwright/test";
 
+import { cssBox } from "./css-box";
 import { signInAsTestGm } from "./fixtures";
 import { expectNoHorizontalScroll } from "./visual/helpers";
 import { gmJoinCode } from "./config/helpers";
@@ -67,10 +68,10 @@ test("the GM and a player open the Lorekeeper from the nav; an outsider gets not
   await expect(page).toHaveTitle(`Lorekeeper · ${name}`);
   await expect(nav.getByRole("link", { name: "Lorekeeper" })).toHaveAttribute("aria-current", "page");
   await expectShell(page);
-  // 1440: the 300 px sidebar beside the fluid chat panel.
+  // 1440: the 300 px sidebar beside the fluid chat panel (CSS px: the box over the root zoom, dcm-jkxa).
   await page.setViewportSize({ width: 1440, height: 900 });
-  const side = (await page.getByRole("complementary", { name: "Library and rulings" }).boundingBox())!;
-  const chat = (await page.getByRole("region", { name: "The Lorekeeper" }).boundingBox())!;
+  const side = (await cssBox(page.getByRole("complementary", { name: "Library and rulings" })))!;
+  const chat = (await cssBox(page.getByRole("region", { name: "The Lorekeeper" })))!;
   expect(Math.round(side.width)).toBe(300);
   expect(chat.x).toBeGreaterThan(side.x + side.width);
   expect(chat.width).toBeGreaterThan(800);

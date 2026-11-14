@@ -1,6 +1,8 @@
 // Shared helpers for the config plan's e2e specs (Campaign settings and Preferences; plan .omc/plans/config.yaml).
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { cssBox } from "../css-box";
+
 /** The tall art header (every campaign page but the Combat Map on tablet and desktop). */
 export const artHeader = (page: Page) => page.getByRole("region", { name: "Campaign header" });
 
@@ -74,9 +76,9 @@ export async function gotoSettings(page: Page, path: string, section: string): P
   await page.goto(`${path}?settings=${section}`);
 }
 
-/** The width and height of `locator`'s box, rounded. */
+/** The width and height of `locator`'s box in CSS px (the screen box over the root zoom, dcm-jkxa), rounded. */
 export async function boxSize(locator: Locator): Promise<{ width: number; height: number }> {
-  const box = await locator.boundingBox();
+  const box = await cssBox(locator);
   expect(box, "a visible box").toBeTruthy();
   return { width: Math.round(box!.width), height: Math.round(box!.height) };
 }

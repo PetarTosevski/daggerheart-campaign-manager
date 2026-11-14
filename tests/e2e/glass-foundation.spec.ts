@@ -12,6 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { signInAsTestGm } from "./fixtures";
 import { gmAndPlayer } from "./live";
+import { emulateTouch, rootZoom } from "./zoom";
 
 const HOPE_RIM = "rgb(227, 180, 90)"; // --gb-hope (--brand)
 const FEAR_RIM = "rgb(143, 123, 209)"; // --gb-fear
@@ -77,8 +78,10 @@ test("the same confirm button has a Hope rim for a player and a Fear rim for the
     const close = dialog.getByRole("button", { name: "Close start the session?" });
     await expect(close).toHaveClass(/\bgb-cancel\b.*\bgb-round\b/);
     expect(await close.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(HOPE_RIM);
-    await expect(close).toHaveCSS("width", "44px");
-    await expect(close).toHaveCSS("height", "44px");
+    // 44 CSS px; under the 0.8 root zoom the computed size lands on the nearest layout unit (43.98 px).
+    for (const side of ["width", "height"] as const) {
+      expect(await close.evaluate((el, side) => parseFloat(getComputedStyle(el)[side]), side)).toBeCloseTo(44, 1);
+    }
 
     // Hovered: the fill comes up and the text swaps colour; axe checks the contrast of that state.
     await invite.hover();
@@ -131,13 +134,17 @@ test("touch, wrapping and layout: a small button is 44 px on tablets, long label
     { label: "Full width", className: "gb gb-confirm gb-wrap w-full" },
     { label: "Turn every Wither token on the table into Fear for the GM", className: "gb gb-confirm gb-wrap" },
   ];
-  const height = (name: string) => page.locator("#glass-probe").getByRole("button", { name, exact: true }).evaluate((el) => el.getBoundingClientRect().height);
+  // CSS px: the client box over the root zoom (0.8 on a mouse screen, 1 on touch; dcm-jkxa).
+  const height = async (name: string) =>
+    Math.round((await page.locator("#glass-probe").getByRole("button", { name, exact: true }).evaluate((el) => el.getBoundingClientRect().height)) / (await rootZoom(page)));
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await mountProbe(page, buttons, 260);
   expect(await height("Small")).toBe(34);
   expect(await height("Small wrapped")).toBe(34);
 
+  // Tablets and phones are touch screens: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   for (const viewport of [
     { width: 1024, height: 768 },
     { width: 390, height: 844 },

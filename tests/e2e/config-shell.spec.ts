@@ -4,6 +4,7 @@ import { expectNoSeriousA11yViolations, expectTouchTargets } from "./a11y";
 import { appBar, artHeader, avatar, boxSize, gear, gotoSettings, openCampaignSettings, preferences, sectionNav, settingsPanel } from "./config/helpers";
 import { gmAndPlayer } from "./live";
 import { expectNoHorizontalScroll } from "./visual/helpers";
+import { emulateTouch } from "./zoom";
 
 // Plan config S1 (design reference/designs/config/Settings.dc.html): the gear (GM and co-GM) and the avatar (everyone)
 // at the end of the art header and of the Combat Map's app bar. The gear opens the Campaign settings slide-over
@@ -56,7 +57,10 @@ test("Campaign settings and Preferences from the art header and the Combat Map a
     await expect(sectionNav(gm, "Table")).toBeFocused();
     expect((await boxSize(panel)).width).toBe(640);
     // Flush right once the slide-in has finished.
-    await expect.poll(async () => Math.round((await panel.boundingBox())!.x + 640)).toBe(1440);
+    await expect.poll(async () => {
+      const box = (await panel.boundingBox())!;
+      return Math.round(box.x + box.width);
+    }).toBe(1440);
     await expectNoSeriousA11yViolations(gm, { include: "[data-testid=campaign-settings]" });
     await shot(gm, "gm-settings-table-1440");
 
@@ -128,6 +132,8 @@ test("Campaign settings and Preferences from the art header and the Combat Map a
     await shot(gm, "gm-combat-preferences-1440");
     await gm.keyboard.press("Escape");
 
+    // Tablets and phones are touch screens: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(gm);
     await gm.setViewportSize({ width: 1024, height: 768 });
     await expect(bar).toBeVisible();
     await expectTouchTargets(gear(bar));
@@ -185,6 +191,7 @@ test("Campaign settings and Preferences from the art header and the Combat Map a
     await expect(preferences(player).getByRole("button", { name: "Sign out" })).toBeVisible();
     await shot(player, "player-combat-preferences-1440");
     await player.keyboard.press("Escape");
+    await emulateTouch(player);
     await player.setViewportSize({ width: 1024, height: 768 });
     await expectTouchTargets(avatar(appBar(player)));
     await player.setViewportSize({ width: 390, height: 844 });

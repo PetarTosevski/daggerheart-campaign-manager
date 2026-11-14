@@ -9,6 +9,7 @@ import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations, expectTouchTargets } from "./a11y";
 import { gmAndPlayer } from "./live";
 import { bardDraft } from "./visual/helpers";
+import { emulateTouch } from "./zoom";
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -21,6 +22,8 @@ const framing = (layer: Locator) => layer.evaluate((el: HTMLElement) => ({ trans
 test("the owner zooms and drags the portrait, saves, and the close-up stays after a reload", async ({ browser }) => {
   const { player, client, playerClient, campaignId, characterId, characterName: hero, close } = await gmAndPlayer(browser);
   try {
+    // A tablet is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(player);
     await player.setViewportSize({ width: 1024, height: 768 });
     await player.goto(`/campaigns/${campaignId}/party/${characterId}`);
     await expect(player.getByRole("heading", { level: 1, name: hero })).toBeVisible();

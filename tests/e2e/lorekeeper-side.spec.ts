@@ -2,7 +2,9 @@ import { expect as baseExpect, test, type Locator, type Page } from "@playwright
 
 import { api } from "../../convex/_generated/api";
 import { ABOUT_BOOKS_NOTE } from "../../src/lib/lorekeeper/copy";
+import { cssBox } from "./css-box";
 import { gmAndPlayer } from "./live";
+import { emulateTouch } from "./zoom";
 
 // D13 L7: the Lorekeeper's sidebar cards and the drawer, with the e2e fake model (convex/lib/claude.ts,
 // LOREKEEPER_FAKE_MODEL, honoured only on the local e2e deployment). The GM switches a book off and the player sees
@@ -176,7 +178,8 @@ test("the drawer opens from the Party page and answers a chip question; full wid
     await expect(drawer.getByText("The Lorekeeper is open")).toBeVisible();
     await expect(player.locator('button[aria-haspopup="dialog"][aria-expanded="true"]')).toHaveText("The Lorekeeper is open");
     const panel = drawer.locator(".lk-drawerpanel");
-    await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(440);
+    // 440 CSS px (the box over the root zoom, dcm-jkxa).
+    await expect.poll(async () => Math.round((await cssBox(panel))?.width ?? 0)).toBe(440);
 
     const { composer, answers } = chatIn(drawer);
     await composer.getByRole("button", { name: "Critical hits" }).click();
@@ -195,7 +198,9 @@ test("the drawer opens from the Party page and answers a chip question; full wid
     await player.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
 
-    // 390: the drawer takes the full width, no sideways scroll; the Lorekeeper page folds its cards.
+    // 390: the drawer takes the full width, no sideways scroll; the Lorekeeper page folds its cards. A phone is a touch
+    // screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(player);
     await player.setViewportSize({ width: 390, height: 844 });
     await pill.click();
     await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(390);

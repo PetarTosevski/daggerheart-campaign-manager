@@ -144,7 +144,8 @@ test("a player asks, stops an answer, keeps the history; the GM pins the unclear
         right: area.right - own.right < 40,
         bottom: area.bottom - own.bottom < 40,
         notCentred: own.left > area.left + area.width / 2,
-        tall: own.height >= 44,
+        // 44 CSS px: offsetHeight is unzoomed, the client box paints at 44 x the root zoom (dcm-jkxa).
+        tall: (button as HTMLElement).offsetHeight >= 44,
         solid: !/rgba\(.*,\s*0\)$|transparent/.test(style.backgroundColor),
       };
     });

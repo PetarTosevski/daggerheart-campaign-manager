@@ -2,7 +2,9 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 
 import { expectNoSeriousA11yViolations, expectTouchTargets } from "./a11y";
 import { hudScene } from "./hud/helpers";
+import { cssBox } from "./css-box";
 import { expectNoHorizontalScroll } from "./visual/helpers";
+import { emulateTouch } from "./zoom";
 
 // Plan combat-hud H9.A: the Combat Map's app bar (HANDOFF "App bar"; boards Main, GMDesktop, GMTablet, PlayerTablet).
 // User answers 2026-11-04: Q1 (a) the user's nav order and names, Combat Map current with a live dot, the Lorekeeper as
@@ -20,8 +22,9 @@ const NAV_GM = ["Dashboard", "Party", "Codex", "World Map", /^Combat Map \(live\
 const bar = (page: Page) => page.getByTestId("app-bar");
 const nav = (page: Page) => page.getByRole("navigation", { name: "Campaign sections" });
 
+/** The bar's height in CSS px (the screen box over the root zoom, dcm-jkxa). */
 async function barHeight(page: Page): Promise<number> {
-  return Math.round((await bar(page).boundingBox())!.height);
+  return Math.round((await cssBox(bar(page)))!.height);
 }
 
 test("the GM's and the player's Combat Map app bar: nav, Lorekeeper, full screen, gear and avatar, axe at three sizes", async ({ browser }) => {
@@ -82,7 +85,9 @@ test("the GM's and the player's Combat Map app bar: nav, Lorekeeper, full screen
     await gm.getByRole("button", { name: "Show the app bar" }).click();
     await expect(bar(gm)).toBeVisible();
 
-    // ---- GM, tablet 1024 × 768: 52 px, no wordmark, icon-only Lorekeeper, 44 px targets.
+    // ---- GM, tablet 1024 × 768: 52 px, no wordmark, icon-only Lorekeeper, 44 px targets. Tablets and phones are
+    // touch screens: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(gm);
     await gm.setViewportSize({ width: 1024, height: 768 });
     await expect.poll(() => barHeight(gm)).toBe(52);
     await expect(bar(gm).getByText("DAGGERHEART")).toBeHidden();
