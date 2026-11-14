@@ -445,3 +445,10 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - dcm-bxp.134.1: user approved running migrations/outOfRange:copyTableSetting on prod; ran 2026-11-14 (3 campaigns, no changes); narrow step in progress.
 - dcm-bxp.99.32 Combat UI overhaul: delivered by the Combat HUD; closed with dcm-bxp.99.
 - Rule-question beads dcm-903q, dcm-gzmo, dcm-trz9, dcm-xbtw were answered 2026-10-31; retitled as build tasks.
+
+## User request 2026-11-14: multiclass Spellcast house rule (dcm-jh6d.72)
+
+- Original subclass without a Spellcast trait, multiclassing into one with it: player picks ANY trait (or the new subclass's).
+- Halved when the picked trait is not the new subclass's Spellcast trait; round down (floor).
+- One House rules switch, three modes: Book (default) / Any trait / Any trait, halved; 'not in the books'.
+- FP5 agent questions (dcm-bxp.134): LoS recheck after a path move; 'either' costs holding Fear in Manual; Book vs Manual Fear for per-chooser steps - to ask.
