@@ -205,6 +205,8 @@ describe("endTokensGone on the server", () => {
     const rows = await w.t.run((ctx) => ctx.db.query("actionLog").collect());
     const logged = rows.filter((r) => r.groupId === "g1");
     expect(logged).toHaveLength(1);
-    expect(readSheet(JSON.parse(logged[0]!.before!)).effects).toEqual(after.effects);
+    // dcm-bxp.31 part 3: the row's `before` sheet is its actionLogSnapshots row.
+    const snapshot = await w.t.run((ctx) => ctx.db.query("actionLogSnapshots").withIndex("by_action", (q) => q.eq("actionLogId", logged[0]!._id)).unique());
+    expect(readSheet(JSON.parse(snapshot!.before)).effects).toEqual(after.effects);
   });
 });

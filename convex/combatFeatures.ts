@@ -9,7 +9,7 @@ import type { CharacterSheet } from "../src/lib/validation/characters";
 import { FOCUS_HOLD_MAX } from "../src/lib/validation/character-constants";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { logAction, newGroupId } from "./lib/actionLog";
+import { logAction, newGroupId, writeBefore } from "./lib/actionLog";
 import { setStance } from "./lib/stanceDrop";
 import { markStressOn, unshakableText, type UnshakableRoll } from "./lib/unshakable";
 import { cardChoicesValidator, cardRollValidator, keepDice, keptDice, parseChoices, type CardChoice, type CardRoll } from "./lib/cardChoices";
@@ -20,7 +20,7 @@ import type { CardUse } from "../src/lib/domain/card-effects/types";
 import { MAX_AREA_COUNT } from "./lib/combatAreas";
 import { afterUse, foldPcRolls, foldSteps, rerunWith, runWithRiders, autoUsesOn, rollHost, type RiderSheets, type Square } from "./combatCards";
 import { companionFor, companionNumbers } from "./lib/companion";
-import { assertCanAct, loadCharacter, readSheet, saveSheet, storedSheet } from "./lib/characterSheet";
+import { assertCanAct, loadCharacter, readSheet, saveSheet } from "./lib/characterSheet";
 import { attackScene, defaultOnRiders, riderOptions, riderOptionValidator, weaponSlotValidator, type Host, type RiderRun } from "./lib/combatActions";
 import { outOfRangeRefusal, refusesOutOfRange } from "./combatActions";
 import { closeRequest, encounterRunning, loadOpenRequest } from "./lib/combatRequests";
@@ -315,7 +315,10 @@ async function resolveWithRiders(ctx: MutationCtx, r: Extract<RiderResolved, { s
   if (paid) await saveSheet(ctx, r.req.character._id, r.req.sheet);
   const result = await resolveFeatureUse(ctx, r.req, r.built, { plan: r.plan }, actorId);
   const entry = await ctx.db.get("actionLog", result.entryId);
-  if (entry !== null && paid) await ctx.db.patch("actionLog", entry._id, { characterId: r.req.character._id, before: JSON.stringify(storedSheet(original)) });
+  if (entry !== null && paid) {
+    await ctx.db.patch("actionLog", entry._id, { characterId: r.req.character._id });
+    await writeBefore(ctx, entry, original);
+  }
   const ownAfter = actorSheetAfter(r.built.paidSheet, r.plan, r.built.context.actor.id, r.req.pick.name);
   if (entry?.groupId !== undefined && changed(ownAfter, r.sheets.next)) {
     const now = await ctx.db.get("characters", r.req.character._id);

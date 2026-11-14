@@ -88,11 +88,11 @@ describe("after a resolved hit (convex)", () => {
     const a = await arena([form("Agile Scout"), EVOLUTION]);
     const minor = await a.hit(3);
     expect((await a.sheet()).effects.map((e) => e.id)).toEqual(["beastform", "evolution"]);
-    expect(minor.find((r) => r.before !== undefined)!.summary).not.toContain("Beastform");
+    expect(minor.find((r) => r.hasBefore === true)!.summary).not.toContain("Beastform");
 
     const major = await a.hit(10);
     expect((await a.sheet()).effects).toEqual([]);
-    const row = major.find((r) => r.before !== undefined)!;
+    const row = major.find((r) => r.hasBefore === true)!;
     expect(row.summary).toContain("drops out of Beastform");
     await a.undo(row._id);
     expect((await a.sheet()).effects.map((e) => e.id)).toEqual(["beastform", "evolution"]);

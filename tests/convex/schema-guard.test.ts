@@ -113,6 +113,7 @@ const CAMPAIGN_SCOPED = [
   "codexCounters",
   "history",
   "actionLog",
+  "actionLogSnapshots",
   "countdownTicks",
   "rests",
   "restChoices",
@@ -171,6 +172,7 @@ const ALSO_RETENTION: Record<string, string> = {
   combatRequests: "resolved, declined and withdrawn requests are swept a day after resolvedAt (combat-actions AA0 cron)",
   combatAreas: "ended map areas (ended scenes and sessions) are swept a day after endedAt (sheet-drawer SD0 cron)",
   actionLog: "undo snapshots are stripped 30 days after `at`, the rows stay, no longer undoable (dcm-c26 cron, reads by_undoable_at)",
+  actionLogSnapshots: "deleted with their actionLog row's undo data by the same 30-day strip (dcm-c26 cron, reads by_action)",
   userDrafts: "drafts not saved for 90 days expire, custom-frame drafts (no campaign) included (config P2 cron, reads by_updated)",
   lorekeeperLimitRequests:
     "approved and declined requests expire 365 days after decidedAt (config AD0, dcm-bxp.82.14; adminRetention.expireLimitRequests, reads by_status_decidedAt)",

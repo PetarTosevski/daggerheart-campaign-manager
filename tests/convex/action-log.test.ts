@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "../../convex/_generated/api";
+import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { logAction } from "../../convex/lib/actionLog";
 import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
@@ -407,5 +407,123 @@ describe("actionLog.undo: nothing newer is lost (review H1, H2, M2)", () => {
     );
     expect(await codeOf(p1.mutation(api.actionLog.undo, { entryId: request, idempotencyKey: key() }))).toBe("ok");
     expect((await row(request))?.undoneAt).toBeDefined();
+  });
+});
+
+describe("dcm-bxp.31 part 3: before snapshots in their own table (review L8)", () => {
+  useAllowlist(EMAILS);
+  type T = Awaited<ReturnType<typeof setup>>["t"];
+
+  /** The row's snapshot row, or null. */
+  const snapshotOf = (t: T, id: Id<"actionLog">) => t.run((ctx) => ctx.db.query("actionLogSnapshots").withIndex("by_action", (q) => q.eq("actionLogId", id)).unique());
+
+  /** Turns a row into the shape written before the move: the sheet JSON on the row, no marker, no snapshot row. */
+  const unmigrate = (t: T, id: Id<"actionLog">) =>
+    t.run(async (ctx) => {
+      const snapshot = (await ctx.db
+        .query("actionLogSnapshots")
+        .withIndex("by_action", (q) => q.eq("actionLogId", id))
+        .unique())!;
+      await ctx.db.delete("actionLogSnapshots", snapshot._id);
+      await ctx.db.patch("actionLog", id, { before: snapshot.before, hasBefore: undefined });
+    });
+
+  it("logAction writes the sheet to actionLogSnapshots, the row carries only hasBefore, and undo restores it from there", async () => {
+    const { t, ids, gm, campaignId, a, act, hope, sheetOf, row } = await setup();
+    const sheetBefore = await sheetOf(a);
+    const [entryId] = await act(ids.p1, [{ characterId: a, change: hope }]);
+    const logged = (await row(entryId))!;
+    expect(logged.hasBefore).toBe(true);
+    expect(logged).not.toHaveProperty("before");
+    const snapshot = (await snapshotOf(t, entryId))!;
+    expect(snapshot).toMatchObject({ campaignId, actionLogId: entryId, at: logged.at });
+    expect(readSheet(JSON.parse(snapshot.before))).toEqual(sheetBefore);
+
+    // The feed lists the row from the marker alone (Undo shown), never the snapshot.
+    const page = await gm.query(api.feed.list, { campaignId, paginationOpts: { numItems: 10, cursor: null } });
+    const listed = page.page.find((r) => r._id === entryId)!;
+    expect(listed.canUndo).toBe(true);
+    expect(listed).not.toHaveProperty("before");
+
+    expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId, idempotencyKey: key() }))).toBe("ok");
+    expect(await sheetOf(a)).toEqual(sheetBefore);
+  });
+
+  it("a row not migrated yet (legacy `before` on the row) still undoes, through the fallback", async () => {
+    const { t, ids, gm, a, act, hope, sheetOf } = await setup();
+    const sheetBefore = await sheetOf(a);
+    const [entryId] = await act(ids.p1, [{ characterId: a, change: hope }]);
+    await unmigrate(t, entryId);
+    expect(await snapshotOf(t, entryId)).toBeNull();
+
+    expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId, idempotencyKey: key() }))).toBe("ok");
+    expect(await sheetOf(a)).toEqual(sheetBefore);
+  });
+
+  it("the unlogged-gap check (part 1) reads an unmigrated next row's legacy `before` too", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_000_000);
+    try {
+      const { t, ids, gm, a, act, hope, sheetOf } = await setup();
+      const [first] = await act(ids.gm, [{ characterId: a, change: hope }]);
+      vi.setSystemTime(Date.now() + 1000);
+      await gm.mutation(api.characters.applyDamage, { characterId: a, damage: 3, useArmorSlot: false, idempotencyKey: key() });
+      vi.setSystemTime(Date.now() + 1000);
+      const [second] = await act(ids.gm, [{ characterId: a, change: hope }]);
+      await unmigrate(t, second);
+      vi.setSystemTime(Date.now() + 1000);
+      expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId: second, idempotencyKey: key() }))).toBe("ok");
+      const damaged = await sheetOf(a);
+      vi.setSystemTime(Date.now() + 1000);
+      expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId: first, idempotencyKey: key() }))).toBe("UNDO_STALE");
+      expect(await sheetOf(a)).toEqual(damaged);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("migrations/actionLogSnapshots:moveBefore moves legacy snapshots and unsets the field; a dry run commits nothing; a rerun changes nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, ids, gm, a, b, act, hope, sheetOf, row } = await setup();
+      const sheetA = await sheetOf(a);
+      const sheetB = await sheetOf(b);
+      const group = await act(
+        ids.gm,
+        [
+          { characterId: a, change: hope },
+          { characterId: b, change: hope },
+        ],
+        { group: true },
+      );
+      const legacyJson = (await snapshotOf(t, group[0]!))!.before;
+      for (const id of group) await unmigrate(t, id);
+      const run = async (dryRun?: true) => {
+        await t.mutation(internal.migrations.run.run, { fn: "migrations/actionLogSnapshots:moveBefore", reset: true, ...(dryRun ? { dryRun } : {}) });
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      };
+      const count = () => t.run(async (ctx) => (await ctx.db.query("actionLogSnapshots").collect()).length);
+
+      await run(true);
+      expect((await row(group[0]!))?.before).toBe(legacyJson);
+      expect(await count()).toBe(0);
+
+      await run();
+      for (const id of group) {
+        const moved = (await row(id))!;
+        expect(moved).not.toHaveProperty("before");
+        expect(moved.hasBefore).toBe(true);
+      }
+      expect((await snapshotOf(t, group[0]!))!.before).toBe(legacyJson);
+      expect(await count()).toBe(2);
+      await run();
+      expect(await count()).toBe(2);
+
+      expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId: group[0]!, idempotencyKey: key() }))).toBe("ok");
+      expect(await sheetOf(a)).toEqual(sheetA);
+      expect(await sheetOf(b)).toEqual(sheetB);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

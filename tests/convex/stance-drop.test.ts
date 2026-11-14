@@ -159,8 +159,8 @@ describe("dropStance where the stance drops (convex)", () => {
     expect((await a.sheet()).classState.martial?.active).toBeUndefined();
     expect((await a.bearNow()).conditions).toEqual([]);
     const group = (await a.rows()).filter((r) => r.groupId === "g-severe");
-    expect(group.find((r) => r.visibility === "public" && r.before !== undefined)!.summary).toContain("drops out of their stance");
-    await a.undo(group.find((r) => r.before !== undefined)!._id);
+    expect(group.find((r) => r.visibility === "public" && r.hasBefore === true)!.summary).toContain("drops out of their stance");
+    await a.undo(group.find((r) => r.hasBefore === true)!._id);
     expect((await a.bearNow()).conditions).toEqual(["restrained"]);
     expect((await a.sheet()).classState.martial?.active).toBe("grappling");
   });

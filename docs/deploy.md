@@ -334,6 +334,15 @@ npx convex run --prod migrations/run:run '{fn: "migrations/outOfRange:copyTableS
 npx convex run --prod migrations/run:run '{fn: "migrations/outOfRange:unsetTableSetting"}'
 ```
 
+dcm-bxp.31 part 3 (2026-11-14): `actionLog` undo snapshots move to their own table `actionLogSnapshots`. Undo reads
+both shapes, so the app works before and after the run; the narrow step (dropping `actionLog.before` and the fallback,
+a child bead of dcm-bxp.31) waits until this has run on dev and prod. Dry run, then run (drop `--prod` for dev):
+
+```bash
+npx convex run --prod migrations/run:run '{fn: "migrations/actionLogSnapshots:moveBefore", dryRun: true}'
+npx convex run --prod migrations/run:run '{fn: "migrations/actionLogSnapshots:moveBefore"}'
+```
+
 Status: `npx convex run --prod --component migrations lib:getStatus --watch`. If the migrations folder has gained
 files since this was written, run `ls convex/migrations` and add them.
 

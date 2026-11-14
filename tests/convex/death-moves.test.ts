@@ -260,7 +260,7 @@ describe("deathMoves", () => {
     const roll = await t.run(async (ctx) => (await ctx.db.query("actionLog").withIndex("by_character_at", (q) => q.eq("characterId", a)).collect()).at(-1)!);
     // The flag as Return to play leaves it (set directly, without touching updatedAt so the undo isn't stale).
     await t.run((ctx) => ctx.db.patch("characters", a, { deathMoveSpent: true }));
-    expect(roll.before).toBeDefined();
+    expect(roll.hasBefore).toBe(true);
     await gm.mutation(api.actionLog.undo, { entryId: roll._id, idempotencyKey: key() });
     expect((await characterOf(a)).deathMoveSpent).toBeUndefined();
   });

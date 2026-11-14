@@ -303,7 +303,7 @@ describe("combatCards.useCard: resolving", () => {
     expect((await a.sheet(a.w.characterB)).stress).toBe(0);
     expect((await a.sheet()).stress).toBe(2);
     const allyRow = (await a.rows()).find((row) => row.characterId === a.w.characterB)!;
-    expect(allyRow.before).toBeDefined();
+    expect(allyRow.hasBefore).toBe(true);
     await a.player.mutation(api.actionLog.undo, { entryId: r.entryId, idempotencyKey: key() });
     expect((await a.sheet(a.w.characterB)).stress).toBe(2);
   });

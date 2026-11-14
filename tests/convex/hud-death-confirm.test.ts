@@ -106,7 +106,7 @@ describe("HD4: a player's death move waits for the GM's confirm", () => {
     const logged = (await row(r.entryId))!;
     expect(logged).toMatchObject({ kind: "death", visibility: "public", undoable: true });
     expect(logged.roll).toBeUndefined();
-    expect(logged.before).toBeUndefined();
+    expect(logged.hasBefore).toBeUndefined();
     expect(logged.summary).toBe("Ash chooses Blaze of Glory: holds the gate. Waiting for the GM to confirm.");
     // Everyone who sees the character reads the wait; the Undo is for its player (nothing rolled) and the GM only.
     const seen = await p2.query(api.deathMoves.state, { characterId: a });

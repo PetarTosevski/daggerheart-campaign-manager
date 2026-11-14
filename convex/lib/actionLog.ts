@@ -8,7 +8,8 @@
  * - Pass `before` = the character's sheet BEFORE the change (the `sheet` you
  *   read) and save the sheet before logging; undo restores exactly it, and is
  *   refused (UNDO_STALE) once the character changed after the row, logged or
- *   not, and (UNDO_EXPIRED) for a player when the action rolled (`groupRolled`).
+ *   not, and (UNDO_EXPIRED) for a player when the action rolled (`groupRolled`). The sheet is stored in
+ *   `actionLogSnapshots` (dcm-bxp.31 part 3), the row carries `hasBefore`; read it only through `readBefore`.
  * - Pass `fearDelta` = the Fear `gainFear` actually gained (`gained`), never
  *   the requested amount; undo takes it back through `revertFear`.
  * - A row with `before` takes what the character's `saveSheet` calls in this mutation added to the live session's
@@ -106,11 +107,52 @@ export function groupRolled(group: readonly Pick<Doc<"actionLog">, "roll">[]): b
 /** The groupId prefix of a player's death-move request row (HD4, `deathMoves.choose`). */
 export const DEATH_REQUEST_GROUP_PREFIX = "death-request:";
 
-type UndoRuleRow = Pick<Doc<"actionLog">, "kind" | "roll" | "before" | "groupId">;
+type UndoRuleRow = Pick<Doc<"actionLog">, "kind" | "roll" | "before" | "hasBefore" | "groupId">;
+
+/**
+ * Whether a row restores a sheet on undo: it has a `before` snapshot (dcm-bxp.31 part 3: in `actionLogSnapshots`, marked
+ * `hasBefore`; an unmigrated row still carries the legacy `before` field). Reads no snapshot.
+ */
+export function hasBefore(row: Pick<Doc<"actionLog">, "before" | "hasBefore">): boolean {
+  return row.hasBefore === true || row.before !== undefined;
+}
+
+/** A row's snapshot row in `actionLogSnapshots`, or null. */
+async function snapshotOf(ctx: QueryCtx, actionLogId: Id<"actionLog">): Promise<Doc<"actionLogSnapshots"> | null> {
+  return ctx.db
+    .query("actionLogSnapshots")
+    .withIndex("by_action", (q) => q.eq("actionLogId", actionLogId))
+    .unique();
+}
+
+/**
+ * THE reader of a row's `before` sheet (stored JSON), or undefined when it has none (dcm-bxp.31 part 3): the
+ * `actionLogSnapshots` row first, then the legacy `before` field of a row the migration
+ * (`migrations/actionLogSnapshots:moveBefore`) has not moved yet. Never read `row.before` directly.
+ */
+export async function readBefore(ctx: QueryCtx, row: Pick<Doc<"actionLog">, "_id" | "before" | "hasBefore">): Promise<string | undefined> {
+  if (row.hasBefore === true) {
+    const snapshot = await snapshotOf(ctx, row._id);
+    if (snapshot !== null) return snapshot.before;
+  }
+  return row.before;
+}
+
+/**
+ * Sets (or replaces) a logged row's `before` sheet (dcm-bxp.31 part 3): writes its `actionLogSnapshots` row, marks the row
+ * `hasBefore` and drops a legacy `before` field. `logAction` and `combatFeatures`' rider path use it.
+ */
+export async function writeBefore(ctx: MutationCtx, row: Pick<Doc<"actionLog">, "_id" | "campaignId" | "at" | "hasBefore" | "before">, before: CharacterSheetInput): Promise<void> {
+  const json = JSON.stringify(storedSheet(before));
+  const existing = row.hasBefore === true ? await snapshotOf(ctx, row._id) : null;
+  if (existing !== null) await ctx.db.patch("actionLogSnapshots", existing._id, { before: json });
+  else await ctx.db.insert("actionLogSnapshots", { campaignId: row.campaignId, actionLogId: row._id, before: json, at: row.at });
+  if (row.hasBefore !== true || row.before !== undefined) await ctx.db.patch("actionLog", row._id, { hasBefore: true, before: undefined });
+}
 
 /** A player's death-move request row waiting for the GM (HD4): kind death, no roll, no `before`, a `death-request:` group. */
 export function isDeathRequestRow(row: UndoRuleRow): boolean {
-  return row.kind === "death" && row.roll === undefined && row.before === undefined && (row.groupId?.startsWith(DEATH_REQUEST_GROUP_PREFIX) ?? false);
+  return row.kind === "death" && row.roll === undefined && !hasBefore(row) && (row.groupId?.startsWith(DEATH_REQUEST_GROUP_PREFIX) ?? false);
 }
 
 /** The death-move exception (user 2026-11-03): the group holds a death-move row that is not a waiting request. */
@@ -166,14 +208,17 @@ export async function logAction(ctx: MutationCtx, entry: LogEntry): Promise<Id<"
   // dcm-bxp.31 part 1: the sheet after the action (callers save before logging; later saves in this mutation update it).
   const character = entry.characterId !== undefined ? await ctx.db.get("characters", entry.characterId) : null;
   const sheetAfter = character !== null ? sheetFingerprint(character.sheet) : undefined;
+  const at = Date.now();
   const id = await ctx.db.insert("actionLog", {
     ...rest,
     summary: summary.slice(0, SUMMARY_MAX),
-    ...(before !== undefined ? { before: JSON.stringify(storedSheet(before)) } : {}),
+    // dcm-bxp.31 part 3: the snapshot goes to `actionLogSnapshots`; the row carries only the marker.
+    ...(before !== undefined ? { hasBefore: true as const } : {}),
     ...(sessionTally !== undefined ? { sessionTally } : {}),
     ...(sheetAfter !== undefined ? { sheetAfter } : {}),
-    at: Date.now(),
+    at,
   });
+  if (before !== undefined) await ctx.db.insert("actionLogSnapshots", { campaignId: entry.campaignId, actionLogId: id, before: JSON.stringify(storedSheet(before)), at });
   if (entry.characterId !== undefined) {
     noteLoggedRow(ctx, entry.characterId, id);
     await postWakeNote(ctx, entry.campaignId, entry.characterId, entry.actorId, entry.groupId);
@@ -262,10 +307,11 @@ async function assertNothingNewer(ctx: MutationCtx, characterId: Id<"characters"
     if (r.undoneAt === undefined) throw appError("UNDO_STALE");
     explained = Math.max(explained, r.undoneAt);
   }
-  if (!own.some((r) => r.before !== undefined)) return;
+  if (!own.some(hasBefore)) return;
   const character = await ctx.db.get("characters", characterId);
   if (character !== null && character.updatedAt > explained) throw appError("UNDO_STALE");
-  assertNoUnloggedGap(
+  await assertNoUnloggedGap(
+    ctx,
     since.filter((r) => byTime(r, oldest) >= 0),
     inGroup,
     character,
@@ -278,13 +324,14 @@ async function assertNothingNewer(ctx: MutationCtx, characterId: Id<"characters"
  * live ones), that row's `before` must have the group row's `sheetAfter`; after the newest row, when it is the group's,
  * the live sheet must. Otherwise something changed the sheet without a row, and undoing the group would wipe it.
  */
-function assertNoUnloggedGap(rows: Doc<"actionLog">[], inGroup: Set<string>, character: Doc<"characters"> | null): void {
+async function assertNoUnloggedGap(ctx: QueryCtx, rows: Doc<"actionLog">[], inGroup: Set<string>, character: Doc<"characters"> | null): Promise<void> {
   const ordered = rows.filter((r) => r.kind !== "rule").sort(byTime);
   let previous: Doc<"actionLog"> | undefined;
   for (const r of ordered) {
     // Rows of one mutation share `at` (Convex holds the clock still for a mutation): no gap can sit between them.
-    if (previous?.sheetAfter !== undefined && inGroup.has(previous._id) && !inGroup.has(r._id) && r.at !== previous.at && r.before !== undefined) {
-      const before = sheetFingerprint(JSON.parse(r.before));
+    if (previous?.sheetAfter !== undefined && inGroup.has(previous._id) && !inGroup.has(r._id) && r.at !== previous.at && hasBefore(r)) {
+      const json = await readBefore(ctx, r);
+      const before = json === undefined ? undefined : sheetFingerprint(JSON.parse(json));
       if (before !== undefined && before !== previous.sheetAfter) throw appError("UNDO_STALE");
     }
     previous = r;
@@ -468,10 +515,12 @@ export async function undoEntry(
   // Stamped with the undo time, which the next undo's `assertNothingNewer` relies on.
   const restored = new Set<string>();
   for (const r of [...group].sort(byTime)) {
-    if (r.characterId === undefined || r.before === undefined || restored.has(r.characterId)) continue;
+    if (r.characterId === undefined || !hasBefore(r) || restored.has(r.characterId)) continue;
     restored.add(r.characterId);
     if ((await ctx.db.get("characters", r.characterId)) === null) continue;
-    const sheet = readSheet(JSON.parse(r.before));
+    const json = await readBefore(ctx, r);
+    if (json === undefined) continue;
+    const sheet = readSheet(JSON.parse(json));
     // As saveSheet does: a Hit Point cleared again makes a death move due the next time the last one is marked (decision 5).
     await ctx.db.patch("characters", r.characterId, { sheet: storedSheet(sheet), updatedAt: now, ...(sheet.hp < sheet.hpMax ? { deathMoveSpent: undefined } : {}) });
   }

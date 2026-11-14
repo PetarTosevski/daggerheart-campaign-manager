@@ -76,7 +76,7 @@ describe("fateRolls (on)", () => {
       undoable: true,
     });
     expect(row?.fearDelta).toBeUndefined();
-    expect(row?.before).toBeUndefined();
+    expect(row?.hasBefore).toBeUndefined();
     expect(await snapshot(w)).toEqual(before);
     // Everyone in the campaign sees it in the feed.
     const feed = await w.otherPlayer.query(api.feed.list, { campaignId: w.campaignId, paginationOpts: { numItems: 5, cursor: null } });

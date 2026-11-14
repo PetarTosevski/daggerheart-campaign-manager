@@ -191,6 +191,19 @@ export const resultPanelValidator = v.object({
   minionsForGm: v.optional(v.number()),
 });
 
+/**
+ * One `actionLogSnapshots` row (dcm-bxp.31 part 3, review L8): an actionLog row's `before` sheet, kept out of the row so
+ * the feed and every other reader of the log never load it. At most one per actionLog row (`by_action`).
+ */
+export const actionLogSnapshotFields = {
+  campaignId: v.id("campaigns"),
+  actionLogId: v.id("actionLog"),
+  /** The character's stored sheet before the change, as JSON (`storedSheet`); undo restores it through `readSheet`. */
+  before: v.string(),
+  /** The actionLog row's `at`. */
+  at: v.number(),
+};
+
 /** The stored fields of one `actionLog` row (see convex/tables/actionLog.ts). */
 export const actionLogFields = {
   campaignId: v.id("campaigns"),
@@ -205,8 +218,18 @@ export const actionLogFields = {
   roll: v.optional(rollValidator),
   /** Rows written by one action (a rest, a tag team, a cross-character feature) share it and undo together. */
   groupId: v.optional(v.string()),
-  /** The character's stored sheet before the change, as JSON; undo restores it through `readSheet`. */
+  /**
+   * LEGACY (dcm-bxp.31 part 3, widened; narrowed away once `migrations/actionLogSnapshots:moveBefore` ran everywhere):
+   * the character's stored sheet before the change, as JSON. New rows keep it in `actionLogSnapshots` (`hasBefore`);
+   * read it only through `readBefore` (convex/lib/actionLog.ts), which falls back to this field for unmigrated rows.
+   */
   before: v.optional(v.string()),
+  /**
+   * The row has a `before` snapshot in `actionLogSnapshots` (dcm-bxp.31 part 3, review L8; widened, unmigrated rows have
+   * none and may carry the legacy `before`). Undo restores the snapshot; the feed reads only this marker (`hasBefore`),
+   * never the snapshot. The snapshot strip unsets it when it deletes the snapshot.
+   */
+  hasBefore: v.optional(v.literal(true)),
   /** Adversary instances before a combat action (CA0, widened; rows written before it have none). Undo restores them. */
   adversaryBefore: v.optional(v.array(adversaryBeforeValidator)),
   /** GM Fear this row gained (positive) or removed (negative); undo reverts it through `revertFear`. */

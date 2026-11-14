@@ -91,7 +91,7 @@ describe("dcm-atiu / dcm-nw7h: Otherworldly Ire pays its Favor at the roll", () 
     expect(out.after.featureUses.map((u) => u.key)).toEqual(expect.arrayContaining([countMark(out.rolled.requestId), `${countMark(out.rolled.requestId)}:favor=3`]));
     const row = out.rows.find((r) => r.summary.includes("3 Favor"));
     expect(row?.undoable).toBe(true);
-    expect(row?.before).toBeDefined();
+    expect(row?.hasBefore).toBe(true);
   });
 
   it("a roll without enough Favor is refused and pays nothing", async () => {

@@ -94,7 +94,8 @@ async function seedCampaign(t: Test, userId: Id<"users">, deletedAt: number | un
       before: null,
       after: { currentValue: 4, status: "active" },
     });
-    const rollId = await ins("actionLog", { campaignId: c, characterId, actorId: userId, kind: "roll", visibility: "public", summary: "rolled", undoable: true, at: now });
+    const rollId = await ins("actionLog", { campaignId: c, characterId, actorId: userId, kind: "roll", visibility: "public", summary: "rolled", hasBefore: true, undoable: true, at: now });
+    await ins("actionLogSnapshots", { campaignId: c, actionLogId: rollId, before: "{}", at: now });
     const tickState = { currentValue: 4, startingValue: 4, status: "active" as const, triggerCount: 0 };
     await ins("countdownTicks", { campaignId: c, countdownId, entryId: rollId, source: "roll", amount: 1, before: tickState, after: { ...tickState, currentValue: 3 }, at: now });
     const restId = await ins("rests", { campaignId: c, kind: "short", status: "open", startedBy: userId, startedAt: now });
@@ -892,6 +893,35 @@ describe("cleanup crons", () => {
       // Nothing undoable is left before the cutoff, so a rerun reads nothing and schedules nothing.
       await t.mutation(internal.cleanup.stripActionLogSnapshots, {});
       expect(await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.state.kind === "pending"))).toEqual([]);
+    });
+
+    it("dcm-bxp.31 part 3: deletes the actionLogSnapshots rows of stripped rows (and legacy fields of unmigrated ones), keeps recent ones", async () => {
+      const t = makeTest();
+      const { campaignId, log } = await campaignWithLog(t);
+      const withSnapshot = async (count: number) => {
+        const ids = await log(count, { before: undefined, hasBefore: true });
+        await t.run(async (ctx) => {
+          for (const id of ids) await ctx.db.insert("actionLogSnapshots", { campaignId, actionLogId: id, before: "{}", at: Date.now() });
+        });
+        return ids;
+      };
+      const old = await withSnapshot(ACTION_LOG_STRIP_BATCH + 3);
+      const legacy = await log(2);
+      vi.setSystemTime(NOW + 25 * DAY);
+      const recent = await withSnapshot(1);
+      vi.setSystemTime(NOW + 31 * DAY);
+
+      await t.mutation(internal.cleanup.stripActionLogSnapshots, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+      for (const row of await rowsOf(t, [...old, ...legacy])) {
+        expect(row).toMatchObject({ undoable: false });
+        expect(row).not.toHaveProperty("before");
+        expect(row).not.toHaveProperty("hasBefore");
+      }
+      const snapshots = await t.run((ctx) => ctx.db.query("actionLogSnapshots").withIndex("by_campaign", (q) => q.eq("campaignId", campaignId)).collect());
+      expect(snapshots.map((s) => s.actionLogId)).toEqual(recent);
+      expect((await rowsOf(t, recent))[0]).toMatchObject({ hasBefore: true, undoable: true });
     });
   });
 });

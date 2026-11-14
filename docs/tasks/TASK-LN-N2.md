@@ -44,7 +44,10 @@ Beads: dcm-bxp.28, dcm-bxp.31, dcm-bxp.40 (not item 10, lane N3's), dcm-bxp.15, 
    `before` (no time assumption); (c) `logAction` before `saveSheet` everywhere (contract change).
 2. Distinct codes in `src/lib/errors/actionLog.ts`: `UNDO_EXPIRED` (a player's dice row past `PLAYER_DICE_UNDO_MS`) and
    `UNDO_USE_REST` (a group holding a rest row, from `actionLog.undo`). `undoEntry`'s signature is unchanged.
-3. Not done: before-snapshots in their own table. It needs `convex/cleanup.ts` (purge and `stripActionLogSnapshots`),
+3. Widened and migration written later (2026-11-14, branch `bxp31/snapshots`): table `actionLogSnapshots`
+   (`by_action`, `by_campaign`), `actionLog.hasBefore`, `readBefore` / `writeBefore` with the legacy fallback,
+   `migrations/actionLogSnapshots:moveBefore`; the narrow step waits for the migration on dev and prod (child bead of
+   dcm-bxp.31). Original note: not done: before-snapshots in their own table. It needs `convex/cleanup.ts` (purge and `stripActionLogSnapshots`),
    `convex/crons.ts`, `convex/rolls.ts:293` (reads `row.before`) and their tests, none in N2's owns. Plan for a follow-up:
    table `actionLogSnapshots { campaignId, actionLogId, characterId, before, at }` with `by_action` and `by_campaign`;
    `logAction` writes it; a `readBefore(ctx, row)` helper reads the table, then `row.before`; a batched migration moves

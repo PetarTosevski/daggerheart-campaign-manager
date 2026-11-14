@@ -78,7 +78,7 @@ import type { CharacterSheet, Effect } from "../../src/lib/validation/characters
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { lastHpNote } from "../../src/lib/domain/death/index";
-import { logAction } from "./actionLog";
+import { hasBefore, logAction, readBefore } from "./actionLog";
 import { postRuleNote, ruleMode } from "./ruleModes";
 import {
   answeringFeatures,
@@ -939,9 +939,11 @@ async function endedEffect(ctx: QueryCtx, row: HitRow, characterId: Id<"characte
     .withIndex("by_campaign_group", (q) => q.eq("campaignId", row.campaignId).eq("groupId", row.payload.groupId))
     .take(50);
   for (const r of rows) {
-    if (r.characterId !== characterId || r.before === undefined || r.undoneAt !== undefined) continue;
+    if (r.characterId !== characterId || !hasBefore(r) || r.undoneAt !== undefined) continue;
+    const json = await readBefore(ctx, r);
+    if (json === undefined) continue;
     try {
-      const found = readSheet(JSON.parse(r.before)).effects.find((e) => e.id === effectId);
+      const found = readSheet(JSON.parse(json)).effects.find((e) => e.id === effectId);
       if (found) return found;
     } catch {
       // An unreadable before can't hold it.

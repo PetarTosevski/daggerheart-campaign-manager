@@ -228,6 +228,7 @@ import type * as lorekeeperUsage from "../lorekeeperUsage.js";
 import type * as mapJourney from "../mapJourney.js";
 import type * as maps from "../maps.js";
 import type * as members from "../members.js";
+import type * as migrations_actionLogSnapshots from "../migrations/actionLogSnapshots.js";
 import type * as migrations_characterExtras from "../migrations/characterExtras.js";
 import type * as migrations_characters from "../migrations/characters.js";
 import type * as migrations_codex from "../migrations/codex.js";
@@ -534,6 +535,7 @@ declare const fullApi: ApiFromModules<{
   mapJourney: typeof mapJourney;
   maps: typeof maps;
   members: typeof members;
+  "migrations/actionLogSnapshots": typeof migrations_actionLogSnapshots;
   "migrations/characterExtras": typeof migrations_characterExtras;
   "migrations/characters": typeof migrations_characters;
   "migrations/codex": typeof migrations_codex;

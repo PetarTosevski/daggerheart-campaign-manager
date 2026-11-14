@@ -63,7 +63,7 @@ import { TRAIT_LABEL } from "../src/lib/frames/extras/common";
 import { tickArmedCountdowns } from "./countdownRolls";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { latestLiveRow, logAction, newGroupId } from "./lib/actionLog";
+import { latestLiveRow, logAction, newGroupId, readBefore } from "./lib/actionLog";
 import { refuseArchived } from "./lib/archived";
 import { assertCanAct, findCharacter, loadCharacter, readSheet, saveSheet } from "./lib/characterSheet";
 import { rollDie } from "./lib/dice";
@@ -349,7 +349,8 @@ export const storeSlayerDie = keyedUserMutation({
       if (open?._id !== row._id || row.roll === undefined) throw appError("CLASS_FEATURE_RULE", "Only your latest roll with Hope can store a Slayer Die.");
       // The roll records whether it gave the Hope (after its costs, dcm-bxp.65). An older row falls back to its
       // `before` sheet (absent: the roll changed nothing); a roll made at Hope max gave no Hope back.
-      const before = row.before === undefined ? sheet : readSheet(JSON.parse(row.before));
+      const json = row.hopeGained === undefined ? await readBefore(ctx, row) : undefined;
+      const before = json === undefined ? sheet : readSheet(JSON.parse(json));
       const next = storeDie(sheet, { hopeGained: row.hopeGained ?? rollGaveHope(before, row.roll.outcome, "action"), entryId: row._id });
       await saveSheet(ctx, character._id, next);
       await logAction(ctx, {

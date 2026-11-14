@@ -118,6 +118,7 @@ export const EXPORTED_TABLES = [
   "rests",
   "restChoices",
   "actionLog",
+  "actionLogSnapshots",
   "files",
   "uploadNotices",
   "grants",

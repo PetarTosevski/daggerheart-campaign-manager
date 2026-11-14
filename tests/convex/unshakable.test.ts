@@ -221,7 +221,7 @@ describe("every server Stress mark rolls (convex)", () => {
     const roll = group.find((r) => r.summary.includes("Unshakable"))!;
     expect(roll).toMatchObject({ visibility: "public", characterId: a.w.characterA, summary: expect.stringContaining("Unshakable d6: 2, 6 (1 of 2 Stress not marked)") });
     expect(roll.roll?.dice.map((d) => [d.sides, d.value])).toEqual([[6, 2], [6, 6]]);
-    const main = group.find((r) => r.before !== undefined)!;
+    const main = group.find((r) => r.hasBefore === true)!;
     await a.undo(main._id);
     expect((await a.sheet()).stress).toBe(0);
   });

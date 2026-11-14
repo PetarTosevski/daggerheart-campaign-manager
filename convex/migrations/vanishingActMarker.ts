@@ -5,7 +5,7 @@ import { owned } from "../../src/lib/domain/feature-effects/owned";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { logAction } from "../lib/actionLog";
+import { hasBefore, logAction, readBefore } from "../lib/actionLog";
 import { conditionSources, endedConditionLine, sourceEnds, withoutCondition, writeSheetChanges } from "../lib/cardRunner";
 import { readSheet, storedSheet } from "../lib/characterSheet";
 import { migrations } from "../lib/migrations";
@@ -84,10 +84,11 @@ async function cloakSource(ctx: QueryCtx, characterId: Doc<"characters">["_id"],
     if (row.undoneAt !== undefined) continue;
     if (row.summary.startsWith(`${name} uses ${NAME}`)) return rested ? "rested" : "active";
     if (row.kind === "rest" && REST_ROW.test(row.summary)) rested = true;
-    if (row.before === undefined) continue;
+    const json = hasBefore(row) ? await readBefore(ctx, row) : undefined;
+    if (json === undefined) continue;
     let before: CharacterSheet;
     try {
-      before = readSheet(JSON.parse(row.before));
+      before = readSheet(JSON.parse(json));
     } catch {
       continue;
     }

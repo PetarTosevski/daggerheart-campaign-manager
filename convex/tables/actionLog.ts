@@ -1,6 +1,6 @@
 import { defineTable } from "convex/server";
 
-import { actionLogFields } from "../lib/validators/actionLog";
+import { actionLogFields, actionLogSnapshotFields } from "../lib/validators/actionLog";
 
 export const actionLogTables = {
   /**
@@ -23,4 +23,14 @@ export const actionLogTables = {
     .index("by_character_at", ["characterId", "at"])
     .index("by_campaign_group", ["campaignId", "groupId"])
     .index("by_undoable_at", ["undoable", "at"]),
+  /**
+   * The `before` sheet snapshots of actionLog rows (dcm-bxp.31 part 3, review L8): one per row that restores a sheet on
+   * undo (`actionLog.hasBefore`), written by `logAction` / `writeBefore` and read only through `readBefore`
+   * (convex/lib/actionLog.ts), so listing the log never loads them. Campaign-scoped: purged with its campaign; deleted
+   * with the row's other undo data by the 30-day snapshot strip (`cleanup.stripActionLogSnapshots`).
+   *
+   * - `by_action`: a row's snapshot (undo, the strip, the migration).
+   * - `by_campaign`: the purge.
+   */
+  actionLogSnapshots: defineTable(actionLogSnapshotFields).index("by_action", ["actionLogId"]).index("by_campaign", ["campaignId"]),
 };
