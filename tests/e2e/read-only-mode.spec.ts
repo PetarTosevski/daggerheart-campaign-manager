@@ -28,13 +28,24 @@ async function tokenOf(page: Page): Promise<string | null> {
 
 const banner = (page: Page) => page.getByTestId("read-only-banner");
 
+// The owner's token, kept outside the page for the reset below.
+let ownerToken: string | null = null;
+
+// Never leave the shared e2e backend read-only for the next spec. In `afterEach`, not a `finally`: on a test timeout
+// Playwright abandons the test body (a `finally` after a hanging await never runs) but still runs this hook.
+test.afterEach(async () => {
+  if (!ownerToken) return;
+  const client = new ConvexHttpClient(process.env.E2E_CONVEX_URL!);
+  client.setAuth(ownerToken);
+  await client.mutation(api.adminMaintenance.setReadOnly, { on: false });
+});
+
 test("the owner turns read-only on, a player's write explains why it fails, the owner still writes and turns it off", async ({ browser }) => {
   const ownerContext = await browser.newContext({ acceptDownloads: true });
   const playerContext = await browser.newContext();
   const owner = await ownerContext.newPage();
   const player = await playerContext.newPage();
-  // Kept outside the page: on a test timeout Playwright closes the pages before `finally` runs.
-  let ownerToken: string | null = null;
+  ownerToken = null;
   try {
     // Both accounts exist before the mode is on (read-only blocks new accounts, AD4).
     await signInAsTestGm(owner, OWNER);
@@ -84,7 +95,11 @@ test("the owner turns read-only on, a player's write explains why it fails, the 
     const exportRow = panel.locator("div.adm-row").filter({ has: owner.getByText("Export everything", { exact: true }) });
     await exportRow.getByRole("button", { name: /^Export( again)?$/ }).click();
     await expect(exportRow.getByTestId("export-status")).toContainText("Ready. The file is deleted at", { timeout: 60_000 });
-    const [download] = await Promise.all([owner.waitForEvent("download"), exportRow.getByRole("button", { name: "Download" }).click()]);
+    // A bounded wait: a failed download shows an alert and never fires the event.
+    const [download] = await Promise.all([
+      owner.waitForEvent("download", { timeout: 30_000 }),
+      exportRow.getByRole("button", { name: "Download" }).click(),
+    ]);
     expect(download.suggestedFilename()).toMatch(/^dualityheart-export-\d{4}-\d{2}-\d{2}\.json$/);
     await expect(panel.getByRole("alert")).toHaveCount(0);
 
@@ -99,13 +114,7 @@ test("the owner turns read-only on, a player's write explains why it fails, the 
     await expect(join.getByRole("alert")).toBeVisible();
     await expect(join.getByRole("alert")).not.toContainText("read-only");
   } finally {
-    // Never leave the shared e2e backend read-only for the next spec.
-    const token = (await tokenOf(owner).catch(() => null)) ?? ownerToken;
-    if (token) {
-      const client = new ConvexHttpClient(process.env.E2E_CONVEX_URL!);
-      client.setAuth(token);
-      await client.mutation(api.adminMaintenance.setReadOnly, { on: false }).catch(() => {});
-    }
+    ownerToken = (await tokenOf(owner).catch(() => null)) ?? ownerToken;
     await ownerContext.close().catch(() => {});
     await playerContext.close().catch(() => {});
   }

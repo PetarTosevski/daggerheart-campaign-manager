@@ -121,8 +121,11 @@ E2E_PORT=<port> E2E_CONVEX_PORT=<port> pnpm test:e2e  # worktrees: ports from pn
   each with its own `pnpm install`, `pnpm e2e:setup`, `E2E_PORT` and
   `E2E_CONVEX_PORT`.
 - The backend port is stored in `.convex/local/default/config.json` by the
-  last run. `SITE_URL` (only used by OAuth redirects, not by the test
-  sign-in) follows `E2E_PORT` at `pnpm e2e:setup` time.
+  last run. `SITE_URL` (OAuth redirects, and the only origin the owner's
+  export download allows in CORS) follows `E2E_PORT`: `pnpm e2e:setup` sets
+  it, and `tests/e2e/global-setup.ts` sets it again at the start of every run
+  whose `E2E_PORT` differs, so a run on another port can still download the
+  export (`read-only-mode.spec.ts`).
 
 ### Running e2e on a loaded machine
 

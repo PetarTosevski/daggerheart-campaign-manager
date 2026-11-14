@@ -105,6 +105,8 @@ test("a remnant companion has a six-box Corruption Track the GM can repair (CB 2
   const campaignId = new URL(page.url()).pathname.split("/")[2] as Id<"campaigns">;
 
   const client = await convexAs(page);
+  // Remnant Corruption is an optional frame rule, off in a new campaign (RULES-RD2); the GM turns it on.
+  await client.mutation(api.campaigns.setOption, { campaignId, option: "remnantCorruption", enabled: true });
   const ranger = getClass("ranger")!;
   const { characterId } = await client.mutation(api.characters.create, {
     campaignId,

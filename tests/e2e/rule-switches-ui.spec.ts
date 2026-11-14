@@ -30,16 +30,17 @@ test("House rules: the GM picks a mode, the note shows in the feed, the player r
     await expect(rows.locator("details")).toHaveCount(14);
     await expect(rows.getByRole("list", { name: "Optional rules" })).toBeVisible();
 
-    // Rests & downtime: T4 has the picker, T1 is a Book row with its page.
+    // Rests & downtime: T4 has the picker, T5 is a Book row with its page (T1 became a switch in rule-switches wave 3).
     await rows.getByText("Rests & downtime", { exact: true }).click();
     const t4 = rows.locator('[data-rule="interruptedRest"]');
     const picker = t4.getByRole("radiogroup", { name: "Interrupted rest" });
     await expect(picker.getByRole("radio", { name: "Book" })).toBeChecked();
-    await expect(rows.locator('[data-rule="twoDowntimeMoves"]')).toContainText("Book · Core Rulebook p.105");
-    // A rule the engine doesn't follow yet: read-only, 'Coming soon'.
+    await expect(rows.locator('[data-rule="restRefreshes"]')).toContainText("Book · Core Rulebook p.105");
+    // Wave 3 wired every rule with modes, so none shows 'Coming soon' (tests/unit/config/rule-switches.test.tsx unwires
+    // one to check that row); Hope and Fear from rolls has its Book / Manual picker.
     await rows.getByText("Rolls & dice", { exact: true }).click();
-    await expect(rows.locator('[data-rule="hopeFearFromRolls"]')).toContainText("Coming soon");
-    await expect(rows.locator('[data-rule="hopeFearFromRolls"]').getByRole("radio")).toHaveCount(0);
+    await expect(rows.locator('[data-rule="hopeFearFromRolls"]').getByRole("radio")).toHaveCount(2);
+    await expect(rows.getByText("Coming soon", { exact: false })).toHaveCount(0);
 
     await picker.getByRole("radio", { name: "Manual" }).check();
     await expect(picker.getByRole("radio", { name: "Manual" })).toBeChecked();

@@ -60,6 +60,14 @@ function adminCalls(ids: Ids): Record<string, (client: ConvexHttpClient) => Prom
     "adminAccounts.accounts": (c) => c.query(api.adminAccounts.accounts, { paginationOpts: PAGE }),
     "adminAccounts.addTester": (c) => c.mutation(api.adminAccounts.addTester, { userId: ids.userId }),
     "adminAccounts.removeTester": (c) => c.mutation(api.adminAccounts.removeTester, { userId: ids.userId }),
+    // A confirm email that never matches (INVALID if the owner check leaked), so suspend and delete can't act.
+    "adminAccountActions.suspend": (c) =>
+      c.mutation(api.adminAccountActions.suspend, { userId: ids.userId, reason: "AX spec", confirmEmail: "not-the-account@example.test" }),
+    "adminAccountActions.unsuspend": (c) => c.mutation(api.adminAccountActions.unsuspend, { userId: ids.userId }),
+    "adminAccountActions.scheduleDelete": (c) =>
+      c.mutation(api.adminAccountActions.scheduleDelete, { userId: ids.userId, reason: "AX spec", confirmEmail: "not-the-account@example.test" }),
+    "adminAccountActions.cancelDelete": (c) => c.mutation(api.adminAccountActions.cancelDelete, { userId: ids.userId }),
+    "adminAccountActions.statuses": (c) => c.query(api.adminAccountActions.statuses, {}),
     "adminLorekeeper.setLimit": (c) => c.mutation(api.adminLorekeeper.setLimit, { change: { field: "dailyQuestions", value: -1 } }),
     "adminLorekeeper.useByCampaign": (c) => c.query(api.adminLorekeeper.useByCampaign, { month: MONTH }),
     "adminLibrary.list": (c) => c.query(api.adminLibrary.list, {}),

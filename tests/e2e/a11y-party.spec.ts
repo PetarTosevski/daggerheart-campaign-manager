@@ -18,6 +18,7 @@ import {
   type A11yOptions,
 } from "./a11y";
 import { gmAndPlayer, type LiveTable } from "./live";
+import { emulateTouch, touchTwin } from "./zoom";
 
 test.describe.configure({ timeout: 180_000 });
 // The machine runs many tracers at once; live data can take longer than the default 5 s to arrive.
@@ -81,6 +82,8 @@ async function openTab(page: Page, name: string) {
 }
 
 test.beforeAll(async ({ browser }) => {
+  // The file's describe timeout doesn't reach this hook (it timed out at the 30 s default on a busy host).
+  test.setTimeout(120_000);
   table = await gmAndPlayer(browser);
   // A Codex character the party knows, with one revealed image, so both roles can open the lightbox.
   const { client, campaignId } = table;
@@ -226,7 +229,9 @@ test("Codex as GM and player, with the image lightbox open", async () => {
     const image = detail.getByRole("button", { name: new RegExp(`^Open image of ${codexEntry.name}`) });
     await expect(image).toBeVisible();
     await scan(page, `codex entry (${role})`);
-    await image.click();
+    // Near the top: the GM's tools overlay the bottom of the tile, and on a narrow tile their row wraps over its centre.
+    const box = (await image.boundingBox())!;
+    await image.click({ position: { x: box.width / 2, y: Math.min(16, box.height / 4) } });
     await expect(page.getByRole("dialog")).toBeVisible();
     await scan(page, `codex lightbox (${role})`);
     await page.keyboard.press("Escape");
@@ -368,28 +373,37 @@ const TABLET_ROUTES: TabletRoute[] = [
 for (const viewport of TABLET_VIEWPORTS) {
   test(`tablet ${viewport.width}x${viewport.height}: no sideways scroll, menu and main action visible, 44 px targets`, async () => {
     const problems: string[] = [];
-    for (const r of TABLET_ROUTES) {
-      const page = r.role === "gm" ? table.gm : table.player;
-      await page.setViewportSize(viewport);
-      await page.goto(r.path());
-      await r.ready(page);
-      const check = async (what: string, fn: () => Promise<unknown>) => {
-        try {
-          await fn();
-        } catch (error) {
-          problems.push(`${r.name} (${r.role}) ${what}: ${(error as Error).message.split("\n").slice(0, 12).join("\n")}`);
-        }
-      };
-      await check("fits", () => expectFitsViewport(page));
-      await check("campaign menu", () => expect(page.getByRole("navigation", { name: "Campaign sections" })).toBeVisible({ timeout: 3_000 }));
-      // Reached by scrolling down at most: never sideways.
-      await check("main action in view", async () => {
-        await r.primary(page).first().scrollIntoViewIfNeeded();
-        await expect(r.primary(page).first()).toBeInViewport({ ratio: 0.95, timeout: 3_000 });
-      });
-      await check("44 px main action", () => expectTouchTargets(r.primary(page)));
-      if (r.controls) await check("44 px controls", () => expectTouchTargets(r.controls!(page)));
-      await page.screenshot({ path: `test-results/visual/D12-H21/${r.name}-${viewport.width}x${viewport.height}.png`, fullPage: true, animations: "disabled" });
+    // Tablets are touch screens: zoom 1 and the breakpoints as written (dcm-jkxa). The same accounts in touch contexts.
+    const gm = await touchTwin(table.gm, viewport);
+    const player = await touchTwin(table.player, viewport);
+    try {
+      for (const r of TABLET_ROUTES) {
+        const page = r.role === "gm" ? gm : player;
+        await page.goto(r.path());
+        await r.ready(page);
+        const check = async (what: string, fn: () => Promise<unknown>) => {
+          try {
+            await fn();
+          } catch (error) {
+            problems.push(`${r.name} (${r.role}) ${what}: ${(error as Error).message.split("\n").slice(0, 12).join("\n")}`);
+          }
+        };
+        await check("fits", () => expectFitsViewport(page));
+        await check("campaign menu", () => expect(page.getByRole("navigation", { name: "Campaign sections" })).toBeVisible({ timeout: 3_000 }));
+        // Reached by scrolling down at most: never sideways.
+        await check("main action in view", async () => {
+          await r.primary(page).first().scrollIntoViewIfNeeded();
+          await expect(r.primary(page).first()).toBeInViewport({ ratio: 0.95, timeout: 3_000 });
+        });
+        await check("44 px main action", () => expectTouchTargets(r.primary(page)));
+        if (r.controls) await check("44 px controls", () => expectTouchTargets(r.controls!(page)));
+        await page.screenshot({ path: `test-results/visual/D12-H21/${r.name}-${viewport.width}x${viewport.height}.png`, fullPage: true, animations: "disabled" });
+        // A full-page shot that grows the viewport loses Chromium's touch emulation when it restores it: put it back.
+        await emulateTouch(page);
+      }
+    } finally {
+      await gm.context().close();
+      await player.context().close();
     }
     expect(problems, problems.join("\n\n")).toEqual([]);
   });
