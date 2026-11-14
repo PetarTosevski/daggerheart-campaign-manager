@@ -39,7 +39,7 @@ import type { CharacterSheetInput } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { refundTokenSpends } from "./actionTokens";
-import { assertOneActive, readSheet, revertSessionTally, storedSheet, takeSessionTally, takeWakeNote } from "./characterSheet";
+import { assertOneActive, noteLoggedRow, readSheet, revertSessionTally, sheetFingerprint, storedSheet, takeSessionTally, takeWakeNote } from "./characterSheet";
 import { closeRequest, declineGroupOffers, openRequests } from "./combatRequests";
 import { revertTicks } from "./countdownTicks";
 import { revertFear } from "./fear";
@@ -163,14 +163,21 @@ export async function logAction(ctx: MutationCtx, entry: LogEntry): Promise<Id<"
   if (entry.targetDamage !== undefined && entry.visibility !== "gm") throw new Error("logAction: `targetDamage` goes on a GM row only.");
   // dcm-z9rz.22: a row that restores the sheet on undo carries what its saves added to the session tally.
   const sessionTally = before !== undefined && entry.characterId !== undefined ? takeSessionTally(ctx, entry.characterId) : undefined;
+  // dcm-bxp.31 part 1: the sheet after the action (callers save before logging; later saves in this mutation update it).
+  const character = entry.characterId !== undefined ? await ctx.db.get("characters", entry.characterId) : null;
+  const sheetAfter = character !== null ? sheetFingerprint(character.sheet) : undefined;
   const id = await ctx.db.insert("actionLog", {
     ...rest,
     summary: summary.slice(0, SUMMARY_MAX),
     ...(before !== undefined ? { before: JSON.stringify(storedSheet(before)) } : {}),
     ...(sessionTally !== undefined ? { sessionTally } : {}),
+    ...(sheetAfter !== undefined ? { sheetAfter } : {}),
     at: Date.now(),
   });
-  if (entry.characterId !== undefined) await postWakeNote(ctx, entry.campaignId, entry.characterId, entry.actorId, entry.groupId);
+  if (entry.characterId !== undefined) {
+    noteLoggedRow(ctx, entry.characterId, id);
+    await postWakeNote(ctx, entry.campaignId, entry.characterId, entry.actorId, entry.groupId);
+  }
   return id;
 }
 
@@ -233,10 +240,13 @@ function byTime(a: Doc<"actionLog">, b: Doc<"actionLog">): number {
  *   changed since its newest group row (review H1: many writes, such as
  *   applyDamage, are not logged). Logged writes stamp `updatedAt` no later
  *   than their row's `at` and undo stamps the undo time, so a newer row undone
- *   since explains a newer `updatedAt`. Not caught: an unlogged change between
- *   two rows that are then undone newest first; closing that needs each row to
- *   store the character's `updatedAt` before the action (dcm-bxp.31 part 1,
- *   open: see docs/tasks/TASK-LN-N2.md).
+ *   since explains a newer `updatedAt`;
+ * - the sheet fingerprint (dcm-bxp.31 part 1, user 2026-10-30): an unlogged
+ *   change between a group row and the next (undone) row of the character, or
+ *   after the group's newest row, is caught by comparing the row's
+ *   `sheetAfter` with the next row's `before` (or with the live sheet). Rows
+ *   without `sheetAfter` (older rows) skip it, as do two rows of one group
+ *   or of one mutation (an action may save between its rows).
  */
 async function assertNothingNewer(ctx: MutationCtx, characterId: Id<"characters">, own: Doc<"actionLog">[], inGroup: Set<string>): Promise<void> {
   const [oldest] = [...own].sort(byTime);
@@ -255,6 +265,33 @@ async function assertNothingNewer(ctx: MutationCtx, characterId: Id<"characters"
   if (!own.some((r) => r.before !== undefined)) return;
   const character = await ctx.db.get("characters", characterId);
   if (character !== null && character.updatedAt > explained) throw appError("UNDO_STALE");
+  assertNoUnloggedGap(
+    since.filter((r) => byTime(r, oldest) >= 0),
+    inGroup,
+    character,
+  );
+}
+
+/**
+ * dcm-bxp.31 part 1: walks the character's rows from the group's oldest on (log order; `rule` notes change no sheet and
+ * are skipped). After each group row whose next row is outside the group (an undone row: `assertNothingNewer` refuses
+ * live ones), that row's `before` must have the group row's `sheetAfter`; after the newest row, when it is the group's,
+ * the live sheet must. Otherwise something changed the sheet without a row, and undoing the group would wipe it.
+ */
+function assertNoUnloggedGap(rows: Doc<"actionLog">[], inGroup: Set<string>, character: Doc<"characters"> | null): void {
+  const ordered = rows.filter((r) => r.kind !== "rule").sort(byTime);
+  let previous: Doc<"actionLog"> | undefined;
+  for (const r of ordered) {
+    // Rows of one mutation share `at` (Convex holds the clock still for a mutation): no gap can sit between them.
+    if (previous?.sheetAfter !== undefined && inGroup.has(previous._id) && !inGroup.has(r._id) && r.at !== previous.at && r.before !== undefined) {
+      const before = sheetFingerprint(JSON.parse(r.before));
+      if (before !== undefined && before !== previous.sheetAfter) throw appError("UNDO_STALE");
+    }
+    previous = r;
+  }
+  if (character === null || previous?.sheetAfter === undefined || !inGroup.has(previous._id)) return;
+  const live = sheetFingerprint(character.sheet);
+  if (live !== undefined && live !== previous.sheetAfter) throw appError("UNDO_STALE");
 }
 
 /**

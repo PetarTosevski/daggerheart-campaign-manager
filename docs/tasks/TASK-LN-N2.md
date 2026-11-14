@@ -34,7 +34,7 @@ Beads: dcm-bxp.28, dcm-bxp.31, dcm-bxp.40 (not item 10, lane N3's), dcm-bxp.15, 
    on the dashboard card and the roster ("This sheet can't be read …", accessible name "<name> (unreadable sheet)").
 
 ### dcm-bxp.31: actionLog follow-ups
-1. Not done: the character's `updatedAt` before each logged action. Callers save the sheet before `logAction`, so
+1. Done later (2026-11-14, option (b), user 2026-10-30): `actionLog.sheetAfter`, a sheet fingerprint checked by `assertNothingNewer` (see docs/data-model.md). Original note: not done: the character's `updatedAt` before each logged action. Callers save the sheet before `logAction`, so
    `logAction` sees the action's own stamp. Tried and reverted: `saveSheet` keeping `characters.prevUpdatedAt` and
    `logAction` recording `actionLog.priorUpdatedAt`, telling the mutation's own stamp by `updatedAt === Date.now()`. That
    needs `Date.now()` to stand still for a whole mutation; convex-test doesn't hold it (10 existing undo tests broke: a

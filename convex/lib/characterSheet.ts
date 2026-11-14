@@ -46,6 +46,7 @@ import { readAppConfig } from "./appConfig";
 import { CHARACTER_READ_BOUND } from "./characterLimits";
 import { refuseArchivedWrite } from "./archived";
 import { readVersioned } from "./blobs";
+import { fingerprint } from "./fingerprint";
 import { atLeast, campaignRoleOf, permissionFor, rolePermission, type Permission } from "./permissions";
 
 // ---------------------------------------------------------------- the stored sheet
@@ -87,6 +88,19 @@ export function storedSheet(sheet: CharacterSheetInput) {
 }
 
 /**
+ * dcm-bxp.31 part 1: a short fingerprint of a stored sheet (a character's `sheet`, or a parsed `actionLog.before`),
+ * taken of its normalized stored form (`storedSheet(readSheet(raw))`, keys sorted), so the same sheet gives the same
+ * fingerprint whichever path stored it. `undefined` for a sheet that can't be read (no check is made then).
+ */
+export function sheetFingerprint(raw: unknown): string | undefined {
+  try {
+    return fingerprint(storedSheet(readSheet(raw)));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Saves a sheet. A cleared Hit Point also clears `deathMoveSpent` (LL1), so marking the last one again asks for a death move.
  *
  * Journal JD3b (user Q8): while the character's campaign has a live session, the save also adds the Hope it lowers
@@ -121,6 +135,9 @@ export async function saveSheet(
   const stored = storedSheet(await stressVulnerable(ctx, previous, unconsciousKept));
   await ctx.db.patch("characters", characterId, { sheet: stored, updatedAt: Date.now(), ...(stored.hp < stored.hpMax ? { deathMoveSpent: undefined } : {}) });
   const state = tallyStateOf(ctx);
+  // dcm-bxp.31 part 1: a save after the character's row in this mutation moves that row's `sheetAfter` along.
+  const loggedRow = state.logged.get(characterId);
+  if (loggedRow !== undefined) await ctx.db.patch("actionLog", loggedRow, { sheetAfter: sheetFingerprint(stored) });
   const declared = state.declared.get(characterId) ?? 0;
   state.declared.delete(characterId);
   const before = previous === null ? null : trackedCounts(previous.sheet);
@@ -215,13 +232,19 @@ export type SessionTallyDelta = { sessionId: Id<"sessions">; hopeSpent: number; 
  * mutations or OCC retries): `declared` is the Hope a paying path noted for the character's next save (`noteHopeSpent`),
  * `pending` what the character's saves counted since its last logged row (`takeSessionTally`).
  */
-type TallyState = { declared: Map<string, number>; pending: Map<string, SessionTallyDelta>; wakeNotes: Map<string, string> };
+type TallyState = {
+  declared: Map<string, number>;
+  pending: Map<string, SessionTallyDelta>;
+  wakeNotes: Map<string, string>;
+  /** The character's latest `actionLog` row written in this mutation (`noteLoggedRow`), whose `sheetAfter` later saves update. */
+  logged: Map<string, Id<"actionLog">>;
+};
 const tallyStates = new WeakMap<object, TallyState>();
 
 function tallyStateOf(ctx: MutationCtx): TallyState {
   let state = tallyStates.get(ctx.db);
   if (state === undefined) {
-    state = { declared: new Map(), pending: new Map(), wakeNotes: new Map() };
+    state = { declared: new Map(), pending: new Map(), wakeNotes: new Map(), logged: new Map() };
     tallyStates.set(ctx.db, state);
   }
   return state;
@@ -235,6 +258,14 @@ export function noteHopeSpent(ctx: MutationCtx, characterId: Id<"characters">, a
   if (!(amount > 0)) return;
   const state = tallyStateOf(ctx);
   state.declared.set(characterId, (state.declared.get(characterId) ?? 0) + amount);
+}
+
+/**
+ * dcm-bxp.31 part 1: `logAction` notes the character's row it just wrote, so a `saveSheet` later in the same mutation
+ * keeps the row's `sheetAfter` (the sheet after the action) up to date.
+ */
+export function noteLoggedRow(ctx: MutationCtx, characterId: Id<"characters">, rowId: Id<"actionLog">): void {
+  tallyStateOf(ctx).logged.set(characterId, rowId);
 }
 
 /** What the character's saves counted since its last logged row in this mutation, taken (once) by `logAction` (dcm-z9rz.22). */

@@ -261,6 +261,70 @@ describe("actionLog.undo: nothing newer is lost (review H1, H2, M2)", () => {
     expect((await sheetOf(a)).hope).toBe(hopeBefore);
   });
 
+  it("dcm-bxp.31: an unlogged change between two logged rows makes undoing past it UNDO_STALE; the change stays", async () => {
+    const { gm, p1, a, sheetOf } = await setup();
+    const first = await hopeRoll(p1, a);
+    later(1000);
+    await gm.mutation(api.characters.applyDamage, { characterId: a, damage: 3, useArmorSlot: false, idempotencyKey: key() });
+    later(1000);
+    const second = await hopeRoll(p1, a);
+    later(1000);
+    // The newest row undoes: nothing changed after it.
+    expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId: second.entryId, idempotencyKey: key() }))).toBe("ok");
+    const damaged = await sheetOf(a);
+    later(1000);
+    // Undoing the first would wipe the damage logged by no row: the sheet after it differs from the second's before.
+    expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId: first.entryId, idempotencyKey: key() }))).toBe("UNDO_STALE");
+    expect(await sheetOf(a)).toEqual(damaged);
+  });
+
+  it("dcm-bxp.31: logged-only sequences undo one by one, and every row carries its sheet fingerprint", async () => {
+    const { ids, gm, a, act, hope, sheetOf, row } = await setup();
+    const hopeBefore = (await sheetOf(a)).hope;
+    const [first] = await act(ids.gm, [{ characterId: a, change: hope }]);
+    later(1000);
+    const [second] = await act(ids.gm, [{ characterId: a, change: hope }]);
+    later(1000);
+    const [third] = await act(ids.gm, [{ characterId: a, change: hope }]);
+    for (const id of [first, second, third]) expect((await row(id))?.sheetAfter).toBeTypeOf("string");
+    for (const id of [third, second, first]) {
+      later(1000);
+      expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId: id, idempotencyKey: key() }))).toBe("ok");
+    }
+    expect((await sheetOf(a)).hope).toBe(hopeBefore);
+  });
+
+  it("dcm-bxp.31: a save after the row in the same mutation moves the row's fingerprint along", async () => {
+    const { t, ids, gm, campaignId, a, sheetOf } = await setup();
+    const hopeBefore = (await sheetOf(a)).hope;
+    const entryId = await t.run(async (ctx) => {
+      const before = readSheet((await ctx.db.get("characters", a))!.sheet);
+      await saveSheet(ctx, a, { ...before, hope: before.hope + 1 });
+      const id = await logAction(ctx, { campaignId, characterId: a, actorId: ids.gm, kind: "roll", visibility: "public", summary: "two saves", before, undoable: true });
+      await saveSheet(ctx, a, { ...before, hope: before.hope + 2 });
+      return id;
+    });
+    later(1000);
+    expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId, idempotencyKey: key() }))).toBe("ok");
+    expect((await sheetOf(a)).hope).toBe(hopeBefore);
+  });
+
+  it("dcm-bxp.31: rows written before the fingerprint (no sheetAfter) still undo past an unlogged change, as before", async () => {
+    const { t, gm, p1, a } = await setup();
+    const first = await hopeRoll(p1, a);
+    later(1000);
+    await gm.mutation(api.characters.applyDamage, { characterId: a, damage: 3, useArmorSlot: false, idempotencyKey: key() });
+    later(1000);
+    const second = await hopeRoll(p1, a);
+    await t.run(async (ctx) => {
+      for (const id of [first.entryId, second.entryId]) await ctx.db.patch("actionLog", id, { sheetAfter: undefined });
+    });
+    later(1000);
+    expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId: second.entryId, idempotencyKey: key() }))).toBe("ok");
+    later(1000);
+    expect(await codeOf(gm.mutation(api.actionLog.undo, { entryId: first.entryId, idempotencyKey: key() }))).toBe("ok");
+  });
+
   it("H2: a group is refused while a live row of its character sits between its rows", async () => {
     const { t, ids, gm, campaignId, a, b, act, hope, sheetOf } = await setup();
     /** One row of a two-step action (like a Tag Team roll, then its apply). */

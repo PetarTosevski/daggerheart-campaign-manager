@@ -155,6 +155,7 @@ import type * as lib_featureScope from "../lib/featureScope.js";
 import type * as lib_features from "../lib/features.js";
 import type * as lib_fileClaims from "../lib/fileClaims.js";
 import type * as lib_files from "../lib/files.js";
+import type * as lib_fingerprint from "../lib/fingerprint.js";
 import type * as lib_forcedAttacks from "../lib/forcedAttacks.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_handSharing from "../lib/handSharing.js";
@@ -460,6 +461,7 @@ declare const fullApi: ApiFromModules<{
   "lib/features": typeof lib_features;
   "lib/fileClaims": typeof lib_fileClaims;
   "lib/files": typeof lib_files;
+  "lib/fingerprint": typeof lib_fingerprint;
   "lib/forcedAttacks": typeof lib_forcedAttacks;
   "lib/functions": typeof lib_functions;
   "lib/handSharing": typeof lib_handSharing;

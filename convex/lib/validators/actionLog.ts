@@ -223,6 +223,13 @@ export const actionLogFields = {
    * their undo leaves the tally as it is). Undo takes it back off that session's row, never below 0.
    */
   sessionTally: v.optional(sessionTallyValidator),
+  /**
+   * A fingerprint of the character's sheet after this row's action (dcm-bxp.31 part 1, user 2026-10-30; widened, older
+   * rows and rows of a character whose sheet can't be read have none). `sheetFingerprint` in convex/lib/characterSheet.ts;
+   * later saves in the same mutation update it. Undo compares it with the next row's `before` and with the live sheet:
+   * a mismatch is an unlogged change, refused with UNDO_STALE (`assertNothingNewer`).
+   */
+  sheetAfter: v.optional(v.string()),
   /** S1 moved the spotlight to the GM with this row's action (CU2, widened; older rows have none): undo puts it back. */
   spotlightBefore: v.optional(spotlightBeforeValidator),
   /** dcm-uemx: on the GM row of a PC's card use or attack only, severity and HP marked per adversary hit (U1: GM only). */
