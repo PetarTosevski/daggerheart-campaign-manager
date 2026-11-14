@@ -452,3 +452,4 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - Halved when the picked trait is not the new subclass's Spellcast trait; round down (floor).
 - One House rules switch, three modes: Book (default) / Any trait / Any trait, halved; 'not in the books'.
 - FP5 agent questions (dcm-bxp.134): LoS recheck after a path move; 'either' costs holding Fear in Manual; Book vs Manual Fear for per-chooser steps - to ask.
+- FP5 answers: no LoS recheck after a path move (kept); change the runner so 'either' costs report the pick and Manual notes the exact Fear; per-chooser Fear only for the acting adversary, Manual note matches Book (-> dcm-bxp.134.9).
