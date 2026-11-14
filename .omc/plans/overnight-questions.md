@@ -427,3 +427,5 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - C6 full shape preview while drawing polygon/line/path/river (change -> dcm-5rhs.25).
 - D1 phone doors: Doors section AND tap the door on the map (change -> dcm-5rhs.26). D2 secret doors in the Vision panel (kept).
 - D3 door names by room/area, GM can rename (change -> dcm-5rhs.27).
+- E1 crop clips wall runs at the edge; E2 crop clips areas and objects (change -> dcm-5rhs.28). E3 quarter-square snapping (kept).
+- E4 resize on image maps: re-fit the grid with AI upscaling so the image isn't stretched (change -> dcm-5rhs.29; upscaler and aspect handling to be asked).
