@@ -75,7 +75,15 @@ e2e rails are open (`isE2EDeployment`, `E2E_AUTH_ENABLED=true`, matching
    sign-in form enabled (`NEXT_PUBLIC_E2E_AUTH=true`).
 
 `tests/e2e/global-setup.ts` refuses to run against anything but a local
-backend URL.
+backend URL. It then prunes old campaigns (`e2e:pruneCampaigns`, dcm-j91a): the
+e2e backend lifts the campaign caps, so `campaigns.create` reads every live
+campaign, and the shared test GM keeps every campaign each run creates. With
+4,700 of them a create took ~1.9 s on a quiet machine and over 5 s on a loaded
+one, and specs that start a campaign through the UI timed out on "Creating…".
+Every live campaign created more than an hour ago is soft-deleted (500 at once,
+the rest in the background). Deleted campaigns still take disk space; to start
+from an empty backend, stop the e2e servers, delete `.convex/local/default/`
+and rerun `pnpm e2e:setup`.
 
 ## Ports and parallel runs
 

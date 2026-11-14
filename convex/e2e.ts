@@ -34,6 +34,46 @@ export const raiseCampaignCaps = internalMutation({
   },
 });
 
+/** Campaigns on the e2e backend younger than this are never pruned: a spec uses its campaign for minutes, not hours. */
+export const E2E_PRUNE_AGE_MS = 60 * 60 * 1000;
+
+/** Campaigns `pruneCampaigns` deletes per run. */
+export const E2E_PRUNE_BATCH = 500;
+
+/** Pause between batches: back to back, 500-row batches ran into the local backend's 4 MiB/s write limit. */
+export const E2E_PRUNE_PAUSE_MS = 1000;
+
+/**
+ * Soft-deletes (sets `deletedAt`, as `campaigns.remove` does) every live, non-archived campaign on the local e2e backend
+ * created before `before` (dcm-j91a). The raised caps above make `assertCampaignCaps` read every live campaign on each
+ * `campaigns.create`, and the e2e GM kept every campaign every run created: at 4,700 campaigns a create read 9,400
+ * documents and took ~1.9 s on a quiet machine (40-60 ms on a fresh backend), over 5 s on a loaded one. Deleted
+ * campaigns don't count toward the caps. `tests/e2e/global-setup.ts` runs it before every run; it refuses on any
+ * other deployment.
+ *
+ * Oldest first (`by_deletedAt_archivedAt` orders a range by creation time), `E2E_PRUNE_BATCH` per run, rescheduling
+ * itself (after `E2E_PRUNE_PAUSE_MS`) while a full batch was deleted. Every row gets the same `deletedAt` (the first run's time), so a campaign a
+ * spec deletes later still sorts first in Load Campaign's "Deleted campaigns".
+ */
+export const pruneCampaigns = internalMutation({
+  args: { before: v.optional(v.number()), deletedAt: v.optional(v.number()) },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    if (!isE2EDeployment(typedEnv)) throw new Error("e2e:pruneCampaigns runs only on the local e2e backend");
+    const now = Date.now();
+    const before = args.before ?? now - E2E_PRUNE_AGE_MS;
+    const deletedAt = args.deletedAt ?? now;
+    const batch = await ctx.db
+      .query("campaigns")
+      .withIndex("by_deletedAt_archivedAt", (q) => q.eq("deletedAt", undefined).eq("archivedAt", undefined))
+      .take(E2E_PRUNE_BATCH);
+    const due = batch.filter((c) => c._creationTime < before);
+    for (const c of due) await ctx.db.patch("campaigns", c._id, { deletedAt });
+    if (due.length === E2E_PRUNE_BATCH) await ctx.scheduler.runAfter(E2E_PRUNE_PAUSE_MS, internal.e2e.pruneCampaigns, { before, deletedAt });
+    return due.length;
+  },
+});
+
 /** Stores the code for the email, replacing any earlier one (one row per email). */
 export const recordCode = internalMutation({
   args: { email: v.string(), code: v.string() },

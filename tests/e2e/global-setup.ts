@@ -39,6 +39,16 @@ function resetReadOnly() {
   }
 }
 
+/**
+ * Deletes the campaigns earlier runs left behind (older than an hour; `convex/e2e.ts` `pruneCampaigns`, dcm-j91a). The
+ * e2e backend lifts the campaign caps, so every `campaigns.create` read every live campaign: with thousands kept from
+ * earlier runs, creating one through the UI took over 5 s. The first run deletes 500 and the rest follow in the
+ * background, oldest first.
+ */
+function pruneCampaigns() {
+  convexE2E(["run", "e2e:pruneCampaigns"]);
+}
+
 // Refuses to run e2e against anything but the local test backend.
 export default function globalSetup(config: FullConfig) {
   const url = process.env.E2E_CONVEX_URL ?? "";
@@ -53,4 +63,5 @@ export default function globalSetup(config: FullConfig) {
   const baseURL = config.projects[0]?.use.baseURL;
   if (baseURL) syncSiteUrl(baseURL);
   resetReadOnly();
+  pruneCampaigns();
 }
