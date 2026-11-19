@@ -1,0 +1,76 @@
+# P2 bugs + Convex speed pass 4 (2026-11-07). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-11-07): "fix the two P2 bugs while the phone runs" (dcm-0jdy, dcm-iukg), then "dcm-uh6r work on
+# this now" (P1: per-call module load; passes 1-3 merged as 50b4336c, 1c090426, a32c361f..74ac5d54).
+#
+# SCOPE NOTES (orchestrator):
+#   BG2 fixes only the undo. The bead's second remark (the tracker's own Spotlight button counts another spotlight and
+#   charges Fear when clicked after a paid take) is a rules question put to the user; not in this tracer.
+#   BG1's "also" (functions calling permissionFor directly vs archived campaigns) is an audit: report, file beads,
+#   change nothing beyond revokeInvite.
+plan: p2-bugs-perf4
+waves:
+  - wave: 1
+    tracers:
+      - id: BG1
+        title: "Only the creator revokes a pending co-GM invite"
+        beads: [dcm-0jdy]
+        goal: "members.revokeInvite on an invite with the co-GM role throws CO_GM_CREATOR_ONLY unless the caller created the campaign (as invite / removePlayer do); a player invite stays revocable by the GM or a co-GM. The config Players section hides Revoke on co-GM invites for a co-GM."
+        depends_on: []
+        owns:
+          - convex/members.ts
+          - src/components/config/sections/players/invite.tsx
+          - tests/convex/co-gm.test.ts
+          - tests/convex/authz/core.entries.ts
+          - tests/unit/config/players.test.tsx
+          - docs/tasks/TASK-BG1.md
+        reads:
+          - convex/lib/permissions.ts
+          - src/lib/errors/config.ts
+        acceptance:
+          - A co-GM revoking the creator's pending co-GM invite gets CO_GM_CREATOR_ONLY (asserted by code); the invite stays
+          - The creator revokes it; a co-GM still revokes a pending player invite
+          - The co-GM's Players section shows no Revoke on a co-GM invite
+          - TASK-BG1.md lists which direct permissionFor callers skip the archived guard and whether each should refuse (audit only)
+          - pnpm lint, pnpm typecheck and the touched tests pass
+
+      - id: BG2
+        title: "Undo of a paid spotlight take restores the adversary's spotlight count"
+        beads: [dcm-iukg]
+        goal: "adversaryBeforeValidator widens with optional spotlights / spotlightTurn; takeWithFear passes adversaryBefore (the instance before it was marked spotlit) on its GM row; actionLog undo restores them, so after undo the adversary's first action asks Fear again as before the take."
+        depends_on: []
+        owns:
+          - convex/lib/spotlight.ts
+          - convex/lib/validators/actionLog.ts
+          - convex/lib/actionLog.ts
+          - convex/lib/cardRows.ts
+          - tests/convex/rules-spotlight-undo.test.ts
+          - tests/convex/spotlight-v2.test.ts
+          - docs/data-model.md
+          - docs/tasks/TASK-BG2.md
+        reads:
+          - convex/combatSpotlight.ts
+          - convex/encounterTracking.ts
+          - src/lib/domain/encounters/spotlight.ts
+        acceptance:
+          - gmTake pay fear on an adversary, then undo -> Fear back AND the instance's spotlights/spotlightTurn as before the take
+          - Rows written before the widening (no spotlight fields) still undo as today
+          - pnpm lint, pnpm typecheck and the touched tests pass
+
+      - id: PF4
+        title: "Convex speed pass 4: the remaining heavy HUD reads"
+        beads: [dcm-uh6r]
+        goal: "Measure first (bundle sizes and paired node-import medians of the hot HUD queries, as passes 1-3 did), then split lib/incomingHits, the card runner and adversary effects so adversaryActionsReads, featurePromptsReads and combatActionsReads stop loading them; split combatHud's light reads if it pays. No behaviour, validator or API change beyond moving a read to a *Reads module (callers, mocks, e2e, authz entries renamed)."
+        depends_on: []
+        owns:
+          - convex/**
+          - src/**
+          - tests/**
+          - scripts/**
+          - docs/**
+        reads:
+          - docs/best-practices.md
+        acceptance:
+          - Before/after table of bundle sizes and import medians for the hot reads in docs/tasks/TASK-PF4.md
+          - hud-sheet.spec.ts:17 and combat-actions-flow.spec.ts pass at low host load
+          - pnpm lint, pnpm typecheck, vitest (maxWorkers=2) pass

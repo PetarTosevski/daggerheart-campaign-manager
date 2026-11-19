@@ -1,0 +1,102 @@
+# World journey plan (2026-11-07, epic dcm-zod8). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-11-07, binding):
+#   A) The calendar is not on the World map; add it there (especially important for the Witherwild).
+#   B) Drawing a route (freehand) and pressing "Move party along route" teleports the party. Instead:
+#      1. the token moves gradually along the path, and the GM can stop it (to show events that pop up);
+#      2. days pass automatically with the travel time: a 7-day route passes days one by one as the walked distance
+#         crosses each day; stopped at 3 days, only 3 days have passed; the remaining line stays, and the GM can
+#         resume the movement or cancel it.
+#
+# USER ANSWERS (2026-11-07, multiple choice):
+#   Q1 Calendar look: the FULL arc above the map (the dashboard's TimeArc: 7 sky pictures, phase name, Month/Week/Day,
+#      End day + undo). Frames without the Witherwild arc get the dashboard's day card (DayCard) in the same place.
+#   Q2 Walk speed: Slow / Normal / Fast buttons next to the move button = 6 s / 3 s / 1 s of real time per travel day.
+#   Q3 Stopped trip: Resume (walk on along the rest of the line) and Cancel (remaining line removed, party stays where it
+#      stopped). Days already passed stay passed (each is a normal End day the feed can undo).
+#   Q4 Players see the party token walk, the days tick, AND the remaining route line.
+#
+# DEFAULTS (orchestrator; reported to the user):
+#   D1 Core: both features are on every frame's map (the calendar is already core since 2026-10-31). Journey to Horizon's
+#      hex crawl moves hex by hex and has no Measure tool, so the walking trip doesn't apply there.
+#   D2 A day passes only when a WHOLE travel day is crossed (floor). Arriving after 7.4 days passes 7; the leftover 0.4
+#      is not carried over. Resuming continues from the exact point (3.5 -> next day passes at 4.0).
+#   D3 Each travel day is exactly the GM's End day (same effects: once-per-day uses end, day 7 ends the week, the
+#      Witherwild cycle flips, an undoable actionLog group), with the label saying it was a day on the road.
+#   D4 Starting, stopping, resuming, cancelling and changing the speed need the same access as End day (the GM / co-GM).
+#      A route that is blocked (impassable / water too wide) can't be walked: the button is disabled with the reason.
+#   D5 Any manual party move (drag, arrow keys, "send party here" from a marker) while a trip exists ends the trip first
+#      (as Cancel), then moves. Pressing End day during a trip just passes a day; the trip keeps its own count.
+#   D6 Days tick on the server (a scheduled internal mutation at each day boundary), never from a client effect
+#      (best-practices rule 13), so they pass even if the GM's tab is closed. Every screen animates the token from the
+#      stored start time.
+plan: world-journey
+waves:
+  - wave: 1
+    tracers:
+      - id: MC1
+        title: "Campaign calendar above the World map"
+        beads: [dcm-zod8.1]
+        goal: "The World map page shows the campaign calendar above the map: the Witherwild's full time arc (TimeArc) for frames with campaign time, the day card (DayCard) for every other frame; the GM can End day there, players see it read-only."
+        depends_on: []
+        owns:
+          - src/app/(gm)/campaigns/[campaignId]/world/page.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/map-calendar.tsx
+          - tests/unit/world-map-calendar.test.tsx
+          - tests/e2e/world-calendar.spec.ts
+          - docs/tasks/TASK-WORLD-CALENDAR.md
+        reads:
+          - src/app/(gm)/campaigns/[campaignId]/time-arc.tsx
+          - src/app/(gm)/campaigns/[campaignId]/time-of-day.tsx
+          - src/app/(gm)/campaigns/[campaignId]/campaign-shell.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/world-board.tsx
+          - src/lib/frames/**
+        acceptance:
+          - A Witherwild campaign's World page shows the arc (data-testid time-stage / time-label) above the map; End day works there for the GM
+          - A non-Witherwild campaign's World page shows the day card; a player sees no End day button
+          - The calendar is wrapped in an error boundary (rule 11) and the page passes the a11y/tablet checks (no sideways scroll at 768x1024)
+          - pnpm lint, pnpm typecheck, the tracer's unit test and e2e spec pass
+
+      - id: MJ1
+        title: "The party walks the drawn route; days pass per travel day; Stop / Resume / Cancel"
+        beads: [dcm-zod8.2]
+        goal: "'Move party along route' starts a server-stored trip: every screen animates the party token along the route and shows the remaining line, a scheduled internal mutation passes one campaign day (End day's effects) each time the walked distance crosses a whole travel day, and the GM can Stop, Resume, Cancel and pick Slow / Normal / Fast (6 / 3 / 1 s per day)."
+        depends_on: []
+        owns:
+          - src/lib/domain/travel/journey.ts
+          - convex/mapJourney.ts
+          - convex/tables/maps.ts
+          - convex/lib/validators/maps.ts
+          - convex/maps.ts
+          - convex/campaignTime.ts
+          - convex/cleanup.ts
+          - src/app/(gm)/campaigns/[campaignId]/world/world-board.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/map-view.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/map-actions.ts
+          - src/app/(gm)/campaigns/[campaignId]/world/journey-bar.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/use-journey.ts
+          - src/app/(gm)/campaigns/[campaignId]/world/world.css
+          - tests/unit/travel-journey.test.ts
+          - tests/convex/map-journey.test.ts
+          - tests/convex/authz/world-journey.entries.ts
+          - tests/convex/authz/world-journey.test.ts
+          - tests/e2e/world-journey.spec.ts
+          - docs/tasks/TASK-WORLD-JOURNEY.md
+          - docs/data-model.md
+        reads:
+          - src/lib/domain/travel/index.ts
+          - src/lib/domain/campaign-time/index.ts
+          - src/lib/world/map-state.ts
+          - convex/lib/functions.ts
+          - convex/lib/maps.ts
+          - convex/lib/permissions.ts
+          - convex/actionLog.ts
+          - tests/convex/authz/world.entries.ts
+          - tests/convex/lane3-ct-campaign-time.test.ts
+        acceptance:
+          - Unit tests for the pure journey math (cumulative days per route point, position at a given progress, days due)
+          - convex-test with fake timers - a 3.4-day route passes exactly 3 days and ends with the party at the route's end; stopped at 2.5 days, 2 days passed, the party sits at the 2.5-day point, the remaining route is kept; Resume passes day 3 at 3.0; Cancel removes the trip and keeps the party where it stopped; a stale scheduled tick after Stop/Cancel does nothing; a blocked route is refused (ConvexError code); a manual moveParty ends the trip
+          - Every new public function is in the authz matrix for anonymous, outsider, player and GM; player-facing queries declare returns
+          - The new table is purged with its campaign (convex/cleanup.ts); docs/data-model.md documents it
+          - e2e - the GM draws a route, presses Move on Fast, the token moves, the calendar day advances, Stop freezes it, Cancel clears the line
+          - pnpm lint, pnpm typecheck, the tracer's unit/convex tests and e2e spec pass

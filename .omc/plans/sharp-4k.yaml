@@ -1,0 +1,170 @@
+# Sharp images on 4K screens (epic dcm-ggk3). User request 2026-11-13: "would it be possible for all the images to
+# show sharper when put on a bigger, 4k monitor?" Then: start #1 (Combat Map canvases); #4 (upload limits) is free to
+# build. #2 (adversary / environment art) waits on a size check of the PDF originals; #3 (design-board images) needs
+# sharper sources. Format: docs/workflow.md.
+#
+# Shared decisions (defaults taken by the orchestrator; the user can override):
+#   - Render scale k for a canvas = devicePixelRatio x the root CSS zoom (src/lib/css-zoom.ts; 0.8 on mouse screens)
+#     x the board zoom once it settles (no extra for zoom < 1), rounded UP to a step of 0.5, at least 1, and capped so
+#     the canvas stays within MAX_CANVAS_PIXELS (16 777 216, 4096 x 4096) and MAX_CANVAS_SIDE (8192) per side. A
+#     capped canvas keeps the largest step that fits.
+#   - The board's CSS size never changes (layout.w * MAP_CELL * zoom); only the backing store grows, so hit testing,
+#     tokens, the viewport maths and MAP_CELL stay as they are.
+#   - The painters keep an identity transform (painter.ts: putImageData ignores transforms), so a scaled canvas paints
+#     with cell = MAP_CELL * k, not ctx.scale. Any fixed pixel size inside a painter (line widths, noise frequency, grid
+#     strokes) must scale with the cell so a k = 2 map looks like a k = 1 map, only sharper.
+#   - Zoom changes repaint once the zoom has been still for ~150 ms (not on every wheel tick); a window move to a
+#     screen with another pixel density (matchMedia on resolution) repaints too.
+#   - Upload limits (HD4): portraits 2048 px on the long side, Codex images 2560 px; JPEG 0.86 as today. Images
+#     already uploaded stay as they are.
+plan: sharp-4k
+waves:
+  - wave: 1
+    tracers:
+      - id: HD1
+        bead: dcm-ggk3.1
+        goal: "The Combat Map's canvases (the painted map in Classic and Sprites style, an uploaded map image with its grid, the editor layer and the vision layer) draw at the render scale k from the shared decisions, so on a 4K screen or zoomed in the map is as sharp as the screen allows, and looks the same as before at k = 1."
+        depends_on: []
+        owns:
+          - src/lib/combat-map/render-scale.ts
+          - src/components/combat-map/map-view/map-canvas.tsx
+          - src/components/combat-map/map-view/map-board.tsx
+          - src/components/combat-map/map-view/map-view.css
+          - src/components/combat-map/editor/editor-layer.tsx
+          - src/components/combat-map/vision/vision-layer.tsx
+          - src/lib/combat-map/painter.ts
+          - src/lib/combat-map/sprites/painter.ts
+          - tests/unit/render-scale.test.ts
+          - tests/unit/combat-map-painter*.test.ts
+          - tests/e2e/combat-map-hidpi.spec.ts
+          - tests/e2e/combat-map*.spec.ts
+          - tests/e2e/sprite-*.spec.ts
+          - tests/e2e/map-zoom-scrollbars.spec.ts
+          - docs/tasks/TASK-HD1.md
+        reads:
+          - src/lib/css-zoom.ts
+          - src/lib/combat-map/sprites/loader.ts
+          - src/components/party/dice/dice3d/scene.ts
+        acceptance:
+          - tests/unit/render-scale.test.ts covers the step rounding, the floor of 1 and both caps
+          - tests/e2e/combat-map-hidpi.spec.ts with deviceScaleFactor 2 shows the map canvas backing store at 2x its CSS size (Classic, Sprites and image maps) and the vision canvas likewise
+          - the combat map, sprite and zoom e2e specs that already exist still pass
+          - lint, typecheck, vitest (--maxWorkers=2) pass
+      - id: HD4
+        bead: dcm-ggk3.2
+        goal: "A portrait uploaded from now on keeps up to 2048 px on its long side and a Codex image up to 2560 px, still within the server byte caps, so they stay sharp on a 4K screen."
+        depends_on: []
+        owns:
+          - src/components/party/portrait.tsx
+          - src/app/(gm)/campaigns/[campaignId]/codex/gallery.tsx
+          - tests/unit/portrait*.test.ts
+          - tests/unit/codex-gallery*.test.ts
+          - docs/tasks/TASK-HD4.md
+        reads:
+          - src/components/party/portrait-source.ts
+          - convex/characters.ts
+          - convex/codex.ts
+        acceptance:
+          - a 4000 x 3000 image uploads as 2048 x 1536 (portrait) and 2560 x 1920 (Codex), each under its server cap
+          - lint, typecheck, vitest (--maxWorkers=2) pass
+      - id: HD2
+        bead: dcm-ggk3.3
+        goal: "The adversary and environment illustrations are re-extracted from the PDFs at native size (no 900 px cap) and upscaled 2x offline with Real-ESRGAN (user choice 2026-11-13), capped at 1800 px wide, so they stay sharp on a 4K screen; thumbnails stay 400 px; the mapping files and tests follow the new sizes."
+        depends_on: []
+        owns:
+          - scripts/srd/extract-adversary-art.mjs
+          - scripts/srd/extract-environment-art.mjs
+          - scripts/srd/upscale.mjs
+          - public/adversary-art/**
+          - public/environment-art/**
+          - src/lib/srd/adversary-art.ts
+          - src/lib/srd/environment-art.ts
+          - tests/unit/adversary-art.test.ts
+          - tests/unit/environment-art.test.ts
+          - docs/tasks/TASK-HD2.md
+        reads:
+          - src/lib/srd/art.ts
+          - src/components/adversaries/catalogue/stat-block.tsx
+          - src/components/adversaries/environments/stat-block.tsx
+        acceptance:
+          - every mapped file exists at up to 1800 px wide with its recorded width and height; same ids and credits as before
+          - before/after comparison images for review written outside the repo
+          - lint, typecheck, vitest (--maxWorkers=2) on the two art tests pass
+  - wave: 2
+    # User 2026-11-13: HD3 scope "Everything" (all ~1,170 built-in sprite-pack files, textures and objects), same
+    # model as HD2 (realesr-animevideov3 2x). Sprites are ~160 px per square (objects) and 128 px per square
+    # (textures, 512 px per 4x4 tile); the canvas needs 48 x k px per square (HD1), so @2x matters once k pushes past
+    # ~2.6 (textures) / ~3.3 (objects), i.e. zoomed in on a high-density screen.
+    tracers:
+      - id: HD3
+        bead: dcm-ggk3.4
+        goal: "Every built-in sprite-pack image has an @2x file (Real-ESRGAN 2x, alpha kept clean, textures still tile seamlessly), listed in the built-in manifest with its own content hash; the sprite loader picks the @2x file only when the size the painter asks for is larger than the 1x image, so normal zoom and the phone app load exactly what they load today."
+        depends_on: [HD1]
+        owns:
+          - public/sprite-packs/**
+          - scripts/sprite-packs/**
+          - scripts/srd/upscale.mjs
+          - src/lib/sprite-packs/manifest-schema.ts
+          - src/lib/sprite-packs/manifest.ts
+          - src/lib/sprite-packs/builtin/**
+          - src/lib/combat-map/sprites/loader.ts
+          - tests/unit/sprite-loader*.test.ts
+          - tests/unit/sprite-pack*.test.ts
+          - tests/e2e/combat-map-hidpi.spec.ts
+          - docs/tasks/TASK-HD3.md
+        reads:
+          - src/lib/combat-map/sprites/painter.ts
+          - src/lib/combat-map/sprites/terrain.ts
+          - src/lib/combat-map/render-scale.ts
+          - apps/mobile/src/**
+        acceptance:
+          - every built-in file has an @2x sibling in the manifest; the 1x files and their names are unchanged
+          - textures tile without visible seams at 2x (checked by eye on a wrap-around preview)
+          - the loader asks for @2x only above the 1x size (unit test); combat-map-hidpi.spec.ts shows a zoomed-in Sprites map loading @2x and a 100% map not
+          - lint, typecheck, vitest (--maxWorkers=2) on the touched tests pass
+  # Wave 3 (user 2026-11-13): finish the epic. "dcm-ggk3.5 draw in the background"; for dcm-ggk3.6 make the fixed
+  # pixel sizes follow the render scale (the sprite images themselves already have @2x files from HD3).
+  - wave: 3
+    tracers:
+      - id: HD5
+        bead: dcm-ggk3.5
+        goal: "The Classic full repaint (paintMap) runs off the main thread: map-canvas.tsx hands the spec, cell and paint settings to a module Web Worker that paints into an OffscreenCanvas and returns an ImageBitmap, which is drawn in one drawImage. The previous picture stays on screen (CSS-stretched) until the new one arrives; a newer request supersedes an older one (stale bitmaps are closed, never drawn). Small dirty-rect repaints (paintMapRect) may stay on the main thread. Browsers without OffscreenCanvas or Worker paint on the main thread as today. The painted pixels are identical to today's at every k."
+        depends_on: []
+        owns:
+          - src/lib/combat-map/paint-worker.ts
+          - src/lib/combat-map/paint-worker-client.ts
+          - src/lib/combat-map/painter.ts
+          - src/lib/combat-map/raster.ts
+          - src/components/combat-map/map-view/map-canvas.tsx
+          - tests/unit/combat-map-paint-worker*.test.ts
+          - tests/unit/combat-map-painter*.test.ts
+          - tests/e2e/combat-map-hidpi.spec.ts
+          - docs/tasks/TASK-HD5.md
+        reads:
+          - src/lib/combat-map/render-scale.ts
+          - src/components/combat-map/map-view/map-board.tsx
+          - src/components/party/dice/dice3d/scene.ts
+        acceptance:
+          - a unit test shows the worker path and the main-thread path produce the same pixels for one spec at k = 1 and k = 2
+          - a unit test shows a superseded request's bitmap is closed and never drawn
+          - zooming a 64 x 64 Classic map in the browser never blocks the main thread for more than 100 ms (e2e long-task observer in combat-map-hidpi.spec.ts)
+          - the existing combat-map e2e specs still pass; lint, typecheck, vitest (--maxWorkers=2) on the touched tests pass
+      - id: HD6
+        bead: dcm-ggk3.6
+        goal: "The fixed pixel sizes left in the Sprites painter scale with the cell (the HD1 shared decision): the wall band probes in sprites/terrain.ts (7 / 14 px), PX_MARGIN in sprites/objects.ts and the minimum shadow offset and blur in sprites/shadows.ts, so a k = 2 map looks like a k = 1 map, only sharper. k = 1 output is unchanged."
+        depends_on: []
+        owns:
+          - src/lib/combat-map/sprites/terrain.ts
+          - src/lib/combat-map/sprites/objects.ts
+          - src/lib/combat-map/sprites/shadows.ts
+          - tests/unit/sprite-*.test.ts
+          - tests/unit/sprites-*.test.ts
+          - docs/tasks/TASK-HD6.md
+        reads:
+          - src/lib/combat-map/painter.ts
+          - src/lib/combat-map/sprites/painter.ts
+          - src/lib/combat-map/render-scale.ts
+        acceptance:
+          - unit tests show each former fixed size at k = 1 equals today's value and at k = 2 is twice it
+          - no fixed px literal remains in those three files that is not derived from the cell (grep in TASK-HD6.md)
+          - lint, typecheck, vitest (--maxWorkers=2) on the touched tests pass

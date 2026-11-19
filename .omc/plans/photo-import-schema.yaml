@@ -1,0 +1,70 @@
+# Photo import always fails (bug dcm-5378). Production log 2026-11-13: the Messages API answers 400
+# invalid_request_error "Schemas contains too many parameters with union types (29 parameters with type arrays or
+# anyOf) ... (limit: 16 parameters with unions)" for SHEET_READING_JSON_SCHEMA (src/lib/import/sheet-photo.ts).
+# Format: docs/workflow.md.
+#
+# Decisions (orchestrator defaults):
+#   - The JSON schema sent to the API has NO union types: every string is a plain string ("" = blank or unreadable),
+#     every integer a plain integer, gold.chest a plain boolean, plus a new required `unreadable: string[]` naming
+#     the fields (dotted paths such as "traits.agility", "gold.handfuls") Claude could not read.
+#   - A pure step turns that wire reading back into today's SheetReading (null for "" strings and for every field
+#     named in `unreadable`), so draftFromReading, the review form and convex/photoImport.ts's flow keep working
+#     unchanged. The prompt explains the "" / unreadable convention.
+#   - A unit test counts union-typed parameters (type arrays and anyOf/oneOf) in the schema and fails above 16, with
+#     a comment citing the API limit, so this cannot regress.
+plan: photo-import-schema
+waves:
+  - wave: 1
+    tracers:
+      - id: PS1
+        bead: dcm-5378
+        goal: "Photo import works again: the structured-output schema has no union types (empty strings and an unreadable list instead of nulls), the server maps the reply back to today's reading, and a test keeps the union count within the API's limit of 16."
+        depends_on: []
+        owns:
+          - src/lib/import/sheet-photo.ts
+          - convex/photoImport.ts
+          - tests/unit/sheet-photo.test.ts
+          - tests/convex/photo-import.test.ts
+          - docs/tasks/TASK-PS1.md
+        reads:
+          - src/lib/import/draft.ts
+          - convex/lib/claude.ts
+        acceptance:
+          - SHEET_READING_JSON_SCHEMA has zero union-typed parameters; the guard test fails above 16
+          - a wire reading with "" strings and an unreadable list maps to the same SheetReading (nulls) as before
+          - tests/unit/sheet-photo.test.ts and tests/convex/photo-import.test.ts pass; lint and typecheck pass
+  - wave: 2
+    # User 2026-11-13: "when an image is uploaded, if the importer is unsure what to put, mark those fields in red &
+    # have a message asking for a manual input there, never outright reject the image". Answers: unsure field =
+    # Claude's best guess prefilled, red; Claude unreachable = the message "Importer can't be reached: <reason>"
+    # (API overloaded / timeout / API credits used up / key refused / rate limited / network). Orchestrator
+    # defaults: keep the photos on an unreachable failure and offer Try again (photos deleted on save, cancel, or by
+    # the existing cleanup cron); every highlight in the review form turns red (was amber).
+    tracers:
+      - id: PS2
+        bead: dcm-ccnm
+        goal: "Photo import never rejects photos: Claude also lists the fields it is unsure of (prefilled, red, 'Not sure this is right: check it against the sheet'); unreadable fields are empty and red ('Couldn't read this: fill it in'); unmatched names red ('Read as X, which matched nothing: choose it'); a malformed, partial or refused reply is salvaged field by field into the review form (nothing usable = blank form, every field red); when the API can't be reached the GM sees 'Importer can't be reached: <reason>' and Try again reuses the kept photos."
+        depends_on: [PS1]
+        owns:
+          - src/lib/import/sheet-photo.ts
+          - src/lib/import/draft.ts
+          - src/lib/errors/photoImport.ts
+          - convex/photoImport.ts
+          - convex/lib/claude.ts
+          - tests/unit/claude*.test.ts
+          - src/components/party/import/review.tsx
+          - src/components/party/import/flow.tsx
+          - tests/unit/sheet-photo.test.ts
+          - tests/convex/photo-import.test.ts
+          - tests/unit/photo-import-flow.test.tsx
+          - tests/unit/photo-import-review.test.tsx
+          - tests/e2e/photo-import*.spec.ts
+          - docs/tasks/TASK-PS2.md
+        reads:
+          - convex/cleanup.ts
+          - convex/lib/files.ts
+        acceptance:
+          - an unsure field shows the guess in a red field with its message; unreadable and unmatched fields are red with theirs
+          - a reply failing the schema in some fields still opens the review form with the valid fields filled and the rest red; a refusal or non-JSON reply opens the blank all-red form
+          - each API failure reason maps to its own 'Importer can't be reached: <reason>' text (asserted by error code / reason key, not message text) and Try again reads the same photos without re-upload
+          - photo import vitest files pass; lint and typecheck pass
