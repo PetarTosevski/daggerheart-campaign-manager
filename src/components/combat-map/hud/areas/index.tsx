@@ -26,7 +26,8 @@ export { AREAS_PANEL_ID, setAreasOpen, useAreasOpen } from "./open";
  * the dock's Areas button (`hud/panels.ts` "areas", mirrored into `./open`; H9.2: its ✕ and Escape close it through the
  * panels store, so the focus goes back to the button that opened it). Each live area of the map (`combatAreas.list`, as the
  * classic overlay reads it) with its shape, radius, whether it blocks sight and whose it is, a radius picker for circles,
- * Move and Remove; under them "Draw an area" (name, Circle / Wall, radius, whose, Blocks sight, Pick on the map). The
+ * Move and Remove; under them "Draw an area" (name, Circle / Wall, radius, whose (the GM by default, M1), Blocks sight,
+ * Pick on the map). The
  * logic is the classic `AreaTools`' (map-view/area-overlay.tsx): the same mutations, optimistic resize / remove, and
  * the square pick (`startAreaPick`, whose banner the HUD shows). Not modal: the map stays usable for the pick; Escape
  * and ✕ close it. GM only (the shell mounts it for the GM).
@@ -156,7 +157,8 @@ function AreasBody({ campaignId, mapId }: { campaignId: Id<"campaigns">; mapId: 
   const [label, setLabel] = useState("Dark Cloud");
   const [shape, setShape] = useState<"circle" | "wall">("circle");
   const [radius, setRadius] = useState<Radius>("close");
-  const [owner, setOwner] = useState("");
+  // RB4 (dcm-r5g7, user answer M1 2026-11-14): a new area belongs to the GM until a PC is picked.
+  const [owner, setOwner] = useState<string>(GM_OWNER);
   const [sight, setSight] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const draw = useMutation(api.combatAreaEdits.draw);

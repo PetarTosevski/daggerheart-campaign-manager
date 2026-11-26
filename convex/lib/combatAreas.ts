@@ -519,11 +519,11 @@ export async function areasAfterMove(
   const who = async () => (name ??= await nameOf());
   for (const ev of moveEvents(before, after, live.map((l) => l.shape))) {
     const { area } = live[ev.index]!;
-    // dcm-9z28: a GM-owned area has no caster to leave it or to act for its steps.
+    // dcm-9z28: a GM-owned area has no caster to leave it. RB4 (dcm-r5g7, user answer M3 2026-11-14): its enter / cross
+    // steps are no longer skipped; the feed row names them with no caster (the GM's area).
     const caster = area.characterId;
-    if (caster === undefined) continue;
     const spec = areaSpecOf(area.featureId, area.useId, area.label);
-    const ownerLeft = ev.kind === "leave" && after.ref.kind === "pc" && after.ref.characterId === caster && (spec?.endsOn ?? []).includes("ownerLeavesArea");
+    const ownerLeft = caster !== undefined && ev.kind === "leave" && after.ref.kind === "pc" && after.ref.characterId === caster && (spec?.endsOn ?? []).includes("ownerLeavesArea");
     if (ownerLeft) {
       await endArea(ctx, area);
       // An ended area doesn't come back with an undo: its row keeps a group of its own (only a caster's own move ends it).
@@ -533,8 +533,11 @@ export async function areasAfterMove(
     }
     const steps = ev.kind === "cross" ? spec?.onCross : ev.kind === "enter" || ev.kind === "through" ? spec?.onEnter : undefined;
     if (steps === undefined || steps.length === 0) continue;
-    await logAction(ctx, { campaignId, characterId: caster, actorId, kind: "combat", visibility: "public", summary: `${await who()} ${EVENT_WORDS[ev.kind]} ${area.label}`, groupId, undoable: joined });
+    await logAction(ctx, { campaignId, ...(caster !== undefined ? { characterId: caster } : {}), actorId, kind: "combat", visibility: "public", summary: `${await who()} ${EVENT_WORDS[ev.kind]} ${area.label}`, groupId, undoable: joined });
     notes.push({ label: area.label, event: ev.kind, ended: false });
+    // RB4 (M3): the card runner acts only for a PC (`runTriggeredUse` reads the caster's sheet and view), so a GM-owned
+    // area's steps stay the table's: the row above names the creature and the area for the GM (open: dcm-r5g7 report).
+    if (caster === undefined) continue;
     // Plan lanes-2 E4.3 (dcm-cma, dcm-wuu): the area's steps run on the creature that set it off (`to: "triggerSubject"`),
     // with the caster as the actor, when the server can write all they change; otherwise the row above is the table's.
     const ownerSelf = after.ref.kind === "pc" && after.ref.characterId === caster;
