@@ -49,9 +49,9 @@ dcm-bxp.134.9 (user 2026-11-14):
 
 - An `either` cost in such a step is resolved to the GM's pick before the run (`pickedCosts`, entries of `eitherCosts`
   in the order `featureAsk` asks them: the upfront costs' first, then the steps' in walk order), so the Fear of the
-  picked option is dropped and noted exactly; a picked option without Fear is paid as in Book. (Book's card runner takes
-  the picks in the order it meets the costs; the two orders differ only when a step with an `either` cost is skipped
-  before another one.)
+  picked option is dropped and noted exactly; a picked option without Fear is paid as in Book. (Since RB11, dcm-bxp.134.10,
+  Book and Manual both settle each step's picks by `askedEitherCosts` in run.ts, so a skipped step no longer shifts a
+  pick; see docs/tasks/TASK-RB11.md.)
 - A per-chooser `optional` (`by`): its stand-in names the chooser (`to: "chooser"`) and counts only when the chooser is
   the acting adversary, as Book's `payBy` (src/lib/domain/card-effects/run.ts) takes Fear from the adversary only.
 
