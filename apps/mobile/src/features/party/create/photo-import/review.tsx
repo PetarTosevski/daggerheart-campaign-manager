@@ -39,6 +39,16 @@ function withOptional(draft: ImportDraft, key: "secondaryWeaponId" | "armorId", 
   return next;
 }
 
+/**
+ * The ancestry after a switch of its type (answer L1): Single -> Mixed keeps the single ancestry as the first pick,
+ * Mixed -> Single keeps the first pick. The same type returns the ancestry unchanged.
+ */
+function switchAncestryKind(ancestry: ImportDraft["ancestry"], kind: "single" | "mixed"): ImportDraft["ancestry"] {
+  if (ancestry.kind === kind) return ancestry;
+  if (kind === "mixed") return { kind: "mixed", first: ancestry.kind === "single" ? ancestry.id : "", second: "", name: "" };
+  return { kind: "single", id: ancestry.kind === "mixed" ? ancestry.first : "" };
+}
+
 /** The numbers read off the sheet, with their labels (as the website's review). */
 const NUMBERS = [
   ["evasion", "Base Evasion"],
@@ -218,11 +228,11 @@ export function ReviewForm({
       <PickRow
         label="Ancestry type"
         note={null}
-        onPick={(kind) => {
-          // Switching the type clears the ancestry, as the website's select; picking the current type changes nothing.
-          if (kind === "mixed" && draft.ancestry.kind !== "mixed") set("ancestry", { kind: "mixed", first: "", second: "", name: "" });
-          if (kind === "single" && draft.ancestry.kind !== "single") set("ancestry", { kind: "single", id: "" });
-        }}
+        onPick={(kind) =>
+          // Switching the type keeps the ancestry already picked (answer L1, dcm-q7gs): Single -> Mixed makes it the
+          // first pick, Mixed -> Single keeps the first pick. Picking the current type changes nothing.
+          setDraft((d) => ({ ...d, ancestry: switchAncestryKind(d.ancestry, kind === "mixed" ? "mixed" : "single") }))
+        }
         options={[
           { id: "single", name: "Single ancestry" },
           { id: "mixed", name: "Mixed ancestry" },

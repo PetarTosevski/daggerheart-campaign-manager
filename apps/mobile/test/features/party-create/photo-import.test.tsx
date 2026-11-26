@@ -307,6 +307,26 @@ describe("photo import review: the website's remaining fields", () => {
     expect(saved).not.toHaveProperty("secondaryWeaponId");
     expect(saved).not.toHaveProperty("armorId");
   });
+
+  // dcm-q7gs (answer L1): switching the ancestry type keeps the ancestry already picked.
+  test("Single -> Mixed keeps the single ancestry as the first pick", async () => {
+    const { screen, onSave, save } = await renderForm({ initial: validDraft({ ancestry: { kind: "single", id: "dwarf" } }) });
+    await fireEvent.press(within(screen.getByLabelText("Ancestry type")).getByRole("button", { name: "Mixed ancestry" }));
+    await fireEvent.press(within(screen.getByLabelText("Second ancestry")).getByRole("button", { name: "Elf" }));
+    await fireEvent.press(save());
+    const saved = onSave.mock.calls[0]?.[0] as ImportDraft;
+    expect(saved.ancestry).toEqual({ kind: "mixed", first: "dwarf", second: "elf", name: "" });
+  });
+
+  test("Mixed -> Single keeps the first pick", async () => {
+    const { screen, onSave, save } = await renderForm({
+      initial: validDraft({ ancestry: { kind: "mixed", first: "elf", second: "dwarf", name: "" } }),
+    });
+    await fireEvent.press(within(screen.getByLabelText("Ancestry type")).getByRole("button", { name: "Single ancestry" }));
+    await fireEvent.press(save());
+    const saved = onSave.mock.calls[0]?.[0] as ImportDraft;
+    expect(saved.ancestry).toEqual({ kind: "single", id: "elf" });
+  });
 });
 
 // dcm-5k8f: PS2 on the phone. An unreachable importer keeps the photos and offers Try again (read again, no upload).
