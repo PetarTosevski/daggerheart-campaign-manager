@@ -159,3 +159,35 @@ waves:
         acceptance:
           - no behaviour change; the adversary convex tests that cover these pass
           - pnpm lint, pnpm typecheck
+  - wave: 3
+    tracers:
+      - id: RB9
+        beads: [dcm-5rhs.24]
+        goal: "Map editor walls (answers B1, B6, B7): double-tap finishes a wall run at 300 ms (was 400); the opening tools for every kind (door, window, secret door, low wall, one-way) can be cut into a run, not only door/window; corner handles show on every run while the Walls tool is active, not only on selected runs."
+        depends_on: []
+        owns:
+          - src/components/combat-map/editor/wall-model.ts
+          - src/components/combat-map/editor/wall-tools.tsx
+          - src/components/combat-map/editor/editor-layer.tsx
+          - src/components/combat-map/editor/editor.css
+          - tests/unit/wall-model.test.ts
+          - tests/unit/map-editor-wall*.test.ts*
+          - docs/tasks/TASK-RB9.md
+        reads:
+          - convex/lib/combatMapWalls.ts
+        acceptance:
+          - unit tests for the 300 ms double-tap, cutting each opening kind into a run, corner handles on unselected runs
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB10
+        beads: [dcm-q7gs]
+        goal: "Phone photo-import review (answer L1): switching Single -> Mixed ancestry keeps the current ancestry as the first pick; Mixed -> Single keeps the first."
+        depends_on: []
+        owns:
+          - apps/mobile/src/features/party/create/photo-import/**
+          - apps/mobile/test/features/party-create/photo-import*
+          - docs/tasks/TASK-RB10.md
+        reads:
+          - src/components/party/create/photo-import/**
+        acceptance:
+          - jest test for both switches
+          - pnpm --filter @dualityheart/mobile run check passes
