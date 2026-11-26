@@ -238,7 +238,8 @@ function Tools({ campaignId, mapId }: ToolsProps) {
   const [label, setLabel] = useState("Dark Cloud");
   const [shape, setShape] = useState<"circle" | "wall">("circle");
   const [radius, setRadius] = useState<Radius>("close");
-  const [owner, setOwner] = useState("");
+  // dcm-j0vq (user answer M1 2026-11-14, as RB4 did in the HUD form): a new area belongs to the GM until a PC is picked.
+  const [owner, setOwner] = useState<string>(GM_OWNER);
   const [sight, setSight] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const draw = useMutation(api.combatAreaEdits.draw);
