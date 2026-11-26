@@ -898,9 +898,8 @@ function buildTable(): AdversaryFeatureEffect[] {
     // that area must succeed on a Knowledge Reaction Roll or become Unstuck from reality until the end of the scene. When an
     // Unstuck target spends Hope or marks Armor Slots, HP, or Stress, they must double the amount spent or marked."
     // Lanes-2, S4: the Unstuck tag carries `marksMultiplier` x2 (dcm-fbsr; E2 doubles a hit's marks from it, an Armor Slot
-    // needs two free slots, dcm-3m5k). A PC hit reads it now (dcm-12kx), but the condition's sheet effect id is over the
-    // 40-character cap and can't be saved (Lanes-2 (dcm-s7hd)); spends and other marks wait on Lanes-2 (dcm-q40t). The
-    // reminder stays.
+    // needs two free slots, dcm-3m5k), and an incoming hit on a PC reads it from the sheet (dcm-12kx). The reminder covers
+    // the rest: Hope spent and Armor Slots, HP or Stress marked outside a hit are not doubled yet (Lanes-2 (dcm-q40t)).
     entry(
       "outer-realms-abomination",
       "Reality Quake",
@@ -923,7 +922,7 @@ function buildTable(): AdversaryFeatureEffect[] {
                 duration: "scene",
                 mods: [{ kind: "marksMultiplier", factor: 2, of: ["hope", "armor", "hp", "stress"] }],
               },
-              { kind: "manual", to: "targets", text: "While Unstuck, when they spend Hope or mark Armor Slots, HP, or Stress, they must double the amount spent or marked (an Armor Slot needs two free slots)." },
+              { kind: "manual", to: "targets", text: "While Unstuck, when they spend Hope or mark Armor Slots, HP, or Stress outside an incoming hit (a hit's marks are doubled for you), they must double the amount spent or marked (an Armor Slot needs two free slots)." },
             ],
             onSuccess: [],
           },

@@ -688,8 +688,11 @@ export async function featureAsk(ctx: QueryCtx, campaign: Doc<"campaigns">, args
 
 /** The prefix of the instance modifiers an adversary feature leaves (`adv:<adversaryId>/<feature>:<n>`). */
 const ADVERSARY_INSTANCE_EFFECT = /^adv:([^/:]+)\/(.+):\d+$/;
-/** A PC sheet effect an adversary feature left: `writeSheetChanges` keys it `card:<adversaryId>/<feature>:<n>`. */
-const ADVERSARY_SHEET_EFFECT = /^card:([^/:]+)\/(.+):\d+$/;
+/**
+ * A PC sheet effect an adversary feature left: `writeSheetChanges` keys it `card:<adversaryId>/<feature>:<n>`.
+ * Shared with ./adversaryHits.ts `pcMods` (dcm-ou8h).
+ */
+export const ADVERSARY_SHEET_EFFECT = /^card:([^/:]+)\/(.+):\d+$/;
 
 const INSTANCE_UNTIL: Record<Duration, InstanceEffect["until"]> = {
   temporary: "temporary",
@@ -915,9 +918,14 @@ export function instanceStatsOf(instance: Pick<Doc<"encounterAdversaries">, "eff
   return { difficulty: def.difficulty, major: def.thresholds.major, severe: def.thresholds.severe, hpMax: def.hp, stressMax: def.stress ?? 0 };
 }
 
+/** The steps of an adversary feature's uses (`<adversaryId>/<feature>`); shared with ./adversaryHits.ts `pcMods` (dcm-ou8h). */
+export function adversaryFeatureSteps(adversaryId: string, feature: string): readonly unknown[] {
+  return (adversaryEffects(adversaryId).find((e) => e.feature === feature)?.uses ?? []).map((u) => u.steps);
+}
+
 /** The steps of the entry a lasting effect came from: an adversary feature (`<adversaryId>/<feature>`) or a card / PC feature. */
 function entrySteps(source: { adversaryId: string; feature: string } | { sourceId: string }): readonly unknown[] {
-  if ("adversaryId" in source) return (adversaryEffects(source.adversaryId).find((e) => e.feature === source.feature)?.uses ?? []).map((u) => u.steps);
+  if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature);
   // E6 (dcm-i2tv): a lookup can return the whole entry; walk its upgrades' options too.
   const entry = srdUses(source.sourceId);
   if (entry === undefined) return [];

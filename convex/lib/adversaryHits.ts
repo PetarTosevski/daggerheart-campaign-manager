@@ -12,7 +12,6 @@ import { rollD20, run as runCardUse, type ActorState, type HeldDieState, type Pl
 import type { CardEffect, DamageKeyword, Mod, Range, Step } from "../../src/lib/domain/card-effects/types";
 import type { AdversaryFeatureEffect } from "../../src/lib/domain/adversary-effects/types";
 import { lastingModsOf } from "../../src/lib/domain/adversary-effects/run";
-import { adversaryEffects } from "../../src/lib/srd/adversary-effects/index";
 import { adversaryTable } from "../../src/lib/srd/adversaries";
 import type { AdversaryDef } from "../../src/lib/srd/types";
 import { derivedThresholds } from "../../src/lib/domain/characters/derived";
@@ -46,7 +45,7 @@ import { getDomainCard } from "../../src/lib/srd/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { blockOf } from "./adversaryFeatures";
+import { ADVERSARY_SHEET_EFFECT, adversaryFeatureSteps, blockOf } from "./adversaryFeatures";
 import { parseChoices, type CardChoice } from "./cardChoices";
 import { cardActor, cardIdOfEffect, effectOption, endConditionsOnRoll, endedConditionLine, featureIdOfEffect, pcCombatant, writeSheetChanges, type EndedCondition } from "./cardRunner";
 import { partyOf, readSheet } from "./characterSheet";
@@ -134,9 +133,6 @@ export async function bandsOnMap(ctx: QueryCtx, mapId: Id<"combatMaps"> | undefi
 
 /** The sheet effect the Flying toggle writes (Q16; SD3's `FLYING_EFFECT_ID` in ./featureRunner.ts). */
 const FLYING_EFFECT_ID = "flying";
-
-/** An adversary feature's effect on a PC sheet (`card:<adversaryId>/<feature>:<n>`, lane E7; as ./cardRunner.ts). */
-const ADVERSARY_SHEET_EFFECT = /^card:([^/:]+)\/(.+):\d+$/;
 
 /**
  * What a PC's feature answers need besides the sheet (SD4): the campaign's Hope & Fear option, the band to the attacker.
@@ -329,8 +325,7 @@ export function pcMods(sheet: CharacterSheet, hopeAndFear: boolean): { mod: Mod;
     // lane E7): Unstuck's marks multiplier (CB p.237), Leechpoles' damage taken (HF p.90), Ravenous' flag (HF p.94).
     const adv = ADVERSARY_SHEET_EFFECT.exec(e.id);
     if (adv) {
-      const steps = (adversaryEffects(adv[1]!).find((f) => f.feature === adv[2]!)?.uses ?? []).map((u) => u.steps);
-      for (const mod of lastingModsOf(steps, label)) out.push({ mod, sourceId: `${adv[1]!}/${adv[2]!}` });
+      for (const mod of lastingModsOf(adversaryFeatureSteps(adv[1]!, adv[2]!), label)) out.push({ mod, sourceId: `${adv[1]!}/${adv[2]!}` });
       continue;
     }
     const cardId = cardIdOfEffect(e);

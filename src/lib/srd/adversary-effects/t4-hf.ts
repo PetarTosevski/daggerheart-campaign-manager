@@ -460,8 +460,8 @@ function buildTable(): AdversaryFeatureEffect[] {
     // 2d4 leechpoles, which burrow under their skin. Until the leechpoles are dug out with a successful Finesse Roll (21),
     // any damage the target takes gains a +1 bonus for each leechpole under their skin."
     // Lanes-2, S4: the Leechpoles tag carries a `damageTaken` `add` of the bearer's "leechpole" tokens (dcm-kvx4). A PC hit
-    // reads it now (dcm-12kx) and a PC sheet holds named tokens (dcm-wiwi), but the condition's sheet effect id is over the
-    // 40-character cap and can't be saved (Lanes-2 (dcm-s7hd)), so the 2d4 tokens step and the reminder's drop wait on it.
+    // reads it from the sheet (dcm-12kx) and a PC sheet holds named tokens (dcm-wiwi). What the entry doesn't do yet is
+    // roll the 2d4 and place that many "leechpole" tokens on the target, so a hit counts none; the reminder stays for it.
     entry(
       "cephilith-abomination",
       "Burrowing Leechpoles",
