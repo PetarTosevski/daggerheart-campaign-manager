@@ -213,3 +213,21 @@ waves:
           - a test with several choosers each paying one either cost
           - plan.fearSpent equals the Fear actually spent (ally chooser case)
           - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB12
+        beads: [dcm-5rhs.25]
+        goal: "Map editor terrain (answers C3, C4, C6): Fill stops at drawn walls (and closed doors/windows of wall runs), not only at terrain/texture edges; the River preset adds the deep-water channel like a 3+ wide water line; polygon/line/path/river drawing shows the full shape preview (filled polygon / full-width path) following the pointer."
+        depends_on: []
+        owns:
+          - src/components/combat-map/editor/edit-model.ts
+          - src/components/combat-map/editor/terrain-tools.tsx
+          - src/components/combat-map/editor/area-model.ts
+          - tests/unit/map-editor-terrain*.test.ts*
+          - tests/unit/edit-model*.test.ts
+          - docs/tasks/TASK-RB12.md
+        reads:
+          - src/components/combat-map/editor/wall-model.ts
+          - src/components/combat-map/editor/editor-layer.tsx
+          - convex/lib/combatMap*.ts
+        acceptance:
+          - unit tests - fill stops at a wall run and at a closed door/window but passes an open one; River preset creates the deep channel; the preview shape follows the pointer for polygon, line, path, river
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
