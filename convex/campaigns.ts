@@ -12,6 +12,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { normalizeEmail } from "./lib/allowlist";
 import { readAppConfig } from "./lib/appConfig";
+import { liveCounts, syncLiveCounters } from "./lib/campaignCounters";
 import { playersSeeHands } from "./lib/handSharing";
 import { seedCodex } from "./lib/codex";
 import { campaignFearState } from "./lib/fear";
@@ -287,26 +288,37 @@ function liveNamesake(ctx: QueryCtx, ownerId: Id<"users">, nameKey: string) {
 /**
  * The campaign caps (config AD5a, Q19 a, Q9 a): refuses one more live, non-archived campaign for this GM past
  * `campaignsPerGm` (CAP_CAMPAIGNS_PER_GM) or in the app past `campaignsApp` (CAP_CAMPAIGNS_APP). Archived and deleted
- * campaigns don't count; the app owner is capped too. Each count is one indexed read of at most `cap` rows, and the
- * index range sits in the read set, so two concurrent creates past the cap conflict and retry (OCC).
+ * campaigns don't count; the app owner is capped too. Reads the live-campaign counters (dcm-8hs6,
+ * `lib/campaignCounters.ts`): two rows, which sit in the read set, so two concurrent creates past the cap conflict and
+ * retry (OCC). Not backfilled yet (no GM row, or no complete app row): that count is one indexed read of at most `cap`
+ * campaigns, as before the counters.
  * Called by `create`, `restore` and `campaignSettings.unarchive` before a campaign becomes live and not archived.
  */
 export async function assertCampaignCaps(ctx: QueryCtx, ownerId: Id<"users">): Promise<void> {
   const { caps } = await readAppConfig(ctx);
-  const mine = await ctx.db
-    .query("campaigns")
-    .withIndex("by_owner_deletedAt_archivedAt", (q) =>
-      q.eq("ownerId", ownerId).eq("deletedAt", undefined).eq("archivedAt", undefined),
-    )
-    .take(caps.campaignsPerGm);
-  if (mine.length >= caps.campaignsPerGm) {
+  const counts = await liveCounts(ctx, ownerId);
+  const mine =
+    counts.gm ??
+    (
+      await ctx.db
+        .query("campaigns")
+        .withIndex("by_owner_deletedAt_archivedAt", (q) =>
+          q.eq("ownerId", ownerId).eq("deletedAt", undefined).eq("archivedAt", undefined),
+        )
+        .take(caps.campaignsPerGm)
+    ).length;
+  if (mine >= caps.campaignsPerGm) {
     throw appError("CAP_CAMPAIGNS_PER_GM", adminMessages.CAP_CAMPAIGNS_PER_GM);
   }
-  const all = await ctx.db
-    .query("campaigns")
-    .withIndex("by_deletedAt_archivedAt", (q) => q.eq("deletedAt", undefined).eq("archivedAt", undefined))
-    .take(caps.campaignsApp);
-  if (all.length >= caps.campaignsApp) throw appError("CAP_CAMPAIGNS_APP", adminMessages.CAP_CAMPAIGNS_APP);
+  const all =
+    counts.app ??
+    (
+      await ctx.db
+        .query("campaigns")
+        .withIndex("by_deletedAt_archivedAt", (q) => q.eq("deletedAt", undefined).eq("archivedAt", undefined))
+        .take(caps.campaignsApp)
+    ).length;
+  if (all >= caps.campaignsApp) throw appError("CAP_CAMPAIGNS_APP", adminMessages.CAP_CAMPAIGNS_APP);
 }
 
 /**
@@ -349,6 +361,7 @@ export const create = keyedUserMutation({
         joinCode: await freshJoinCode(ctx),
         ...(hopeAndFear !== undefined && offersHopeAndFear ? { options: { hopeAndFear } } : {}),
       });
+      await syncLiveCounters(ctx, null, { ownerId: user._id, deletedAt: undefined, archivedAt: undefined });
       await ctx.db.insert("campaignState", { campaignId, fear: 0 });
       if (frameHasMechanic(input.frameId, "campaignTime")) {
         await ctx.db.insert("campaignTime", { campaignId, week: 1, cycle: "DAY", cycleDay: 1 });
@@ -418,7 +431,9 @@ export const remove = creatorMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
-    await ctx.db.patch("campaigns", ctx.campaign._id, { deletedAt: Date.now() });
+    const deletedAt = Date.now();
+    await ctx.db.patch("campaigns", ctx.campaign._id, { deletedAt });
+    await syncLiveCounters(ctx, ctx.campaign, { ...ctx.campaign, deletedAt });
     return null;
   },
 });
@@ -448,6 +463,7 @@ export const restore = userMutation({
     // AD5a: an archived campaign comes back archived and doesn't count toward the caps (unarchive checks them).
     if (campaign.archivedAt === undefined) await assertCampaignCaps(ctx, campaign.ownerId);
     await ctx.db.patch("campaigns", campaign._id, { deletedAt: undefined });
+    await syncLiveCounters(ctx, campaign, { ...campaign, deletedAt: undefined });
     return null;
   },
 });
@@ -506,6 +522,8 @@ export const purge = userMutation({
     if (campaign.deletedAt === undefined) throw appError("INVALID", "Delete the campaign before deleting it permanently.");
     if (campaign.deletedAt === PURGE_REQUESTED_AT) return null;
     await ctx.db.patch("campaigns", campaign._id, { deletedAt: PURGE_REQUESTED_AT });
+    // Already deleted, so not live: a no-op for the counters, kept so every deletedAt write goes through them.
+    await syncLiveCounters(ctx, campaign, { ...campaign, deletedAt: PURGE_REQUESTED_AT });
     await ctx.scheduler.runAfter(0, internal.cleanup.purgeCampaign, { campaignId: campaign._id });
     return null;
   },

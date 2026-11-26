@@ -8,6 +8,7 @@ import { PURGE_AFTER_MS } from "./cleanup";
 import { recordAdminChange } from "./lib/adminAudit";
 import { normalizeEmail } from "./lib/allowlist";
 import { takeAppleTokens } from "./lib/appleRevoke";
+import { dropGmCounter, syncLiveCounters } from "./lib/campaignCounters";
 
 /**
  * Erasing deleted accounts (config AD14, Q28 b, N11; rule 8). The owner's Delete account (`adminAccountActions`)
@@ -128,7 +129,9 @@ async function settleLiveCampaigns(ctx: MutationCtx, userId: Id<"users">, actorI
     const next = await successor(ctx, campaign._id);
     if (next === null) {
       // N11: no co-GM, so it is deleted as its GM's Delete would; `deleted` schedules its purge after the window.
-      await ctx.db.patch("campaigns", campaign._id, { deletedAt: Date.now() });
+      const deletedAt = Date.now();
+      await ctx.db.patch("campaigns", campaign._id, { deletedAt });
+      await syncLiveCounters(ctx, campaign, { ...campaign, deletedAt });
       await recordAdminChange(ctx, actorId, { action: "campaign.delete", target: campaign._id });
       continue;
     }
@@ -136,6 +139,8 @@ async function settleLiveCampaigns(ctx: MutationCtx, userId: Id<"users">, actorI
     await ctx.db.delete("campaignMembers", next._id);
     const named = await freeName(ctx, next.userId, campaign.name);
     await ctx.db.patch("campaigns", campaign._id, { ownerId: next.userId, ...named });
+    // A live (not archived) campaign moves from this account's counter to the new creator's.
+    await syncLiveCounters(ctx, campaign, { ...campaign, ownerId: next.userId });
     await recordAdminChange(ctx, actorId, { action: "account.delete", field: "campaign.handedOver", target: campaign._id, to: next.userId });
   }
   return campaigns.length < ACCOUNT_PURGE_CAMPAIGNS;
@@ -186,7 +191,11 @@ function rowSteps(user: Doc<"users"> | null, userId: Id<"users">): ((ctx: Mutati
     async (ctx, b) => deleteAll(ctx, b, "uploadNotices", await ctx.db.query("uploadNotices").withIndex("by_user", (q) => q.eq("userId", userId)).take(b.left)),
     async (ctx, b) => deleteAll(ctx, b, "lorekeeperUsage", await ctx.db.query("lorekeeperUsage").withIndex("by_user_period", (q) => q.eq("userId", userId)).take(b.left)),
     async (ctx, b) => deleteAll(ctx, b, "appTesters", await ctx.db.query("appTesters").withIndex("by_user", (q) => q.eq("userId", userId)).take(b.left)),
-    async (ctx, b) => deleteAll(ctx, b, "settings", await ctx.db.query("settings").withIndex("by_owner", (q) => q.eq("ownerId", userId)).take(b.left)),
+    // Its live-campaign counter (0 by now: phase `live` handed over or deleted every live campaign).
+    async (ctx, b) => {
+      if (await dropGmCounter(ctx, userId)) b.left--;
+    },
+    async (ctx, b) => deleteAll(ctx, b, "settings",await ctx.db.query("settings").withIndex("by_owner", (q) => q.eq("ownerId", userId)).take(b.left)),
     async (ctx, b) =>
       deleteAll(
         ctx,

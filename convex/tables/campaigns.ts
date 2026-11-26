@@ -84,6 +84,36 @@ export const campaignTables = {
     .index("by_deletedAt_archivedAt", ["deletedAt", "archivedAt"]),
 
   /**
+   * Live-campaign counters (bead dcm-8hs6, docs/tasks/TASK-RB1.md): a campaign is live while `deletedAt` and
+   * `archivedAt` are both unset. One `gm` row per GM (`ownerId`) and one `app` row count the live campaigns, so the
+   * campaign caps (`assertCampaignCaps`) read two rows instead of up to `campaignsPerGm` + `campaignsApp` campaigns.
+   * Written only by `convex/lib/campaignCounters.ts` (every path that makes a campaign live or not live calls it) and
+   * backfilled by `migrations/campaignCounters`. A missing `gm` row, or an `app` row without `complete`, means "not
+   * backfilled": the caps count the campaigns index instead.
+   */
+  campaignCounters: defineTable(
+    v.union(
+      v.object({
+        scope: v.literal("gm"),
+        ownerId: v.id("users"),
+        /** This GM's live campaigns. */
+        live: v.number(),
+        /** The `app` row's `epoch` whose `live` includes this GM's `live`; unset or another epoch = not included. */
+        appEpoch: v.optional(v.number()),
+      }),
+      v.object({
+        scope: v.literal("app"),
+        /** The sum of `live` over the GM rows counted in at this `epoch`. */
+        live: v.number(),
+        /** Generation of the count: a new epoch drops every GM row out of `live`; the backfill counts them in again. */
+        epoch: v.number(),
+        /** The backfill visited every user at this epoch, so `live` is every live campaign and the caps read it. */
+        complete: v.boolean(),
+      }),
+    ),
+  ).index("by_scope_owner", ["scope", "ownerId"]),
+
+  /**
    * When a user (GM or player) last opened a campaign. Kept off the campaign
    * document, which many queries read (CD10); `markOpened` writes it at most
    * every few minutes.

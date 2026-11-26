@@ -3,6 +3,7 @@ import { v, type Infer } from "convex/values";
 import { resolveTableSettings } from "../src/lib/config/campaign-settings";
 import { appError } from "../src/lib/errors/app-error";
 import { assertCampaignCaps } from "./campaigns";
+import { syncLiveCounters } from "./lib/campaignCounters";
 import { creatorMutation, gmMutation } from "./lib/functions";
 import { liveSession } from "./lib/sessions";
 import {
@@ -66,7 +67,9 @@ export const archive = creatorMutation({
     const campaign = ctx.campaign;
     if (campaign.archivedAt !== undefined) return null;
     if ((await liveSession(ctx, campaign._id)) !== null) throw appError("INVALID", ARCHIVE_LIVE_MESSAGE);
-    await ctx.db.patch("campaigns", campaign._id, { archivedAt: Date.now() });
+    const archivedAt = Date.now();
+    await ctx.db.patch("campaigns", campaign._id, { archivedAt });
+    await syncLiveCounters(ctx, campaign, { ...campaign, archivedAt });
     return null;
   },
 });
@@ -81,6 +84,7 @@ export const unarchive = creatorMutation({
     if (campaign.archivedAt === undefined) return null;
     await assertCampaignCaps(ctx, campaign.ownerId); // AD5a: archived didn't count toward the caps; restored, it does
     await ctx.db.patch("campaigns", campaign._id, { archivedAt: undefined });
+    await syncLiveCounters(ctx, campaign, { ...campaign, archivedAt: undefined });
     return null;
   },
 });

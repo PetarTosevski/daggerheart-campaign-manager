@@ -21,7 +21,8 @@ import { migrations } from "../lib/migrations";
  *   npx convex run --component migrations lib:cancel '{name: "migrations/codex:splitText"}'
  *
  * A series defined with `migrations.runner([...])` (such as
- * `migrations/sessions:backfillSessions`) takes the same `dryRun` and
+ * `migrations/sessions:backfillSessions` or
+ * `migrations/campaignCounters:backfill`) takes the same `dryRun` and
  * `reset` arguments and runs its migrations in order.
  */
 export const run = migrations.runner();

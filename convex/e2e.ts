@@ -13,6 +13,7 @@ import { internal } from "./_generated/api";
 import { env as typedEnv, httpAction, internalMutation, internalQuery } from "./_generated/server";
 import { buildE2EProfile, isE2EDeployment, normalizeEmail, type Env } from "./lib/allowlist";
 import { appConfigRow } from "./lib/appOwner";
+import { syncLiveCounters } from "./lib/campaignCounters";
 
 /** The campaign caps on the e2e backend: far above what repeated runs of the suite create (AD5a). */
 export const E2E_CAMPAIGN_CAP = 1_000_000;
@@ -68,7 +69,10 @@ export const pruneCampaigns = internalMutation({
       .withIndex("by_deletedAt_archivedAt", (q) => q.eq("deletedAt", undefined).eq("archivedAt", undefined))
       .take(E2E_PRUNE_BATCH);
     const due = batch.filter((c) => c._creationTime < before);
-    for (const c of due) await ctx.db.patch("campaigns", c._id, { deletedAt });
+    for (const c of due) {
+      await ctx.db.patch("campaigns", c._id, { deletedAt });
+      await syncLiveCounters(ctx, c, { ...c, deletedAt });
+    }
     if (due.length === E2E_PRUNE_BATCH) await ctx.scheduler.runAfter(E2E_PRUNE_PAUSE_MS, internal.e2e.pruneCampaigns, { before, deletedAt });
     return due.length;
   },

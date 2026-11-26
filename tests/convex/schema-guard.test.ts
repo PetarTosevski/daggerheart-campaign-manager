@@ -190,6 +190,8 @@ const BOUNDED = [
   "settings",
   "userPreferences",
   "userUiState",
+  // RB1 (dcm-8hs6): one live-campaign counter row per GM (removed by the account purge) plus one app-wide row.
+  "campaignCounters",
   "grants",
   "lorekeeperChunks",
   "e2eCodes",
