@@ -462,3 +462,4 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 2. RB9 map editor walls (B7): corner handles show on every run in every Walls mode, but they drag only in Edit points.
 3. RB5 Codex tiles: the Revealed/Hidden button now uses the line eye/lock icon on wide tiles too (was the 👁/🔒 emoji), so both widths match.
 4. RB4 GM-owned areas (M3): enter/cross steps of a GM-owned area log a feed row for the table instead of running with the GM as source; running them needs rule answers (dcm-eb7u: sight rules, damage through incoming hits, what costs / self steps mean for the GM).
+5. RB10 phone import (L1): the phone now keeps the ancestry when switching Single <-> Mixed; the website's import review (src/components/party/import/review.tsx) still clears it. Should the website match? (not changed)
