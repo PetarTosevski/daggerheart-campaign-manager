@@ -1,0 +1,72 @@
+# Ready-queue batch (2026-11-26). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-11-26): "start working on anything you can work from the ready queue that doesnt need my input".
+# Picked: beads that are fully specified or already carry the user's answers; no unspecified mechanics, no prod steps.
+title: Ready batch 2026-11-26
+plan: ready-batch-1126
+waves:
+  - wave: 1
+    tracers:
+      - id: RB1
+        beads: [dcm-8hs6]
+        goal: Live-campaign counters (per GM and app-wide) kept in step wherever a campaign becomes live or stops being live (create, delete, restore, purge request, archive, unarchive, account purge); assertCampaignCaps reads the counters instead of O(cap) campaign rows; a batched migration backfills them.
+        depends_on: []
+        owns:
+          - convex/campaigns.ts
+          - convex/campaignSettings.ts
+          - convex/accountPurge.ts
+          - convex/e2e.ts
+          - convex/tables/campaigns.ts
+          - convex/schema.ts
+          - convex/lib/campaignCounters.ts
+          - convex/migrations/campaignCounters.ts
+          - convex/migrations/run.ts
+          - tests/convex/campaign-caps.test.ts
+          - tests/convex/campaign-counters.test.ts
+          - tests/convex/authz/**
+          - docs/data-model.md
+          - docs/tasks/TASK-RB1.md
+        reads:
+          - convex/lib/appConfig.ts
+          - convex/lib/functions.ts
+        acceptance:
+          - every liveness transition keeps both counters right (convex tests per transition, incl. archive + delete of the same campaign)
+          - cap checks read only the counter rows; caps tests still pass
+          - backfill migration counts existing live campaigns, idempotent
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB2
+        beads: [dcm-gv3k]
+        goal: Applying a level-up or deleting a character clears every user's levelUp draft for that character (indexed), not only the applier's own.
+        depends_on: []
+        owns:
+          - convex/levelUp.ts
+          - convex/characters.ts
+          - convex/drafts.ts
+          - convex/lib/drafts.ts
+          - tests/convex/drafts.test.ts
+          - tests/convex/level-up.test.ts
+          - tests/convex/level-up-drafts-clear.test.ts
+          - docs/tasks/TASK-RB2.md
+        reads:
+          - convex/tables/campaigns.ts
+        acceptance:
+          - a player's and the GM's drafts for the character both vanish after apply and after delete; other characters' drafts stay
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB3
+        beads: [dcm-p0vw]
+        goal: Phone level-up offers the multiclass advancement like the web (pick class, subclass, domain, and the Spellcast trait incl. the multiclassSpellcast house rule's any-trait pick) and sends setMulticlass.
+        depends_on: []
+        owns:
+          - apps/mobile/src/features/sheet/level-up/**
+          - apps/mobile/src/features/sheet/level-up-multiclass/**
+          - apps/mobile/__tests__/level-up*
+          - apps/mobile/src/**/__tests__/level-up*
+          - docs/tasks/TASK-RB3.md
+        reads:
+          - src/components/party/level-up/tier-pickers.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/level-up-draft.tsx
+          - convex/levelUp.ts
+          - convex/characters/spellcast.ts
+        acceptance:
+          - jest tests for the phone multiclass picker (Book trait vs any-trait mode)
+          - pnpm --filter @dualityheart/mobile run check passes
