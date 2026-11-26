@@ -190,46 +190,79 @@ function fixedFear(c: AdversaryCost): number | null {
   return c.kind === "fear" && c.amount.kind === "fixed" ? c.amount.value : null;
 }
 
+type EitherCost = Extract<AdversaryCost, { kind: "either" }>;
+
 /**
- * dcm-bxp.134.9: `costs` with each `either` replaced by the option the GM picked (`pick()`, the next entry of
- * `eitherCosts`; a missing or bad index is the first option), in the order `resolveCosts` meets them (a nested `either`
- * takes the next entry).
+ * dcm-bxp.134.10 (RB11): the `either` costs the GM is asked to pick (`featureAsk` in convex/lib/adversaryFeatures.ts), in
+ * the order the picks arrive as `eitherCosts`: the use's upfront costs' (`step` null), then each `pay` / `optional` step's,
+ * the steps walked in list order with a step before its nested lists (an optional's / follow-up's steps, a choice's
+ * options, a check's `then` then `otherwise`, a save's `onFail` then `onSuccess`; a check's table rows are not asked).
+ * Only the top-level `either` of a cost list is asked; one nested in an option takes that option's first option.
  */
-function pickedCosts(costs: readonly AdversaryCost[], pick: () => number): AdversaryCost[] {
-  return costs.flatMap((c): AdversaryCost[] => (c.kind === "either" ? pickedCosts(c.options[pick()] ?? c.options[0] ?? [], pick) : [c]));
+export function askedEitherCosts(use: Pick<AdversaryFeatureUse, "costs" | "steps">): { step: AdversaryStep | null; cost: EitherCost }[] {
+  const out: { step: AdversaryStep | null; cost: EitherCost }[] = [];
+  const add = (step: AdversaryStep | null, costs: readonly AdversaryCost[] | undefined) => {
+    for (const c of costs ?? []) if (c.kind === "either") out.push({ step, cost: c });
+  };
+  const walk = (steps: readonly AdversaryStep[]) => {
+    for (const s of steps) {
+      if (s.kind === "pay" || s.kind === "optional") add(s, s.costs);
+      if (s.kind === "optional" || s.kind === "followUp") walk(s.steps);
+      else if (s.kind === "choose") for (const o of s.options) walk(o.steps);
+      else if (s.kind === "check") {
+        walk(s.then);
+        walk(s.otherwise);
+      } else if (s.kind === "save") {
+        walk(s.onFail);
+        walk(s.onSuccess);
+      }
+    }
+  };
+  add(null, use.costs);
+  walk(use.steps);
+  return out;
+}
+
+/** `costs` with each `either` replaced by its first option (an `either` the GM was not asked about). */
+function firstOptions(costs: readonly AdversaryCost[]): AdversaryCost[] {
+  return costs.flatMap((c): AdversaryCost[] => (c.kind === "either" ? firstOptions(c.options[0] ?? []) : [c]));
+}
+
+/**
+ * dcm-bxp.134.9 / .10: `costs` with its k-th top-level `either` replaced by option `pickOf(k)` (a missing or bad index is
+ * the first option); an `either` nested in the picked option takes its first option (it was not asked).
+ */
+function pickedCosts(costs: readonly AdversaryCost[], pickOf: (k: number) => number): AdversaryCost[] {
+  let k = 0;
+  return costs.flatMap((c): AdversaryCost[] => (c.kind === "either" ? firstOptions(c.options[pickOf(k++)] ?? c.options[0] ?? []) : [c]));
 }
 
 /**
  * Plan finish-in-progress FP5 (user 2026-11-10, Q5) and dcm-bxp.134.9 (user 2026-11-14), F5 `fearFeatures` Manual (CB
  * p.154): the fixed Fear of a `pay` step the adversary pays and of an `optional` step costs nothing, so nothing is refused
- * or skipped for want of Fear. Each `either` cost of those steps is first resolved to the GM's pick (`pickedCosts`), in
- * the order the GM is asked for them (`featureAsk` in convex/lib/adversaryFeatures.ts: the upfront costs', then the
- * steps' in walk order), so the Fear of the picked option is the Fear dropped. (Book's card runner takes the picks in the
- * order it meets the costs; the two differ only when a step with an `either` cost is skipped before another one.) Where
- * the step runs (a `pay` that went through, a taken `optional`) a stand-in manual step records the amount (`standIns`);
- * `run` takes the stand-ins out of the plan and reports their sum as `stepFear`. A per-chooser
- * optional's (`by`) stand-in names the chooser and counts only when the chooser is the acting adversary: Book pays a
- * chooser's Fear only then (`payBy` in card-effects/run.ts takes no Fear from another chooser).
+ * or skipped for want of Fear. The step's `either` costs are already the GM's picks (`run` resolves them by
+ * `askedEitherCosts`, in Book too, dcm-bxp.134.10), so the Fear of the picked option is the Fear dropped. Where the step
+ * runs (a `pay` that went through, a taken `optional`) a stand-in manual step records the amount (`standIns`); `run` takes
+ * the stand-ins out of the plan and reports their sum as `stepFear`. A per-chooser optional's (`by`) stand-in names the
+ * chooser and counts only when the chooser is the acting adversary: Book pays a chooser's Fear only then (`payBy` in
+ * card-effects/run.ts takes no Fear from another chooser).
  */
-function manualStepFear(step: AdversaryStep, pick: () => number, standIns: Map<Step, number>): AdversaryStep[] {
-  const split = (costs: readonly AdversaryCost[]) => {
-    const resolved = pickedCosts(costs, pick);
-    return { resolved, fear: resolved.reduce((n, c) => n + (fixedFear(c) ?? 0), 0), rest: resolved.filter((c) => fixedFear(c) === null) };
-  };
+function manualStepFear(step: AdversaryStep, standIns: Map<Step, number>): AdversaryStep[] {
+  const split = (costs: readonly AdversaryCost[]) => ({ fear: costs.reduce((n, c) => n + (fixedFear(c) ?? 0), 0), rest: costs.filter((c) => fixedFear(c) === null) });
   const standIn = (fear: number, to: "self" | "chooser", when: unknown): AdversaryStep => {
     const s = { kind: "manual", to, text: "Spend Fear by hand", ...(when !== undefined ? { when } : {}) } as AdversaryStep;
     standIns.set(s as Step, fear);
     return s;
   };
   if (step.kind === "pay") {
-    const { resolved, fear, rest } = split(step.costs);
+    const { fear, rest } = split(step.costs);
     // Another payer (`paidBy`) keeps its costs: Book takes no Fear from a payer other than the adversary.
-    if (fear === 0 || (step.paidBy !== undefined && step.paidBy !== "self")) return [{ ...step, costs: resolved }];
+    if (fear === 0 || (step.paidBy !== undefined && step.paidBy !== "self")) return [step];
     return rest.length > 0 ? [{ ...step, costs: rest }, standIn(fear, "self", step.when)] : [standIn(fear, "self", step.when)];
   }
   if (step.kind === "optional" && step.costs !== undefined) {
-    const { resolved, fear, rest } = split(step.costs);
-    if (fear === 0) return [{ ...step, costs: resolved }];
+    const { fear, rest } = split(step.costs);
+    if (fear === 0) return [step];
     const { costs: _costs, ...bare } = step;
     void _costs;
     return [{ ...bare, ...(rest.length > 0 ? { costs: rest } : {}), steps: [standIn(fear, step.by ? "chooser" : "self", undefined), ...step.steps] }];
@@ -296,7 +329,7 @@ export interface AdversaryPlan {
   /** Every other creature changed (PCs marked by `markStress` / `markHp`, allies), before and after. */
   creatures: { id: string; before: Combatant; after: Combatant }[];
   gmFearDelta: number;
-  /** Fear paid by this use (feature costs, the Experience). */
+  /** Fear the adversary paid for this use (feature costs, the Experience); not another payer's, such as an ally chooser's (dcm-bxp.134.10). */
   fearSpent: number;
   /**
    * F5 `fearFeatures` Manual (FP5 Q5, dcm-bxp.134.9): the fixed Fear of the use's `pay` / `optional` steps that ran, which
@@ -612,13 +645,24 @@ export function run(effect: AdversaryFeatureEffect, context: AdversaryRunContext
   // ---- translate the feature into a card use
   const prompts = new Map<Step, AdversaryOnlyStep>();
   const saves = new Map<Step, Extract<AdversaryStep, { kind: "save" }>>();
-  // dcm-bxp.134.9 (F5 Manual): the steps' `either` costs take the GM's picks after the upfront costs' (`manualStepFear`).
+  // dcm-bxp.134.10 (RB11): each step's `either` costs take the picks the GM gave for that step (`askedEitherCosts`, the
+  // order featureAsk asked them), in Book and Manual alike, before the card runner sees the step; so a skipped step or
+  // several choosers (each pays the one pick) never move a pick onto another cost. The card runner gets only the
+  // upfront costs' picks. dcm-bxp.134.9 (F5 Manual): then the steps' Fear is dropped (`manualStepFear`).
+  const asked = askedEitherCosts(use);
+  const upfrontPicks = asked.filter((a) => a.step === null).length;
+  const firstPick = new Map<AdversaryStep, number>();
+  asked.forEach((a, i) => {
+    if (a.step !== null && !firstPick.has(a.step)) firstPick.set(a.step, i);
+  });
+  const withPicks = (step: AdversaryStep): AdversaryStep => {
+    if ((step.kind !== "pay" && step.kind !== "optional") || !step.costs?.some((c) => c.kind === "either")) return step;
+    const base = firstPick.get(step);
+    return { ...step, costs: pickedCosts(step.costs, (k) => (base === undefined ? 0 : (context.eitherCosts?.[base + k] ?? 0))) };
+  };
   const manualFear = context.fearFeatures === "manual";
   const standIns = new Map<Step, number>();
-  let eitherNext = 0;
-  const pick = () => context.eitherCosts?.[eitherNext++] ?? 0;
-  if (manualFear) pickedCosts(useCosts ?? [], pick);
-  const translate = (list: readonly AdversaryStep[]): Step[] => (manualFear ? list.flatMap((s) => manualStepFear(s, pick, standIns)) : list).map((s) => translateStep(s));
+  const translate = (list: readonly AdversaryStep[]): Step[] => list.flatMap((s) => (manualFear ? manualStepFear(withPicks(s), standIns) : [withPicks(s)])).map((s) => translateStep(s));
   const translateStep = (step: AdversaryStep): Step => {
     switch (step.kind) {
       case "summon":
@@ -714,7 +758,7 @@ export function run(effect: AdversaryFeatureEffect, context: AdversaryRunContext
     ...(context.options ? { options: context.options } : {}),
     ...(context.chooserOptions ? { chooserOptions: context.chooserOptions } : {}),
     ...(context.optionals ? { optionals: context.optionals } : {}),
-    ...(context.eitherCosts ? { eitherCosts: context.eitherCosts } : {}),
+    ...(context.eitherCosts ? { eitherCosts: context.eitherCosts.slice(0, upfrontPicks) } : {}),
     ...(context.splits ? { splits: context.splits } : {}),
     ...(context.hopeOf ? { hopeOf: context.hopeOf } : {}),
     ...(context.saveRaisers ? { saveRaisers: context.saveRaisers } : {}),
@@ -954,8 +998,9 @@ export function run(effect: AdversaryFeatureEffect, context: AdversaryRunContext
     if (Object.keys(detail).length > 2) conditionDetails.push(detail);
   }
 
+  // dcm-bxp.134.10: the adversary's own payments only (another payer, such as an ally chooser, spends no GM Fear).
   const fearSpent = plan.steps
-    .filter((s): s is Extract<PlanStep, { kind: "pay" }> => s.kind === "pay" && s.paid)
+    .filter((s): s is Extract<PlanStep, { kind: "pay" }> => s.kind === "pay" && s.paid && (s.payerId === undefined || s.payerId === self.id))
     .flatMap((s) => s.costs)
     .filter((c) => c.resource === "fear")
     .reduce((n, c) => n + c.amount, 0);

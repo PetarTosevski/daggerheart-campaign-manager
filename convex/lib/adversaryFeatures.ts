@@ -12,7 +12,7 @@
  *
  * Rules (printed pages): CB p.153-154, p.194 spotlight and Fear; CB p.160 an Experience for a Fear; CB p.195 reactions.
  */
-import { adversaryFeatureId, adversaryFeatureUseKey, conditionStepsOf, lastingModsOf, pickAdversaryUse, run, upfrontFear, type AdversaryPlan, type AdversaryRunContext, type InstanceModifiers, type StandardAttack } from "../../src/lib/domain/adversary-effects/run";
+import { adversaryFeatureId, adversaryFeatureUseKey, askedEitherCosts, conditionStepsOf, lastingModsOf, pickAdversaryUse, run, upfrontFear, type AdversaryPlan, type AdversaryRunContext, type InstanceModifiers, type StandardAttack } from "../../src/lib/domain/adversary-effects/run";
 import type { AdversaryCost, AdversaryFeatureEffect, AdversaryFeatureUse, AdversaryRequirement, AdversaryStep } from "../../src/lib/domain/adversary-effects/types";
 import { passiveSummary, spotlightCost, triggeredUses, unmetAdversaryRequirements, type AdversaryEvent, type AdversaryState, type PassiveSummary, type TriggeredUse } from "../../src/lib/domain/adversary-actions/index";
 import { featureFearCost, hordeDamage, relentlessValue } from "../../src/lib/domain/adversaries/index";
@@ -439,7 +439,7 @@ export type FeatureAsk = {
   situations: { text: string; feature: string }[];
   /** Damage or clears "divided however you wish": pass `splits [{id: creature id, amount}]` among `among`. */
   splits: { what: "damage" | "clear" | "hope" | "stress" | "hp"; among: string; track?: string }[];
-  /** `either` costs in the order the runner meets them: pass the picked option index per entry as `eitherCosts`. */
+  /** `either` costs in ask order (`askedEitherCosts`: upfront, then the steps'): pass the picked option index per entry as `eitherCosts`. */
   eitherCosts: { index: number; options: (CostAsk & { index: number })[] }[];
   /** The Fear `useFeature` will ask for (`confirmFear`), with the first option of each `either` cost; `perTrigger`: the
    *  amount comes from the trigger (My Turn). An Experience adds 1 (`experiences`). */
@@ -611,22 +611,16 @@ export async function featureAsk(ctx: QueryCtx, campaign: Doc<"campaigns">, args
     };
   }
 
-  // The steps: creature lists, choices, optionals, splits, `either` costs after the upfront ones.
-  let eitherIndex = 0;
-  const eitherOf = (costs: readonly AdversaryCost[] | undefined) => {
-    for (const c of costs ?? []) {
-      if (c.kind === "either") ask.eitherCosts.push({ index: eitherIndex++, options: c.options.map((o, index) => ({ index, ...costAsk(o) })) });
-    }
-  };
-  eitherOf(use.costs);
+  // `either` costs: the upfront ones, then the steps' (dcm-bxp.134.10: the runner's `askedEitherCosts` is the one list, so
+  // each pick reaches the cost it was asked for).
+  askedEitherCosts(use).forEach((a, i) => ask.eitherCosts.push({ index: i, options: a.cost.options.map((o, index) => ({ index, ...costAsk(o) })) }));
+  // The steps: creature lists, choices, optionals, splits.
   walkSteps(use.steps, (s) => {
     if (s.kind === "choose") ask.options.push({ id: s.id, label: s.label, count: s.count === undefined ? 1 : fixedOf(s.count), distinct: s.distinct === true, options: s.options.map((o) => ({ id: o.id, label: o.label })) });
     else if (s.kind === "optional") {
       const c = costAsk(s.costs ?? []);
       ask.optionals.push({ id: s.id, label: s.label, fear: c.fear, stress: c.stress });
-      eitherOf(s.costs);
-    } else if (s.kind === "pay") eitherOf(s.costs);
-    else if (s.kind === "followUp") {
+    } else if (s.kind === "followUp") {
       ask.followUp ??= targetAsk(s.targets);
       if (s.roll?.kind === "adversaryAttack") ask.followUpAttack = true;
     } else if (s.kind === "spotlight" && s.who === "picked") ask.picked ??= { side: "ally", range: s.within ?? "unlimited", count: "one", max: 1, sight: false };

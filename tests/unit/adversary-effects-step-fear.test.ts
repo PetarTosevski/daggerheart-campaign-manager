@@ -68,8 +68,8 @@ describe("dcm-bxp.134.9: Fear in step costs under F5 Manual", () => {
     it("Book: only the acting adversary's Fear is spent", () => {
       const p = plan(muster, { allies: [ally] });
       expect(manualTexts(p)).toEqual(["Muster taken", "Muster taken"]);
-      // The GM's pool loses 1 (`fearSpent` also lists the ally's unpaid Fear; the server reads `gmFearDelta`).
-      expect([p.gmFearDelta, p.stepFear]).toEqual([-1, 0]);
+      // The GM's pool loses 1; `fearSpent` leaves out the ally's Fear too (dcm-bxp.134.10).
+      expect([p.gmFearDelta, p.fearSpent, p.stepFear]).toEqual([-1, 1, 0]);
     });
 
     it("Manual: nothing spent; the note counts the acting adversary's 1 Fear, not the ally's", () => {
