@@ -453,3 +453,12 @@ Map editor waves 4-5 (dcm-5rhs) and PI2 (dcm-d5tz.2).
 - One House rules switch, three modes: Book (default) / Any trait / Any trait, halved; 'not in the books'.
 - FP5 agent questions (dcm-bxp.134): LoS recheck after a path move; 'either' costs holding Fear in Manual; Book vs Manual Fear for per-chooser steps - to ask.
 - FP5 answers: no LoS recheck after a path move (kept); change the runner so 'either' costs report the pick and Manual notes the exact Fear; per-chooser Fear only for the acting adversary, Manual note matches Book (-> dcm-bxp.134.9).
+
+## Ready batch 2026-11-26
+
+Defaulted while working the ready queue (plan ready-batch-1126); confirm or change:
+
+1. RB9 map editor walls: "Add one-way" cuts in a piece with the default open side (left); no side picker in the tool, the GM flips it after selecting it. (bead labelled defaulted-question)
+2. RB9 map editor walls (B7): corner handles show on every run in every Walls mode, but they drag only in Edit points.
+3. RB5 Codex tiles: the Revealed/Hidden button now uses the line eye/lock icon on wide tiles too (was the 👁/🔒 emoji), so both widths match.
+4. RB4 GM-owned areas (M3): enter/cross steps of a GM-owned area log a feed row for the table instead of running with the GM as source; running them needs rule answers (dcm-eb7u: sight rules, damage through incoming hits, what costs / self steps mean for the GM).
