@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "convex/react";
+import { Eye, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
@@ -47,6 +48,30 @@ function moved<T extends { key: string }>(list: T[], key: string, toIndex: numbe
   const rest = list.filter((g) => g.key !== key);
   rest.splice(toIndex, 0, item);
   return rest;
+}
+
+/**
+ * The GM's Revealed / Hidden switch on a tile. The icon is always shown; the word sits in `.cx-tool-label`, which
+ * codex.css hides visually on a narrow tile (a container query on `.cx-thumb`, answer N3), so the button turns
+ * icon-only there while its aria-label stays the same.
+ */
+export function RevealToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  const label = shown ? "Revealed" : "Hidden";
+  const Icon = shown ? Eye : Lock;
+  return (
+    <BrandButton
+      variant="neutral"
+      size="sm"
+      className="cx-reveal flex-none"
+      aria-pressed={shown}
+      aria-label={label}
+      title={shown ? "Players can see this. Click to hide it." : "Hidden from players. Click to reveal it."}
+      onClick={onToggle}
+    >
+      <Icon className="size-4 flex-none" aria-hidden="true" />
+      <span className="cx-tool-label">{label}</span>
+    </BrandButton>
+  );
 }
 
 /** The Images card: thumbnails (GM: reveal, main picture, delete, drag to reorder) and the add-images drop zone. */
@@ -216,16 +241,7 @@ export function Gallery({ entry, gm, onOpen }: { entry: GmEntry | PlayerEntry; g
               />
               {gm ? (
                 <div className="cx-tools">
-                  <BrandButton
-                    variant="neutral"
-                    size="sm"
-                    className="flex-none"
-                    aria-pressed={!!g.shown}
-                    title={g.shown ? "Players can see this. Click to hide it." : "Hidden from players. Click to reveal it."}
-                    onClick={() => void run(() => setShown({ entryId, storageId: g.key, shown: !g.shown }))}
-                  >
-                    {g.shown ? "👁 Revealed" : "🔒 Hidden"}
-                  </BrandButton>
+                  <RevealToggle shown={!!g.shown} onToggle={() => void run(() => setShown({ entryId, storageId: g.key, shown: !g.shown }))} />
                   <span className="ml-auto flex gap-1">
                     {/* The cover is lit with the Hope colour set (gb-hope), not aria-pressed: picking it again does not unpick it. */}
                     <BrandButton
