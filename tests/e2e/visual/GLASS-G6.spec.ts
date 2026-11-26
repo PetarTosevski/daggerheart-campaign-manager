@@ -241,11 +241,8 @@ test("GLASS-G6 the World Map as the GM and as a player", { tag: "@visual" }, asy
     await brushes.getByRole("button", { name: "Reset to suggested" }).hover();
     await gm.waitForTimeout(400);
     await shoot(gm, "world-gm-paint", false);
-    await expectNoSeriousA11yViolations(gm, {
-      include: "main",
-      exclude: ".brush",
-      reason: "the terrain brushes are terrain colour swatches (white text on the paint colour), unchanged by G6 and out of its scope; their contrast is filed separately",
-    });
+    // The terrain brushes are scanned too: each label is dark or white by contrast with its paint colour (RB6).
+    await expectNoSeriousA11yViolations(gm, { include: "main" });
     await brushes.getByRole("button", { name: "Done" }).click();
 
     // Measure: the route panel (modes = neutral switches, Move party along route = confirm, Done = cancel).

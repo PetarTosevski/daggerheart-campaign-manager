@@ -56,6 +56,7 @@ import { JourneyBar, SpeedPicker } from "./journey-bar";
 import { useMapActions } from "./map-actions";
 import { MapImageControl } from "./map-image";
 import { MapView, type StrokePhase } from "./map-view";
+import { brushLabelColour } from "./paint-brush-label";
 import { Palette } from "./palette";
 import { CodexLink, PlayerTokenDetails, PlayerTokenPanel } from "./player-tokens";
 import { TokenPanel } from "./token-panel";
@@ -553,7 +554,7 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
                 data-tip={`${b.label} · ${i + 1}`}
                 aria-pressed={brush === b.code}
                 onClick={() => setBrush(b.code)}
-                style={{ background: b.bg, borderColor: b.code === "#" && brush !== b.code ? "#6a5a40" : undefined }}
+                style={{ background: b.bg, color: brushLabelColour(b.bg), borderColor: b.code === "#" && brush !== b.code ? "#6a5a40" : undefined }}
               >
                 {b.label}
               </button>
