@@ -278,3 +278,27 @@ waves:
         acceptance:
           - jest test - tick then tap again unticks (incl. Multiclass, clearing its picks as the web does)
           - pnpm --filter @dualityheart/mobile run check passes
+      - id: RB16
+        beads: [dcm-5rhs.30]
+        goal: "Map editor (answers E5, E6, F2): the Resize dialog asks where the extra square of an odd centre-anchored change goes; Classic maps allow textured areas (Areas tool texture picker shown, server stops refusing); when another tab or co-GM publishes or discards the draft, the editor shows a toast ('Draft was published elsewhere' / 'Draft was discarded elsewhere') as its history resets."
+        depends_on: []
+        owns:
+          - src/components/combat-map/editor/resize-dialog.tsx
+          - src/components/combat-map/editor/area-model.ts
+          - src/components/combat-map/editor/area-tools.tsx
+          - src/components/combat-map/editor/draft-bar.tsx
+          - src/components/combat-map/editor/editor-state.tsx
+          - convex/combatMapAreaEdit.ts
+          - tests/unit/map-editor-resize*.test.ts*
+          - tests/unit/map-editor-draft*.test.ts*
+          - tests/unit/area-model*.test.ts
+          - tests/convex/combat-map-area-edit*.test.ts
+          - tests/convex/map-editor-classic-texture*.test.ts
+          - docs/tasks/TASK-RB16.md
+        reads:
+          - convex/lib/combatMaps.ts
+          - src/components/ui/**
+        acceptance:
+          - unit - odd centre resize offers both choices and applies the picked one; Classic map shows the texture picker; toast on publish/discard elsewhere
+          - convex - textured area on a Classic map accepted
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
