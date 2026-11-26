@@ -60,9 +60,8 @@ No Manual mode: nothing for a GM note to replace (the registry test allows this 
 
 ## Not changed
 
-- The phone level-up has no multiclass picker (its `setMulticlass` is unused by any screen), so nothing to add there; its
-  `validateLevelUp` gets no mode, which gives the same result for this rule (no pick is never a problem off Book or for
-  a forced trait).
+- The phone level-up got its multiclass picker later (RB3, dcm-p0vw, `docs/tasks/TASK-RB3.md`): it reads the campaign's
+  `multiclassSpellcast` mode and offers the same Spellcast trait picks as the web.
 
 ## Tests
 

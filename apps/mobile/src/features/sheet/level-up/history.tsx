@@ -16,6 +16,7 @@ import { Button } from "../../../ui/button";
 import { Section } from "../chrome";
 
 import { useLevelUpDraft } from "./draft";
+import { MulticlassPicker } from "./multiclass";
 import { OPTION_SHORT, OPTION_TEXT, traitLabel } from "../../../../../../src/lib/party/level-up";
 
 const UNLOCK_LEVEL = { 2: 2, 3: 5, 4: 8 } as const;
@@ -90,6 +91,7 @@ function DraftOption({
   taken,
   blocked,
   crossed,
+  hopeAndFear,
 }: {
   sheet: CharacterSheet;
   tier: Tier;
@@ -131,6 +133,7 @@ function DraftOption({
           targets={draft.picks.find((p) => p.option === "traits" && p.tier === tier)?.targets ?? []}
         />
       ) : null}
+      {option === "multiclass" && drafted > 0 ? <MulticlassPicker hopeAndFear={hopeAndFear} sheet={sheet} /> : null}
     </View>
   );
 }

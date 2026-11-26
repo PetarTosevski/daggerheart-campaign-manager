@@ -61,6 +61,7 @@ waves:
           - apps/mobile/src/features/sheet/level-up-multiclass/**
           - apps/mobile/__tests__/level-up*
           - apps/mobile/src/**/__tests__/level-up*
+          - apps/mobile/test/features/sheet-levelup/level-up-multiclass.test.tsx
           - docs/tasks/TASK-RB3.md
         reads:
           - src/components/party/level-up/tier-pickers.tsx

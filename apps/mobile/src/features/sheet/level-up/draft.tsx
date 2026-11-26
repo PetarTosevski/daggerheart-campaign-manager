@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { useQuery } from "convex/react";
 import { z } from "zod";
 
+import type { MulticlassSpellcastMode } from "../../../../../../src/lib/domain/characters/spellcast";
 import {
   ACHIEVEMENT_LEVELS,
   availableOptions,
@@ -13,7 +15,7 @@ import {
 import { TRAIT_IDS } from "../../../../../../src/lib/srd/types";
 import { ADVANCEMENT_OPTIONS, type AdvancementOption, type CharacterSheet } from "../../../../../../src/lib/validation/characters";
 
-import { api } from "../../../convex";
+import { api, type Id } from "../../../convex";
 import { useIntent } from "../intent";
 import type { SheetSlotProps } from "../contract";
 
@@ -61,6 +63,8 @@ export type LevelUpDraftValue = {
   setCardId: (cardId: string) => void;
   setTrade: (trade: { out: string; in: string } | null) => void;
   setMulticlass: (multiclass: MulticlassChoice | null) => void;
+  /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72): the multiclass picker offers any trait off Book. */
+  multiclassSpellcast: MulticlassSpellcastMode;
   goTo: (step: LevelUpStepId) => void;
 };
 
@@ -90,6 +94,7 @@ const INACTIVE: LevelUpDraftValue = {
   setCardId: noop,
   setTrade: noop,
   setMulticlass: noop,
+  multiclassSpellcast: "book",
   goTo: noop,
 };
 
@@ -127,7 +132,7 @@ function withOptional<K extends "trade" | "multiclass">(draft: LevelUpDraft, key
 }
 
 export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps; children?: ReactNode }) {
-  const { character, canEdit, isGm, hopeAndFear } = slot;
+  const { character, canEdit, isGm, hopeAndFear, campaignId } = slot;
   const characterId = character._id;
   const sheet = useMemo(() => fullSheet(character), [character]);
   const sheetLevel = sheet?.level ?? character.sheet.level;
@@ -136,6 +141,10 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
   const apply = useIntent(api.levelUp.apply);
 
   const active = state.active && state.level === sheetLevel && canStart;
+  // House rule (dcm-jh6d.72): without an original Spellcast trait, the multiclass may pick any trait, as the server does.
+  // Read only while leveling (the picker and validation are the only readers); unloaded reads as the Book.
+  const ruleSettings = useQuery(api.ruleSettings.get, active ? { campaignId: campaignId as Id<"campaigns"> } : "skip");
+  const multiclassSpellcast = ruleSettings?.modes.multiclassSpellcast ?? "book";
   const level = sheetLevel + 1;
   const ids = useMemo(() => stepIds(level), [level]);
 
@@ -154,7 +163,7 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
       ...(draft.trade?.out && draft.trade.in ? { trade: draft.trade } : {}),
       ...(takesMulticlass && draft.multiclass ? { multiclass: draft.multiclass } : {}),
     };
-    const problems = active && sheet ? validateLevelUp(sheet, choice, { allowExpansion: hopeAndFear }) : [];
+    const problems = active && sheet ? validateLevelUp(sheet, choice, { allowExpansion: hopeAndFear, multiclassSpellcast }) : [];
     const issues = sheet ? problems.map((message) => ({ message, target: issueTarget(message, sheet) })) : [];
     const stepOf = (target: LevelUpTarget): LevelUpStepId => (ids.includes(target) ? target : "advancements");
     const picksUsed = draft.picks.reduce((sum, p) => sum + OPTION_RULES[p.option].cost, 0);
@@ -230,9 +239,10 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
       setCardId: (cardId) => edit((d) => ({ ...d, cardId })),
       setTrade: (trade) => edit((d) => withOptional(d, "trade", trade)),
       setMulticlass: (multiclass) => edit((d) => withOptional(d, "multiclass", multiclass)),
+      multiclassSpellcast,
       goTo,
     };
-  }, [active, apply, canStart, characterId, goTo, hopeAndFear, ids, level, sheet, sheetLevel, state]);
+  }, [active, apply, canStart, characterId, goTo, hopeAndFear, ids, level, multiclassSpellcast, sheet, sheetLevel, state]);
 
   return <LevelUpDraftContext.Provider value={value}>{children}</LevelUpDraftContext.Provider>;
 }
