@@ -199,6 +199,8 @@ export const campaignTables = {
   })
     .index("by_user_kind_campaign", ["userId", "kind", "campaignId"])
     .index("by_user_kind_character", ["userId", "kind", "characterId"])
+    // dcm-gv3k: every user's level-up draft for one character (cleared on apply and on character delete).
+    .index("by_kind_character", ["kind", "characterId"])
     .index("by_campaign", ["campaignId"])
     // The 90-day expiry (config P2, `draftsRetention.expire`).
     .index("by_updated", ["updatedAt"]),
