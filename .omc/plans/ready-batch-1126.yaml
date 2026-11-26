@@ -114,6 +114,8 @@ waves:
           - src/app/(gm)/campaigns/[campaignId]/world/map-view.tsx
           - src/app/(gm)/campaigns/[campaignId]/world/world.css
           - src/app/(gm)/campaigns/[campaignId]/world/paint-*.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/world-board.tsx
+          - tests/e2e/visual/GLASS-G6.spec.ts
           - tests/e2e/a11y-*.spec.ts
           - tests/unit/world*.test.ts*
           - docs/tasks/TASK-RB6.md
