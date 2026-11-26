@@ -231,3 +231,20 @@ waves:
         acceptance:
           - unit tests - fill stops at a wall run and at a closed door/window but passes an open one; River preset creates the deep channel; the preview shape follows the pointer for polygon, line, path, river
           - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB13
+        beads: [dcm-ab35]
+        goal: "The World Map palette's Rename (✎) button meets the touch floor at viewports <= 1100 px (44 CSS px, TOUCH_FLOOR_ON_SCREEN on screen), so GLASS-G6's World Map test passes end to end."
+        depends_on: []
+        owns:
+          - src/app/(gm)/campaigns/[campaignId]/world/palette.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/world.css
+          - tests/unit/world-palette*.test.tsx
+          - docs/tasks/TASK-RB13.md
+        reads:
+          - src/components/brand/glass-button.css
+          - src/components/brand/**
+          - tests/e2e/visual/GLASS-G6.spec.ts
+          - tests/e2e/zoom.ts
+        acceptance:
+          - GLASS-G6 World Map test passes (E2E_VISUAL=1, --workers=1)
+          - pnpm lint, pnpm typecheck
