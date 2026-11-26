@@ -94,7 +94,8 @@ export const heartbeat = userMutation({
 /**
  * Ends one of the caller's sessions (the hook calls it when the tab is hidden or unmounts). The handle names a room
  * and a session id; the session acted on is always the caller's own in that room, so a handle from someone else can't
- * disconnect them. A malformed handle → INVALID; no access to the room → NOT_FOUND; not online there → nothing.
+ * disconnect them. A malformed handle → INVALID; no access to the room (a removed member's tab unmounting) → nothing, like heartbeat's
+ * no-op (dcm-qvix), so the hook's `void disconnect(...)` has no rejection; not online there → nothing.
  * The hook's unload beacon carries no sign-in and is refused; the component's timeout covers that tab.
  */
 export const disconnect = userMutation({
@@ -107,7 +108,7 @@ export const disconnect = userMutation({
     if (handle === null || handle.sessionId.length === 0 || handle.sessionId.length > SESSION_ID_MAX) throw appError("INVALID");
     const campaignId = ctx.db.normalizeId("campaigns", handle.campaignId);
     const access = campaignId === null ? null : await campaignAccess(ctx, ctx.user, campaignId);
-    if (access === null) throw appError("NOT_FOUND");
+    if (access === null) return null;
     const room = access.campaign._id;
     const rooms = await presence.listUser(ctx, ctx.user._id, true);
     if (!rooms.some((r) => r.roomId === room)) return null;

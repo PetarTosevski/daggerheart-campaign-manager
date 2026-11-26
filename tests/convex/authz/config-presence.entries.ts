@@ -6,7 +6,7 @@ import type { Area } from "./harness";
  * functions wrap the `@convex-dev/presence` component in the shapes its `usePresence` hook calls, so the campaign comes
  * as `roomId` (heartbeat) or inside the session handle (disconnect), and access is `campaignAccess` (`permissionFor`,
  * view): every member and invitee beats. A stranger's heartbeat is allowed but a no-op (RB7: both tokens empty, nothing
- * written, so a removed member's open tab has no rejection); their disconnect gets NOT_FOUND. Only the GM and co-GMs
+ * written, so a removed member's open tab has no rejection); their disconnect is a no-op too (dcm-qvix). Only the GM and co-GMs
  * read the room (`list`).
  * Behaviour (identity from ctx.user, someone else's handle, removed members, timeouts) is in tests/convex/presence.test.ts.
  */
@@ -39,7 +39,8 @@ const area: Area = {
       args: (w) => ({ sessionToken: JSON.stringify([w.campaignId, "matrix-tab"]) }),
       expect: {
         anon: "UNAUTHENTICATED",
-        outsider: "NOT_FOUND",
+        // dcm-qvix: a no-op (null, nothing written) like heartbeat's, so a removed member's unmounting tab has no rejection.
+        outsider: "null",
         otherPlayer: "ok",
         player: "ok",
         grantee: "ok",

@@ -111,7 +111,9 @@ describe("presence (config PR1)", () => {
     expect(view).toEqual(expect.arrayContaining([row(w.users.player, true)]));
     // The thief's own session in that room is untouched too (the handle names the victim's tab id, not theirs).
     expect(view).toEqual(expect.arrayContaining([row(w.users.otherPlayer, true)]));
-    expect(await code(w.as("outsider").mutation(api.presence.disconnect, { sessionToken: victim.sessionToken }))).toBe("NOT_FOUND");
+    // dcm-qvix: no access → a no-op, not NOT_FOUND; the victim stays online.
+    expect(await w.as("outsider").mutation(api.presence.disconnect, { sessionToken: victim.sessionToken })).toBeNull();
+    expect(await online(w)).toEqual(expect.arrayContaining([row(w.users.player, true)]));
     expect(await code(w.as("player").mutation(api.presence.disconnect, { sessionToken: "not json" }))).toBe("INVALID");
     expect(await code(w.as("player").mutation(api.presence.disconnect, { sessionToken: "[1,2]" }))).toBe("INVALID");
   });
