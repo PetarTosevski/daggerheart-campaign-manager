@@ -5,7 +5,9 @@ import type { Area } from "./harness";
  * Authz matrix: config presence (plan `.omc/plans/config.yaml`, tracer PR1; docs/tasks/TASK-CONFIG-PR1.md). The
  * functions wrap the `@convex-dev/presence` component in the shapes its `usePresence` hook calls, so the campaign comes
  * as `roomId` (heartbeat) or inside the session handle (disconnect), and access is `campaignAccess` (`permissionFor`,
- * view): every member and invitee beats, a stranger gets NOT_FOUND. Only the GM and co-GMs read the room (`list`).
+ * view): every member and invitee beats. A stranger's heartbeat is allowed but a no-op (RB7: both tokens empty, nothing
+ * written, so a removed member's open tab has no rejection); their disconnect gets NOT_FOUND. Only the GM and co-GMs
+ * read the room (`list`).
  * Behaviour (identity from ctx.user, someone else's handle, removed members, timeouts) is in tests/convex/presence.test.ts.
  */
 const area: Area = {
@@ -20,7 +22,9 @@ const area: Area = {
       args: (w) => ({ roomId: w.campaignId, userId: w.users.gm, sessionId: "matrix-tab", interval: 10_000 }),
       expect: {
         anon: "UNAUTHENTICATED",
-        outsider: "NOT_FOUND",
+        // RB7: resolves to the no-op result (`NOT_PRESENT`, no write) instead of throwing; presence.test.ts pins the
+        // value and that nothing is written.
+        outsider: "ok",
         otherPlayer: "ok",
         player: "ok",
         grantee: "ok",

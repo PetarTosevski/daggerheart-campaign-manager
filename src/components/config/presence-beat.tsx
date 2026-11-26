@@ -23,6 +23,10 @@ const USER_LABEL = "me";
  * campaign page by the shell (`ConfigMounts`). The component's `usePresence` hook owns the heartbeat timer, stops
  * beating and disconnects while the tab is hidden, and disconnects on unmount (rule 13: no mutation from our own
  * effect). Renders nothing; the GM reads Online / Away in Campaign settings, Players.
+ *
+ * A member removed while this tab is open (RB7): `heartbeat` resolves to its no-op result (`NOT_PRESENT`, both tokens
+ * empty) instead of throwing, so the hook's timer has no rejection to drop. The hook stores the empty tokens, which it
+ * reads as "no session": it subscribes to no list and calls no `disconnect`; later beats stay no-ops.
  */
 export function PresenceBeat({ campaignId }: PresenceBeatProps): ReactNode {
   usePresence(PRESENCE_API, campaignId, USER_LABEL);

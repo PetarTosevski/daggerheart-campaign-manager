@@ -176,7 +176,7 @@ function RowMenu({
 
 /**
  * The roster (design `.pl` rows): the creator ('Owner'), then co-GMs and players with what they play, a 'Co-GM' badge,
- * the presence slot (U3p) and the '···' menu. `viewerIsCreator` is the campaign's `isCreator` (display only).
+ * the presence slot (U3p; the creator's row too, RB7) and the '···' menu. `viewerIsCreator` is the campaign's `isCreator` (display only).
  */
 export function PlayerRoster({ campaignId, viewerIsCreator }: { campaignId: Id<"campaigns">; viewerIsCreator: boolean }) {
   const roster = useQuery(api.members.roster, { campaignId });
@@ -206,6 +206,8 @@ export function PlayerRoster({ campaignId, viewerIsCreator }: { campaignId: Id<"
             <span>Game Master</span>
           </div>
           <span className="cfg-pl-role">Owner</span>
+          {/* The creator is in the room too (presence.list keeps the owner), so a co-GM sees them Online / Away. */}
+          <PresenceSlot campaignId={campaignId} userId={roster.gm.userId} />
         </li>
         {members.map((m) => {
           const line = playsLine(m.userId, characters);

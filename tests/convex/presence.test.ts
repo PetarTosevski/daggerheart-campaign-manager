@@ -3,11 +3,12 @@
  * wrapped in convex/presence.ts. The caller is always `ctx.user`; only the GM and co-GMs read the room, and only its
  * members show. Access rows for every role are in tests/convex/authz/config-presence.entries.ts.
  */
+import { Presence } from "@convex-dev/presence";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../../convex/_generated/api";
+import { api, components } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { HEARTBEAT_MAX_MS } from "../../convex/presence";
+import { HEARTBEAT_MAX_MS, NOT_PRESENT } from "../../convex/presence";
 import { buildWorld, type Role, type World } from "./authz/world";
 
 type Beat = { sessionToken: string; roomToken: string };
@@ -27,6 +28,12 @@ async function code(call: Promise<unknown>): Promise<string | null> {
   } catch (error) {
     return (error as { data?: { code?: string } }).data?.code ?? "not a ConvexError";
   }
+}
+
+/** The rooms the component has a presence row for the user in (online or not): what a beat writes. */
+async function presenceRooms(ctx: Parameters<Presence["listUser"]>[0], userId: Id<"users">): Promise<string[]> {
+  const rows = await new Presence(components.presence).listUser(ctx, userId);
+  return rows.map((r) => r.roomId);
 }
 
 const row = (userId: Id<"users">, isOnline: boolean) => ({ userId, online: isOnline });
@@ -64,11 +71,12 @@ describe("presence (config PR1)", () => {
     expect(await online(w)).toEqual([row(w.users.player, true)]);
   });
 
-  test("strangers, signed-out callers and unknown rooms are refused", async () => {
+  test("strangers and unknown rooms get the no-op result; signed-out callers are refused", async () => {
     const w = await buildWorld();
-    expect(await code(beat(w, "outsider"))).toBe("NOT_FOUND");
+    // RB7: no throw (the hook's timer would drop a rejection), no write.
+    expect(await beat(w, "outsider")).toEqual(NOT_PRESENT);
     expect(await code(beat(w, "anon"))).toBe("UNAUTHENTICATED");
-    expect(await code(beat(w, "player", "tab", "not-a-campaign"))).toBe("NOT_FOUND");
+    expect(await beat(w, "player", "tab", "not-a-campaign")).toEqual(NOT_PRESENT);
     expect(await code(beat(w, "player", ""))).toBe("INVALID");
     expect(await code(beat(w, "player", "x".repeat(300)))).toBe("INVALID");
     expect(await online(w)).toEqual([]);
@@ -114,8 +122,22 @@ describe("presence (config PR1)", () => {
     await beat(w, "player");
     await w.as("gm").mutation(api.members.removePlayer, { campaignId: w.campaignId, userId: w.users.otherPlayer });
     expect(await online(w)).toEqual([row(w.users.player, true)]);
-    // And they can't beat any more.
-    expect(await code(beat(w, "otherPlayer"))).toBe("NOT_FOUND");
+    // And their open tab's beats are no-ops now (RB7): no throw, nothing written.
+    expect(await beat(w, "otherPlayer")).toEqual(NOT_PRESENT);
+    expect(await online(w)).toEqual([row(w.users.player, true)]);
+  });
+
+  test("a removed member's beat writes nothing; a member's beat still writes (RB7)", async () => {
+    const w = await buildWorld();
+    await w.as("gm").mutation(api.members.removePlayer, { campaignId: w.campaignId, userId: w.users.otherPlayer });
+    const rooms = (userId: Id<"users">) => w.t.run((ctx) => presenceRooms(ctx, userId));
+    expect(await beat(w, "otherPlayer")).toEqual(NOT_PRESENT);
+    expect(await rooms(w.users.otherPlayer)).toEqual([]);
+    expect(await online(w)).toEqual([]);
+    const result = await beat(w, "player");
+    expect(result.sessionToken).not.toBe("");
+    expect(await rooms(w.users.player)).toEqual([w.campaignId]);
+    expect(await online(w)).toEqual([row(w.users.player, true)]);
   });
 
   describe("timeouts", () => {

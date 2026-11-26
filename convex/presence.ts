@@ -17,7 +17,9 @@ import { campaignAccess } from "./lib/permissions";
  * - The user is always `ctx.user` (rule 3). The hook's `userId` argument is only its label and is ignored, and the
  *   component session id is namespaced with the caller and the campaign, so a call can only ever touch the caller's
  *   own sessions.
- * - `heartbeat` needs `view` on the campaign (members and invitees; archived campaigns too, opening one beats).
+ * - `heartbeat` records only with `view` on the campaign (members and invitees; archived campaigns too, opening one
+ *   beats). Without it (a member removed while their tab is open, a stranger, an unknown room) it records nothing and
+ *   answers the no-op result `NOT_PRESENT` instead of throwing, so the hook's timer has no rejection to drop (RB7).
  * - `disconnect` takes the handle `heartbeat` returned and acts only on the caller's own session in that room.
  * - Players never read the room: `heartbeat` hands out an empty room token, so the hook never subscribes to a list,
  *   and the GM's Players section reads `list` (GM and co-GMs only, members only).
@@ -60,9 +62,18 @@ function parseHandle(handle: string): { campaignId: string; sessionId: string } 
 }
 
 /**
+ * The heartbeat's no-op answer for a caller without access: both tokens empty. The hook treats an empty session token
+ * as "no session", so it neither subscribes to a list nor calls `disconnect` for it; it only beats again later (and
+ * gets this again). It says nothing a NOT_FOUND wouldn't: the campaign's existence and the caller's past membership
+ * stay hidden.
+ */
+export const NOT_PRESENT = { roomToken: "", sessionToken: "" } as const;
+
+/**
  * Keeps the caller present in the campaign's room for one tab. `roomId` is the campaign id; `userId` is ignored (the
  * caller is `ctx.user`). Returns the component's shape: an empty `roomToken` (the hook then skips its list) and a
- * `sessionToken` handle for `disconnect`. No access → NOT_FOUND.
+ * `sessionToken` handle for `disconnect`. No access (removed member, stranger, unknown room) → `NOT_PRESENT`, no
+ * write; signed out → the wrapper's UNAUTHENTICATED.
  */
 export const heartbeat = userMutation({
   // Read-only mode (AD10, Q31 a): presence still records, or every page load would fail.
@@ -73,7 +84,7 @@ export const heartbeat = userMutation({
     if (sessionId.length === 0 || sessionId.length > SESSION_ID_MAX) throw appError("INVALID");
     const campaignId = ctx.db.normalizeId("campaigns", roomId);
     const access = campaignId === null ? null : await campaignAccess(ctx, ctx.user, campaignId);
-    if (access === null) throw appError("NOT_FOUND");
+    if (access === null) return { ...NOT_PRESENT };
     const room = access.campaign._id;
     await presence.heartbeat(ctx, room, ctx.user._id, componentSessionId(ctx.user._id, room, sessionId), clampInterval(interval));
     return { roomToken: "", sessionToken: sessionHandle(room, sessionId) };

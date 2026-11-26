@@ -24,7 +24,8 @@ vi.mock("convex/react", () => ({
   },
   useMutation: (ref: unknown) => {
     mutations.push(functionName(ref));
-    return () => Promise.resolve(null);
+    const fn = () => Promise.resolve(null);
+    return Object.assign(fn, { withOptimisticUpdate: () => fn });
   },
 }));
 
@@ -37,6 +38,7 @@ vi.mock("@convex-dev/presence/react", () => ({
 
 const { PresenceBeat } = await import("@/components/config/presence-beat");
 const { PresenceSlot } = await import("@/components/config/sections/players/presence");
+const { PlayerRoster } = await import("@/components/config/sections/players/roster");
 
 beforeEach(() => {
   for (const key of Object.keys(results)) delete results[key];
@@ -90,5 +92,36 @@ describe("PresenceSlot", () => {
     expect(screen.getByTestId(IVA)).toHaveTextContent("Away");
     expect(screen.getByTestId(LUKA)).toHaveTextContent("Away");
     expect(screen.getByTestId(ANA).querySelector("[data-presence]")).toHaveAttribute("data-presence", "online");
+  });
+});
+
+describe("PlayerRoster presence (RB7)", () => {
+  const GM = "u-gm" as Id<"users">;
+  const roster = (viewerIsCreator: boolean) => {
+    results["members:roster"] = {
+      viewer: "gm",
+      gm: { userId: GM, name: "Petra" },
+      players: [{ userId: ANA, name: "Ana", coGm: true, joinedAt: 1, email: "ana@example.com" }],
+    };
+    results["charactersReads:listByCampaign"] = [];
+    return render(<PlayerRoster campaignId={CAMPAIGN} viewerIsCreator={viewerIsCreator} />);
+  };
+  const creatorRow = () => screen.getByText("Owner").closest("li") as HTMLElement;
+
+  it("marks the creator's row Online for a co-GM viewing the roster", () => {
+    results["presence:list"] = [
+      { userId: GM, online: true },
+      { userId: ANA, online: true },
+    ];
+    roster(false);
+    expect(creatorRow()).toHaveTextContent("Petra");
+    expect(creatorRow().querySelector("[data-presence]")).toHaveAttribute("data-presence", "online");
+    expect(screen.getByTestId("settings-member-Ana").querySelector("[data-presence]")).toHaveAttribute("data-presence", "online");
+  });
+
+  it("marks the creator Away when they are not online", () => {
+    results["presence:list"] = [{ userId: ANA, online: true }];
+    roster(false);
+    expect(creatorRow().querySelector("[data-presence]")).toHaveAttribute("data-presence", "away");
   });
 });
