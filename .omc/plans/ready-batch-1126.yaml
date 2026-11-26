@@ -70,3 +70,89 @@ waves:
         acceptance:
           - jest tests for the phone multiclass picker (Book trait vs any-trait mode)
           - pnpm --filter @dualityheart/mobile run check passes
+  - wave: 2
+    tracers:
+      - id: RB4
+        beads: [dcm-r5g7]
+        goal: "GM-owned combat areas (answers M1-M3): the area draw form defaults the owner to GM; GM and co-GMs may remove GM-owned areas (permissionFor 'edit'; players FORBIDDEN); enter/cross steps of a GM-owned area run automatically with the GM as the source instead of being skipped."
+        depends_on: []
+        owns:
+          - convex/lib/combatAreas.ts
+          - convex/combatAreaEdits.ts
+          - src/components/combat-map/hud/areas/**
+          - tests/convex/combat-area*.test.ts
+          - tests/convex/gm-owned-areas.test.ts
+          - tests/unit/hud/areas*.test.tsx
+          - tests/convex/authz/combat-map-area-edit.*
+          - docs/tasks/TASK-RB4.md
+        reads:
+          - convex/lib/permissions.ts
+        acceptance:
+          - convex tests for GM and co-GM removal, player FORBIDDEN, enter/cross steps run with the GM as source
+          - unit test for the owner default
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB5
+        beads: [dcm-qdct]
+        goal: "Codex tiles (answer N3): on narrow tiles (~150 px) the GM tool row shows an icon-only Revealed button (eye icon, aria-label kept) so the row fits instead of wrapping over the tile."
+        depends_on: []
+        owns:
+          - src/app/(gm)/campaigns/[campaignId]/codex/**
+          - tests/unit/codex*.test.tsx
+          - tests/unit/codex/**
+          - docs/tasks/TASK-RB5.md
+        reads:
+          - src/components/ui/**
+        acceptance:
+          - narrow tile shows the icon-only button with the same aria-label; wide tile unchanged
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB6
+        beads: [dcm-o9z0]
+        goal: World Map terrain brush labels pass axe colour-contrast on every paint colour (Road, Plains included); the GLASS-G6 axe exclusion of .brush is removed.
+        depends_on: []
+        owns:
+          - src/app/(gm)/campaigns/[campaignId]/world/map-view.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/world.css
+          - src/app/(gm)/campaigns/[campaignId]/world/paint-*.tsx
+          - tests/e2e/a11y-*.spec.ts
+          - tests/unit/world*.test.ts*
+          - docs/tasks/TASK-RB6.md
+        reads:
+          - src/lib/world/**
+        acceptance:
+          - every brush label colour vs its paint colour has contrast >= 4.5 (a unit test computes it)
+          - the axe scan no longer excludes .brush
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB7
+        beads: [dcm-9qt9]
+        goal: The campaign creator's roster row shows Online/Away for co-GMs viewing it; presence.heartbeat for a removed member returns a no-op result (no write, no throw), so an open tab has no unhandled rejection.
+        depends_on: []
+        owns:
+          - convex/presence.ts
+          - src/components/config/sections/players/**
+          - src/components/config/presence-beat.tsx
+          - tests/convex/presence*.test.ts
+          - tests/unit/config/players*.test.tsx
+          - tests/unit/config/presence*.test.tsx
+          - tests/convex/authz/config-presence.*
+          - docs/tasks/TASK-RB7.md
+        reads:
+          - convex/lib/permissions.ts
+        acceptance:
+          - removed member heartbeat returns the no-op result and writes nothing
+          - creator row presence slot rendered
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB8
+        beads: [dcm-ou8h]
+        goal: "Cleanup after dcm-12kx: adversaryHits.ts reuses ADVERSARY_SHEET_EFFECT and the entrySteps adversary branch exported from adversaryFeatures.ts; Reality Quake and Burrowing Leechpoles manual reminders drop the stale 40-character cap reason."
+        depends_on: []
+        owns:
+          - convex/lib/adversaryHits.ts
+          - convex/lib/adversaryFeatures.ts
+          - src/lib/srd/adversary-effects/t4-core.ts
+          - src/lib/srd/adversary-effects/t4-hf.ts
+          - docs/tasks/TASK-RB8.md
+        reads:
+          - tests/convex/**
+        acceptance:
+          - no behaviour change; the adversary convex tests that cover these pass
+          - pnpm lint, pnpm typecheck
