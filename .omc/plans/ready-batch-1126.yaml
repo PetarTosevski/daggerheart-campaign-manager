@@ -191,3 +191,25 @@ waves:
         acceptance:
           - jest test for both switches
           - pnpm --filter @dualityheart/mobile run check passes
+      - id: RB11
+        beads: [dcm-bxp.134.10]
+        goal: "Book's adversary runner applies the GM's 'either' cost picks by the order featureAsk asked them (keyed per step/chooser, not consumed in run order), so a skipped step or several choosers never shift a pick onto the wrong cost; plan.fearSpent no longer counts an ally chooser's Fear that is never spent (matches gmFearDelta)."
+        depends_on: []
+        owns:
+          - src/lib/domain/adversary-effects/run.ts
+          - convex/lib/adversaryFeatures.ts
+          - src/components/adversaries/tracker/actions/ask.ts
+          - tests/unit/adversary-effects-step-fear.test.ts
+          - tests/unit/adversary-effects-either*.test.ts
+          - tests/convex/fear-features-manual-triggered.test.ts
+          - tests/convex/either-cost-order.test.ts
+          - docs/tasks/TASK-RB11.md
+        reads:
+          - convex/lib/cardRunner.ts
+          - convex/adversaryActions.ts
+          - docs/tasks/TASK-FP5.md
+        acceptance:
+          - a test with an either cost in a skipped step before another either cost gives each pick to the cost it was asked for
+          - a test with several choosers each paying one either cost
+          - plan.fearSpent equals the Fear actually spent (ally chooser case)
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
