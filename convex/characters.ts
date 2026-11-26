@@ -48,6 +48,7 @@ import { installedAugments, seedMotherboard } from "./characterExtras";
 import { logAction, postWakeNote } from "./lib/actionLog";
 import { moveCardFor, writeHandHidden } from "./lib/cardHand";
 import { withoutCondition } from "./lib/conditionMarkers";
+import { clearLevelUpDrafts } from "./lib/drafts";
 import { featureScope } from "./sessionFeatures";
 import { editable, loadCharacter, readSheet, saveSheet, storedSheet } from "./lib/characterSheet";
 import { claimFile, deleteFilesOf, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/files";
@@ -875,6 +876,8 @@ export const remove = userMutation({
     for (const row of extras) await ctx.db.delete("characterExtras", row._id);
     // F7-H4: a removed character leaves the campaign's hidden-hands list.
     await writeHandHidden(ctx, campaign._id, characterId, false);
+    // dcm-gv3k: every user's level-up draft for the character goes with it.
+    await clearLevelUpDrafts(ctx, characterId);
     await ctx.db.delete("characters", characterId);
     return null;
   },

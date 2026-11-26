@@ -16,6 +16,7 @@ import type { QueryCtx } from "./_generated/server";
 import { assertCardsUnshared } from "./characters";
 import { logAction } from "./lib/actionLog";
 import { loadCharacter, readSheet, saveSheet } from "./lib/characterSheet";
+import { clearLevelUpDrafts } from "./lib/drafts";
 import type { MulticlassSpellcastMode } from "../src/lib/domain/characters/spellcast";
 import { campaignFearState } from "./lib/fear";
 import { keyedGmMutation, keyedUserMutation, userQuery } from "./lib/functions";
@@ -161,6 +162,8 @@ export const apply = keyedUserMutation({
       await assertCardsUnshared(ctx, campaign, gained, "LEVEL_UP_RULE", character._id);
       const { sheet: next, lines } = withChosenCards(leveled, character._id, gained, cardChoices ?? {}, multiclassSpellcast);
       await saveSheet(ctx, character._id, next);
+      // dcm-gv3k: every user's level-up draft for this character is spent, not only the applier's.
+      await clearLevelUpDrafts(ctx, character._id);
       await logAction(ctx, {
         campaignId: campaign._id,
         characterId,
