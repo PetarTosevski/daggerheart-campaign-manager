@@ -4,6 +4,7 @@ import { useRef, type RefObject } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import type { Terrain } from "@/lib/domain/combat-map/spec";
+import type { WallRun } from "@/lib/domain/combat-map/walls";
 
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import {
@@ -12,9 +13,12 @@ import {
   brushSegment,
   fillKeys,
   fillRegion,
+  lineSquares,
   minShapePoints,
   paintedAmong,
+  previewShapePoints,
   rectSquares,
+  RIVER_CHANNEL_MIN_WIDTH,
   shapeAreas,
   shapePoint,
   shapeSquares,
@@ -117,10 +121,14 @@ const SHAPE_HINT: Readonly<Record<PaintShape, string>> = {
 };
 const KIND_LABEL: Readonly<Record<BrushKind, string>> = { square: "Square", round: "Round", soft: "Soft" };
 
-/** Quick picks for a line: a path, a river. */
-const LINE_PRESETS: readonly { label: string; terrain: Terrain; width: (typeof BRUSHES)[number] }[] = [
+/**
+ * Quick picks for a line: a path, a river. The River is a water line exactly as wide as gets a deep-water channel
+ * (answer C4, bead dcm-5rhs.25), so finishing it adds the channel the same way any 3+ wide water line does
+ * (`shapeAreas`).
+ */
+export const LINE_PRESETS: readonly { label: string; terrain: Terrain; width: (typeof BRUSHES)[number] }[] = [
   { label: "Path", terrain: "path", width: 2 },
-  { label: "River", terrain: "water", width: 3 },
+  { label: "River", terrain: "water", width: RIVER_CHANNEL_MIN_WIDTH },
 ];
 
 /**
@@ -254,6 +262,8 @@ const COLORS = {
   block: "rgba(200,40,60,0.4)",
   erase: "rgba(240,240,240,0.35)",
   outline: "rgba(227,180,90,0.95)",
+  /** A River's deep-water channel, over the terrain colour. */
+  channel: "rgba(34,80,140,0.45)",
 };
 
 const colorOf = (paint: StrokePaint) => (paint === "block" ? COLORS.block : paint === "eraseTerrain" || paint === "eraseBlock" ? COLORS.erase : COLORS.terrain);
@@ -266,11 +276,18 @@ function drawSquares(canvas: HTMLCanvasElement, squares: readonly number[], w: n
   for (const s of squares) ctx.fillRect((s % w) * cell, Math.floor(s / w) * cell, cell, cell);
 }
 
-/** Draws a polygon's or line's points and the squares it would paint. */
-function drawShape(canvas: HTMLCanvasElement, shape: "poly" | "line", points: readonly ShapePoint[], width: number, w: number, h: number, cell: number, u: number, color: string) {
+/**
+ * Draws a polygon's or line's points and the squares it would paint: the whole shape, filled polygon or full-width
+ * line, with a water line's deep channel (answer C6). `points` include the pointer's (`previewShapePoints`).
+ */
+function drawShape(canvas: HTMLCanvasElement, shape: "poly" | "line", points: readonly ShapePoint[], width: number, w: number, h: number, cell: number, u: number, paint: StrokePaint) {
   const ctx = canvas.getContext("2d");
   if (!ctx || points.length === 0) return;
-  drawSquares(canvas, shapeSquares(shape, points, width, w, h), w, cell, color);
+  drawSquares(canvas, shapeSquares(shape, points, width, w, h), w, cell, colorOf(paint));
+  if (shape === "line" && isAreaTerrain(paint)) {
+    // The deep channel `shapeAreas` adds to a water line 3+ wide (the areas after the line itself).
+    for (const a of shapeAreas(shape, points, width, paint).slice(1)) drawSquares(canvas, lineSquares(points, a.width ?? 0, w, h), w, cell, COLORS.channel);
+  }
   ctx.strokeStyle = COLORS.outline;
   ctx.fillStyle = COLORS.outline;
   ctx.lineWidth = 2 * u;
@@ -295,17 +312,23 @@ type Active = { paint: StrokePaint; shape: PaintShape; start: Square; last: Squa
 export type TerrainStroke = {
   /** A paint gesture's stroke effect at a point (squares). */
   onStroke: (phase: "start" | "add" | "end" | "cancel", p: Square) => void;
-  /** Draws the polygon or line being drawn over the overlay (after the overlay itself). */
+  /** Draws the polygon or line being drawn over the overlay (after the overlay itself), up to the pointer. */
   drawPending: (canvas: HTMLCanvasElement) => void;
+  /**
+   * The pointer moved over the map (squares) with no button down, or left it (null): the polygon or line being drawn
+   * is previewed up to it (answer C6). A press-and-drag moves the preview through `onStroke` itself.
+   */
+  hover: (p: Square | null) => void;
   /** Enter finishes a polygon or line, Backspace takes its last point back, Escape drops it; true when handled. */
   onKey: (e: KeyboardEvent) => boolean;
 };
 
 /**
- * The paint tools on the map (editor layer): brush strokes stamped along the pointer's path, the fill bucket, the
- * rectangle dragged out, and polygons and lines clicked point by point. `redraw` repaints the overlay (dropping any
- * preview). Works the same with mouse, pen and touch: it acts on the gesture reducer's stroke effects only, so a
- * second finger (pinch) cancels a stroke or rectangle and adds no point.
+ * The paint tools on the map (editor layer): brush strokes stamped along the pointer's path, the fill bucket (stopped
+ * by `walls`, answer C3), the rectangle dragged out, and polygons and lines clicked point by point, previewed whole up
+ * to the pointer (answer C6). `redraw` repaints the overlay (dropping any preview). Works the same with mouse, pen and
+ * touch: it acts on the gesture reducer's stroke effects only, so a second finger (pinch) cancels a stroke or
+ * rectangle and adds no point.
  */
 export function useTerrainStroke({
   tool,
@@ -313,6 +336,7 @@ export function useTerrainStroke({
   edits,
   layout,
   cells,
+  walls,
   spritesActive,
   canvas,
   cell,
@@ -325,6 +349,8 @@ export function useTerrainStroke({
   layout: Pick<CombatMapLayout, "w" | "h" | "base" | "areas" | "cells" | "textureCells">;
   /** Painted terrain by square key (the map view's decoded cells). */
   cells: { paint: Readonly<Record<string, string>> };
+  /** The map's drawn wall runs (the GM's view): the fill bucket stops at those that block movement. */
+  walls?: readonly WallRun[];
   spritesActive: boolean;
   canvas: RefObject<HTMLCanvasElement | null>;
   cell: number;
@@ -334,18 +360,29 @@ export function useTerrainStroke({
   const active = useRef<Active | null>(null);
   /** When the last point of a polygon or line was added (a quick second tap on it finishes the shape). */
   const lastTap = useRef<number | null>(null);
+  /** Where the pointer is (snapped like a shape point), for the preview; null off the map. */
+  const pointer = useRef<ShapePoint | null>(null);
   const { w, h } = layout;
   const mode = editor.paintMode;
   const shape = shapeFor(tool, mode.shape);
+  const drawing = (shape === "poly" || shape === "line") && mode.points.length > 0 && isPaintTool(tool);
 
   function drawPending(c: HTMLCanvasElement) {
-    if ((shape === "poly" || shape === "line") && mode.points.length > 0 && isPaintTool(tool)) {
-      drawShape(c, shape, mode.points, editor.brush, w, h, cell, u, colorOf(paintFor(tool, editor, spritesActive)));
-    }
+    if (drawing) drawShape(c, shape, previewShapePoints(mode.points, pointer.current), editor.brush, w, h, cell, u, paintFor(tool, editor, spritesActive));
+  }
+
+  /** Moves the preview's pointer; repaints when a shape is being drawn and the snapped point changed. */
+  function movePointer(p: Square | null) {
+    const next = p === null || p.x < 0 || p.y < 0 || p.x > w || p.y > h ? null : shapePoint(p.x, p.y, w, h);
+    const before = pointer.current;
+    pointer.current = next;
+    if (!drawing || (before === null ? next === null : next !== null && before[0] === next[0] && before[1] === next[1])) return;
+    redraw();
   }
 
   function onStroke(phase: "start" | "add" | "end" | "cancel", p: Square) {
     const c = canvas.current;
+    if (shape === "poly" || shape === "line") movePointer(phase === "cancel" ? null : p);
     if (phase === "start") {
       const paint = paintFor(tool, editor, spritesActive);
       const a: Active = { paint, shape, start: p, last: p, seed: (Math.random() * 0x7fffffff) | 0, squares: new Set() };
@@ -382,7 +419,7 @@ export function useTerrainStroke({
         commitPaint(edits, a.paint, [...a.squares], "brush");
         break;
       case "fill":
-        commitPaint(edits, a.paint, fillRegion(fillKeys(layout, cells.paint, layout.textureCells), a.start.x, a.start.y, w, h), "fill");
+        commitPaint(edits, a.paint, fillRegion(fillKeys(layout, cells.paint, layout.textureCells), a.start.x, a.start.y, w, h, walls ?? null), "fill");
         break;
       case "rect":
         commitPaint(edits, a.paint, rectSquares(a.start.x, a.start.y, p.x, p.y, w, h), "rect");
@@ -424,5 +461,5 @@ export function useTerrainStroke({
     return false;
   }
 
-  return { onStroke, drawPending, onKey };
+  return { onStroke, drawPending, hover: movePointer, onKey };
 }

@@ -9,6 +9,7 @@
 import { TEXTURE_CODES, type CombatArea, type SpriteRef as ConvexSpriteRef } from "../../../../convex/lib/validators/combatMaps";
 import { givesLight, type LightSubject } from "../../../lib/domain/combat-map/light";
 import type { ObjectKind, Terrain } from "../../../lib/domain/combat-map/spec";
+import { prepareWalls, traceStep, type WallRun } from "../../../lib/domain/combat-map/walls";
 import { catalogEntry } from "../../../lib/sprite-packs/catalog/index";
 import type { SpriteRef } from "../../../lib/sprite-packs/traits";
 import { areaHits, rasterize, type PaintArea, type PaintSpec, type PaintedTerrain } from "../../../lib/combat-map/raster";
@@ -364,10 +365,35 @@ export function shapeTap(
 }
 
 /**
+ * The polygon or line being drawn as the preview shows it (answer C6, bead dcm-5rhs.25): its points with the pointer's
+ * point (`shapePoint`, where a click would land) as the next one, so the full shape (filled polygon, full-width line)
+ * follows the pointer. Just the points when nothing is drawn yet, there is no pointer, the pointer is on the last
+ * point or the shape is full (MAX_SHAPE_POINTS).
+ */
+export function previewShapePoints(points: readonly ShapePoint[], pointer: ShapePoint | null): readonly ShapePoint[] {
+  if (pointer === null || points.length === 0 || points.length >= MAX_SHAPE_POINTS) return points;
+  const last = points.at(-1)!;
+  return last[0] === pointer[0] && last[1] === pointer[1] ? points : [...points, pointer];
+}
+
+/**
  * The fill bucket's region (ME9): the squares 4-connected to the one under (x, y) that look the same, `keys[y * w + x]`
  * being what a square looks like (`fillKeys`). Sorted; empty when the point is off the map.
+ *
+ * Drawn walls stop it (answer C3, bead dcm-5rhs.25): a step from a square to its neighbour is not taken when the line
+ * between their centres crosses a run that blocks movement (`traceStep`, walls.ts): a wall, a closed door, a window,
+ * an unrevealed (or closed revealed) secret door, a one-way wall. An open door lets it through, and so does a low wall
+ * (movement only finds it difficult). The region may still reach a square round the end of a wall.
  */
-export function fillRegion(keys: readonly string[], x: number, y: number, w: number, h: number): number[] {
+export function fillRegion(
+  keys: readonly string[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  walls: readonly WallRun[] | null = null,
+): number[] {
+  const prepared = prepareWalls(walls, w, h);
   const sx = Math.floor(x);
   const sy = Math.floor(y);
   if (sx < 0 || sy < 0 || sx >= w || sy >= h) return [];
@@ -384,6 +410,8 @@ export function fillRegion(keys: readonly string[], x: number, y: number, w: num
     const cy = (s - cx) / w;
     for (const n of [cx > 0 ? s - 1 : -1, cx < w - 1 ? s + 1 : -1, cy > 0 ? s - w : -1, cy < h - 1 ? s + w : -1]) {
       if (n < 0 || seen[n] || keys[n] !== key) continue;
+      // Not marked as seen: a square behind a wall may still be reached another way round.
+      if (prepared !== null && traceStep(prepared, cx + 0.5, cy + 0.5, (n % w) + 0.5, Math.floor(n / w) + 0.5) === "block") continue;
       seen[n] = 1;
       stack.push(n);
     }

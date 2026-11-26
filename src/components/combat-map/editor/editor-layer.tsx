@@ -33,7 +33,7 @@ import {
   type Selection,
   type SelectionItem,
 } from "./selection";
-import { useTerrainStroke } from "./terrain-tools";
+import { isPaintTool, useTerrainStroke } from "./terrain-tools";
 import { draftKey, useEditMutations } from "./use-edit-mutations";
 import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 import { useWallTool } from "./wall-tools";
@@ -247,6 +247,8 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     edits,
     layout,
     cells,
+    // RB12 (answer C3): Fill stops at drawn walls and closed doors / windows.
+    walls,
     spritesActive: sprites.active,
     canvas,
     cell,
@@ -419,6 +421,8 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     pointer.current = p.x >= 0 && p.y >= 0 && p.x <= w && p.y <= h ? p : null;
     if (gesture.current.mode === "idle") {
       if (tool === "wall") wallTool.hover(e.clientX, e.clientY, e.shiftKey);
+      // RB12 (answer C6): the polygon / line / path / river being drawn previews its full shape through the pointer.
+      else if (isPaintTool(tool)) terrain.hover(pointer.current);
       return;
     }
     dispatch({ type: "move", id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() });
@@ -508,6 +512,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      onPointerLeave={() => terrain.hover(null)}
     >
       <canvas ref={canvas} className="cm-ed-canvas" aria-hidden="true" />
     </div>
