@@ -248,3 +248,33 @@ waves:
         acceptance:
           - GLASS-G6 World Map test passes (E2E_VISUAL=1, --workers=1)
           - pnpm lint, pnpm typecheck
+  - wave: 4
+    tracers:
+      - id: RB14
+        beads: [dcm-egcv]
+        goal: "cardRunner.ts and combatActions.ts entryStepsOf reuse adversaryFeatureSteps / ADVERSARY_SHEET_EFFECT from adversaryFeatures.ts instead of their own copies; no behaviour change."
+        depends_on: []
+        owns:
+          - convex/lib/cardRunner.ts
+          - convex/lib/combatActions.ts
+          - convex/lib/adversaryFeatures.ts
+          - docs/tasks/TASK-RB14.md
+        reads:
+          - tests/convex/**
+          - tests/unit/**
+        acceptance:
+          - the convex and unit tests covering card runs, combat actions and adversary sheet effects pass unchanged
+          - pnpm lint, pnpm typecheck
+      - id: RB15
+        beads: [dcm-ku7m]
+        goal: "Phone level-up: tapping a ticked advancement (incl. Multiclass) unticks it, as on the web."
+        depends_on: []
+        owns:
+          - apps/mobile/src/features/sheet/level-up/**
+          - apps/mobile/test/features/sheet-levelup/**
+          - docs/tasks/TASK-RB15.md
+        reads:
+          - src/components/party/level-up/**
+        acceptance:
+          - jest test - tick then tap again unticks (incl. Multiclass, clearing its picks as the web does)
+          - pnpm --filter @dualityheart/mobile run check passes
