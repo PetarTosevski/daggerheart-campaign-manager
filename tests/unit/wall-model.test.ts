@@ -6,11 +6,15 @@ import { IDLE, LONG_PRESS_MS, reduceGesture, type GestureEffect, type GestureInp
 import {
   addCorner,
   cancelRun,
+  cornerHandles,
+  DOUBLE_TAP_MS,
   finishRun,
   INITIAL_WALL_TOOL,
   isDoubleTap,
   markerAt,
   MAX_RUN_POINTS,
+  OPENING_KINDS,
+  openingPreview,
   openingStep,
   placeWallPoint,
   popCorner,
@@ -302,14 +306,43 @@ describe("drawing a run", () => {
     expect(finishRun({ ...tool, points: [[1, 1], [2, 2]] }, "other", ref).step).toBeNull();
   });
 
-  it("a double tap is quick and close; a finger gets more room", () => {
+  it("a double tap is quick (300 ms, B1) and close; a finger gets more room", () => {
+    expect(DOUBLE_TAP_MS).toBe(300);
     const prev = { t: 0, x: 100, y: 100 };
     expect(isDoubleTap(prev, 300, 105, 100, "mouse")).toBe(true);
+    // Within the old 400 ms window, past the new one.
+    expect(isDoubleTap(prev, 301, 100, 100, "mouse")).toBe(false);
+    expect(isDoubleTap(prev, 350, 100, 100, "touch")).toBe(false);
     expect(isDoubleTap(prev, 500, 100, 100, "mouse")).toBe(false);
     expect(isDoubleTap(prev, 300, 120, 100, "mouse")).toBe(false);
     expect(isDoubleTap(prev, 300, 120, 100, "touch")).toBe(true);
     expect(isDoubleTap(null, 0, 0, 0, "mouse")).toBe(false);
   });
+
+  for (const pointer of POINTERS) {
+    it(`${pointer}: a second tap 290 ms after the first finishes the run; 350 ms after does not`, () => {
+      const { server } = setup();
+      const quick = new Driver(server, pointer);
+      quick.tap(1, 1);
+      quick.down(4, 1);
+      quick.up(4, 1);
+      quick.t += 290 - 16;
+      quick.down(4, 1);
+      quick.up(4, 1);
+      expect(quick.steps).toHaveLength(1);
+      expect(quick.tool.points).toEqual([]);
+
+      const slow = new Driver(server, pointer);
+      slow.tap(1, 1);
+      slow.down(4, 1);
+      slow.up(4, 1);
+      slow.t += 350 - 16;
+      slow.down(4, 1);
+      slow.up(4, 1);
+      expect(slow.steps).toEqual([]);
+      expect(slow.tool.points).toEqual([[1, 1], [4, 1]]);
+    });
+  }
 
   it("Undo corner and Cancel", () => {
     const tool = { ...INITIAL_WALL_TOOL, mapId: "map", points: [[1, 1], [2, 2]] as Pt[] };
@@ -372,6 +405,49 @@ describe("drawing a run", () => {
 
 describe("doors and windows in a wall", () => {
   const runOf = (server: FakeWalls, points: number[][], kind: WallView["kind"] = "wall", extra: Partial<WallView> = {}) => server.add({ kind, points, ...extra });
+
+  it("there is an opening tool for every kind but a plain wall (B6)", () => {
+    expect(OPENING_KINDS).toEqual(["door", "window", "secret", "low", "oneway"]);
+  });
+
+  for (const kind of OPENING_KINDS) {
+    for (const pointer of POINTERS) {
+      it(`${pointer}: Add ${kind} cuts a one-square ${kind} into a run; one undo puts the wall back`, async () => {
+        const { server, runner, perform } = setup();
+        const id = runOf(server, [[0, 2], [6, 2]], "wall", { style: "wood" });
+        const before = server.state();
+        const d = new Driver(server, pointer, { mode: kind });
+        d.tap(4.4, 2.1);
+        expect(d.steps).toHaveLength(1);
+        expect(d.steps[0]!.items[0]!.redo).toMatchObject({ op: "insertOpening", id, index: 0, from: { x: 4, y: 2 }, to: { x: 5, y: 2 }, kind });
+        await perform(d.steps[0]!);
+        expect(server.state()).toEqual([
+          { kind: "wall", points: [[0, 2], [4, 2]], style: "wood" },
+          { kind, points: [[4, 2], [5, 2]], style: "wood" },
+          { kind: "wall", points: [[5, 2], [6, 2]], style: "wood" },
+        ]);
+        expect(server.walls[0]!._id).toBe(id);
+        await runner.undo();
+        expect(server.state()).toEqual(before);
+      });
+    }
+
+    it(`Add ${kind}: the hover preview spans the square it will cut; nothing in a run of that kind already`, () => {
+      const { server } = setup();
+      runOf(server, [[0, 2], [6, 2]]);
+      expect(openingPreview(server.walls[0]!, 4.4, 2.1, kind, true)).toEqual([[4, 2], [5, 2]]);
+      runOf(server, [[0, 5], [6, 5]], kind);
+      expect(openingPreview(server.walls[1]!, 3, 5, kind, true)).toBeNull();
+      expect(openingStep(server.walls[1]!, 3, 5, kind, true, ref)).toBeNull();
+    });
+  }
+
+  it("the opening's undo step is labelled with its kind", () => {
+    const { server } = setup();
+    runOf(server, [[0, 2], [6, 2]]);
+    const labels = OPENING_KINDS.map((k) => openingStep(server.walls[0]!, 3, 2, k, true, ref)!.label);
+    expect(labels).toEqual(["Add door", "Add window", "Add secret door", "Add low wall", "Add one-way"]);
+  });
 
   for (const pointer of POINTERS) {
     it(`${pointer}: tap a wall to add a door one square wide, snapped to the grid; one undo puts the wall back`, async () => {
@@ -486,13 +562,47 @@ describe("editing points", () => {
     });
   }
 
-  it("a handle is grabbed only on a selected run; elsewhere a drag is left to Select (moving the run)", () => {
+  for (const pointer of POINTERS) {
+    it(`${pointer}: a handle of an unselected run is grabbed too (B7); away from a handle a drag is left to Select (moving the run)`, async () => {
+      const { server, perform } = setup();
+      server.add({ kind: "wall", points: [[1, 1], [5, 1]] });
+      const d = new Driver(server, pointer, { mode: "edit" });
+      expect(d.selection).toEqual([]);
+      d.drag([5, 1], [6, 2]);
+      expect(d.steps).toHaveLength(1);
+      expect(d.passed).toEqual([]);
+      await perform(d.steps[0]!);
+      expect(server.walls[0]!.points).toEqual([[1, 1], [6, 2]]);
+      d.drag([3.5, 1.5], [3.5, 3.5]);
+      expect(d.steps).toHaveLength(1);
+      expect(d.passed.map((fx) => fx.type)).toContain("drag");
+    });
+  }
+
+  it("a selected run's handle wins over another run's at a shared corner; otherwise the nearest handle", () => {
     const { server } = setup();
-    server.add({ kind: "wall", points: [[1, 1], [5, 1]] });
-    const d = new Driver(server, "mouse", { mode: "edit" });
-    d.drag([5, 1], [6, 2]);
-    expect(d.steps).toEqual([]);
-    expect(d.passed.map((fx) => fx.type)).toContain("drag");
+    const a = server.add({ kind: "wall", points: [[1, 1], [5, 1]] });
+    const b = server.add({ kind: "wall", points: [[5, 1], [5, 5]] });
+    const tool = { ...INITIAL_WALL_TOOL, mode: "edit" as const };
+    expect(wallPress(tool, envOf(server, { selection: [{ type: "wall", id: b }] }), 5 * PX, 1 * PX).grab).toEqual({ wallId: b, index: 0, to: null });
+    expect(wallPress(tool, envOf(server), 4.95 * PX, 1.05 * PX).grab).toMatchObject({ wallId: a, index: 1 });
+    expect(wallPress(tool, envOf(server), 5 * PX, 4.9 * PX).grab).toMatchObject({ wallId: b, index: 1 });
+    // No grab outside Edit points.
+    expect(wallPress({ ...tool, mode: "draw" }, envOf(server), 5 * PX, 1 * PX).grab).toBeNull();
+  });
+
+  it("corner handles: every point of every run, selected or not; none on a run still being saved", () => {
+    const { server } = setup();
+    const a = server.add({ kind: "wall", points: [[1, 1], [5, 1], [5, 4]] });
+    const b = server.add({ kind: "door", points: [[0, 6], [2, 6]] });
+    const pending = { _id: "optimistic:pending" as WallView["_id"], kind: "wall" as const, points: [[8, 8], [9, 8]] };
+    expect(cornerHandles([...server.walls, pending])).toEqual([
+      { wallId: a, index: 0, p: [1, 1] },
+      { wallId: a, index: 1, p: [5, 1] },
+      { wallId: a, index: 2, p: [5, 4] },
+      { wallId: b, index: 0, p: [0, 6] },
+      { wallId: b, index: 1, p: [2, 6] },
+    ]);
   });
 
   it("a tap marks a split point (inner corner or on a segment); Split is one undo step", async () => {

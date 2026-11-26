@@ -150,6 +150,19 @@ function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selectio
   extra?.(ctx, cell, u);
 }
 
+type ToolDraw = (ctx: CanvasRenderingContext2D, cell: number, u: number) => void;
+
+/**
+ * The tool overlay drawn on top of the edit overlay: only the tool in use draws one, so the Walls tool's corner
+ * handles (on every run, B7), corner preview and opening preview show only while Walls is the tool.
+ */
+export function toolOverlay(tool: EditTool, draws: { wall: ToolDraw; area: ToolDraw; furnish: ToolDraw }): ToolDraw | null {
+  if (tool === "wall") return draws.wall;
+  if (tool === "area") return draws.area;
+  if (tool === "furnish") return draws.furnish;
+  return null;
+}
+
 /** The gesture family of a tool. */
 function gestureTool(tool: EditTool): GestureTool {
   if (tool === "pan" || tool === "select" || tool === "object") return tool;
@@ -221,7 +234,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
   });
   const areaTool = useAreaTool({ campaignId, layout, pxPerSquare: viewport.cell * zoom, toSquares: viewport.toSquares, redraw: redrawOverlay });
   const furnishTool = useFurnishTool({ campaignId, layout, walls, toSquares: viewport.toSquares, redraw: redrawOverlay });
-  const wallDraw = tool === "wall" ? wallTool.draw : tool === "area" ? areaTool.draw : tool === "furnish" ? furnishTool.draw : null;
+  const wallDraw = toolOverlay(tool, { wall: wallTool.draw, area: areaTool.draw, furnish: furnishTool.draw });
   const overlay = (extra: Partial<Overlay> = {}): Overlay => ({ layout, walls, block: cells.block, selection, ghost: null, box: null, cell, u, traitsOf, extra: wallDraw, ...extra });
 
   function redrawOverlay() {

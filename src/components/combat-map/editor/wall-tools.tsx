@@ -14,13 +14,15 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import { useEditHistory, useEditor } from "./editor-state";
 import { isOptimisticId, newRef, type Step } from "./history";
-import { selectedIds, wallAt, type GestureEffect, type PointerKind, type Selection, type SelectionItem } from "./selection";
+import { wallAt, type GestureEffect, type PointerKind, type Selection, type SelectionItem } from "./selection";
 import { draftKey } from "./use-edit-mutations";
 import {
   cancelRun,
+  cornerHandles,
   drawnPoints,
   finishRun,
   isOpenable,
+  isOpeningMode,
   markerPoint,
   openingPreview,
   pickTolerance,
@@ -35,13 +37,14 @@ import {
   WALL_KIND_LABEL,
   WALL_KIND_ORDER,
   WALL_STYLE_OPTIONS,
+  type OpeningKind,
   type VertexGrab,
   type WallEnv,
   type WallMode,
 } from "./wall-model";
 
 /**
- * The wall tools (plan map-editor ME8): drawing runs, doors and windows put into a wall, vertex drags and splits
+ * The wall tools (plan map-editor ME8): drawing runs, openings of every kind put into a wall (B6), vertex drags and splits
  * (`wall-model.ts` holds the rules), the Walls tool's options and the selected walls' card in the Edit tools card,
  * and the overlay the editor layer draws while the tool is in use. Every edit is one undo step through the shared
  * history (`history.ts`); opening and closing a door and revealing a secret door are live play, not edits (ME5), so
@@ -56,8 +59,15 @@ const COLORS = {
   handle: "#fff6e0",
   marker: "#e05a4a",
   ghost: "rgba(227,180,90,0.9)",
+};
+
+/** The opening preview's colour per kind. */
+const OPENING_COLORS: Readonly<Record<OpeningKind, string>> = {
   door: "rgba(227,140,60,0.95)",
   window: "rgba(120,200,255,0.95)",
+  secret: "rgba(196,130,235,0.95)",
+  low: "rgba(140,205,120,0.95)",
+  oneway: "rgba(240,215,90,0.95)",
 };
 
 // ---------------------------------------------------------------- optimistic updates of live door state
@@ -259,6 +269,17 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
       };
       ctx.save();
       const hov = hovered.current;
+      const g = grab.current;
+      // Corner handles on every run while the tool is in use (B7); Edit points drags them.
+      for (const h of cornerHandles(walls)) {
+        const [x, y] = at(h.p);
+        const s = 4.5 * u;
+        ctx.fillStyle = COLORS.handle;
+        ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+        ctx.lineWidth = 1.5 * u;
+        ctx.strokeStyle = COLORS.cornerEdge;
+        ctx.strokeRect(x - s, y - s, 2 * s, 2 * s);
+      }
       if (current.mode === "draw") {
         const points = drawnPoints(current, mapId);
         const next = hov ? placeWallPoint(hov.x, hov.y, layout.w, layout.h, snapOn(current.snap, hov.shift)) : null;
@@ -271,7 +292,7 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
         }
         points.forEach((p, i) => dot(p, i === 0 && points.length >= 3 ? 6 : 4, COLORS.corner));
         if (next) dot(next, 3.5, COLORS.hover);
-      } else if ((current.mode === "door" || current.mode === "window") && hov) {
+      } else if (isOpeningMode(current.mode) && hov) {
         const target = wallAt(
           walls.filter((r) => !isOptimisticId(r._id)),
           hov.x,
@@ -279,24 +300,12 @@ export function useWallTool({ campaignId, layout, walls, selection, pxPerSquare,
           pickTolerance(pointer.current, pxPerSquare),
         );
         const span = target ? openingPreview(target, hov.x, hov.y, current.mode, snapOn(current.snap, hov.shift)) : null;
-        if (span) line(span, current.mode === "door" ? COLORS.door : COLORS.window, 7, []);
+        if (span) line(span, OPENING_COLORS[current.mode], 7, []);
       } else if (current.mode === "edit") {
-        const chosen = new Set(selectedIds(selection, "wall"));
-        const g = grab.current;
         for (const w of walls) {
-          if (!chosen.has(w._id)) continue;
           if (g !== null && g.wallId === w._id && g.to !== null) {
             const moved = w.points.map((p, i) => (i === g.index ? g.to! : p));
             line(moved, COLORS.ghost, 3, [8, 6]);
-          }
-          for (const p of w.points) {
-            const [x, y] = at(p);
-            const s = 4.5 * u;
-            ctx.fillStyle = COLORS.handle;
-            ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-            ctx.lineWidth = 1.5 * u;
-            ctx.strokeStyle = COLORS.cornerEdge;
-            ctx.strokeRect(x - s, y - s, 2 * s, 2 * s);
           }
           if (current.marker !== null && current.marker.wallId === w._id) {
             const m = markerPoint(w, current.marker);
@@ -331,7 +340,10 @@ const MODES: readonly { mode: WallMode; label: string; help: string }[] = [
   { mode: "draw", label: "Draw", help: "Click or tap each corner · double-click, double-tap or Done to finish · tap the first corner to close a room · drag for one straight wall · Esc cancels." },
   { mode: "door", label: "Add door", help: "Tap a wall to put a one-square door into it." },
   { mode: "window", label: "Add window", help: "Tap a wall to put a one-square window into it." },
-  { mode: "edit", label: "Edit points", help: "Tap a wall to select it and mark a split point · drag a white handle to move a corner · drag the wall to move it." },
+  { mode: "secret", label: "Add secret door", help: "Tap a wall to put a one-square secret door into it (players see a wall until you reveal it)." },
+  { mode: "low", label: "Add low wall", help: "Tap a wall to put a one-square low wall into it." },
+  { mode: "oneway", label: "Add one-way", help: "Tap a wall to put a one-square one-way wall into it (select it to pick its open side)." },
+  { mode: "edit", label: "Edit points", help: "Tap a wall to select it and mark a split point · drag a white handle on any wall to move a corner · drag the wall to move it." },
 ];
 
 /** Kind, style and one-way side buttons (for the next run, or for the selected runs). */

@@ -6,9 +6,10 @@
  * - Draw: click or tap each corner of a run; double-click, double-tap, Enter or Done finishes it; tapping the first
  *   corner again closes the run (a room). A drag draws one straight segment. The run is drawn with the picked kind,
  *   style and (one-way walls) open side.
- * - Door / Window: tap a wall to put a one-square opening into it, centred where it was tapped (the run is split around
- *   it, so the rest keeps its id).
- * - Edit points: tap a run to select it and mark where Split cuts it; drag a vertex handle of a selected run.
+ * - Add door / window / secret door / low wall / one-way (answer B6): tap a wall to put a one-square opening of that
+ *   kind into it, centred where it was tapped (the run is split around it, so the rest keeps its id).
+ * - Edit points: tap a run to select it and mark where Split cuts it; drag a vertex handle of any run.
+ * Corner handles show on every run while the Walls tool is in use (answer B7); Edit points grabs them.
  * Snap (on by default) puts points on square corners and edge midpoints; Shift turns it off (or on) for that click.
  *
  * Every edit is one undo step (`history.ts`): a run, an opening (one `insertOpening`, MF1), a vertex move, a split.
@@ -26,7 +27,7 @@ export const MAX_RUN_POINTS = 64;
 /** An opening's length along the wall, in squares. */
 export const OPENING_SQUARES = 1;
 /** A second tap this soon (ms) and this close (client px, x2 for touch) finishes the run. */
-export const DOUBLE_TAP_MS = 400;
+export const DOUBLE_TAP_MS = 300;
 export const DOUBLE_TAP_PX = 12;
 /** How far (client px) from a vertex a press grabs it. */
 export const HANDLE_PX: Readonly<Record<PointerKind, number>> = { mouse: 8, pen: 10, touch: 20 };
@@ -51,7 +52,14 @@ export const WALL_STYLE_OPTIONS: readonly { style: WallStyle | null; label: stri
   { style: "hedge", label: "Hedge" },
 ];
 
-export type WallMode = "draw" | "door" | "window" | "edit";
+/** The kinds an opening tool cuts into a run (answer B6: every kind but a plain wall), in the card's order. */
+export type OpeningKind = Exclude<WallKind, "wall">;
+export const OPENING_KINDS: readonly OpeningKind[] = ["door", "window", "secret", "low", "oneway"];
+
+export type WallMode = "draw" | OpeningKind | "edit";
+
+/** Whether a mode is one of the opening tools. */
+export const isOpeningMode = (mode: WallMode): mode is OpeningKind => mode !== "draw" && mode !== "edit";
 
 /** Where Split cuts a run: at its inner point `index` (`at` null), or at `at` on segment `index`. */
 export type SplitMarker = { wallId: string; index: number; at: Pt | null };
@@ -217,14 +225,14 @@ const itemOf = (redo: Intent, snap: Snapshot): StepItem => ({ redo, undo: invers
 // ---------------------------------------------------------------- openings
 
 /**
- * The step that puts a door or window OPENING_SQUARES long into `run` where (x, y) is nearest it (the whole segment
+ * The step that puts an opening of `kind` (door, window, secret door, low wall, one-way) OPENING_SQUARES long into `run` where (x, y) is nearest it (the whole segment
  * when it is shorter). With snap the opening starts a whole number of squares from the segment's start, so a door in
  * a wall along the grid fills one square's edge. One intent (MF1 `combatMapWalls.insertOpening`): the run is cut
  * around the opening (the part before keeps the run's id) and the opening is a new run of that kind; undo removes the
  * new parts and gives the run its old points back (same id). An opening that is the whole run is a kind change. Null
  * when the run already is that kind or has no segment.
  */
-export function openingStep(run: WallView, x: number, y: number, kind: "door" | "window", snap: boolean, newRef: () => string): Step | null {
+export function openingStep(run: WallView, x: number, y: number, kind: OpeningKind, snap: boolean, newRef: () => string): Step | null {
   if (run.kind === kind) return null;
   const seg = nearestSegment(run.points, x, y);
   if (seg === null) return null;
@@ -241,7 +249,7 @@ export function openingStep(run: WallView, x: number, y: number, kind: "door" | 
   const to: Pt = end > L - EPS ? [Q[0]!, Q[1]!] : lerp(end);
   const parts = openingParts(run.points, i, from, to);
   if (parts === null) return null;
-  const label = kind === "door" ? "Add door" : "Add window";
+  const label = `Add ${WALL_KIND_LABEL[kind].toLowerCase()}`;
   if (parts.before === null && parts.after === null) {
     // The opening is the whole run: a kind change, undone by the old kind (and a one-way wall's side).
     const id: string = run._id;
@@ -262,7 +270,7 @@ export function openingStep(run: WallView, x: number, y: number, kind: "door" | 
 }
 
 /** Where the opening `openingStep` would make lies (for the hover preview), or null. */
-export function openingPreview(run: WallView, x: number, y: number, kind: "door" | "window", snap: boolean): [Pt, Pt] | null {
+export function openingPreview(run: WallView, x: number, y: number, kind: OpeningKind, snap: boolean): [Pt, Pt] | null {
   if (run.kind === kind) return null;
   const seg = nearestSegment(run.points, x, y);
   if (seg === null) return null;
@@ -369,20 +377,43 @@ export type WallOutcome = {
   handled: boolean;
 };
 
+/** A corner handle: run `wallId`'s point `index`, at `p` (squares). */
+export type CornerHandle = { wallId: string; index: number; p: Pt };
+
 /**
- * What a press hits in the wall tool: in Edit points a vertex of a selected run (grabbed) or a run; in the other modes
- * nothing (a press there is a tap or a drawn segment).
+ * The corner handles the Walls tool shows (answer B7): every point of every run, selected or not, in every mode of the
+ * tool. A run still being saved (optimistic id) has none, as it cannot be edited yet.
+ */
+export function cornerHandles(walls: readonly WallView[]): CornerHandle[] {
+  const out: CornerHandle[] = [];
+  for (const run of walls) {
+    if (isOptimisticId(run._id)) continue;
+    run.points.forEach((p, index) => out.push({ wallId: run._id, index, p: [p[0]!, p[1]!] }));
+  }
+  return out;
+}
+
+/**
+ * What a press hits in the wall tool: in Edit points a corner handle of any run (grabbed; selected runs first, B7) or
+ * a run; in the other modes nothing (a press there is a tap or a drawn segment).
  */
 export function wallPress(tool: WallToolState, env: WallEnv, clientX: number, clientY: number): { hit: SelectionItem | null; grab: VertexGrab | null } {
   if (tool.mode !== "edit") return { hit: null, grab: null };
   const p = env.toSquares(clientX, clientY);
   const tol = pickTolerance(env.pointer, env.pxPerSquare);
   const chosen = new Set(selectedIds(env.selection, "wall"));
+  // A selected run's handle first (as before B7), then the nearest handle of any other run.
+  let best: { run: WallView; index: number; d: number } | null = null;
   for (const run of env.walls) {
-    if (!chosen.has(run._id) || isOptimisticId(run._id)) continue;
+    if (isOptimisticId(run._id)) continue;
     const index = vertexAt(run.points, p.x, p.y, tol);
-    if (index !== null) return { hit: { type: "wall", id: run._id }, grab: { wallId: run._id, index, to: null } };
+    if (index === null) continue;
+    if (chosen.has(run._id)) return { hit: { type: "wall", id: run._id }, grab: { wallId: run._id, index, to: null } };
+    const q = run.points[index]!;
+    const d = Math.hypot(q[0]! - p.x, q[1]! - p.y);
+    if (best === null || d < best.d) best = { run, index, d };
   }
+  if (best !== null) return { hit: { type: "wall", id: best.run._id }, grab: { wallId: best.run._id, index: best.index, to: null } };
   const run = wallAt(env.walls, p.x, p.y, tol);
   return { hit: run ? { type: "wall", id: run._id } : null, grab: null };
 }
@@ -425,7 +456,10 @@ export function reduceWallEffect(tool: WallToolState, grab: VertexGrab | null, f
       return none(fx.type !== "drag");
     }
     case "door":
-    case "window": {
+    case "window":
+    case "secret":
+    case "low":
+    case "oneway": {
       if (fx.type !== "click" && fx.type !== "longpress") return none(fx.type !== "drag");
       const p = env.toSquares(fx.x, fx.y);
       const run = wallAt(
