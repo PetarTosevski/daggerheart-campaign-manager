@@ -53,6 +53,7 @@ export const EXCLUDED_TABLES = {
   operations: "idempotency records and their stored results",
   adminExports: "the temporary export files themselves",
   e2eCodes: "e2e sign-in codes (local test backend only)",
+  campaignCounters: "derived live-campaign counts, rebuilt from campaigns by migrations/campaignCounters (RB1)",
 } as const satisfies Partial<Record<TableNames, string>>;
 
 /** Every table the export holds, in file order. */

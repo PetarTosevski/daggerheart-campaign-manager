@@ -168,7 +168,9 @@ function isNothing(o: Observed): boolean {
   const v = o.value;
   if (v === null) return true;
   if (Array.isArray(v)) return v.length === 0;
-  return typeof v === "object" && Object.keys(v as object).length === 0;
+  // RB7 (dcm-9qt9): presence.heartbeat answers a stranger `NOT_PRESENT` ({ roomToken: "", sessionToken: "" }): every
+  // field empty, so it shows nothing either.
+  return typeof v === "object" && v !== null && Object.values(v).every((x) => x === "");
 }
 
 function holdsUndefined(value: unknown): boolean {
