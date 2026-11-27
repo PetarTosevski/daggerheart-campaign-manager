@@ -31,12 +31,14 @@ export const DOOR_NOTICE_MS = 3000;
 const OUT_OF_REACH = "Move next to it";
 
 /**
- * A tap on a door on the player's map (RB17, answer D1): the same switch as the Doors section (`useDoorSwitch`: same
+ * A tap on a door on the live map (RB17, answer D1): the same switch as the Doors section (`useDoorSwitch`: same
  * reach, same mutation, shown at once). A tap on no listed door, and every drag or pinch, leave the map to pan and
  * zoom. A door out of reach is not switched; a brief notice says why, as the section's disabled chip does. Offline
- * (writes off) a tap does nothing, as the section's chips are disabled.
+ * (writes off) a tap does nothing, as the section's chips are disabled. The GM's map uses it too (RB20): the server
+ * lists every door to the GM, always in reach, as on the website. With `enabled` false (the GM's fog brush or a PC
+ * preview owns the map) there are no handlers, so the map only pans and zooms.
  */
-function useDoorTaps(campaignId: Id<"campaigns">, mapId: string | null) {
+export function useDoorTaps(campaignId: Id<"campaigns">, mapId: string | null, enabled = true) {
   const doors = useDoorSwitch(campaignId, mapId);
   const [notice, setNotice] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -55,7 +57,7 @@ function useDoorTaps(campaignId: Id<"campaigns">, mapId: string | null) {
   }
 
   const handlers: MapHandlers | undefined =
-    mapId === null
+    mapId === null || !enabled
       ? undefined
       : (toSquare) => ({
           onDragEnd: (p, moved) => {
@@ -111,13 +113,7 @@ export function PlayerLiveMap({ campaignId, layout, view }: LiveMapProps & { vie
               <Text style={styles.badgeText}>{badge}</Text>
             </View>
           ) : null}
-          {doorTaps.notice ? (
-            <View pointerEvents="none" style={styles.notice} testID="combat-door-notice">
-              <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.badgeText}>
-                {doorTaps.notice}
-              </Text>
-            </View>
-          ) : null}
+          <DoorNotice notice={doorTaps.notice} />
         </>
       }
       pad={FOG_PAD_SQUARES}
@@ -127,8 +123,17 @@ export function PlayerLiveMap({ campaignId, layout, view }: LiveMapProps & { vie
   );
 }
 
-/** The GM's map (every token, the GM's tint and fog marks, the fog brush, a PC preview) lives with the GM tools. */
-export { GmLiveMap } from "./gm/gm-map";
+/** A door tap's notice (out of reach, a failed switch) over the bottom of the map; nothing without one. */
+export function DoorNotice({ notice }: { notice: string | null }) {
+  if (!notice) return null;
+  return (
+    <View pointerEvents="none" style={styles.notice} testID="combat-door-notice">
+      <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.badgeText}>
+        {notice}
+      </Text>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   badge: {

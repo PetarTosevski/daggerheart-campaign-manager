@@ -10,9 +10,10 @@ import type { CombatMapLayout, CombatPlayerView } from "./contract";
 import { CombatEditSlot } from "./edit";
 import { EmptyGmMaps } from "./gm/empty-maps";
 import { CombatGmSlot } from "./gm";
+import { GmLiveMap } from "./gm/gm-map";
 import { GmMapToolsProvider } from "./gm/map-tools";
 import { CombatHudBar } from "./hud-bar";
-import { GmLiveMap, PlayerLiveMap } from "./live-map";
+import { PlayerLiveMap } from "./live-map";
 import { CombatPlaySlot } from "./play";
 
 export function CombatBoard({

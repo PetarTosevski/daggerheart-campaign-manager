@@ -15,6 +15,7 @@ import { withOptimistic } from "../../adversaries/use-tracker";
 
 import type { CombatMapLayout } from "../contract";
 import { FOG_COLOURS } from "../fog-paint";
+import { DoorNotice, useDoorTaps } from "../live-map";
 import { CombatMapStage } from "../map-canvas";
 import type { MapToken } from "../tokens-layer";
 import type { MapHandlers } from "../use-map-view";
@@ -35,7 +36,9 @@ const MARK_COLOUR = { reveal: "rgba(255, 240, 200, 0.18)", hide: "rgba(20, 0, 30
  * The GM's live map (dcm-gdzi.10, .17): every token (`combatTokensReads.list`), and
  * - the GM's own view: the night or dim tint over the map (as the website's board) and the fog brush marks; with a
  *   brush tool on, a drag paints a stroke (one `combatVision.paintFog` per stroke, shown at once);
- * - a preview (R12): exactly what that PC's player gets, their fog and only the tokens they see.
+ * - a preview (R12): exactly what that PC's player gets, their fog and only the tokens they see;
+ * - a tap on a door switches it (RB20, as the website's GM clicks doors in Play): every door, never out of reach. Not
+ *   while the fog brush takes the drags or a PC preview is showing.
  */
 export function GmLiveMap({ campaignId, layout }: { campaignId: Id<"campaigns">; layout: CombatMapLayout }) {
   const tokens = useQuery(api.combatTokensReads.list, { campaignId, mapId: layout._id });
@@ -43,6 +46,8 @@ export function GmLiveMap({ campaignId, layout }: { campaignId: Id<"campaigns">;
   const tools = useGmMapTools();
   const preview = tools?.previewId ? (tools.preview ?? null) : null;
   const brushing = tools !== null && preview === null && tools.fogTool !== "off";
+  const previewing = tools !== null && tools.previewId !== null;
+  const doorTaps = useDoorTaps(campaignId, layout._id, !brushing && !previewing);
   const paintFog = withOptimistic(useMutation(api.combatVision.paintFog), (store, args) => {
     const live = store.getQuery(api.combatMaps.live, { campaignId });
     if (!live || live._id !== args.mapId) return;
@@ -88,7 +93,7 @@ export function GmLiveMap({ campaignId, layout }: { campaignId: Id<"campaigns">;
             if (squares) void send([...squares]);
           },
         })
-      : undefined;
+      : doorTaps.handlers;
 
   const paintOver =
     preview === null ? (
@@ -113,16 +118,19 @@ export function GmLiveMap({ campaignId, layout }: { campaignId: Id<"campaigns">;
       label={`Battle map ${layout.name}`}
       layout={layout}
       overlay={
-        badge || error ? (
-          <View pointerEvents="none" style={styles.badge} testID="combat-gm-map-badge">
-            {badge ? <Text style={styles.badgeText}>{badge}</Text> : null}
-            {error ? (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {error}
-              </Text>
-            ) : null}
-          </View>
-        ) : null
+        <>
+          {badge || error ? (
+            <View pointerEvents="none" style={styles.badge} testID="combat-gm-map-badge">
+              {badge ? <Text style={styles.badgeText}>{badge}</Text> : null}
+              {error ? (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {error}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+          <DoorNotice notice={doorTaps.notice} />
+        </>
       }
       paintOver={paintOver}
       pad={0}
