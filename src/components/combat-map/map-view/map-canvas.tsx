@@ -15,6 +15,16 @@ import {
   type MapRect,
   type PreparedMap,
 } from "@/lib/combat-map/painter";
+import {
+  areaTextureArts,
+  loadClassicTextures,
+  paintTexturedMap,
+  prepareTextures,
+  textureUrls,
+  withTextures,
+  type ClassicTextures,
+  type TexturedPrepared,
+} from "@/lib/combat-map/classic-texture-paint";
 import { PaintWorkerClient, canPaintOffThread } from "@/lib/combat-map/paint-worker-client";
 import type { PaintObject, PaintSpec, PaintedTerrain } from "@/lib/combat-map/raster";
 import { spriteImages } from "@/lib/combat-map/sprites/loader";
@@ -148,6 +158,10 @@ type Painted = {
   paint: PaintedTerrain;
   prepared: PreparedMap;
   objects: Map<string, PaintObject>;
+  /** The areas' textures and their loaded tiles (RB19); absent when no area of the map has a texture. */
+  textures?: ClassicTextures;
+  /** Their texture plan for dirty-rect repaints; null without textures. */
+  textured: TexturedPrepared | null;
 };
 
 /** The Sprites style's paint state (sprite packs P6). */
@@ -199,13 +213,21 @@ function refDiff(a: sprites.SpritePaintSpec["textures"], b: sprites.SpritePaintS
 }
 
 /** What a Classic paint compares: the terrain inputs (a change repaints everything), the spec and the objects by id. */
-type ClassicInputs = Omit<Painted, "prepared">;
+type ClassicInputs = Omit<Painted, "prepared" | "textured">;
 
-function classicInputs(layout: CombatMapLayout, paint: PaintedTerrain, cell: number): ClassicInputs {
+/**
+ * RB19: a textured area's texture as the sprite loader has it at `cell` (asking starts the load). The texture URLs and
+ * which of them have loaded are terrain inputs (an arriving texture repaints the whole map, in the worker).
+ */
+function classicInputs(layout: CombatMapLayout, paint: PaintedTerrain, cell: number, uploaded: sprites.UploadedSprites): ClassicInputs {
   const spec = toPaintSpec(layout);
-  const structure = JSON.stringify([layout._id, layout.w, layout.h, layout.seed, layout.base, layout.plankV ?? false, layout.areas]);
+  const parts: unknown[] = [layout._id, layout.w, layout.h, layout.seed, layout.base, layout.plankV ?? false, layout.areas];
+  const arts = areaTextureArts(layout.areas, uploaded);
+  const textures = arts === null ? undefined : loadClassicTextures(arts, spriteImages(), cell);
+  if (textures !== undefined) parts.push(textureUrls(textures.arts), Object.keys(textures.tiles).sort());
+  const structure = JSON.stringify(parts);
   const objects = new Map<string, PaintObject>(layout.objects.map(({ _id, ...o }) => [_id, o]));
-  return { structure, cell, spec, paint, objects };
+  return { structure, cell, spec, paint, objects, ...(textures === undefined ? {} : { textures }) };
 }
 
 /** Whether `next` needs the whole map painted again: a change of size, seed, base, areas or render scale. */
@@ -219,8 +241,8 @@ function paintFull(canvas: HTMLCanvasElement, next: ClassicInputs): Painted | nu
   if (!ctx) return null;
   canvas.width = next.spec.w * next.cell;
   canvas.height = next.spec.h * next.cell;
-  const prepared = paintMap(ctx, next.spec, { cell: next.cell, paint: next.paint });
-  return { ...next, prepared };
+  if (next.textures === undefined) return { ...next, prepared: paintMap(ctx, next.spec, { cell: next.cell, paint: next.paint }), textured: null };
+  return { ...next, ...paintTexturedMap(ctx, next.spec, { cell: next.cell, paint: next.paint, textures: next.textures }) };
 }
 
 /**
@@ -238,7 +260,8 @@ function drawFull(canvas: HTMLCanvasElement, next: ClassicInputs, bitmap: ImageB
   ctx.drawImage(bitmap, 0, 0);
   bitmap.close();
   // The terrain rasters later dirty-rect repaints reuse (about 20 ms for a 64 x 64 map).
-  return { ...next, prepared: prepareMap(next.spec, next.paint) };
+  const prepared = prepareMap(next.spec, next.paint);
+  return { ...next, prepared, textured: prepareTextures(prepared, next.textures, next.paint) };
 }
 
 /**
@@ -260,8 +283,10 @@ function paintChanges(canvas: HTMLCanvasElement, prev: Painted, next: ClassicInp
   if (cellsChanged !== null) dirty.push(terrainDirtyRect(cellsChanged));
   if (dirty.length === 0) return { ...prev, spec, objects };
   const prepared = cellsChanged !== null ? prepareMap(spec, paint) : withObjects(prev.prepared, spec.objects ?? []);
-  for (const rect of dirty) paintMapRect(ctx, prepared, rect, { cell });
-  return { ...next, prepared };
+  const textured = cellsChanged !== null ? prepareTextures(prepared, next.textures, paint) : prev.textured;
+  const opts = withTextures({ cell }, prepared, textured);
+  for (const rect of dirty) paintMapRect(ctx, prepared, rect, opts);
+  return { ...next, prepared, textured };
 }
 
 /**
@@ -384,9 +409,11 @@ type MapCanvasProps = {
  * `combatMapStyle.spriteSources`; if that read fails, the map still draws (those objects Classic).
  */
 export function MapCanvas(props: MapCanvasProps) {
-  const sprite = props.layout.source !== "image" && props.layout.style === "sprites";
-  // dcm-bxp.86: a pack-setting map reads the sources for the pack's `extends` too.
-  if (sprite && (hasUploadedRefs(props.layout) || hasPackSetting(props.layout))) {
+  const isImage = props.layout.source === "image";
+  const sprite = !isImage && props.layout.style === "sprites";
+  // dcm-bxp.86: a pack-setting map reads the sources for the pack's `extends` too. RB19: a Classic map reads them for
+  // an uploaded area texture.
+  if (!isImage && (hasUploadedRefs(props.layout) || (sprite && hasPackSetting(props.layout)))) {
     return (
       <SourcesBoundary resetKey={props.layout._id} fallback={<CanvasView {...props} uploaded={NO_UPLOADS} />}>
         <WithSources {...props} />
@@ -463,7 +490,7 @@ function CanvasView({
    * repainted on the main thread.
    */
   function paintClassic(el: HTMLCanvasElement, prev: CanvasState) {
-    const next = classicInputs(layout, paint, cell);
+    const next = classicInputs(layout, paint, cell, uploaded);
     const shown = prev?.style === "classic" ? prev.painted : null;
     if (shown !== null && !needsFullPaint(el, shown, next)) {
       state.current = { style: "classic", painted: paintChanges(el, shown, next) };
@@ -484,7 +511,7 @@ function CanvasView({
     const pending: ClassicPending = { style: "classic-pending", job: 0, key, fade };
     state.current = pending;
     pending.job = client.request(
-      { spec: next.spec, paint, cell },
+      { spec: next.spec, paint, cell, ...(next.textures === undefined ? {} : { textures: next.textures }) },
       {
         onBitmap: (bitmap) => {
           // Only the newest request's picture, onto the canvas it was asked for.
@@ -540,6 +567,32 @@ function CanvasView({
       if (frame !== 0) cancelAnimationFrame(frame);
     };
   }, [style]);
+
+  // Classic (RB19): a textured area's texture that arrives repaints the whole map (its loaded tiles are terrain inputs).
+  const classicUrls = useMemo(() => {
+    if (style !== "classic" || isImage) return "";
+    const arts = areaTextureArts(layout.areas, uploaded);
+    return arts === null ? "" : textureUrls(arts).join("\n");
+  }, [style, isImage, layout.areas, uploaded]);
+  useEffect(() => {
+    if (classicUrls === "") return;
+    const wanted = new Set(classicUrls.split("\n"));
+    let frame = 0;
+    const unsubscribe = spriteImages().subscribe((url) => {
+      if (!wanted.has(url) || frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const el = canvas.current;
+        if (el) paintClassic(el, state.current);
+      });
+    });
+    return () => {
+      unsubscribe();
+      if (frame !== 0) cancelAnimationFrame(frame);
+    };
+    // paintClassic reads layout, paint, cell and uploaded: a change of any of them re-subscribes with the fresh one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classicUrls, layout, paint, cell, uploaded]);
 
   const step = MAP_CELL * zoom;
   const walled: WallsCanvasProps = { layout, zoom, pad, cell, look: style === "sprites" ? "sprites" : "classic" };

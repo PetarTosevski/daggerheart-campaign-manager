@@ -138,10 +138,11 @@ describe("area edits", () => {
     expect(await code(gm.mutation(api.combatMapAreaEdit.move, { campaignId, mapId: "not-a-map", areaId: "a2", dx: 1, dy: 0 }))).toBe("COMBAT_MAP_NOT_FOUND");
   });
 
-  it("texture: Sprites maps only, checked like the brush; null removes it", async () => {
+  it("texture: checked like the brush (Classic maps too since RB19, answer E6); null removes it", async () => {
     const f = await withMap();
     const { t, gm, campaignId, mapId } = f;
-    expect(await code(gm.mutation(api.combatMapAreaEdit.setTexture, { campaignId, mapId, areaId: "a2", texture: { builtin: "forest/moss" } }))).toBe("INVALID");
+    // RB19 (dcm-6p93): a Classic map takes a texture too (tests/convex/map-editor-classic-texture.test.ts).
+    expect(await code(gm.mutation(api.combatMapAreaEdit.setTexture, { campaignId, mapId, areaId: "a2", texture: { builtin: "forest/moss" } }))).toBe("ok");
     expect(await code(gm.mutation(api.combatMapAreaEdit.setTexture, { campaignId, mapId, areaId: "a2", texture: null }))).toBe("ok");
     // The draft carries the style (the Sprites switch writes it).
     const draftId = await t.run(async (c) => (await c.db.query("combatMaps").withIndex("by_campaign_draft", (q) => q.eq("campaignId", campaignId).eq("draftOf", mapId as Id<"combatMaps">)).first())!._id);

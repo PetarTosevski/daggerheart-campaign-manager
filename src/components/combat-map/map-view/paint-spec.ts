@@ -20,12 +20,19 @@ export type PaintableLayout = {
   readonly seed: number;
   readonly base: string;
   readonly plankV?: boolean;
-  readonly areas: PaintSpec["areas"];
+  /** Areas with their texture refs: Classic draws an area's texture too (RB19, classic-texture-paint.ts). */
+  readonly areas: ReadonlyArray<SpritePaintArea>;
   readonly objects: ReadonlyArray<PaintObject & { readonly _id: string }>;
 };
 
-/** The painter's spec for a stored layout (objects without their ids, optional keys only when set). */
-export function toPaintSpec(layout: PaintableLayout): PaintSpec {
+/** The Classic painter's spec: its areas keep their texture refs (RB19). */
+export type ClassicPaintSpec = PaintSpec & { readonly areas: ReadonlyArray<SpritePaintArea> };
+
+/**
+ * The painter's spec for a stored layout (objects without their ids, optional keys only when set). The areas pass
+ * through whole, texture refs included: the Classic painter draws them when it is given their pixels (RB19).
+ */
+export function toPaintSpec(layout: PaintableLayout): ClassicPaintSpec {
   return {
     w: layout.w,
     h: layout.h,

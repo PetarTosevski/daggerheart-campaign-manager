@@ -52,7 +52,8 @@ export class PaintWorkerClient {
   request(job: PaintJob, callbacks: PaintCallbacks): number {
     const id = ++this.lastId;
     this.newest = id;
-    const pending: Pending = { request: { id, spec: job.spec, paint: job.paint, cell: job.cell }, callbacks };
+    const request: PaintRequest = { id, spec: job.spec, paint: job.paint, cell: job.cell, ...(job.textures ? { textures: job.textures } : {}) };
+    const pending: Pending = { request, callbacks };
     if (this.broken) {
       callbacks.onFail();
       return id;

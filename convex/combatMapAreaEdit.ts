@@ -117,9 +117,9 @@ export const setTerrain = gmMutation({
 });
 
 /**
- * GM: one area's texture (Sprites style only: INVALID on a Classic map), or null to draw its terrain's default. A
- * built-in key must be a catalog texture (SPRITE_UNKNOWN), an uploaded one this campaign's texture (SPRITE_NOT_FOUND /
- * INVALID). The terrain stays as it is: the editor sends a second intent when the texture's class differs.
+ * GM: one area's texture (Sprites and Classic maps draw it, RB19 / answer E6; INVALID on an uploaded-image map), or null
+ * to draw its terrain's default. A built-in key must be a catalog texture (SPRITE_UNKNOWN), an uploaded one this
+ * campaign's texture (SPRITE_NOT_FOUND / INVALID). The terrain stays as it is: the editor sends a second intent when the texture's class differs.
  */
 export const setTexture = gmMutation({
   args: { ...areaArgs, texture: v.union(spriteRefValidator, v.null()) },
@@ -127,7 +127,7 @@ export const setTexture = gmMutation({
   handler: async (ctx, { mapId, areaId, texture }) => {
     if (texture !== null) {
       const map = await editDraft(ctx, ctx.campaign._id, mapId);
-      if ((map.style ?? "classic") !== "sprites") throw appError("INVALID", "Textures are drawn on Sprites-style maps only.");
+      if (map.source === "image" || map.image !== undefined) throw appError("INVALID", "An uploaded image map has no textures.");
       await assertTexture(ctx, ctx.campaign._id, texture);
     }
     await applyToDraft(ctx, ctx.campaign._id, mapId, { fn: "texture", areaId, texture });
@@ -199,7 +199,7 @@ export const insert = gmMutation({
     const { map, areas } = await draftAreas(ctx, ctx.campaign._id, mapId);
     assertAreaCount(areas.length + 1);
     if (area.texture !== undefined) {
-      if ((map.style ?? "classic") !== "sprites") throw appError("INVALID", "Textures are drawn on Sprites-style maps only.");
+      if (map.source === "image" || map.image !== undefined) throw appError("INVALID", "An uploaded image map has no textures.");
       await assertTexture(ctx, ctx.campaign._id, area.texture);
     }
     const id = typeof area.id === "string" && area.id !== "" ? area.id : "";

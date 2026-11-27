@@ -41,9 +41,10 @@ import { PAINT_TERRAINS, sameRef } from "./edit-model";
 import { useEditHistory, useEditor, type EditTarget } from "./editor-state";
 import { newRef, recordOriginal, snapshotOf, stepOf, type Intent } from "./history";
 import type { GestureEffect, PointerKind, SelectionItem } from "./selection";
-import type { TextureItem } from "./sprite-palette";
+import { paintSetting } from "../map-view/paint-spec";
+import { spritePalette, type TextureItem } from "./sprite-palette";
 import { draftKey } from "./use-edit-mutations";
-import { useSpriteEditing } from "./use-sprite-editing";
+import { useSpriteEditing, type SpriteEditing } from "./use-sprite-editing";
 
 /**
  * The Areas tool (plan map-editor ME10): select one of a generated map's terrain areas, drag it to move it, drag a
@@ -606,7 +607,7 @@ function TerrainButtons({ picked, onPick }: { picked: CombatTerrain | null; onPi
   );
 }
 
-/** The textures of a Sprites map for the selected area, and "No texture". */
+/** The textures of a Sprites or Classic map (RB19) for the selected area, and "No texture". */
 function TextureButtons({ textures, picked, onPick }: { textures: readonly TextureItem[]; picked: SpriteRef | null; onPick: (item: TextureItem | null) => void }) {
   return (
     <div className="cm-ed-sprites" role="group" aria-label="Area texture">
@@ -637,7 +638,24 @@ function TextureButtons({ textures, picked, onPick }: { textures: readonly Textu
   );
 }
 
-/** The Areas tool's options in the Edit tools card: how to use it, and the selected area's card. */
+const NO_TEXTURES: readonly TextureItem[] = [];
+
+/**
+ * The textures an area may draw (RB19, answer E6): a Sprites map's palette; on a Classic map the same built-in
+ * textures (the setting the map would draw in, and common) plus the campaign's uploaded ones, read from
+ * `combatMapStyle.spriteSources` (the draft's, labelled for the GM). None on an uploaded-image map.
+ */
+function useAreaTextures(campaignId: Id<"campaigns">, layout: CombatMapLayout, sprites: SpriteEditing): readonly TextureItem[] {
+  const classic = layout.source !== "image" && !sprites.active;
+  const sources = useQuery(api.combatMapStyle.spriteSources, classic ? draftKey(campaignId, layout._id) : "skip");
+  const folder = classic ? paintSetting(layout) : "";
+  return useMemo(() => {
+    if (sprites.active) return sprites.palette.textures;
+    if (!classic) return NO_TEXTURES;
+    return spritePalette(folder, sources?.view === "gm" ? sources.sprites : []).textures;
+  }, [sprites, classic, folder, sources]);
+}
+
 /** New area (MF3): the shape to draw, its terrain, and for a polygon Finish / Cancel. */
 function NewAreaCard({ mapId, onFinish }: { mapId: string; onFinish: (area: CombatArea | null) => void }) {
   const [tool, setTool] = useAreaToolState(mapId);
@@ -690,10 +708,14 @@ function NewAreaCard({ mapId, onFinish }: { mapId: string; onFinish: (area: Comb
   );
 }
 
+/** The Areas tool's options in the Edit tools card: how to use it, and the selected area's card. */
 export function AreaToolOptions({ campaignId, layout }: { campaignId: Id<"campaigns">; layout: CombatMapLayout }) {
   const editor = useEditor();
   const edits = useAreaEdits(campaignId, layout._id);
   const sprites = useSpriteEditing(campaignId, layout);
+  const textures = useAreaTextures(campaignId, layout, sprites);
+  // Sprites and Classic maps draw an area's texture (RB19); an uploaded-image map has no textures.
+  const textured = layout.source !== "image";
   const [tool, setTool] = useAreaToolState(layout._id);
   const area = useMemo(() => selectedArea(layout.areas, editor.areaId, edits.resolve), [layout.areas, editor.areaId, edits.resolve]);
   const editable = layout.areas.some((a) => typeof a.id === "string" && a.id !== "");
@@ -725,7 +747,7 @@ export function AreaToolOptions({ campaignId, layout }: { campaignId: Id<"campai
           </strong>
           <span className="cm-lbl">Terrain</span>
           <TerrainButtons
-            picked={area.texture === undefined || !sprites.active ? area.terrain : null}
+            picked={area.texture === undefined || !textured ? area.terrain : null}
             onPick={(terrain) => {
               // A plain terrain replaces the texture (as with the Terrain brush); both are one step.
               const calls: AreaCall[] = [];
@@ -734,11 +756,11 @@ export function AreaToolOptions({ campaignId, layout }: { campaignId: Id<"campai
               void edits.perform("Area terrain", calls);
             }}
           />
-          {sprites.active ? (
+          {textured ? (
             <>
               <span className="cm-lbl">Texture</span>
               <TextureButtons
-                textures={sprites.palette.textures}
+                textures={textures}
                 picked={area.texture ?? null}
                 onPick={(item) => {
                   if (item === null) {

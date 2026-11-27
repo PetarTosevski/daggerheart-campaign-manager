@@ -67,6 +67,11 @@ export interface PaintOptions {
   readonly vignette?: boolean;
   /** Blend the colours of soft terrains along their edges (default true; map editor ME9, BLEND_REACH). */
   readonly blendEdges?: boolean;
+  /**
+   * Drawn over the terrain and its strokes, before the objects (RB19: a Classic map's area textures,
+   * classic-texture-paint.ts), with the rectangle's pixel bounds; the context is clipped to them. Absent: nothing.
+   */
+  readonly overTerrain?: (ctx: PaintContext, x0: number, y0: number, x1: number, y1: number) => void;
 }
 
 export interface PreparedMap {
@@ -704,6 +709,7 @@ export const paintMapRect = (ctx: PaintContext, map: PreparedMap | PaintSpec, re
   paintStrokes(ctx, m, C,
     clamp(Math.floor(area.x) - 1, 0, m.w), clamp(Math.floor(area.y) - 1, 0, m.h),
     clamp(Math.ceil(area.x + area.w) + 1, 0, m.w), clamp(Math.ceil(area.y + area.h) + 1, 0, m.h));
+  opts.overTerrain?.(ctx, x0, y0, x1, y1);
 
   const objs = drawableObjects(m.spec).filter((o) => intersects(objectBounds(o, C), area));
   for (const o of objs) if (o.kind === "hull" && o.points && o.points.length > 2) paintHull(ctx, o, C, m.seed);

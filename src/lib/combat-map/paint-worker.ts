@@ -1,10 +1,12 @@
 // The Combat Map's paint worker (plan sharp-4k HD5): the Classic full repaint (painter.ts paintMap) off the main thread.
 // map-canvas.tsx posts a PaintRequest through paint-worker-client.ts; the worker paints into an OffscreenCanvas of
 // the map's backing-store size and posts the picture back as a transferred ImageBitmap (PaintResponse). The worker
-// runs the same painter code as the main thread, so the pixels are the same.
+// runs the same painter code as the main thread, so the pixels are the same. A Classic map's area textures (RB19)
+// come in the job as plain data (the tile pixels the page has loaded), since the worker has no image loader.
 //
 // Loaded as a module worker: `new Worker(new URL("./paint-worker.ts", import.meta.url), { type: "module" })`.
 
+import { paintTexturedMap, type ClassicTextures } from "./classic-texture-paint";
 import { mapPixelSize, paintMap, type PaintContext } from "./painter";
 import type { PaintSpec, PaintedTerrain } from "./raster";
 
@@ -13,6 +15,8 @@ export interface PaintJob {
   readonly spec: PaintSpec;
   readonly paint: PaintedTerrain;
   readonly cell: number;
+  /** The areas' textures with their loaded tile pixels (RB19); absent = no textured area (painted as before). */
+  readonly textures?: ClassicTextures;
 }
 
 export interface PaintRequest extends PaintJob {
@@ -35,7 +39,8 @@ export function paintBitmap(job: PaintJob, makeCanvas: (width: number, height: n
   const canvas = makeCanvas(width, height);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("No 2D context on the OffscreenCanvas.");
-  paintMap(ctx, job.spec, { cell: job.cell, paint: job.paint });
+  if (job.textures) paintTexturedMap(ctx, job.spec, { cell: job.cell, paint: job.paint, textures: job.textures });
+  else paintMap(ctx, job.spec, { cell: job.cell, paint: job.paint });
   return canvas.transferToImageBitmap();
 }
 
