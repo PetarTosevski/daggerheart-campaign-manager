@@ -104,36 +104,85 @@ function DraftOption({
   const { level, draft, picksUsed, togglePick, setPickTargets } = useLevelUpDraft();
   const rule = OPTION_RULES[option];
   const joined = rule.cost === 2;
-  const drafted = draft.picks.filter((p) => p.option === option && p.tier === tier).length;
+  const boxes = joined ? 1 : rule.slots;
+  const mine = draft.picks.filter((p) => p.option === option && p.tier === tier);
+  const drafted = mine.length;
+  // Why the next free box can't be ticked for this level, or null when it can (or every box is marked).
   let reason: string | null = null;
-  if (taken.length + drafted < (joined ? 1 : rule.slots)) {
+  if (taken.length + drafted < boxes) {
     if (blocked) reason = blocked;
     else if (picksUsed + rule.cost > 2) reason = joined && picksUsed < 2 ? "It takes both picks; untick your other pick first." : "Both picks for this level are used.";
   }
+  const label = `Tier ${tier}: ${OPTION_SHORT[option]} for level ${level}`;
 
+  // One box per slot, as on the website (dcm-ku7m): marked at an earlier level (read-only), ticked for this level
+  // (tap again to untick that box's pick), the next free box (tap to tick), then the rest (disabled).
   return (
     <View style={styles.option}>
       <View style={styles.row}>
-        <Pressable
-          accessibilityLabel={`Tier ${tier}: ${OPTION_SHORT[option]} for level ${level}`}
-          accessibilityState={{ disabled: reason !== null || crossed }}
-          disabled={reason !== null || crossed}
-          onPress={() => togglePick(option, tier, true)}
-          style={styles.tick}
-        >
-          <Text style={styles.tickLabel}>{drafted > 0 ? "☑" : "☐"}</Text>
-        </Pressable>
+        {Array.from({ length: boxes }, (_, k) => {
+          const pick = taken[k];
+          if (pick) {
+            const name = `Tier ${tier}: ${OPTION_SHORT[option]} ${joined ? "(uses both picks for a level)" : `(${k + 1})`}, taken at level ${pick.level}`;
+            return <StaticBox checked key={k} label={name} />;
+          }
+          const j = k - taken.length;
+          const name = j === 0 ? label : `${label} (${j === 1 ? "second" : "third"} pick)`;
+          if (j < drafted) {
+            return (
+              <Pressable
+                accessibilityLabel={name}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: true, disabled: false }}
+                key={k}
+                onPress={() => togglePick(option, tier, false, j)}
+                style={styles.tick}
+              >
+                <Text style={styles.tickLabel}>☑</Text>
+              </Pressable>
+            );
+          }
+          if (j === drafted) {
+            const off = reason !== null || crossed;
+            return (
+              <Pressable
+                accessibilityLabel={name}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: false, disabled: off }}
+                disabled={off}
+                key={k}
+                onPress={() => togglePick(option, tier, true)}
+                style={styles.tick}
+              >
+                <Text style={styles.tickLabel}>☐</Text>
+              </Pressable>
+            );
+          }
+          return <StaticBox checked={false} key={k} label={`Tier ${tier}: ${OPTION_SHORT[option]} (${k + 1})`} />;
+        })}
         <Text style={[styles.optionText, crossed && styles.crossed]}>{OPTION_SHORT[option]}</Text>
       </View>
       {reason ? <Text style={styles.reason}>{reason}</Text> : null}
-      {option === "traits" && drafted > 0 ? (
-        <TraitPicker
-          onPick={(targets) => setPickTargets("traits", tier, targets, 0)}
-          sheet={sheet}
-          targets={draft.picks.find((p) => p.option === "traits" && p.tier === tier)?.targets ?? []}
-        />
-      ) : null}
+      {option === "traits"
+        ? mine.map((p, j) => (
+            <TraitPicker
+              key={j}
+              onPick={(targets) => setPickTargets("traits", tier, targets, j)}
+              sheet={sheet}
+              targets={p.targets ?? []}
+            />
+          ))
+        : null}
       {option === "multiclass" && drafted > 0 ? <MulticlassPicker hopeAndFear={hopeAndFear} sheet={sheet} /> : null}
+    </View>
+  );
+}
+
+/** A box that can't be tapped: a slot marked at an earlier level, or one past the next free box. */
+function StaticBox({ checked, label }: { checked: boolean; label: string }) {
+  return (
+    <View accessibilityLabel={label} accessibilityRole="checkbox" accessibilityState={{ checked, disabled: true }} accessible style={styles.tick}>
+      <Text style={[styles.tickLabel, styles.tickStatic]}>{checked ? "☑" : "☐"}</Text>
     </View>
   );
 }
@@ -218,6 +267,7 @@ const styles = StyleSheet.create({
   row: { alignItems: "center", flexDirection: "row", gap: space[2] },
   tick: { minHeight: 44, minWidth: 44, justifyContent: "center" },
   tickLabel: { color: colors.ink, fontSize: 20 },
+  tickStatic: { color: colors.mutedText },
   optionText: { color: colors.body, flex: 1, fontFamily: type.sans.fontFamily, fontSize: 14 },
   crossed: { textDecorationLine: "line-through" },
   reason: { color: colors.mutedText, fontFamily: type.sans.fontFamily, fontSize: 13 },
