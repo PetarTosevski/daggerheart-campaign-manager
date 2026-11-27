@@ -363,3 +363,19 @@ waves:
           - unit - the Classic paint spec carries an area's texture and the painter draws it; Areas tool shows the picker on Classic
           - convex - a textured area on a Classic map is accepted
           - pnpm lint, pnpm typecheck, the touched vitest files pass
+      - id: RB20
+        beads: [dcm-kl31]
+        goal: "Phone GM toggles a door by tapping it on the map in Play, as the web GM can (reuses RB17's useDoorTaps), except while the fog brush takes drags or a PC preview shows."
+        depends_on: []
+        owns:
+          - apps/mobile/src/features/combat-map/gm/gm-map.tsx
+          - apps/mobile/src/features/combat-map/live-map.tsx
+          - apps/mobile/src/features/combat-map/board.tsx
+          - apps/mobile/test/features/combat-gm/**
+          - docs/tasks/TASK-RB20.md
+        reads:
+          - apps/mobile/src/features/combat-map/play/**
+          - apps/mobile/src/features/combat-map/doors.ts
+        acceptance:
+          - jest - GM taps a door and it toggles; no toggle while the fog brush is active or a PC preview shows
+          - pnpm --filter @dualityheart/mobile run check passes
