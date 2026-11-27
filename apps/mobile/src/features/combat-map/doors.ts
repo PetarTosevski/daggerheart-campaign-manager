@@ -31,11 +31,71 @@ export function doorEntries(doors: readonly ObjectDoor[], wallDoors: readonly Wa
   return out;
 }
 
+/** Screen points around a finger that still land on a door: half of a 44 pt touch target (the Doors chips' size). */
+export const DOOR_TOUCH_PT = 22;
+/** The finger's slop never reaches further than this many squares (zoomed far out, a tap is not that precise anyway). */
+export const DOOR_SLOP_MAX = 1;
+
+/** Distance from (px, py) to the segment a-b. */
+function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
 /**
- * Sets a door's `open` in every cached `doors` reply and wall list (the map's door swings at once). A wall door's id
- * is a `combatMapWalls` id, so it is found in `wallDoors` and in the wall runs; an object door's in `doors`.
+ * The door under a tap at square position (`x`, `y`), or null (RB17, answer D1). An object door is hit on its
+ * footprint, the website's door button (`max(0.9, r * 1.2)` squares across, centred on the object, vision-layer.tsx);
+ * a wall door anywhere along its run. `slop` squares (the finger, DOOR_TOUCH_PT at the current zoom) widen both; when
+ * two doors are in range the nearer one wins. Only the doors the server lists for the viewer can be hit.
+ */
+export function doorAt(doors: readonly ObjectDoor[], wallDoors: readonly WallDoor[], x: number, y: number, slop: number): string | null {
+  let best: { id: string; d: number } | null = null;
+  const consider = (id: string, d: number) => {
+    if (d <= slop && (best === null || d < best.d)) best = { id, d };
+  };
+  for (const door of doors) {
+    consider(door._id, Math.max(0, Math.hypot(x - door.x, y - door.y) - Math.max(0.9, door.r * 1.2) / 2));
+  }
+  for (const wall of wallDoors) {
+    const pts = wall.points;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1] ?? [];
+      const b = pts[i] ?? [];
+      consider(wall._id, segmentDistance(x, y, a[0] ?? 0, a[1] ?? 0, b[0] ?? 0, b[1] ?? 0));
+    }
+    if (pts.length === 1) consider(wall._id, Math.hypot(x - (pts[0]?.[0] ?? 0), y - (pts[0]?.[1] ?? 0)));
+  }
+  return (best as { id: string; d: number } | null)?.id ?? null;
+}
+
+/** The finger's slop in squares at a zoom of `squarePt` screen points per square. */
+export function doorSlop(squarePt: number): number {
+  return squarePt > 0 ? Math.min(DOOR_TOUCH_PT / squarePt, DOOR_SLOP_MAX) : DOOR_SLOP_MAX;
+}
+
+/**
+ * Sets a door's `open` in every cached `doors` reply, wall list and live layout (the map's door swings at once). A wall
+ * door's id is a `combatMapWalls` id, so it is found in `wallDoors` and in the wall runs; an object door's in `doors`
+ * and in the layout's objects (closed = no `open` field, as the website's `patchDoor`).
  */
 export function applyDoorOpen(store: OptimisticLocalStore, objectId: string, open: boolean): void {
+  for (const query of [api.combatMaps.live, api.combatMaps.get] as const) {
+    for (const { args, value } of store.getAllQueries(query)) {
+      if (!value || !value.objects.some((o) => o._id === objectId)) continue;
+      store.setQuery(query, args, {
+        ...value,
+        objects: value.objects.map((o) => {
+          if (o._id !== objectId) return o;
+          const { open: _was, ...rest } = o;
+          void _was;
+          return open ? { ...rest, open: true } : rest;
+        }),
+      });
+    }
+  }
   for (const { args, value } of store.getAllQueries(api.combatVision.doors)) {
     if (!value) continue;
     const hit = value.doors.some((d) => d._id === objectId) || (value.wallDoors ?? []).some((d) => d._id === objectId);
