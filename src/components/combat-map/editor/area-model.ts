@@ -435,12 +435,32 @@ const ANCHOR_NAMES = [
 ] as const;
 export const anchorName = (a: Anchor): string => ANCHOR_NAMES[a.row][a.col];
 
-/** The sides a new size changes, keeping the map at `anchor` (a centred odd change puts the extra square right / below). */
-export function sidesFor(w: number, h: number, newW: number, newH: number, anchor: Anchor): Resize {
+/**
+ * Where the odd square of a centre-anchored change goes (answer E5, dcm-5rhs.30): a centred change by an odd number of
+ * columns or rows cannot split evenly, so the resize dialog asks which side gets (or loses) the extra one.
+ */
+export type OddSide = { x: "left" | "right"; y: "above" | "below" };
+
+/** The dialog's default: right and below (what a centred odd change did before the dialog asked). */
+export const DEFAULT_ODD_SIDE: OddSide = { x: "right", y: "below" };
+
+/** Which axes a change splits unevenly: centred on that axis and changed by an odd number of squares. */
+export function oddAxes(w: number, h: number, newW: number, newH: number, anchor: Anchor): { x: boolean; y: boolean } {
+  return { x: anchor.col === 1 && (newW - w) % 2 !== 0, y: anchor.row === 1 && (newH - h) % 2 !== 0 };
+}
+
+/** The first side's share of a centred change `d`: half rounded towards 0 (extra square on the second side) or away. */
+const firstHalf = (d: number, extraFirst: boolean) => (extraFirst ? d - Math.trunc(d / 2) : Math.trunc(d / 2));
+
+/**
+ * The sides a new size changes, keeping the map at `anchor`. A centred odd change puts the extra square on the side
+ * `odd` names (default right / below).
+ */
+export function sidesFor(w: number, h: number, newW: number, newH: number, anchor: Anchor, odd: OddSide = DEFAULT_ODD_SIDE): Resize {
   const dw = newW - w;
   const dh = newH - h;
-  const left = anchor.col === 0 ? 0 : anchor.col === 2 ? dw : Math.trunc(dw / 2);
-  const top = anchor.row === 0 ? 0 : anchor.row === 2 ? dh : Math.trunc(dh / 2);
+  const left = anchor.col === 0 ? 0 : anchor.col === 2 ? dw : firstHalf(dw, odd.x === "left");
+  const top = anchor.row === 0 ? 0 : anchor.row === 2 ? dh : firstHalf(dh, odd.y === "above");
   return { left, top, right: dw - left, bottom: dh - top };
 }
 

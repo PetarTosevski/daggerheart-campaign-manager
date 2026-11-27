@@ -7,7 +7,20 @@ import { Modal } from "@/components/brand/modal";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
-import { ANCHORS, anchorName, AREA_SHAPE_LABEL, croppedPaint, isNoResize, MAP_BOUNDS, planResize, sidesFor, type Anchor } from "./area-model";
+import {
+  ANCHORS,
+  anchorName,
+  AREA_SHAPE_LABEL,
+  croppedPaint,
+  DEFAULT_ODD_SIDE,
+  isNoResize,
+  MAP_BOUNDS,
+  oddAxes,
+  planResize,
+  sidesFor,
+  type Anchor,
+  type OddSide,
+} from "./area-model";
 import { useAreaEdits } from "./area-tools";
 import { objectLabel } from "./edit-model";
 
@@ -44,18 +57,50 @@ function listed(names: readonly string[]): string {
   return parts.length > LIST_NAMES ? `${parts.slice(0, LIST_NAMES).join(", ")} and ${parts.length - LIST_NAMES} more` : parts.join(", ");
 }
 
+/** Two radios for where a centred odd change's extra column or row goes (E5). */
+function OddPicker<T extends string>({
+  legend,
+  testId,
+  options,
+  value,
+  onPick,
+}: {
+  legend: string;
+  testId: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onPick: (value: T) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="cm-ed-row" data-testid={testId} style={{ border: 0, padding: 0, margin: 0 }}>
+      <legend className="cm-lbl">{legend}</legend>
+      {options.map(([key, label]) => (
+        <label key={key} className="cm-lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44 }}>
+          <input type="radio" name={name} value={key} checked={value === key} onChange={() => onPick(key)} />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 function ResizeForm({ campaignId, layout, onDone }: { campaignId: Id<"campaigns">; layout: CombatMapLayout; onDone: () => void }) {
   const edits = useAreaEdits(campaignId, layout._id);
   const [w, setW] = useState(layout.w);
   const [h, setH] = useState(layout.h);
   const [anchor, setAnchor] = useState<Anchor>({ col: 1, row: 1 });
+  const [odd, setOdd] = useState<OddSide>(DEFAULT_ODD_SIDE);
   const wId = useId();
   const hId = useId();
   const anchorId = useId();
 
   const newW = clampInt(w, MAP_BOUNDS.minW, MAP_BOUNDS.maxW);
   const newH = clampInt(h, MAP_BOUNDS.minH, MAP_BOUNDS.maxH);
-  const sides = sidesFor(layout.w, layout.h, newW, newH, anchor);
+  // E5: a centred odd change asks where the extra square goes (the pick stays while the size changes; it only counts
+  // while that axis is odd).
+  const uneven = oddAxes(layout.w, layout.h, newW, newH, anchor);
+  const sides = sidesFor(layout.w, layout.h, newW, newH, anchor, odd);
   const walls = edits.walls ?? [];
   const plan = planResize(layout.w, layout.h, sides, { objects: layout.objects, walls, areas: layout.areas });
   const paint = croppedPaint([...layout.cells.filter((t) => t.layer !== "fog"), ...(layout.textureCells ?? [])], layout.w, layout.h, sides);
@@ -124,6 +169,30 @@ function ResizeForm({ campaignId, layout, onDone }: { campaignId: Id<"campaigns"
           );
         })}
       </div>
+      {uneven.x ? (
+        <OddPicker
+          legend={`The extra column is ${newW > layout.w ? "added" : "removed"} on the`}
+          testId="combat-resize-odd-x"
+          options={[
+            ["left", "Left"],
+            ["right", "Right"],
+          ]}
+          value={odd.x}
+          onPick={(x) => setOdd((o) => ({ ...o, x }))}
+        />
+      ) : null}
+      {uneven.y ? (
+        <OddPicker
+          legend={`The extra row is ${newH > layout.h ? "added" : "removed"}`}
+          testId="combat-resize-odd-y"
+          options={[
+            ["above", "Above"],
+            ["below", "Below"],
+          ]}
+          value={odd.y}
+          onPick={(y) => setOdd((o) => ({ ...o, y }))}
+        />
+      ) : null}
       <p className="cm-muted cm-m0" aria-live="polite">
         {unchanged
           ? "Pick a new size."

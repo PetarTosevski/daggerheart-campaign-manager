@@ -69,7 +69,8 @@ function ToastItem({ toast }: { toast: HudToast }) {
  * reduced motion (device or account). Senders call `hudToasts.push(...)` / `hudToasts.refusal(...)`, or `useRefusal()`
  * does.
  */
-export const HudToasts: (props: HudPartProps) => ReactNode = () => {
+/** The toast stack itself, with no HUD state: the HUD mounts it in Play, the map editor's panel in Edit (RB16, F2). */
+export function NoticeToasts(): ReactNode {
   const toasts = useHudToasts();
   return (
     <div className="hud-toasts" role="status" aria-label="Notices">
@@ -82,4 +83,6 @@ export const HudToasts: (props: HudPartProps) => ReactNode = () => {
       ) : null}
     </div>
   );
-};
+}
+
+export const HudToasts: (props: HudPartProps) => ReactNode = () => <NoticeToasts />;

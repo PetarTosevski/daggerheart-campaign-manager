@@ -24,6 +24,7 @@ import {
   PLACEABLE_OBJECTS,
   sameRef,
 } from "./edit-model";
+import { NoticeToasts } from "../hud/toasts";
 import { DraftBar } from "./draft-bar";
 import { toolFor, useEditor, type EditTool } from "./editor-state";
 import { selectedIds, visibleSelection } from "./selection";
@@ -118,6 +119,8 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
   return (
     <div className="cm-ed">
       <DraftBar campaignId={campaignId} mapId={layout._id} history={history} />
+      {/* RB16 (answer F2): "Draft was published / discarded elsewhere" shows here while editing (the HUD's host is Play only). */}
+      <NoticeToasts />
 
       <div className="cm-ed-row" role="group" aria-label="History">
         <BrandButton
