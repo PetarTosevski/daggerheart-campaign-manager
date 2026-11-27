@@ -34,7 +34,7 @@ import type { AttackedRider, CardUse, CreatureKey, DamageKeyword, DamageType, Mo
 import { adversaryNumberEnv, passiveSummary, type PassiveSummary } from "../../src/lib/domain/adversary-actions/index";
 import { conditionName, conditionStepsOf, lastingModsOf } from "../../src/lib/domain/adversary-effects/run";
 import { resolveNumber } from "../../src/lib/domain/combat-actions/numbers";
-import { adversaryEffects, allAdversaryEffects } from "../../src/lib/srd/adversary-effects/index";
+import { allAdversaryEffects } from "../../src/lib/srd/adversary-effects/index";
 import { lineOfSight, RANGE_ORDER, rangeCheck, rangeFromWeapon, resolveHits, applyDamageTo, tokenDistance, type Combatant, type DamageResult, type RangeCheck, type SightResult } from "../../src/lib/domain/combat-actions/index";
 import { damageRuleNotes, minionNote, minionPicker, type DamageRuleNote } from "../../src/lib/domain/combat-actions/damage";
 import { sightRule } from "../../src/lib/domain/combat-actions/sight";
@@ -69,7 +69,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { attachResultPanel, logAction, newGroupId } from "./actionLog";
 import { parseChoices, type CardChoice, type ParsedChoices } from "./cardChoices";
 import { adversaryBefore, cardPromptValidator, endAdversaryConditionsForCaster, endAdversaryConditionsOnRoll, endForCasterOnInstances, endForCasterOnSheets, endOnDefeat, endOnInstance, endOnSheet, gmLines, holdsSource, instanceEffectSource, instanceWrites, lastHpNotes, MARKED_FOR_DEATH_EFFECT, promptsOf, srdUses, withEffectTarget, writeInstances, type CardPrompt, type InstanceWrite, type SourceLookup } from "./cardRows";
-import { adversaryState, blockOf as adversaryBlockOf, riderStepsText } from "./adversaryFeatures";
+import { adversaryState, blockOf as adversaryBlockOf, entrySteps, riderStepsText } from "./adversaryFeatures";
 import { activeAreasOnMap, memberConditionsFor, observerConditions } from "./combatAreas";
 import {
   actorSheetAfter,
@@ -2014,16 +2014,6 @@ export function conditionNotes(label: string, conditions: Iterable<string>, mode
   return notes;
 }
 
-/** The steps of the entry a stored effect or tag came from: an adversary feature (`<adversaryId>/<feature>`) or a card / PC feature. */
-function entryStepsOf(source: { adversaryId: string; feature: string } | { sourceId: string }): readonly unknown[] {
-  if ("adversaryId" in source) return (adversaryEffects(source.adversaryId).find((e) => e.feature === source.feature)?.uses ?? []).map((u) => u.steps);
-  const entry = srdUses(source.sourceId);
-  if (entry === undefined) return [];
-  if (Array.isArray(entry)) return entry.map((u) => u.steps);
-  const whole = entry as { uses: readonly { steps: unknown }[]; upgrades?: readonly unknown[] };
-  return [...whole.uses.map((u) => u.steps), ...(whole.upgrades ?? [])];
-}
-
 const ADV_INSTANCE_EFFECT = /^adv:([^/:]+)\/(.+):\d+$/;
 
 type TagRiderSource = { kind: "pc"; sourceId: string } | { kind: "adversary" };
@@ -2086,7 +2076,7 @@ export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries"
     const src = adv ? null : instanceEffectSource(e);
     if (adv === null && src === null) continue;
     seen.add(e.label);
-    const steps = adv ? entryStepsOf({ adversaryId: adv[1]!, feature: adv[2]! }) : entryStepsOf({ sourceId: src!.sourceId });
+    const steps = adv ? entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }) : entrySteps({ sourceId: src!.sourceId });
     const source: TagRiderSource = adv ? { kind: "adversary" } : { kind: "pc", sourceId: src!.sourceId };
     for (const m of lastingModsOf(steps, e.label)) if (m.kind === "attackedRider" && attackedByHolds(m.rider, source, attacker, src === null ? undefined : casterIn(e, src), me)) out.push({ label: e.label, rider: m.rider });
   }

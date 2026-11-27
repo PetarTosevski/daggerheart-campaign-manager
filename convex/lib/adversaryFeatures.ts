@@ -912,13 +912,16 @@ export function instanceStatsOf(instance: Pick<Doc<"encounterAdversaries">, "eff
   return { difficulty: def.difficulty, major: def.thresholds.major, severe: def.thresholds.severe, hpMax: def.hp, stressMax: def.stress ?? 0 };
 }
 
-/** The steps of an adversary feature's uses (`<adversaryId>/<feature>`); shared with ./adversaryHits.ts `pcMods` (dcm-ou8h). */
+/** The steps of an adversary feature's uses (`<adversaryId>/<feature>`); shared with ./adversaryHits.ts `pcMods` (dcm-ou8h) and ./cardRunner.ts (dcm-egcv). */
 export function adversaryFeatureSteps(adversaryId: string, feature: string): readonly unknown[] {
   return (adversaryEffects(adversaryId).find((e) => e.feature === feature)?.uses ?? []).map((u) => u.steps);
 }
 
-/** The steps of the entry a lasting effect came from: an adversary feature (`<adversaryId>/<feature>`) or a card / PC feature. */
-function entrySteps(source: { adversaryId: string; feature: string } | { sourceId: string }): readonly unknown[] {
+/**
+ * The steps of the entry a lasting effect came from: an adversary feature (`<adversaryId>/<feature>`) or a card / PC
+ * feature. Shared with ./combatActions.ts (dcm-egcv).
+ */
+export function entrySteps(source: { adversaryId: string; feature: string } | { sourceId: string }): readonly unknown[] {
   if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature);
   // E6 (dcm-i2tv): a lookup can return the whole entry; walk its upgrades' options too.
   const entry = srdUses(source.sourceId);

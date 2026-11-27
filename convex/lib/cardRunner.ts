@@ -71,6 +71,7 @@ import type { QueryCtx } from "../_generated/server";
 import { activeAreasOnMap, areaFactsFor, memberConditionsFor, observerConditions } from "./combatAreas";
 import { campaignLight } from "./campaignLight";
 import type { AttackScene } from "./combatActions";
+import { ADVERSARY_SHEET_EFFECT, adversaryFeatureSteps } from "./adversaryFeatures";
 import { preparedFor } from "./areaSight";
 import { DEFAULT_OPTIONALS, MAX_CARD_TARGETS, MAX_CHAIN_LINKS, type CardRoll, type ParsedChoices } from "./cardChoices";
 import type { ChoiceAsks } from "./cardRows";
@@ -545,15 +546,17 @@ export function barsHopeFeatures(instance: Doc<"encounterAdversaries">): boolean
 /** The first segment of a sheet effect's text: its label. */
 const labelOf = (e: Pick<Effect, "text">) => e.text.split("; ")[0] ?? "";
 
-/** An adversary feature's effect on a PC sheet (`card:<adversaryId>/<feature>:<n>`, lane E7) or on an instance (`adv:`). */
-const ADVERSARY_SHEET_EFFECT = /^card:([^/:]+)\/(.+):\d+$/;
+/** An adversary feature's effect on an instance (`adv:`; on a PC sheet: ./adversaryFeatures.ts `ADVERSARY_SHEET_EFFECT`). */
 const ADVERSARY_INSTANCE_EFFECT = /^adv:([^/:]+)\/(.+):\d+$/;
 /** A card / feature modifier on an instance: `card:<id>:<n>` / `feat:<id>:<n>`, with an optional `~<caster>`. */
 const SOURCED_INSTANCE_EFFECT = /^(?:card|feat):(.+):\d+(?:~.+)?$/;
 
-/** The steps of the entry a lasting effect came from (a card, a PC feature, or an adversary feature). */
+/**
+ * The steps of the entry a lasting effect came from (a card, a PC feature, or an adversary feature). Unlike
+ * ./adversaryFeatures.ts `entrySteps`, a card / PC feature gives only its uses (no upgrades, no `srdUses` lookup).
+ */
 function entryStepsOf(source: { adversaryId: string; feature: string } | { sourceId: string }): readonly unknown[] {
-  if ("adversaryId" in source) return (adversaryEffects(source.adversaryId).find((e) => e.feature === source.feature)?.uses ?? []).map((u) => u.steps);
+  if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature);
   return (cardEffect(source.sourceId)?.uses ?? featureEffect(source.sourceId)?.uses ?? []).map((u) => u.steps);
 }
 
