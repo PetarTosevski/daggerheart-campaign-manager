@@ -339,3 +339,27 @@ waves:
         acceptance:
           - jest - the step lists the reachable domain cards (incl. a multiclass domain's) and sends the picked card
           - pnpm --filter @dualityheart/mobile run check passes
+      - id: RB19
+        beads: [dcm-6p93]
+        goal: "Classic maps allow textured areas (answer E6): the Classic painter draws an area's texture; the Areas tool shows the texture picker on Classic maps; the server stops refusing a texture on a Classic map."
+        depends_on: []
+        owns:
+          - src/lib/combat-map/painter.ts
+          - src/lib/combat-map/paint-worker*.ts
+          - src/lib/combat-map/*paint*.ts
+          - src/components/combat-map/map-view/paint-spec.ts
+          - src/components/combat-map/map-view/map-canvas.tsx
+          - src/components/combat-map/editor/area-tools.tsx
+          - convex/combatMapAreaEdit.ts
+          - tests/unit/painter*.test.ts
+          - tests/unit/paint-spec*.test.ts
+          - tests/unit/classic-texture*.test.ts*
+          - tests/convex/map-editor-classic-texture*.test.ts
+          - docs/tasks/TASK-RB19.md
+        reads:
+          - src/lib/combat-map/**
+          - src/components/combat-map/**
+        acceptance:
+          - unit - the Classic paint spec carries an area's texture and the painter draws it; Areas tool shows the picker on Classic
+          - convex - a textured area on a Classic map is accepted
+          - pnpm lint, pnpm typecheck, the touched vitest files pass
