@@ -12,6 +12,7 @@ import { type } from "../../../theme/fonts";
 import { radius, space } from "../../../theme/spacing";
 import { Button } from "../../../ui/button";
 
+import { DomainCardStep } from "./deck";
 import { useLevelUpDraft, type LevelUpDraftValue } from "./draft";
 
 function Summary({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet }) {
@@ -47,8 +48,8 @@ function Summary({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet }
   );
 }
 
-function StepBody({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet }) {
-  const { step, draft, setExperienceName, setCardId } = lu;
+function StepBody({ lu, sheet, hopeAndFear }: { lu: LevelUpDraftValue; sheet: CharacterSheet; hopeAndFear: boolean }) {
+  const { step, draft, setExperienceName } = lu;
   if (step === "experiences") {
     return (
       <View style={styles.stepBody}>
@@ -64,15 +65,7 @@ function StepBody({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet 
     );
   }
   if (step === "deck") {
-    return (
-      <View style={styles.stepBody}>
-        <Text style={styles.stepHint}>Choose the level domain card.</Text>
-        <Button onPress={() => setCardId("get-back-up")} variant="outline">
-          Take Get Back Up
-        </Button>
-        <Text style={styles.muted}>Selected: {draft.cardId ? cardName(draft.cardId) : "None"}</Text>
-      </View>
-    );
+    return <DomainCardStep hopeAndFear={hopeAndFear} sheet={sheet} />;
   }
   if (step === "advancements") {
     return <Text style={styles.stepHint}>Tick two options in the Level Up history below.</Text>;
@@ -83,7 +76,7 @@ function StepBody({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet 
   return null;
 }
 
-export function LevelUpRibbon() {
+export function LevelUpRibbon({ hopeAndFear }: { hopeAndFear: boolean }) {
   const lu = useLevelUpDraft();
   const { active, sheet, steps, step, level, issues, goTo, cancel, finish, problems, pending, error } = lu;
   if (!active || !sheet) return null;
@@ -108,7 +101,7 @@ export function LevelUpRibbon() {
           </Button>
         ))}
       </View>
-      <StepBody lu={lu} sheet={sheet} />
+      <StepBody hopeAndFear={hopeAndFear} lu={lu} sheet={sheet} />
       {step === "finish" && issues.length > 0 ? (
         <View style={styles.problems}>
           <Text accessibilityRole="header" style={styles.sub}>
@@ -181,5 +174,4 @@ const styles = StyleSheet.create({
   sub: { color: colors.ink, fontFamily: type.sans.fontFamily, fontSize: 16, fontWeight: "600" },
   nav: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
   error: { color: colors.danger, fontFamily: type.sans.fontFamily, fontSize: 14 },
-  muted: { color: colors.mutedText, fontFamily: type.sans.fontFamily, fontSize: 13 },
 });

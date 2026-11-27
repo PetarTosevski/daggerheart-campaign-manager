@@ -8,6 +8,7 @@ import {
   availableOptions,
   OPTION_RULES,
   validateLevelUp,
+  type DomainCardLevelsMode,
   type LevelUpChoice,
   type MulticlassChoice,
   type PickChoice,
@@ -65,6 +66,8 @@ export type LevelUpDraftValue = {
   setMulticlass: (multiclass: MulticlassChoice | null) => void;
   /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72): the multiclass picker offers any trait off Book. */
   multiclassSpellcast: MulticlassSpellcastMode;
+  /** L3 "Domain card levels" (CB p.111): Manual lets the level take a card above its reach, as the web and the server do. */
+  domainCardLevels: DomainCardLevelsMode;
   goTo: (step: LevelUpStepId) => void;
 };
 
@@ -95,6 +98,7 @@ const INACTIVE: LevelUpDraftValue = {
   setTrade: noop,
   setMulticlass: noop,
   multiclassSpellcast: "book",
+  domainCardLevels: "book",
   goTo: noop,
 };
 
@@ -141,10 +145,12 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
   const apply = useIntent(api.levelUp.apply);
 
   const active = state.active && state.level === sheetLevel && canStart;
-  // House rule (dcm-jh6d.72): without an original Spellcast trait, the multiclass may pick any trait, as the server does.
-  // Read only while leveling (the picker and validation are the only readers); unloaded reads as the Book.
+  // House rule (dcm-jh6d.72): without an original Spellcast trait, the multiclass may pick any trait, as the server does;
+  // L3 Domain card levels: Manual offers and accepts cards above the reach (the domain-card step, validateLevelUp).
+  // Read only while leveling (the pickers and validation are the only readers); unloaded reads as the Book.
   const ruleSettings = useQuery(api.ruleSettings.get, active ? { campaignId: campaignId as Id<"campaigns"> } : "skip");
   const multiclassSpellcast = ruleSettings?.modes.multiclassSpellcast ?? "book";
+  const domainCardLevels = ruleSettings?.modes.domainCardLevels ?? "book";
   const level = sheetLevel + 1;
   const ids = useMemo(() => stepIds(level), [level]);
 
@@ -163,7 +169,7 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
       ...(draft.trade?.out && draft.trade.in ? { trade: draft.trade } : {}),
       ...(takesMulticlass && draft.multiclass ? { multiclass: draft.multiclass } : {}),
     };
-    const problems = active && sheet ? validateLevelUp(sheet, choice, { allowExpansion: hopeAndFear, multiclassSpellcast }) : [];
+    const problems = active && sheet ? validateLevelUp(sheet, choice, { allowExpansion: hopeAndFear, domainCardLevels, multiclassSpellcast }) : [];
     const issues = sheet ? problems.map((message) => ({ message, target: issueTarget(message, sheet) })) : [];
     const stepOf = (target: LevelUpTarget): LevelUpStepId => (ids.includes(target) ? target : "advancements");
     const picksUsed = draft.picks.reduce((sum, p) => sum + OPTION_RULES[p.option].cost, 0);
@@ -240,9 +246,10 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
       setTrade: (trade) => edit((d) => withOptional(d, "trade", trade)),
       setMulticlass: (multiclass) => edit((d) => withOptional(d, "multiclass", multiclass)),
       multiclassSpellcast,
+      domainCardLevels,
       goTo,
     };
-  }, [active, apply, canStart, characterId, goTo, hopeAndFear, ids, level, multiclassSpellcast, sheet, sheetLevel, state]);
+  }, [active, apply, canStart, characterId, domainCardLevels, goTo, hopeAndFear, ids, level, multiclassSpellcast, sheet, sheetLevel, state]);
 
   return <LevelUpDraftContext.Provider value={value}>{children}</LevelUpDraftContext.Provider>;
 }

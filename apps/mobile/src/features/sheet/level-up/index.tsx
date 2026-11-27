@@ -15,7 +15,7 @@ export function LevelUpSlot(props: SheetSlotProps) {
     <LevelUpDraftProvider slot={props}>
       <View accessibilityLabel={`Level-up slot for ${props.character.sheet.name}`} style={styles.stack}>
         <LevelUpControls slot={props} />
-        <LevelUpRibbon />
+        <LevelUpRibbon hopeAndFear={props.hopeAndFear} />
         {sheet ? (
           <>
             <AdvancementHistory hopeAndFear={props.hopeAndFear} sheet={sheet} />

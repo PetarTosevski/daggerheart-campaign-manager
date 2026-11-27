@@ -127,7 +127,7 @@ test("a player with a pending level-up starts the ribbon and finishes with level
   await fireEvent.press(screen.getByLabelText("Tier 2: +1 Hit Point slot for level 2"));
   await fireEvent.press(screen.getByLabelText("Tier 2: +1 Hit Point slot for level 2 (second pick)"));
   await fireEvent.press(screen.getByText("3. Domain card"));
-  await fireEvent.press(screen.getByText("Take Get Back Up"));
+  await fireEvent.press(screen.getByRole("button", { name: "Choose Get Back Up for level 2" }));
   await fireEvent.press(screen.getByRole("button", { name: "Finish level-up" }));
   expect(calls).toHaveLength(1);
   expect(calls[0]).toMatchObject({ characterId: "char-1" });

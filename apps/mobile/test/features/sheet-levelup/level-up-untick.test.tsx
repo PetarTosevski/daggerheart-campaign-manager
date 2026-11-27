@@ -121,7 +121,7 @@ test("unticking Multiclass drops the pick and its picker; the finish sends no mu
   await fireEvent.press(screen.getByText(/1\. New Experience$/));
   await fireEvent.changeText(screen.getByLabelText("New Experience name"), "Arcane Study");
   await fireEvent.press(screen.getByText(/Domain card$/));
-  await fireEvent.press(screen.getByText("Take Get Back Up"));
+  await fireEvent.press(screen.getByRole("button", { name: "Choose Get Back Up for level 5" }));
   await fireEvent.press(screen.getByText(/Finish$/));
   await fireEvent.press(screen.getByRole("button", { name: "Finish level-up" }));
   expect(calls).toHaveLength(1);
