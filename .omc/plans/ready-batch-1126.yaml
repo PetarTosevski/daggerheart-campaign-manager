@@ -363,6 +363,8 @@ waves:
           - unit - the Classic paint spec carries an area's texture and the painter draws it; Areas tool shows the picker on Classic
           - convex - a textured area on a Classic map is accepted
           - pnpm lint, pnpm typecheck, the touched vitest files pass
+  - wave: 6
+    tracers:
       - id: RB20
         beads: [dcm-kl31]
         goal: "Phone GM toggles a door by tapping it on the map in Play, as the web GM can (reuses RB17's useDoorTaps), except while the fog brush takes drags or a PC preview shows."
