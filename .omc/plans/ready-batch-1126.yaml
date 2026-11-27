@@ -302,6 +302,8 @@ waves:
           - unit - odd centre resize offers both choices and applies the picked one; Classic map shows the texture picker; toast on publish/discard elsewhere
           - convex - textured area on a Classic map accepted
           - pnpm lint, pnpm typecheck, the touched vitest files pass
+  - wave: 5
+    tracers:
       - id: RB17
         beads: [dcm-5rhs.26]
         goal: "Phone doors (answer D1): a player also toggles a door by tapping it on the map, alongside the combat actions Doors section (same reach rules, optimistic)."
