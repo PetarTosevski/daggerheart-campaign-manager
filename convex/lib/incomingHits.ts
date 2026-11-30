@@ -889,7 +889,7 @@ export function hitEndEvents(sheet: CharacterSheet, occ: Extract<EndOccurrence, 
   if (maintain.length > 0) lines.push(`${sheet.name} may pay to keep ${own.maintainable.filter((e) => maintain.includes(e.id)).map((e) => e.text.split("; ")[0]).join(", ")}`);
   const others: HitEnds["others"] = [];
   const members = party.filter((m) => m.character._id !== targetId);
-  const caster = endForCasterOnSheets(next, [{ key: null as Id<"characters"> | null, sheet: next }, ...members.map((m) => ({ key: m.character._id as Id<"characters"> | null, sheet: m.sheet }))], occ);
+  const caster = endForCasterOnSheets(next, [{ key: null as Id<"characters"> | null, sheet: next }, ...members.map((m) => ({ key: m.character._id as Id<"characters"> | null, sheet: m.sheet }))], occ, undefined, targetId);
   for (const c of caster) {
     lines.push(...c.lines);
     const ended = c.ended.map((e) => e.text.split("; ")[0] ?? e.source);

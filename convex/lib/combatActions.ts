@@ -2336,6 +2336,8 @@ export function partyEndsFromAttack<K>(
   worst: EndSeverity,
   defeated: readonly Pick<Doc<"encounterAdversaries">, "tags">[],
   lookup?: SourceLookup,
+  /** dcm-wf5j: the attacker's character id, so a stored caster decides even when the attacker is not in `party`. */
+  casterId?: string,
 ): { key: K; sheet: CharacterSheet; lines: string[] }[] {
   const current = new Map<K, { key: K; sheet: CharacterSheet; lines: string[] }>(party.map((p) => [p.key, { key: p.key, sheet: p.sheet, lines: [] }]));
   const apply = (outs: readonly { key: K; sheet: CharacterSheet; lines: string[] }[]) => {
@@ -2345,8 +2347,8 @@ export function partyEndsFromAttack<K>(
     }
   };
   const list = () => [...current.values()].map((c) => ({ key: c.key, sheet: c.sheet }));
-  if (endRoll !== null) apply(endForCasterOnSheets(attacker, list(), { kind: "roll", roll: endRoll }, lookup));
-  if (worst !== "none") apply(endForCasterOnSheets(attacker, list(), { kind: "damageDealt", severity: worst }, lookup));
+  if (endRoll !== null) apply(endForCasterOnSheets(attacker, list(), { kind: "roll", roll: endRoll }, lookup, casterId));
+  if (worst !== "none") apply(endForCasterOnSheets(attacker, list(), { kind: "damageDealt", severity: worst }, lookup, casterId));
   for (const instance of defeated) {
     for (const c of [...current.values()]) {
       const out = endOnDefeat(c.sheet, instance, lookup);
@@ -2927,6 +2929,8 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     attackEnds.endRoll,
     attackEnds.worst,
     results.filter((r) => r.defeated && !wasDefeated.has(r.target.instance._id)).map((r) => r.target.instance),
+    undefined,
+    character._id,
   );
   const partyLines = new Map<string, string[]>();
   for (const pe of partyEnds) {
