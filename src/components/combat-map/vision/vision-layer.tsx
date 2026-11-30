@@ -459,7 +459,11 @@ function LightSwitchesWithSources({ campaignId, mapId, ...props }: LightSwitches
  */
 function LightSwitches({ objects, visible, reachFrom, definedRanges, step, pad, onSwitch, uploaded }: LightSwitchesProps & { uploaded: UploadedLookup }) {
   const lookup = { uploaded: (id: string) => uploaded.get(id) };
-  const traitsOf = (o: LayoutObject) => (o.sprite ? spriteTraits(o.sprite, lookup) : null);
+  // dcm-04cj: the object's own light (the GM's override, dcm-bxp.84) wins over the sprite's, as the server's objectTraits.
+  const traitsOf = (o: LayoutObject) => {
+    const traits = o.sprite ? spriteTraits(o.sprite, lookup) : null;
+    return traits !== null && o.light !== undefined ? { ...traits, light: o.light } : traits;
+  };
   const lights = objects.filter((o) => givesLight({ kind: o.kind, traits: traitsOf(o) }) && visible(o));
   if (lights.length === 0) return null;
   return (

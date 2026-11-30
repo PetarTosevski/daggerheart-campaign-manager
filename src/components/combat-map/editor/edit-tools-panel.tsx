@@ -462,9 +462,10 @@ function ObjectPanel({
   edits: ReturnType<typeof useEditMutations>;
   onDone: () => void;
 }) {
-  const own = sprites.traitsOf(object);
-  // Plan lanes-2 E4.4 (dcm-bxp.84): the GM's light override replaces the sprite's light (as the server's `objectTraits`).
-  const traits = own && object.light !== undefined ? { ...own, light: object.light } : own;
+  // The sprite's own traits (the light picker's default), then with the GM's light override (dcm-bxp.84; traitsOf
+  // applies it, as the server's `objectTraits`).
+  const own = sprites.traitsOf({ sprite: object.sprite });
+  const traits = sprites.traitsOf(object);
   const label = sprites.nameOf(object) ?? objectLabel(object.kind);
   const effective = sightOf({ kind: object.kind, sight: object.sight ?? null, traits, open: object.open ?? null });
   const fallback: SightMode = traits?.sight ?? (SIGHT_DEFAULTS as Readonly<Record<string, SightMode>>)[object.kind as ObjectKind] ?? "none";

@@ -17,8 +17,11 @@ export type SpriteEditing = {
   active: boolean;
   /** The pickers (empty lists outside the Sprites style). */
   palette: SpritePalette;
-  /** An object's sprite traits (D3, Q1): catalog or uploaded row; null for no sprite or a broken ref. */
-  traitsOf: (o: { sprite?: CombatMapLayout["objects"][number]["sprite"] }) => SpriteTraits | null;
+  /**
+   * An object's sprite traits (D3, Q1): catalog or uploaded row, with the object's own `light` (the GM's override,
+   * dcm-bxp.84 / dcm-04cj) over the sprite's; null for no sprite or a broken ref.
+   */
+  traitsOf: (o: { sprite?: CombatMapLayout["objects"][number]["sprite"]; light?: CombatMapLayout["objects"][number]["light"] }) => SpriteTraits | null;
   /** An object's sprite name, or null. */
   nameOf: (o: { sprite?: CombatMapLayout["objects"][number]["sprite"] }) => string | null;
 };
@@ -50,7 +53,10 @@ export function useSpriteEditing(campaignId: Id<"campaigns">, layout: CombatMapL
     () => ({
       active,
       palette,
-      traitsOf: (o) => (o.sprite ? spriteTraits(o.sprite, { uploaded: (id) => byId.get(id) }) : null),
+      traitsOf: (o) => {
+        const traits = o.sprite ? spriteTraits(o.sprite, { uploaded: (id) => byId.get(id) }) : null;
+        return traits !== null && o.light !== undefined ? { ...traits, light: o.light } : traits;
+      },
       nameOf: (o) => (o.sprite ? spriteName(o.sprite, byId) : null),
     }),
     [active, palette, byId],
