@@ -269,6 +269,11 @@ async function seedCampaign(t: Test, userId: Id<"users">, deletedAt: number | un
     const rulingId = await ins("lorekeeperRulings", { campaignId: c, title: "Crits", text: "Max damage plus a roll.", sessionId, fromMessageId: answerId, pinnedBy: userId, pinnedAt: now, updatedAt: now });
     await ins("lorekeeperAsks", { campaignId: c, messageId: answerId, askedBy: userId, askedAt: now, resolvedAt: now, resolution: "pinned", rulingId });
     await ins("lorekeeperUsage", { kind: "campaign", campaignId: c, period: "2026-10", questions: 1, costMicros: 10, updatedAt: now });
+    // The Overseer (plan overseer.yaml): a connection, one notetaker session with a line and its notes.
+    const connectionId = await ins("overseerConnections", { campaignId: c, label: "Laptop", tokenHash: "ab", createdBy: userId, createdAt: now });
+    const overseerSessionId = await ins("overseerSessions", { campaignId: c, connectionId, externalId: "ses_1", title: "S", profile: "ttrpg-session", status: "live", startedAt: now, sessionId });
+    await ins("overseerSegments", { campaignId: c, overseerSessionId, seq: 0, channel: "mic", text: "Hello", startMs: 0, endMs: 1 });
+    await ins("overseerNotes", { campaignId: c, overseerSessionId, kind: "notes", version: 1, sections: [], createdAt: now });
     // Config AD0: the owner's per-campaign Lorekeeper numbers and a GM's request.
     await ins("lorekeeperCampaignLimits", { campaignId: c, dailyQuestions: 60, setBy: userId, updatedAt: now });
     await ins("lorekeeperLimitRequests", { campaignId: c, requestedBy: userId, wants: { dailyQuestions: 60 }, reason: "Big table", status: "pending", createdAt: now });

@@ -20,6 +20,7 @@ import { levelUpMessages } from "./errors/levelUp";
 import { lorekeeperMessages } from "./errors/lorekeeper";
 import { mapMessages } from "./errors/maps";
 import { noteMessages } from "./errors/notes";
+import { overseerMessages } from "./errors/overseer";
 import { operationMessages } from "./errors/operations";
 import { photoImportMessages } from "./errors/photoImport";
 import { restMessages } from "./errors/rests";
@@ -68,6 +69,7 @@ const MESSAGES = mergeMessages(
   spritePackMessages,
   spotlightMessages,
   noteMessages,
+  overseerMessages,
   lorekeeperMessages,
   configMessages,
   adminMessages,

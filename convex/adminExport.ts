@@ -51,6 +51,7 @@ export const EXCLUDED_TABLES = {
   authRateLimits: "auth rate-limit state",
   lorekeeperChunks: "book text",
   operations: "idempotency records and their stored results",
+  overseerConnections: "notetaker connection token hashes (credentials)",
   adminExports: "the temporary export files themselves",
   e2eCodes: "e2e sign-in codes (local test backend only)",
   campaignCounters: "derived live-campaign counts, rebuilt from campaigns by migrations/campaignCounters (RB1)",
@@ -134,6 +135,9 @@ export const EXPORTED_TABLES = [
   "lorekeeperRulings",
   "lorekeeperAsks",
   "lorekeeperUsage",
+  "overseerSessions",
+  "overseerSegments",
+  "overseerNotes",
 ] as const satisfies readonly TableNames[];
 
 export type ExportedTable = (typeof EXPORTED_TABLES)[number];

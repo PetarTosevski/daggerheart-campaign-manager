@@ -138,6 +138,11 @@ const CAMPAIGN_SCOPED = [
   "lorekeeperConversations",
   "lorekeeperMessages",
   "lorekeeperRulings",
+  // The Overseer (plan overseer.yaml): connections, notetaker sessions, their lines and notes.
+  "overseerConnections",
+  "overseerSessions",
+  "overseerSegments",
+  "overseerNotes",
   "lorekeeperAsks",
   "lorekeeperUsage",
   "combatRequests",

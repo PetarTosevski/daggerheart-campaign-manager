@@ -16,6 +16,7 @@ import { encounterMessages } from "./encounters";
 import { levelUpMessages } from "./levelUp";
 import { lorekeeperMessages } from "./lorekeeper";
 import { noteMessages } from "./notes";
+import { overseerMessages } from "./overseer";
 import { photoImportMessages } from "./photoImport";
 import { restMessages } from "./rests";
 import { ruleMessages } from "./rules";
@@ -50,6 +51,7 @@ export type AppErrorCode =
   | keyof typeof spritePackMessages
   | keyof typeof spotlightMessages
   | keyof typeof noteMessages
+  | keyof typeof overseerMessages
   | keyof typeof lorekeeperMessages
   | keyof typeof configMessages
   | keyof typeof adminMessages

@@ -390,6 +390,23 @@ const PURGE_STEPS: ((ctx: MutationCtx, c: Id<"campaigns">, budget: Budget) => Pr
     const rows = await ctx.db.query("lorekeeperRulings").withIndex("by_campaign_pinned", (q) => q.eq("campaignId", c)).take(budget.left);
     await deleteRows(ctx, budget, "lorekeeperRulings", rows);
   },
+  // The Overseer (plan overseer.yaml): lines and notes before their sessions, sessions before their connections.
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("overseerSegments").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "overseerSegments", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("overseerNotes").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "overseerNotes", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("overseerSessions").withIndex("by_campaign_started", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "overseerSessions", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("overseerConnections").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "overseerConnections", rows);
+  },
   async (ctx, c, budget) => {
     const rows = await ctx.db
       .query("lorekeeperMessages")
