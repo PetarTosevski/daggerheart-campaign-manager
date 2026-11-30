@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Project rule: no Co-Authored-By trailers (scripts/commit-msg.sh).
+_repo_root=$(git rev-parse --show-toplevel)
+if [ -x "$_repo_root/scripts/commit-msg.sh" ]; then
+  "$_repo_root/scripts/commit-msg.sh" "$@" || exit $?
+fi
