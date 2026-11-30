@@ -188,6 +188,20 @@ describe("ending the assassin's effect lifts the tag (dcm-mvoo)", () => {
     expect((await b.instance()).tags).toEqual(["Marked for Death"]);
   });
 
+  it("a rest that ends the assassin's mark lifts the tag in the rest's undo group (dcm-2n1l)", async () => {
+    const a = await arena();
+    await a.edit(() => ({ classId: "assassin", effects: [a.mark()] }));
+    const gm = a.w.as("gm");
+    const { restId } = await gm.mutation(api.rests.start, { campaignId: a.campaignId, kind: "short", idempotencyKey: key() });
+    await gm.mutation(api.rests.finish, { campaignId: a.campaignId, restId, idempotencyKey: key() });
+    expect((await a.sheet()).effects.map((e) => e.id)).not.toContain(MARKED_FOR_DEATH_EFFECT);
+    expect((await a.instance()).tags).toEqual([]);
+    expect((await a.instance()).effects).toEqual([]);
+    const rows = await a.t.run((ctx) => ctx.db.query("actionLog").collect());
+    const gmRow = rows.find((r) => r.visibility === "gm" && r.summary.includes("Marked for Death ends"))!;
+    expect(rows.find((r) => r.characterId === a.w.characterA && r.kind === "rest")?.groupId).toBe(gmRow.groupId);
+  });
+
   it("the GM's Fear spend on the assassin's effect lifts the tag too", async () => {
     const a = await arena();
     await a.setFear(3);

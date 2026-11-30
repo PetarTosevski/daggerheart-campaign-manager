@@ -92,6 +92,8 @@ import type { CharacterSheet } from "../src/lib/validation/characters";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { logAction, newGroupId, undoEntry } from "./lib/actionLog";
+import { partyMembers } from "./lib/adversaryHits";
+import { liftTargetTags } from "./lib/cardRows";
 import { restTickLabel, tickCountdownsOnRest } from "./countdownTracks";
 import { runRestTiming } from "./lib/cardHand";
 import { assertCanAct, loadCharacter, readSheet, saveSheet } from "./lib/characterSheet";
@@ -359,6 +361,16 @@ async function applyRest(ctx: MutationCtx & { user: Doc<"users">; campaign: Doc<
       before: before.get(pc._id)!,
       undoable: true,
     });
+  }
+  // dcm-2n1l: an effect the rest ended that names its instance (Marked for Death, HF p.8: "lasts until you take a rest")
+  // lifts the tag there too, in the rest's undo group, unless another sheet still marks it.
+  const restEnded = pcs.flatMap((pc) => {
+    const kept = new Set(sheets.get(pc._id)!.effects.map((e) => e.id));
+    return before.get(pc._id)!.effects.filter((e) => e.targetInstanceId !== undefined && !kept.has(e.id));
+  });
+  if (restEnded.length > 0) {
+    const others = (await partyMembers(ctx, campaign._id)).filter((m) => !sheets.has(m.character._id)).map((m) => m.sheet);
+    await liftTargetTags(ctx, { campaignId: campaign._id, ended: restEnded, still: [...sheets.values(), ...others], groupId, actorId: ctx.user._id });
   }
   const campaignRowId = await logAction(ctx, {
     campaignId: campaign._id,
