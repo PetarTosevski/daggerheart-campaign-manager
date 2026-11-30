@@ -1,9 +1,8 @@
 import {
-  JOURNAL_TABS,
   parseSessionView,
   parseTab,
   SESSION_VIEWS,
-  type JournalTab,
+  type JournalTab as WebJournalTab,
   type SessionView,
 } from "../../../../../src/components/journal/slots";
 
@@ -15,12 +14,20 @@ import {
  *
  * Phone layout: no `s` shows the session list (the website's left column); a session opens as its own stacked screen.
  */
-export { JOURNAL_TABS, parseSessionView, SESSION_VIEWS, type JournalTab, type SessionView };
+export { parseSessionView, SESSION_VIEWS, type SessionView };
+
+/**
+ * The phone's sub-tabs: Sessions and Notes. The website's GM-only 'Overseer' tab (the desktop notetaker's sessions,
+ * plan .omc/plans/overseer.yaml) has no phone screen yet, so `?tab=overseer` opens Sessions here.
+ */
+export type JournalTab = Exclude<WebJournalTab, "overseer">;
+export const JOURNAL_TABS: readonly JournalTab[] = ["sessions", "notes"];
 
 export const JOURNAL_TAB_LABEL: Record<JournalTab, string> = { sessions: "Sessions", notes: "Notes" };
 
 export function parseJournalTab(value: string | null | undefined): JournalTab {
-  return parseTab(value);
+  const tab = parseTab(value, false);
+  return tab === "overseer" ? "sessions" : tab;
 }
 
 /** The params a Journal link may carry besides the tab. */

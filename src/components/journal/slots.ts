@@ -43,7 +43,7 @@ import type { SessionListItem } from "../../../convex/sessionRecords";
  * Notes sub-tab: `NotesTab` fills the panel. At <= 720 px every column stacks (list first).
  *
  * URL state (the page keeps it, so a reload or a shared link opens the same view):
- * `?tab=sessions|notes` (default sessions), `&s=<session id>`, `&sv=plan|log` (default plan for the GM, always log for
+ * `?tab=sessions|notes|overseer` (default sessions; overseer only for the GM, plus `&o=<overseer session id>`), `&s=<session id>`, `&sv=plan|log` (default plan for the GM, always log for
  * players), plus the Notes params `view`, `page`, `journal`, which the page never touches (the Notes sub-tab reads and
  * writes them). A bad value falls back to the default. No `s`: `defaultSessionId` (the live session, else the newest
  * the caller may see). Switching the sub-tab keeps every other param.
@@ -64,13 +64,18 @@ import type { SessionListItem } from "../../../convex/sessionRecords";
 
 // ---------------------------------------------------------------- URL state
 
-/** The two sub-tabs, in tab order. */
-export type JournalTab = "sessions" | "notes";
-export const JOURNAL_TABS: readonly JournalTab[] = ["sessions", "notes"];
+/** The sub-tabs, in tab order. 'overseer' (plan overseer.yaml, O2) is the GM's: the desktop notetaker's sessions. */
+export type JournalTab = "sessions" | "notes" | "overseer";
+export const JOURNAL_TABS: readonly JournalTab[] = ["sessions", "notes", "overseer"];
 
-/** The tab a `?tab=` value names; anything else is Sessions. */
-export function parseTab(value: string | null | undefined): JournalTab {
-  return JOURNAL_TABS.includes(value as JournalTab) ? (value as JournalTab) : "sessions";
+/** The sub-tabs a viewer gets: players never see Overseer (O-D1). */
+export function journalTabsFor(isGm: boolean): readonly JournalTab[] {
+  return isGm ? JOURNAL_TABS : JOURNAL_TABS.filter((t) => t !== "overseer");
+}
+
+/** The tab a `?tab=` value names among the viewer's tabs; anything else is Sessions. */
+export function parseTab(value: string | null | undefined, isGm = true): JournalTab {
+  return journalTabsFor(isGm).includes(value as JournalTab) ? (value as JournalTab) : "sessions";
 }
 
 /** The Sessions sub-tab's two views (the design's Plan / Log & recap toggle). */
@@ -98,7 +103,7 @@ export function defaultSessionId(sessions: readonly SessionListItem[] | undefine
 /** A link into the Journal (for other pages and slots): `/campaigns/<id>/journal?tab=…&s=…&sv=…&view=…&page=…`. */
 export function journalHref(
   campaignId: Id<"campaigns"> | string,
-  params: { tab?: JournalTab; s?: string; sv?: SessionView; view?: string; page?: string } = {},
+  params: { tab?: JournalTab; s?: string; sv?: SessionView; view?: string; page?: string; o?: string } = {},
 ): string {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(params)) if (value !== undefined) query.set(name, value);

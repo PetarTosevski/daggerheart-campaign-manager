@@ -11,6 +11,7 @@ import { Suspense, useRef, type KeyboardEvent } from "react";
 import { brandButton } from "@/components/brand/buttons";
 import { JournalHeaderActions } from "@/components/journal/header";
 import { NotesTab } from "@/components/journal/notes-tab";
+import { OverseerTab } from "@/components/journal/overseer";
 import { PlanAside, PlanView } from "@/components/journal/plan";
 import { AfterSession, Recap } from "@/components/journal/recap";
 import { SessionLog } from "@/components/journal/log";
@@ -18,7 +19,7 @@ import { SessionHeading } from "@/components/journal/session-head";
 import { CampaignSoFar, PlanSessionButton, SessionList, useSessionList } from "@/components/journal/session-list";
 import {
   defaultSessionId,
-  JOURNAL_TABS,
+  journalTabsFor,
   parseSessionView,
   parseTab,
   SESSION_VIEWS,
@@ -45,7 +46,7 @@ import { useCampaign } from "../campaign-shell";
  * and the tally (Q5, dcm-z9rz.25), never the toggle; the server decides what each reads.
  */
 
-const TAB_LABEL: Record<JournalTab, string> = { sessions: "Sessions", notes: "Notes" };
+const TAB_LABEL: Record<JournalTab, string> = { sessions: "Sessions", notes: "Notes", overseer: "Overseer" };
 const tabId = (tab: JournalTab) => `jr-tab-${tab}`;
 const TAB_PANEL = "jr-tab-panel";
 const viewId = (view: SessionView) => `jr-view-${view}`;
@@ -69,11 +70,13 @@ function useNotesPageCount(campaignId: Id<"campaigns">): number | undefined {
 
 /** 'Sessions N' / 'Notes N pages' (ARIA tabs). */
 function SubTabs({
+  tabs,
   tab,
   onTab,
   sessionCount,
   pageCount,
 }: {
+  tabs: readonly JournalTab[];
   tab: JournalTab;
   onTab: (tab: JournalTab) => void;
   sessionCount: number | undefined;
@@ -81,20 +84,21 @@ function SubTabs({
 }) {
   const refs = useRef<Partial<Record<JournalTab, HTMLButtonElement | null>>>({});
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const next = nextTabIndex(event.key, JOURNAL_TABS.indexOf(tab), JOURNAL_TABS.length);
+    const next = nextTabIndex(event.key, tabs.indexOf(tab), tabs.length);
     if (next === null) return;
     event.preventDefault();
-    const target = JOURNAL_TABS[next]!;
+    const target = tabs[next]!;
     onTab(target);
     refs.current[target]?.focus();
   }
   const count: Record<JournalTab, string | null> = {
     sessions: sessionCount === undefined ? null : String(sessionCount),
     notes: pageCount === undefined ? null : `${pageCount} ${pageCount === 1 ? "page" : "pages"}`,
+    overseer: null,
   };
   return (
     <div role="tablist" aria-label="Journal" className="jr-tabs" onKeyDown={onKeyDown}>
-      {JOURNAL_TABS.map((id) => (
+      {tabs.map((id) => (
         <button
           key={id}
           ref={(el) => {
@@ -205,7 +209,7 @@ function JournalBody({ campaign, isGm }: { campaign: CampaignSummary; isGm: bool
   const sessions = useSessionList(campaignId);
   const pageCount = useNotesPageCount(campaignId);
 
-  const tab = parseTab(params.get("tab"));
+  const tab = parseTab(params.get("tab"), isGm);
   const view = parseSessionView(params.get("sv"), isGm);
   const urlId = params.get("s");
   const defaultId = defaultSessionId(sessions);
@@ -249,10 +253,20 @@ function JournalBody({ campaign, isGm }: { campaign: CampaignSummary; isGm: bool
         </div>
       </header>
       <div className="jr-tabbar">
-        <SubTabs tab={tab} onTab={(next) => navigate({ tab: next === "sessions" ? null : next })} sessionCount={sessions?.length} pageCount={pageCount} />
+        <SubTabs
+          tabs={journalTabsFor(isGm)}
+          tab={tab}
+          onTab={(next) => navigate({ tab: next === "sessions" ? null : next })}
+          sessionCount={sessions?.length}
+          pageCount={pageCount}
+        />
       </div>
       <div role="tabpanel" id={TAB_PANEL} aria-labelledby={tabId(tab)} className="jr-band">
-        {tab === "notes" ? (
+        {tab === "overseer" ? (
+          <SlotBoundary label="Overseer">
+            <OverseerTab {...page} selectedId={params.get("o")} onSelect={(o) => navigate({ tab: "overseer", o })} />
+          </SlotBoundary>
+        ) : tab === "notes" ? (
           <SlotBoundary label="Notes">
             <NotesTab {...page} />
           </SlotBoundary>

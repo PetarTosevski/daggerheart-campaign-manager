@@ -1,0 +1,282 @@
+/* Journal Overseer sub-tab (plan overseer.yaml, O2). Tokens and shared classes: ../journal.css. Layout reuses
+   jr-sessions / jr-aside / jr-session / jr-cols, so it stacks like the Sessions sub-tab on narrow screens. */
+
+.ov-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ov-item {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--jr-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.ov-item:hover {
+  background: var(--jr-hover);
+}
+.ov-item:focus-visible {
+  outline: 2px solid var(--jr-acc);
+  outline-offset: 2px;
+}
+.ov-item[aria-current="true"] {
+  border-color: var(--jr-acc);
+  background: var(--jr-card);
+}
+.ov-item .jr-chip {
+  flex: none;
+}
+.ov-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ov-title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ov-date {
+  font-size: 12px;
+  color: var(--jr-muted);
+}
+.ov-empty {
+  padding: 4px 12px 8px;
+  font-size: 13px;
+}
+
+/* Heading: 'Sun 2 Nov 19:10 – 22:40 · TTRPG notes', the title with its chip, the link to the D10 session. */
+.ov-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ov-meta {
+  font-size: 13px;
+  color: var(--jr-muted);
+}
+.ov-h {
+  margin: 0;
+  font-family: var(--jr-serif);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--jr-text);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ov-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 32px;
+  font-size: 13.5px;
+  color: var(--jr-acc);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ov-link svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ov-caption {
+  font-size: 12.5px;
+  color: var(--jr-muted);
+  text-align: right;
+}
+.ov-small {
+  font-size: 12.5px;
+}
+
+/* Transcript: like the session log rows (time · channel · words), in a scroll box that follows the newest line. */
+.ov-lines {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 4px 0 0;
+  max-height: min(calc(70 * var(--vh)), 760px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ov-lines:focus-visible {
+  outline: 2px solid var(--jr-acc);
+  outline-offset: 2px;
+}
+.ov-line {
+  display: grid;
+  grid-template-columns: 56px 52px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--jr-card-border);
+}
+.ov-line:last-child {
+  border-bottom: 0;
+}
+.ov-time {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--jr-muted);
+}
+.ov-chan {
+  justify-self: start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--jr-played-bg);
+  color: var(--jr-muted);
+}
+.ov-chan[data-channel="system"] {
+  background: var(--jr-social-bg);
+  color: var(--jr-social);
+}
+.ov-words {
+  font-family: var(--jr-serif);
+  font-size: 17px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.ov-more {
+  margin-top: 10px;
+}
+
+/* Notes and summary sections. */
+.ov-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ov-section-h {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--jr-acc);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ov-sections[data-paper="true"] .ov-section-h {
+  color: var(--jr-paper-muted);
+  font-family: var(--jr-serif);
+  font-size: 16px;
+}
+.ov-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--jr-played-bg);
+  color: var(--jr-muted);
+}
+.ov-sections[data-paper="true"] .ov-count {
+  background: rgba(107, 83, 40, 0.12);
+  color: var(--jr-paper-muted);
+}
+.ov-section ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.ov-sections[data-paper="true"] .ov-section ul {
+  font-size: 16px;
+}
+.ov-overview {
+  margin: 0 0 12px;
+  font-size: 17px;
+  line-height: 1.5;
+}
+.ov-paper-muted {
+  margin: 0;
+  color: var(--jr-paper-muted);
+}
+
+/* Connect notetaker. */
+.ov-connect {
+  margin-top: 16px;
+}
+.ov-connect > p {
+  margin: 0 0 12px;
+}
+.ov-code {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ov-code-row {
+  display: flex;
+  gap: 8px;
+}
+.ov-code-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--jr-border);
+  background: var(--jr-field);
+  color: var(--jr-text);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.ov-conns {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ov-conns li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.ov-conns li[data-revoked="true"] strong {
+  color: var(--jr-muted);
+  text-decoration: line-through;
+}
+
+.ov-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.ov-error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--jr-danger);
+}
+
+@media (pointer: coarse) {
+  .ov-link,
+  .ov-code-row input {
+    min-height: 44px;
+  }
+}
