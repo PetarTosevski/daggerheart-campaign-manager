@@ -287,7 +287,8 @@ describe("E1.3a: a card's roll ends a shared grant on every party sheet (dcm-79v
     if (shared.status !== "resolved") throw new Error(shared.status);
     const copy = (await a.sheet()).effects.find((e) => e.text.startsWith("Sighted"));
     expect(copy).toBeDefined();
-    await a.editOf(a.w.characterB, { effects: [{ ...copy!, id: `card:${ABILITY}:99` }] });
+    // dcm-q9wc: the ally's copy keeps the same id as the actor's (ids are numbered per sheet) and still ends.
+    await a.editOf(a.w.characterB, { effects: [copy!] });
     const r = await a.card(ABILITY, "strike", { targetTokenIds: [bear.tokenId] });
     if (r.status !== "resolved") throw new Error(r.status);
     expect(labels(await a.sheet())).not.toContain("Sighted");

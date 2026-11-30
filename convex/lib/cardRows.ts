@@ -1180,12 +1180,13 @@ export function endSharedGrants<K>(ended: readonly Effect[], party: readonly Par
     if (source !== null && stepEnds(source.sourceId, source.label, lookup)?.ends.sharedGrant === true) shared.add(`${source.sourceId}\u0000${source.label}`);
   }
   if (shared.size === 0) return [];
-  const gone = new Set(ended.map((e) => e.id));
+  // dcm-q9wc: no id filter. Effect ids are numbered per sheet, so an ally's copy can share the ended one's id; `party`
+  // never holds the roller's own sheet (both callers leave it out).
   const out: SheetEnd<K>[] = [];
   for (const p of party) {
     const copies = p.sheet.effects.filter((e) => {
       const source = effectSource(e);
-      return !gone.has(e.id) && source !== null && shared.has(`${source.sourceId}\u0000${source.label}`);
+      return source !== null && shared.has(`${source.sourceId}\u0000${source.label}`);
     });
     if (copies.length === 0) continue;
     out.push({ key: p.key, sheet: withoutEffects(p.sheet, new Set(copies.map((e) => e.id))), ended: copies, lines: copies.map((e) => endedLine(p.sheet.name, e.text.split("; ")[0] ?? e.source, e.source)) });

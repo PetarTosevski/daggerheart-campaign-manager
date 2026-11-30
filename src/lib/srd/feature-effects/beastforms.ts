@@ -313,7 +313,7 @@ const fragile = (formId: string): FeatureEffect =>
 // an `advantage` mod on a marked situation, `endsOn: ["benefitGranted"]` and `sharedGrant: true`. It was tried through
 // the real path: the copies are written and the first roll that acts on it has advantage, but the other copies stay,
 // because each sheet numbers the feature's effects from 1 and cardRows `endSharedGrants` skips a copy whose id equals
-// one that ended (follow-up dcm-q9wc, lane w1-e6). Switch once that is fixed (silent reminders rule, dcm-s9md).
+// one that ended (follow-up dcm-q9wc, lane w1-e6; fixed 2026-11-30). Switch: dcm-0qb9 (silent reminders rule, dcm-s9md).
 const birdsEyeView = (formId: string): FeatureEffect =>
   entry(formId, "Bird’s-Eye View", [
     formUse({ id: "main", name: "Bird’s-Eye View (fly at will)", activation: { kind: "passive" }, mods: [], steps: [] }),
