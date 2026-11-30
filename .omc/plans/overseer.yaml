@@ -1,0 +1,87 @@
+# Overseer plan (bead dcm-comj): the desktop notetaker (/home/petar/notetaker-app, its bead mnt-kzr.1) pushes a live
+# session's transcript, rolling notes and final summary here. User decisions 2026-11-30: the transcript goes in the
+# notes area, in a separate Journal tab named 'Overseer', which links the summaries; "attempt to follow the UI design as
+# best as you can for now" (no Overseer board exists: the tab reuses the Journal's look, reference/designs/journal).
+# Wire contract (owned by the notetaker; this side implements it): notetaker-app ARCHITECTURE.md 'dualityheart wrapper'
+#   and packages/protocol 'HTTP push v1'.
+#   GET  /notetaker/v1/connection -> { schemaVersion: 1, target: { kind: 'campaign', name } }
+#   POST /notetaker/v1/deliveries  (Authorization: Bearer <token>, Idempotency-Key, body { schemaVersion: 1, delivery })
+#        -> { ok: true, duplicate } ; 401 unknown/revoked token, 400 invalid body, 409 key replayed with another body,
+#        413 too large, 429 rate limited (the notetaker retries 408/429/5xx and gives up on other 4xx).
+#   Connection code shown once to the GM: 'dh1.' + base64url(JSON { url: CONVEX_SITE_URL, token }).
+#
+# DEFAULTS THIS PLAN ADDS (the user said they will adjust later):
+#   O-D1 GM-only: the GM and co-GMs (gm* wrappers) see the Overseer tab; players never see it and the server never
+#        answers them. Player access is a later decision.
+#   O-D2 Transcript lines live in their own table (overseerSegments), not in journalEntries: a 3-hour session has
+#        thousands of lines, beyond journalEntries' MAX_PAGE_ENTRIES 300 and TEXT_MAX 500 (D11 Q10).
+#   O-D3 Tokens: 'dhn_' + 32 random bytes (base64url); only the SHA-256 hex is stored; at most 5 live connections per
+#        campaign; revoking sets revokedAt (kept for the list), the token stops working at once.
+#   O-D4 A notetaker session links to the campaign's live D10 session when it starts (none: unlinked).
+#   O-D5 Limits: segment text <= 2000, <= 20000 segments per session, notes/summary <= 20 sections x 50 items,
+#        item text <= 1000, overview <= 4000, title <= 200; body <= 1 MB. Rate limit 600 deliveries/min per connection.
+#   O-D6 Idempotency: the `operations` table (runOnce, scope campaign, kind 'overseer_delivery', createdBy = the
+#        connection's creator); segments are also unique per (session, seq).
+#   O-D7 The GM can delete an Overseer session (segments deleted in scheduled batches).
+plan: overseer
+waves:
+  - wave: 1
+    tracers:
+      - id: O1
+        title: "Overseer data, connections and the HTTP push v1 receiver"
+        goal: "Tables, GM functions (connections, sessions, transcript, delete) and the two HTTP routes exist and are tested; no UI"
+        size: M
+        depends_on: []
+        owns:
+          - convex/tables/overseer.ts
+          - convex/schema.ts
+          - convex/overseer.ts
+          - convex/overseerHttp.ts
+          - convex/lib/overseer.ts
+          - convex/http.ts
+          - convex/cleanup.ts
+          - convex/adminExport.ts
+          - src/lib/errors/overseer.ts
+          - src/lib/errors/app-error.ts
+          - src/lib/convex-errors.ts
+          - src/lib/validation/overseer.ts
+          - tests/unit/overseer-validation.test.ts
+          - tests/convex/overseer.test.ts
+          - tests/convex/cleanup.test.ts
+          - tests/convex/authz/overseer.entries.ts
+          - tests/convex/authz/overseer.test.ts
+          - docs/data-model.md
+          - docs/tasks/TASK-OVERSEER-O1.md
+        reads:
+          - convex/lib/functions.ts
+          - convex/lib/operations.ts
+          - convex/adminExport.ts
+          - convex/campaigns.ts
+        acceptance:
+          - "createConnection (GM) returns a dh1. code once; only the token's SHA-256 is stored; listConnections never returns a token or hash"
+          - "GET /notetaker/v1/connection answers the campaign name for a live token, 401 for a missing, unknown or revoked one"
+          - "POST /notetaker/v1/deliveries applies session.start, segments, notes, summary and session.end; a repeated Idempotency-Key answers duplicate: true and changes nothing; the same key with another body answers 409"
+          - "Every new table is campaign-scoped, purged with the campaign and listed in adminExport (tokens excluded)"
+          - "Every public function has an authz entry (access gm)"
+  - wave: 2
+    tracers:
+      - id: O2
+        title: "Journal 'Overseer' sub-tab"
+        goal: "The GM sees a third Journal sub-tab 'Overseer': connection card, notetaker sessions list, live transcript, notes and summary"
+        size: M
+        depends_on: [O1]
+        owns:
+          - src/components/journal/overseer/**
+          - src/components/journal/slots.ts
+          - src/app/(gm)/campaigns/[campaignId]/journal/page.tsx
+          - tests/unit/journal-overseer.test.tsx
+          - docs/tasks/TASK-OVERSEER-O2.md
+        reads:
+          - reference/designs/journal/journal_views.jpg
+          - src/components/journal/ui/index.tsx
+          - src/components/journal/log/**
+          - src/components/journal/session-list/**
+        acceptance:
+          - "GM: tabs Sessions / Notes / Overseer (ARIA tabs, ?tab=overseer); players never see Overseer (a player URL ?tab=overseer falls back to Sessions)"
+          - "Overseer: left 'Notetaker sessions' (newest first, Live chip), centre heading + transcript (time, Room/Call, text; live, paged), right Notes sections, Summary parchment, link to the linked D10 session, Connect notetaker card (create code shown once with Copy, list, revoke)"
+          - "Loading, empty and error states; each slot in a SlotBoundary"
