@@ -11,6 +11,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { env, type QueryCtx } from "./_generated/server";
 import { readAppConfig } from "./lib/appConfig";
 import { appOwnerId } from "./lib/appOwner";
+import { appCounterRow } from "./lib/campaignCounters";
 import { appOwnerQuery } from "./lib/functions";
 import { adminAuditActionValidator, adminAuditValueValidator } from "./lib/validators/admin";
 
@@ -133,7 +134,7 @@ export const stats = appOwnerQuery({
   returns: statsValidator,
   handler: async (ctx, { month }) => {
     if (!MONTH.test(month)) throw appError("INVALID");
-    const [config, ownerId, users, campaigns, usage] = await Promise.all([
+    const [config, ownerId, users, campaigns, usage, appCounter] = await Promise.all([
       readAppConfig(ctx),
       appOwnerId(ctx),
       ctx.db.query("users").withIndex("by_creation_time").take(ADMIN_READ_BOUND + 1),
@@ -142,6 +143,7 @@ export const stats = appOwnerQuery({
         .query("lorekeeperUsage")
         .withIndex("by_kind_period", (q) => q.eq("kind", "deployment").eq("period", month))
         .first(),
+      appCounterRow(ctx),
     ]);
     const shownUsers = users.slice(0, ADMIN_READ_BOUND);
     const shownCampaigns = campaigns.slice(0, ADMIN_READ_BOUND);
@@ -152,8 +154,13 @@ export const stats = appOwnerQuery({
       if (user._id === ownerId) owner += 1;
       else if (gmIds.has(user._id)) gms += 1;
     }
-    const live = shownCampaigns.filter((c) => c.archivedAt === undefined).length;
     const campaignsMore = campaigns.length > ADMIN_READ_BOUND;
+    // dcm-1hju: once the RB1 backfill has completed the app-wide counter, it is the exact live count (no bound); until
+    // then, the bounded index read.
+    const liveCount =
+      appCounter?.complete === true
+        ? { count: appCounter.live, more: false }
+        : { count: shownCampaigns.filter((c) => c.archivedAt === undefined).length, more: campaignsMore };
     return {
       accounts: {
         total: shownUsers.length,
@@ -162,7 +169,7 @@ export const stats = appOwnerQuery({
         players: shownUsers.length - owner - gms,
         more: users.length > ADMIN_READ_BOUND || campaignsMore,
       },
-      campaigns: { live: { count: live, more: campaignsMore }, cap: config.caps.campaignsApp },
+      campaigns: { live: liveCount, cap: config.caps.campaignsApp },
       lorekeeper: {
         questions: usage?.questions ?? 0,
         costMicros: usage?.costMicros ?? 0,

@@ -113,6 +113,16 @@ describe("adminOverview.stats", () => {
     });
   });
 
+  it("reads the live count from the complete app-wide counter once the backfill ran (dcm-1hju)", async () => {
+    const { t, ids, owner } = await setup();
+    await insertCampaign(t, ids.gm, "Live");
+    // An incomplete counter is ignored: the index count stands.
+    const rowId = await t.run((ctx) => ctx.db.insert("campaignCounters", { scope: "app", live: 7, epoch: 1, complete: false }));
+    expect((await owner.query(api.adminOverview.stats, { month: MONTH })).campaigns.live).toEqual({ count: 1, more: false });
+    await t.run((ctx) => ctx.db.patch("campaignCounters", rowId, { complete: true }));
+    expect((await owner.query(api.adminOverview.stats, { month: MONTH })).campaigns.live).toEqual({ count: 7, more: false });
+  });
+
   it("reads zeros for a month with no counter", async () => {
     const { owner } = await setup();
     const stats = await owner.query(api.adminOverview.stats, { month: "2026-01" });
