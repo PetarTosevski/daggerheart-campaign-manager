@@ -48,6 +48,7 @@ waves:
           - tests/unit/overseer-validation.test.ts
           - tests/convex/overseer.test.ts
           - tests/convex/cleanup.test.ts
+          - tests/convex/schema-guard.test.ts
           - tests/convex/authz/overseer.entries.ts
           - tests/convex/authz/overseer.test.ts
           - docs/data-model.md
