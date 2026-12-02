@@ -1,7 +1,7 @@
 import { authTables } from "@convex-dev/auth/server";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 
 import schema from "../../convex/schema";
 import { makeTest, modules } from "./setup";
@@ -337,6 +337,12 @@ async function loadPublicFunctions(): Promise<{ name: string; fn: Registered }[]
 }
 
 describe("public functions", () => {
+  // Importing every convex module takes over 15 s even on an idle host (dcm-bxp.140); load once here with the
+  // authz matrix's budget so the tests below only read the cached list.
+  beforeAll(async () => {
+    await publicFunctions();
+  }, 120_000);
+
   test("every public function has an args validator with no v.any()", async () => {
     const bad = (await publicFunctions()).flatMap(({ name, fn }) =>
       anyPaths(JSON.parse(fn.exportArgs())).map((path) => `${name} ${path}`),
