@@ -62,6 +62,19 @@ const CORE_PATCHES = {
   "Vault Guardian Turret": (a) => ({ ...a, desc: a.desc.replace("pistondriven", "piston-driven") }), // CB p.233
 };
 
+/**
+ * Keywords on an adversary's standard attack that the stat block prints only in its flavour, by adversary id
+ * (plan lanes-2 S3.4, dcm-dztv; emitted by the generator since dcm-bs32). Emitted after damage.
+ */
+const ATTACK_KEYWORDS = {
+  "minor-fire-elemental": "fire", // Elemental Blast (CB p.214)
+  "redcap-candlemaker": "fire", // Burning Candlestick (HF p.67)
+  "guahalan-spirit-singer": "fire", // Spirit Flames (HF p.77)
+  catrin: "fire", // Spirit Flames (HF p.81, user 2026-11-01)
+};
+
+const attackKeyword = (id) => (ATTACK_KEYWORDS[id] ? { keyword: ATTACK_KEYWORDS[id] } : {});
+
 // ---------------------------------------------------------------- text helpers
 
 const FEATURE_START = /^(“?[A-Z0-9][^:]{0,70}?) - (Passive|Action|Reaction|Evolution)(?::\s*(.*))?$/;
@@ -286,7 +299,7 @@ function toDef(a, { source, frameId, page }) {
     thresholds: threshold(a.thr),
     hp: Number(a.hp),
     stress: a.st === "None" ? null : Number(a.st),
-    attack: { modifier: modifier(a.atk), name: a.wpn, range: a.rng, damage: a.dmg },
+    attack: { modifier: modifier(a.atk), name: a.wpn, range: a.rng, damage: a.dmg, ...attackKeyword(slug(a.name)) },
     experiences: experiences(a.exp),
     features: a.f.map(feature),
     source,
@@ -545,6 +558,7 @@ function main() {
   for (const s of bad) console.log("  " + s.slice(0, 120));
 
   if (ids.size !== defs.length) throw new Error("duplicate ids");
+  for (const id of Object.keys(ATTACK_KEYWORDS)) if (!ids.has(id)) throw new Error(`ATTACK_KEYWORDS: unknown adversary ${id}`);
   if (defs.length !== 267) throw new Error(`expected 267 adversaries, got ${defs.length}`);
   if (!opts.check) {
     writeFileSync(OUT, serialize(defs));
