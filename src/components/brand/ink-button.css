@@ -63,7 +63,7 @@
 }
 
 /* touch: 44 px targets on tablets and phones (the app's touch breakpoint) */
-@media (max-width: 1100px), (pointer: coarse) {
+@media (not (pointer: coarse)) and (max-width: 1100px), (pointer: coarse) {
   .inkb {
     min-height: 44px;
   }

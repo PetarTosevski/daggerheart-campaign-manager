@@ -309,8 +309,11 @@
 /*
  * Touch: a small button is 44 px tall on tablets and phones (the app's touch breakpoint). `:where()` keeps the
  * specificity at zero, so every surface rule (the HUD's own touch heights) still wins; it only lifts the 34 px floor.
+ * The query names `pointer` so postcss-zoom-media leaves it as written: on a mouse screen the floor holds up to
+ * 1100 screen px (not 880), so a zoom-0.8 button still paints at 35 px or more (dcm-ab35). The other 1100 px touch
+ * floors (ink-button, dice, journal) use the same query.
  */
-@media (max-width: 1100px), (pointer: coarse) {
+@media (not (pointer: coarse)) and (max-width: 1100px), (pointer: coarse) {
   :where(.gb.gb-sm),
   .gb.gb-wrap.gb-sm {
     min-height: 44px;

@@ -167,7 +167,7 @@
 }
 
 /* 44 px targets on tablets and coarse pointers (journal.css uses the same breakpoint). */
-@media (max-width: 1100px), (pointer: coarse) {
+@media (not (pointer: coarse)) and (max-width: 1100px), (pointer: coarse) {
   .jl-row {
     grid-template-columns: 44px 32px minmax(0, 1fr) 44px;
   }

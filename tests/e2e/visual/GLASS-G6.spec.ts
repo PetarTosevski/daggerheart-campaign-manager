@@ -90,8 +90,8 @@ test("GLASS-G6 the Codex as the GM and as a player", { tag: "@visual" }, async (
     await nameInput.press("Tab");
     await expect(gm.getByRole("complementary", { name: "Entries" }).getByRole("button", { name: new RegExp(npc) })).toBeVisible();
     await detail.locator('input[type="file"]').setInputFiles({ name: "npc.png", mimeType: "image/png", buffer: await samplePng(gm) });
-    await detail.getByRole("button", { name: "🔒 Hidden" }).click();
-    await expect(detail.getByRole("button", { name: "👁 Revealed" })).toHaveAttribute("aria-pressed", "true");
+    await detail.getByRole("button", { name: "Hidden", exact: true }).click();
+    await expect(detail.getByRole("button", { name: "Revealed", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(detail.getByRole("button", { name: "👁 Known to players" })).toHaveAttribute("aria-pressed", "true");
 
     // Roles on the GM's side.
@@ -99,7 +99,7 @@ test("GLASS-G6 the Codex as the GM and as a player", { tag: "@visual" }, async (
     await expect(detail.getByRole("button", { name: "Delete", exact: true })).toHaveClass(/\bgb-danger\b/);
     await expect(detail.getByRole("button", { name: "Delete image" })).toHaveClass(/\bgb-danger\b/);
     await expect(detail.getByRole("button", { name: "Use as the main picture" })).toHaveClass(/\bgb-neutral\b/);
-    await expect(detail.getByRole("button", { name: "👁 Revealed" })).toHaveClass(/\bgb-neutral\b/);
+    await expect(detail.getByRole("button", { name: "Revealed", exact: true })).toHaveClass(/\bgb-neutral\b/);
     // The confirm follows the viewer: Fear rim for the GM.
     expect(await rim(newCharacter)).toContain(FEAR_RIM);
 
@@ -107,10 +107,10 @@ test("GLASS-G6 the Codex as the GM and as a player", { tag: "@visual" }, async (
       await gm.setViewportSize(viewport);
       await gm.goto(`/campaigns/${campaignId}/codex`);
       await gm.getByRole("complementary", { name: "Entries" }).getByRole("button", { name: new RegExp(npc) }).click();
-      await expect(detail.getByRole("button", { name: "👁 Revealed" })).toBeVisible();
+      await expect(detail.getByRole("button", { name: "Revealed", exact: true })).toBeVisible();
       await shoot(gm, `codex-gm-${viewport.width}`);
       if (viewport.width <= 1100) {
-        await expectAtLeast44([detail.getByRole("button", { name: "👁 Revealed" }), detail.getByRole("button", { name: "Delete image" })]);
+        await expectAtLeast44([detail.getByRole("button", { name: "Revealed", exact: true }), detail.getByRole("button", { name: "Delete image" })]);
       }
     }
 

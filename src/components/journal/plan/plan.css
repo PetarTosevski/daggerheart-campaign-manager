@@ -263,7 +263,7 @@
 }
 
 /* Touch targets of at least 44 px on tablets and phones. */
-@media (max-width: 1100px), (pointer: coarse) {
+@media (not (pointer: coarse)) and (max-width: 1100px), (pointer: coarse) {
   .jp-title,
   .jp-text,
   .jp-prep-edit {

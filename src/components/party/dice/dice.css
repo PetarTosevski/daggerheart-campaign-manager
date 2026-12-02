@@ -116,7 +116,7 @@
 .dc-tile-sides{position:absolute;right:3px;bottom:1px;font-family:var(--font-garamond),serif;font-size:9px;font-weight:400;opacity:.8}
 
 /* Tablet or touch: the board's controls grow to 44 px targets, the layout stays. */
-@media (max-width:1100px),(pointer:coarse){
+@media (not (pointer: coarse)) and (max-width: 1100px), (pointer: coarse) {
   .dc-bar .dc-go,.dc-crit,.dc-toggle,.dc-chip,.dc-seg-opt{min-height:44px}
   .dc-step{width:44px;height:44px}
 }
