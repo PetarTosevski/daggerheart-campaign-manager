@@ -166,3 +166,87 @@ test("the GM draws walls, adds a door, opens it, makes a secret door and splits 
   expect((await publishedRuns()).map((w) => w.kind).sort()).toEqual(["door", "secret", "wall", "wall"]);
   await expect.poll(async () => (await draftRuns()).map((w) => w.kind).sort()).toEqual(["door", "secret", "wall", "wall"]);
 });
+
+// dcm-wxdw: the other cut-ins of the Walls tool. Each 'Add …' mode puts a one-square piece of its kind into the wall
+// under the click (snapped to the squares), like Add door. 'Add one-way' has no side picker: the piece gets the
+// server's default open side, left, stored as absent (dcm-hukf); the selected piece's card shows Left pressed.
+test("the GM cuts a window, a secret door, a low wall and a one-way piece into a wall; Publish lands them", async ({ page }) => {
+  const { client, campaignId, url } = await openCombatMap(page);
+  const { mapId } = await client.mutation(api.combatMaps.create, { campaignId, size: "medium", name: "Hall", idempotencyKey: crypto.randomUUID() });
+  const draftRuns = async () => (await client.query(api.combatMapWalls.list, { campaignId, mapId, draft: true }))!.walls;
+  const publishedRuns = async () => (await client.query(api.combatMapWalls.list, { campaignId, mapId }))!.walls;
+  const shape = (runs: Awaited<ReturnType<typeof draftRuns>>) =>
+    runs
+      .map((w) => ({ kind: w.kind, points: w.points, ...(w.side ? { side: w.side } : {}), ...(w.open ? { open: true } : {}), ...(w.revealed ? { revealed: true } : {}) }))
+      .sort((a, b) => a.points[0]![0]! - b.points[0]![0]! || a.points[0]![1]! - b.points[0]![1]!);
+
+  await page.goto(url);
+  const tools = page.getByRole("complementary", { name: "Map tools" });
+  const stage = page.getByTestId("combat-stage");
+  await expect(page.getByTestId("combat-map-canvas")).toBeVisible();
+  await page.getByRole("button", { name: "Map tools" }).click();
+  await tools.getByRole("group", { name: "Map mode" }).getByRole("button", { name: /Edit map/ }).click();
+  const card = tools.getByRole("region", { name: "Edit by hand" });
+  await expect(card.getByTestId("combat-draft-none")).toBeVisible();
+
+  // ---- One straight wall to cut into: a drag from (2, 3) to (26, 3), then Done.
+  await card.getByRole("group", { name: "Edit tool" }).getByRole("button", { name: /Walls/ }).click();
+  const wallTools = card.getByTestId("combat-wall-tools");
+  const mode = wallTools.getByRole("group", { name: "Wall tool" });
+  await expect(wallTools.getByRole("group", { name: "Wall kind" }).getByRole("button", { name: "Wall", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const from = await pointAt(stage, 2, 3);
+  const to = await pointAt(stage, 26, 3);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+  const drawing = wallTools.getByRole("group", { name: "Wall being drawn" });
+  await expect(drawing).toContainText("2 corners");
+  await drawing.getByRole("button", { name: "Done" }).click();
+  await expect.poll(async () => shape(await draftRuns())).toEqual([{ kind: "wall", points: [[2, 3], [26, 3]] }]);
+  const [run] = await draftRuns();
+
+  // ---- Each cut-in: pick the mode, click the wall; a one-square piece lands there and the wall is cut around it.
+  const cuts = [
+    { label: "Add window", kind: "window", x: 4 },
+    { label: "Add secret door", kind: "secret", x: 8 },
+    { label: "Add low wall", kind: "low", x: 12 },
+    { label: "Add one-way", kind: "oneway", x: 16 },
+  ] as const;
+  let start = 2;
+  const expected: { kind: string; points: number[][] }[] = [];
+  for (const cut of cuts) {
+    await mode.getByRole("button", { name: cut.label }).click();
+    await expect(mode.getByRole("button", { name: cut.label })).toHaveAttribute("aria-pressed", "true");
+    const at = await pointAt(stage, cut.x + 0.5, 3);
+    await page.mouse.click(at.x, at.y);
+    expected.push({ kind: "wall", points: [[start, 3], [cut.x, 3]] }, { kind: cut.kind, points: [[cut.x, 3], [cut.x + 1, 3]] });
+    start = cut.x + 1;
+    await expect.poll(async () => shape(await draftRuns())).toEqual([...expected, { kind: "wall", points: [[start, 3], [26, 3]] }]);
+  }
+  const withCuts = [...expected, { kind: "wall", points: [[start, 3], [26, 3]] }];
+  // The first part keeps the run's id; the secret door starts hidden; the one-way piece has the default side (left, stored as absent).
+  const drafted = await draftRuns();
+  expect(drafted.find((w) => w.points[0]![0] === 2)?._id).toBe(run!._id);
+  expect(drafted.find((w) => w.kind === "secret")?.revealed).toBeUndefined();
+  expect(drafted.find((w) => w.kind === "oneway")?.side).toBeUndefined();
+  expect(await publishedRuns()).toEqual([]);
+
+  // ---- The one-way piece, selected: its card shows the open side as Left.
+  await mode.getByRole("button", { name: "Edit points" }).click();
+  const at = await pointAt(stage, 16.5, 3);
+  await page.mouse.click(at.x, at.y);
+  const oneWayCard = card.getByRole("group", { name: "Selected wall: One-way" });
+  await expect(oneWayCard).toBeVisible();
+  const side = oneWayCard.getByRole("group", { name: "Open side" });
+  await expect(side.getByRole("button", { name: "Left" })).toHaveAttribute("aria-pressed", "true");
+  await expect(side.getByRole("button", { name: "Right" })).toHaveAttribute("aria-pressed", "false");
+  await oneWayCard.getByRole("button", { name: "Done" }).click();
+  await expect(oneWayCard).toHaveCount(0);
+
+  // ---- Publish: the published map holds the wall and its four cut-ins.
+  await card.getByRole("group", { name: "Draft" }).getByRole("button", { name: "Publish" }).click();
+  await expect(card.getByTestId("combat-draft-none")).toBeVisible();
+  await expect.poll(() => client.query(api.combatMapDraft.status, { campaignId, mapId })).toBeNull();
+  expect(shape(await publishedRuns())).toEqual(withCuts);
+});
