@@ -1,0 +1,40 @@
+# Ready-queue batch (2026-12-02). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-12-02): "pick up some low hanging fruits if any are left".
+# Picked: small, fully specified beads; no unspecified mechanics, no prod steps.
+title: Ready batch 2026-12-02
+plan: ready-batch-1202
+waves:
+  - wave: 1
+    tracers:
+      - id: RC1
+        beads: [dcm-bs32]
+        goal: scripts/srd/gen-adversaries.mjs emits the standard attack's keyword from an ATTACK_KEYWORDS map by adversary id (fire on minor-fire-elemental, redcap-candlemaker, guahalan-spirit-singer, catrin), so a rerun keeps the hand-added keywords.
+        depends_on: []
+        owns:
+          - scripts/srd/gen-adversaries.mjs
+          - src/lib/srd/adversaries.ts
+        reads: []
+        acceptance:
+          - rerunning the generator yields keyword fire on exactly those four attacks
+          - pnpm lint, pnpm typecheck, the adversary vitest files pass
+      - id: RC2
+        beads: [dcm-wxdw]
+        goal: tests/e2e/map-editor-walls.spec.ts also covers the window, secret door, low wall and one-way cut-ins, not only Add door.
+        depends_on: []
+        owns:
+          - tests/e2e/map-editor-walls.spec.ts
+        reads:
+          - src/components/combat-map/**
+        acceptance:
+          - each cut-in is drawn through the UI and asserted on the saved map
+          - pnpm lint, pnpm typecheck, the spec passes
+      - id: RC3
+        beads: [dcm-bxp.140]
+        goal: schema-guard's 'every public function has an args validator' test no longer times out at 15 s (it imports every Convex module); give the module-loading tests an explicit timeout.
+        depends_on: []
+        owns:
+          - tests/convex/schema-guard.test.ts
+        reads: []
+        acceptance:
+          - pnpm vitest run tests/convex/schema-guard.test.ts passes on an idle host
