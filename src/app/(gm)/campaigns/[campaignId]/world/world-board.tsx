@@ -732,6 +732,7 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
           fullScreen={fs}
           label={`Map of ${campaignName}`}
           imageUrl={imageUrl}
+          hdFrame={state.customMap || !published ? null : data.frameId}
           image={image}
           editable={editable}
           tokens={visibleTokens}

@@ -6,6 +6,7 @@ import { cssScale } from "@/lib/css-zoom";
 import type { Point, RouteAnalysis } from "@/lib/domain/travel";
 import { hexBox, hexesCovering, hexesPath, neighbours, scaleGrid, type Hex, type HexGrid } from "@/lib/world/hex";
 import { hexPoints, layoutHexTokens, type HexTokenItem, type HexTokenPlace } from "@/lib/world/hex-tokens";
+import { useWorldMapUrl } from "@/lib/world/map-hd";
 import type { HexCrawl, MapToken } from "@/lib/world/map-state";
 import { TERRAIN_OVERLAY_FILLS } from "@/lib/world/terrain-overlay";
 import { TERRAIN_COLOURS, TERRAIN_COLUMNS, TERRAIN_ROWS, terrainPaths, type TerrainCode } from "@/lib/world/terrain";
@@ -23,6 +24,8 @@ export type MapViewProps = {
   fullScreen: boolean;
   label: string;
   imageUrl: string | null;
+  /** The frame whose large map file (WM1) may replace `imageUrl` when the map is drawn wider than it; null for an upload. */
+  hdFrame: string | null;
   image: { width: number; height: number };
   editable: boolean;
   tokens: MapToken[];
@@ -78,6 +81,8 @@ export function MapView(props: MapViewProps) {
   const aspect = image.height / image.width;
   const { view } = panZoom;
   const mapW = view.w * view.z;
+  // The large file once the settled map is wider on screen than the 1x one and it has loaded (world-map-hd WM2).
+  const imageUrl = useWorldMapUrl(props.imageUrl, props.hdFrame, image.width, mapW);
 
   const toPct = (clientX: number, clientY: number): Point => {
     const r = mapRef.current?.getBoundingClientRect();
@@ -284,7 +289,7 @@ export function MapView(props: MapViewProps) {
     width: mapW,
     height: mapW * aspect,
     transform: `translate(${view.x}px, ${view.y}px)`,
-    backgroundImage: props.imageUrl ? `url(${props.imageUrl})` : undefined,
+    backgroundImage: imageUrl ? `url(${imageUrl})` : undefined,
     cursor: props.crosshair ? "crosshair" : undefined,
   };
   const brushColour = TERRAIN_COLOURS[props.brush];
@@ -309,7 +314,7 @@ export function MapView(props: MapViewProps) {
       <div
         ref={mapRef}
         data-map="1"
-        className={`w-canvas${props.imageUrl ? "" : " w-parchment"}`}
+        className={`w-canvas${imageUrl ? "" : " w-parchment"}`}
         style={mapStyle}
         onDragOver={(e: DragEvent) => e.preventDefault()}
         onDrop={(e: DragEvent) => {
