@@ -1,0 +1,61 @@
+# Sharp world maps on large screens (2026-12-02). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-12-02): the Witherwild world map shown on a 4K TV was "extremely stretched & pixelized". The world
+# map is a CSS background image (world.css .w-canvas, background-size 100% 100%), not a canvas, so the Combat Map's
+# render scale (HD1) does not reach it; the overlays are SVG and already sharp. Witherwild's art is 1553 x 1193, the
+# other nine frame maps about 3169 x 2418.
+# USER DECISIONS (2026-12-02): "plan it like that": Witherwild 4x, the other nine 2x, with Real-ESRGAN offline (the
+# HD2/HD3 tooling), sample crops for the user's review first; "attempt not to change any details on the map, just
+# increase the quality".
+# Shared decisions:
+#   - Fidelity over polish: the model is realesr-animevideov3 (closest to the originals in HD2) unless the crops show
+#     it changes detail; no sharpening, no denoise beyond the model. Every output, brought back to its original size
+#     with lanczos3, must match the original closely (per-image PSNR / SSIM printed by the script, threshold set from
+#     the review crops); labels, compass, coastlines and borders are checked by eye in the crops.
+#   - The 1x files stay as they are (same asset ids). The large file is an extra, listed per map next to WORLD_MAPS;
+#     the World Map loads it only when the drawn map needs more image pixels than the 1x file has (map CSS width x
+#     devicePixelRatio x the root CSS zoom > 1x width), like the sprite loader's @2x pick. Phones and laptops at fit
+#     load exactly what they load today.
+#   - JPEG quality 0.9 for the large files (photographic painted art); report sizes.
+title: World map HD
+plan: world-map-hd
+waves:
+  - wave: 1
+    tracers:
+      - id: WM1
+        beads: [dcm-2heg.1]
+        goal: "A script upscales the ten built-in world maps offline with Real-ESRGAN (Witherwild 4x, the rest 2x) into large JPEGs next to the originals, prints a fidelity score per map against the original, and writes side-by-side review crops (labels, compass, coasts) for the user. Assets are committed only after the user approves the crops."
+        depends_on: []
+        owns:
+          - scripts/world-maps/upscale.mjs
+          - public/design-assets/hd/**
+          - src/lib/world/map-hd.generated.json
+          - docs/tasks/TASK-WM1.md
+        reads:
+          - scripts/srd/upscale.mjs
+          - scripts/sprite-packs/upscale-2x.ts
+          - docs/tasks/TASK-HD2.md
+          - src/lib/world/map-state.ts
+          - src/lib/design-assets.ts
+        acceptance:
+          - review crops shown to the user and approved before any asset is committed
+          - every large file's lanczos3 downscale matches its original within the agreed threshold
+          - the generated JSON lists, per frame, the large file's path, width and height
+      - id: WM2
+        beads: [dcm-2heg.2]
+        goal: "The World Map draws the large file when the map is drawn wider (in device pixels) than the 1x image, switching after zoom settles (~150 ms) and on a move to a screen with another pixel density; the 1x image stays shown until the large one has loaded (no flash). Uploaded custom maps are unchanged."
+        depends_on: [WM1]
+        owns:
+          - src/app/(gm)/campaigns/[campaignId]/world/map-view.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/world-board.tsx
+          - src/lib/world/map-hd.ts
+          - tests/unit/world-map-hd.test.ts
+          - tests/e2e/world-map-hd.spec.ts
+        reads:
+          - src/lib/combat-map/render-scale.ts
+          - src/lib/css-zoom.ts
+          - src/lib/sprite-packs/builtin/index.ts
+        acceptance:
+          - unit tests for the pick (fit on a laptop -> 1x; 4K fit, zoomed in, devicePixelRatio 2 -> large)
+          - e2e at deviceScaleFactor 2 loads the large Witherwild file; at 1 it does not
+          - pnpm lint, pnpm typecheck, the touched tests pass
