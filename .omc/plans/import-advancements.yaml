@@ -90,3 +90,24 @@ waves:
           - a level 3 draft shows tier 2's grid; ticking a third pick or a fifth card is impossible; Save is disabled until picks and cards are exact (unit tests)
           - Take photo on a touch device is an input with capture="environment"; on a mouse device it opens the live preview and a captured frame joins the photo list (unit test with a mocked getUserMedia); denied permission shows the message and keeps the picker
           - axe passes on the review and the camera dialog; lint, typecheck, vitest (--maxWorkers=2) pass
+  - wave: 3
+    tracers:
+      - id: PI3
+        bead: dcm-d5tz.3
+        goal: "PI2 review answers A1, A2, A5 (user 2026-11-14, overnight-questions.md 'Afk 2026-11-13'): ticks in a tier the level no longer reaches are left out of the review and the import (they come back if the level is raised again, so typing a level never loses them); domain cards out of class/level reach are left out of the import with a note naming them; removing an Experience that a reachable 'experiences' tick targets first asks the GM inline (Remove anyway / Keep), and on Remove anyway drops it from the tick's targets."
+        depends_on: [PI2]
+        owns:
+          - src/components/party/import/review.tsx
+          - src/components/party/import/advancement-grid.tsx
+          - tests/unit/photo-import-review.test.tsx
+          - tests/unit/photo-import-advancements*.test.tsx
+          - docs/tasks/TASK-PI3.md
+        reads:
+          - src/lib/import/advancements.ts
+          - src/lib/import/draft.ts
+          - src/lib/domain/level-up/index.ts
+        acceptance:
+          - lowering a level 5 draft to 3 hides tier 3 and Save sends only tier 2 ticks; raising it back to 5 shows them again (unit test)
+          - a card the class no longer reaches is not listed or counted, the note names it, and Save sends the draft without it (unit test)
+          - Remove on an Experience a tick targets asks first; Keep leaves both; Remove anyway removes it and the tick keeps only its other target (unit test)
+          - lint, typecheck, vitest (--maxWorkers=2) on the touched tests pass
