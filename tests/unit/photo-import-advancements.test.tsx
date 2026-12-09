@@ -170,4 +170,77 @@ describe("photo import review: advancements and cards", () => {
     expect(unsure).toHaveAccessibleDescription("From a card photo, not sure of the name: check it.");
     expect(screen.getByText("A card photo reads “Blade Danse”, which matched nothing: choose it.")).toBeInTheDocument();
   });
+
+  // PI3 (dcm-d5tz.3): the user's answers A1, A2 and A5 to the PI2 review questions.
+  it("A1: leaves out the ticks of a tier the level no longer reaches, and brings them back when it does", () => {
+    const FOUR_PICKS: AdvancementTick[] = [...THREE_PICKS, { tier: 2, option: "evasion", slot: 0 }];
+    const { onSave, save } = renderForm({ initial: level3([...FOUR_PICKS, { tier: 3, option: "hp", slot: 0 }]) });
+    // Level 3 doesn't reach tier 3: no tier 3 grid, and its tick doesn't block Save.
+    expect(screen.queryByRole("group", { name: "Levels 5–7 (Tier 3)" })).toBeNull();
+    expect(save()).toBeEnabled();
+    fireEvent.click(save());
+    expect(onSave.mock.calls[0]![0].advancementTicks).toEqual(FOUR_PICKS);
+
+    // Typing a level on the way to another ("1", then "5") loses nothing.
+    const level = screen.getByLabelText("Level");
+    fireEvent.change(level, { target: { value: "1" } });
+    expect(screen.queryByRole("group", { name: "Levels 2–4 (Tier 2)" })).toBeNull();
+    fireEvent.change(level, { target: { value: "5" } });
+    expect(box("Tier 2: Evasion")).toBeChecked();
+    expect(box("Tier 3: Hit Point slot (box 1)")).toBeChecked();
+
+    // Editing the reached tiers keeps the unreached ticks too.
+    fireEvent.change(level, { target: { value: "3" } });
+    fireEvent.click(box("Tier 2: Evasion"));
+    fireEvent.click(box("Tier 2: Evasion"));
+    fireEvent.change(level, { target: { value: "5" } });
+    expect(box("Tier 3: Hit Point slot (box 1)")).toBeChecked();
+  });
+
+  it("A2: leaves a card out of the class's or level's reach out of the import, and names it", () => {
+    const { onSave, save } = renderForm({
+      initial: level3([...THREE_PICKS, { tier: 2, option: "evasion", slot: 0 }], { domainCards: ["get-back-up", "whirlwind", "reckless", "deadly-focus"] }),
+    });
+    const cards = screen.getByRole("group", { name: "Domain cards" });
+    // Deadly Focus is a level 4 card: not listed, not counted, named in the note.
+    expect(within(cards).queryByRole("checkbox", { name: /^Deadly Focus/ })).toBeNull();
+    expect(within(cards).getByText("3 of 4 chosen")).toBeInTheDocument();
+    expect(cards).toHaveAccessibleDescription(/Left out, out of the class's or level's reach: Deadly Focus\./);
+    expect(save()).toBeDisabled();
+
+    fireEvent.click(card(/^Scramble/));
+    expect(save()).toBeEnabled();
+    fireEvent.click(save());
+    expect(onSave.mock.calls[0]![0].domainCards).toEqual(["get-back-up", "whirlwind", "reckless", "scramble"]);
+  });
+
+  it("A5: asks before removing an Experience an Experiences tick raised, then drops it from the tick", () => {
+    renderForm({ initial: level3([...THREE_PICKS, { tier: 2, option: "experiences", slot: 0, targets: ["0", "2"] }]) });
+    const panel = () => screen.getByRole("group", { name: "Experiences for tier 2" });
+    const name = (i: number) => (screen.getByLabelText(`Experience ${i}`) as HTMLInputElement).value;
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Experience 1" }));
+    const ask = screen.getByRole("group", { name: "Remove Sellsword?" });
+    expect(within(ask).getByRole("alert")).toHaveTextContent("The tier 2 Experiences advancement raised “Sellsword”.");
+    expect(name(1)).toBe("Sellsword");
+
+    // Keep: nothing changes.
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep" }));
+    expect(screen.queryByRole("group", { name: "Remove Sellsword?" })).toBeNull();
+    expect(name(1)).toBe("Sellsword");
+    expect(within(panel()).getByRole("button", { name: "Sellsword" })).toHaveAttribute("aria-pressed", "true");
+
+    // Remove anyway: gone from the list and the tick; Tavern Brawler moves up and stays chosen.
+    fireEvent.click(screen.getByRole("button", { name: "Remove Experience 1" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove Sellsword?" })).getByRole("button", { name: "Remove anyway" }));
+    expect(name(1)).toBe("Mountain Guide");
+    expect(within(panel()).getByRole("button", { name: "Tavern Brawler" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(panel()).getByRole("button", { name: "Mountain Guide" })).toHaveAttribute("aria-pressed", "false");
+    expect(panel()).toHaveAccessibleDescription("Choose the two Experiences that got +1 (1/2).");
+
+    // An Experience no tick raised goes at once.
+    fireEvent.click(screen.getByRole("button", { name: "Remove Experience 1" }));
+    expect(screen.queryByRole("group", { name: /^Remove / })).toBeNull();
+    expect(name(1)).toBe("Tavern Brawler");
+  });
 });
