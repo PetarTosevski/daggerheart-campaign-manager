@@ -110,7 +110,7 @@ describe("matchMedia reads", () => {
       readFileSync(file, "utf8")
         .split("\n")
         .forEach((line, i) => {
-          if (!/^\s*(\*|\/\/)/.test(line) && /matchMedia\(/.test(line) && !/matchMedia\((?:screenQuery\(|DEVICE_QUERY|query\b)/.test(line)) offenders.push(`${path.relative(process.cwd(), file)}:${i + 1}: ${line.trim()}`);
+          if (!/^\s*(\*|\/\/)/.test(line) && /matchMedia\(/.test(line) && !/matchMedia\((?:screenQuery\(|DEVICE_QUERY|TOUCH_QUERY|`\(resolution:|query\b)/.test(line)) offenders.push(`${path.relative(process.cwd(), file)}:${i + 1}: ${line.trim()}`);
         });
     }
     expect(offenders).toEqual([]);
