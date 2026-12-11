@@ -15,7 +15,8 @@ import { emulateTouch, rootZoom } from "./zoom";
 // the Fear banner moves to right 356, the title row and the spotlight disc hide, and the GM's dock wraps between
 // "Waiting on you" and the panel. HUD controls are at least 44 px (the day disc's Day / Dim / Night too), the page never
 // scrolls sideways and axe passes. The toasts hang beside the fan (dcm-bxp.99.32.29): at 1024 right 24 / bottom 220
-// (right 356 with a sheet), at 1440 left 880 / bottom 262 as Main draws them.
+// (right 356 with a sheet), at 1440 left 880 / bottom 262 as Main draws them. RD3 (dcm-comj.1): the Journal's
+// Overseer sub-tab at 1024 × 768 and 768 × 1024: no sideways scroll, 44 px controls, axe.
 
 test.use({ actionTimeout: 30_000 });
 
@@ -303,5 +304,65 @@ test("Main at 1440 × 900: a refusal toast hangs beside the fan, not at the top 
     await expectNoSeriousA11yViolations(player);
   } finally {
     await s.close();
+  }
+});
+
+/** POSTs one notetaker delivery (HTTP push v1) with the token inside a dh1. code; the HTTP-actions port is Convex + 1. */
+async function deliverOverseer(code: string, delivery: Record<string, unknown>) {
+  const { token } = JSON.parse(Buffer.from(code.slice(4), "base64url").toString("utf8")) as { token: string };
+  const url = new URL(process.env.E2E_CONVEX_URL!);
+  url.port = String(Number(url.port) + 1);
+  url.pathname = "/notetaker/v1/deliveries";
+  const session = { id: "tablet-overseer", title: "Ambush at the Forest Camp", profile: "ttrpg-session", status: "recording", createdAt: Date.now() };
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ schemaVersion: 1, delivery: { idempotencyKey: crypto.randomUUID(), session, ...delivery } }),
+  });
+  expect(res.status).toBe(200);
+}
+
+test("the Journal's Overseer at tablet width: no sideways scroll, touch-size controls, axe (RD3)", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const { gm, client, campaignId, close } = await gmAndPlayer(browser, { frame: "custom" });
+  try {
+    const { code } = await client.mutation(api.overseer.createConnection, { campaignId });
+    await deliverOverseer(code, { kind: "session.start" });
+    await deliverOverseer(code, {
+      kind: "segments",
+      segments: [{ seq: 0, channel: "mic", speaker: "GM", text: "Three tents around a campfire.", startMs: 3_000, endMs: 5_000 }],
+    });
+    await deliverOverseer(code, {
+      kind: "notes",
+      notes: { version: 1, coversThroughSeq: 0, createdAt: Date.now(), sections: [{ key: "scenes", title: "Scenes", items: [{ text: "The camp." }] }] },
+    });
+    // Tablets are touch screens (zoom 1, the breakpoints as written; dcm-jkxa).
+    await emulateTouch(gm);
+    for (const size of [TABLET, { width: 768, height: 1024 }]) {
+      await gm.setViewportSize(size);
+      await gm.goto(`/campaigns/${campaignId}/journal?tab=overseer`);
+      await expect(gm.getByRole("tablist", { name: "Journal" }).getByRole("tab", { name: "Overseer" })).toHaveAttribute("aria-selected", "true");
+      const aside = gm.getByRole("complementary", { name: "Notetaker sessions" });
+      await expect(gm.getByRole("list", { name: "Transcript" }).getByRole("listitem")).toHaveCount(1, { timeout: 30_000 });
+      await expect(gm.getByRole("region", { name: "Live notes" })).toContainText("The camp.");
+      await expectFitsViewport(gm);
+      await expectTouchTargets(gm.getByRole("tablist", { name: "Journal" }).getByRole("tab"));
+      await expectTouchTargets(aside.getByRole("list", { name: "Notetaker sessions" }).getByRole("button"));
+      await expectTouchTargets(aside.getByRole("button", { name: /^Connect (notetaker|another)$/ }));
+      await expectTouchTargets(aside.getByRole("list", { name: "Notetaker connections" }).getByRole("button", { name: "Revoke" }));
+      await expectTouchTargets(gm.getByRole("button", { name: "Delete", exact: true }));
+      await expectNoSeriousA11yViolations(gm);
+
+      // A new code: the field and Copy / Done are touch size too.
+      await aside.getByRole("button", { name: /^Connect (notetaker|another)$/ }).click();
+      await expect(aside.getByRole("textbox", { name: /It is shown only once/ })).toHaveValue(/^dh1\./);
+      await expectTouchTargets(aside.getByRole("textbox", { name: /It is shown only once/ }));
+      await expectTouchTargets(aside.getByRole("button", { name: /^(Copy|Done)$/ }));
+      await expectFitsViewport(gm);
+      await expectNoSeriousA11yViolations(gm);
+      await aside.getByRole("button", { name: "Done" }).click();
+    }
+  } finally {
+    await close();
   }
 });

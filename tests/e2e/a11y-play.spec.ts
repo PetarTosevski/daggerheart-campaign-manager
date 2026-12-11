@@ -9,6 +9,7 @@
 //
 // Notes: N9's notes-a11y.spec.ts already scans every Notes view as the GM inside `.bj-root` and drives it by keyboard;
 // this file adds only the whole Notes page as the GM, the player's rows and the tablet rows (analysis section 5).
+// RD3 (dcm-comj.1) adds the Journal's Overseer sub-tab (GM only): empty, the new code, a live and an ended session.
 
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 
@@ -289,6 +290,67 @@ test("notes: the whole page (GM); page view, sharing dialog and a shared page (p
   await index.getByRole("tablist", { name: "Shared pages" }).getByRole("tab", { name: "Shared by GM" }).click();
   await expect(index.getByRole("tabpanel")).toContainText("Session 1");
   await scan(player, "notes Shared by GM tab (player)");
+  flush();
+});
+
+/**
+ * POSTs one notetaker delivery (HTTP push v1, convex/overseerHttp.ts) with the token inside a dh1. code to the local
+ * backend's HTTP-actions port (the Convex port plus one, as tests/e2e/fixtures.ts readEmailedCode).
+ */
+async function deliverOverseer(code: string, delivery: Record<string, unknown>) {
+  const { token } = JSON.parse(Buffer.from(code.slice(4), "base64url").toString("utf8")) as { token: string };
+  const url = new URL(process.env.E2E_CONVEX_URL!);
+  url.port = String(Number(url.port) + 1);
+  url.pathname = "/notetaker/v1/deliveries";
+  const session = { id: "a11y-overseer", title: "The Ford at Dawn", profile: "ttrpg-session", status: "recording", createdAt: Date.now() };
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ schemaVersion: 1, delivery: { idempotencyKey: uuid(), session, ...delivery } }),
+  });
+  expect(res.status).toBe(200);
+}
+
+test("overseer in the Journal (GM): empty, the code shown once, a live session with transcript, notes and summary", async () => {
+  // RD3 (dcm-comj.1): the Overseer sub-tab is the GM's only (journal-overseer.spec.ts checks the player has none).
+  const { gm } = table;
+  const { scan, flush } = scanner();
+  await gm.goto(route("/journal?tab=overseer"));
+  await expect(gm.getByRole("heading", { name: "No notetaker sessions yet" })).toBeVisible();
+  await scan(gm, "journal Overseer, empty (GM)");
+
+  const aside = gm.getByRole("complementary", { name: "Notetaker sessions" });
+  await aside.getByRole("button", { name: /^Connect (notetaker|another)$/ }).click();
+  const field = aside.getByRole("textbox", { name: /It is shown only once/ });
+  await expect(field).toHaveValue(/^dh1\./);
+  const code = await field.inputValue();
+  await scan(gm, "journal Overseer, the new code (GM)");
+  await aside.getByRole("button", { name: "Done" }).click();
+
+  await deliverOverseer(code, { kind: "session.start" });
+  await deliverOverseer(code, {
+    kind: "segments",
+    segments: [
+      { seq: 0, channel: "mic", speaker: "GM", text: "The ferryman wants two silver.", startMs: 4_000, endMs: 6_000 },
+      { seq: 1, channel: "system", text: "Liriel sings instead.", startMs: 9_000, endMs: 11_000 },
+    ],
+  });
+  await deliverOverseer(code, {
+    kind: "notes",
+    notes: { version: 1, coversThroughSeq: 1, createdAt: Date.now(), sections: [{ key: "threads", title: "Threads", items: [{ text: "The toll." }] }] },
+  });
+  await expect(gm.getByRole("list", { name: "Transcript" }).getByRole("listitem")).toHaveCount(2);
+  await expect(gm.getByRole("region", { name: "Live notes" })).toContainText("The toll.");
+  await scan(gm, "journal Overseer, a live session (GM)");
+
+  await deliverOverseer(code, { kind: "summary", summary: { overview: "The party crossed the ford.", createdAt: Date.now(), sections: [] } });
+  await deliverOverseer(code, { kind: "session.end" });
+  await expect(gm.getByRole("region", { name: "Summary" })).toContainText("The party crossed the ford.");
+  await scan(gm, "journal Overseer, an ended session with its summary (GM)");
+  await gm.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(gm.getByRole("group", { name: "Delete this notetaker session" })).toBeVisible();
+  await scan(gm, "journal Overseer, delete confirm (GM)");
+  await gm.getByRole("button", { name: "Cancel" }).click();
   flush();
 });
 

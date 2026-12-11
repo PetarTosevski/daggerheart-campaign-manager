@@ -75,7 +75,8 @@
 .ov-h {
   margin: 0;
   font-family: var(--jr-serif);
-  font-size: 28px;
+  /* The Sessions heading's size (session-head.css .js-head-title; design journal_views.jpg). */
+  font-size: 32px;
   font-weight: 700;
   line-height: 1.15;
   color: var(--jr-text);
@@ -197,6 +198,8 @@
 .ov-section ul {
   margin: 0;
   padding-left: 18px;
+  /* Bullets like the GM prep note on parchment (design journal_views.jpg; plan.css). */
+  list-style: disc;
   font-size: 14px;
   line-height: 1.45;
 }
