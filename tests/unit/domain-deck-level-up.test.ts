@@ -97,13 +97,13 @@ function character(canEdit = true): CharacterView {
   };
 }
 
-/** Renders the sheet, starts the level-up and goes to the Domain Deck step. */
-function startAtDeck() {
+/** Renders the sheet, starts the level-up and goes to the Domain Deck step (page three loads with next/dynamic, dcm-xgbe). */
+async function startAtDeck() {
   render(createElement(CharacterSheetView, { characterId: "c1" }));
   fireEvent.click(screen.getByLabelText("Level up to 2", BUTTON));
   const ribbon = screen.getByLabelText("Level-up to 2", REGION);
   fireEvent.click(within(ribbon).getByRole("button", { name: /Domain card/ }));
-  const deck = screen.getByLabelText("Domain Deck", REGION);
+  const deck = await screen.findByLabelText("Domain Deck", REGION);
   return { ribbon, deck, grid: within(deck).getByLabelText("Domain Deck cards", LIST) };
 }
 
@@ -119,8 +119,8 @@ describe("Domain Deck in level-up mode", () => {
     accountDraft = null;
   });
 
-  it("chooses the level's card: Choose for level 2 replaces Take, cards new at level 2 face up, Undo choice", () => {
-    const { ribbon, deck, grid } = startAtDeck();
+  it("chooses the level's card: Choose for level 2 replaces Take, cards new at level 2 face up, Undo choice", async () => {
+    const { ribbon, deck, grid } = await startAtDeck();
     expect(deck).toHaveAttribute("id", "lu-target-deck");
     expect(within(deck).getByText("Level 2: choose 1 domain card below.")).toBeInTheDocument();
     expect(within(grid).queryAllByLabelText(/^Take |^No picks left/, BUTTON)).toHaveLength(0);
@@ -145,7 +145,7 @@ describe("Domain Deck in level-up mode", () => {
     expect(summary(ribbon)).toHaveTextContent(`Domain card: ${GRACE1.name}`);
   });
 
-  it("fills the additional domain card pick after the level's card", () => {
+  it("fills the additional domain card pick after the level's card", async () => {
     accountDraft = JSON.stringify({
       level: 1,
       step: "deck",
@@ -153,7 +153,7 @@ describe("Domain Deck in level-up mode", () => {
     });
     render(createElement(CharacterSheetView, { characterId: "c1" }));
     fireEvent.click(screen.getByRole("tab", { name: "Domains" }));
-    const deck = screen.getByLabelText("Domain Deck", REGION);
+    const deck = await screen.findByLabelText("Domain Deck", REGION);
     const grid = within(deck).getByLabelText("Domain Deck cards", LIST);
     expect(within(deck).getByText("Level 2: choose 1 domain card below.")).toBeInTheDocument();
     fireEvent.click(within(grid).getByLabelText(`Choose ${LEVEL2.name} for level 2`, BUTTON));
@@ -169,8 +169,8 @@ describe("Domain Deck in level-up mode", () => {
     expect(within(ribbon).getByRole("button", { name: "Finish level-up" })).toBeDisabled();
   });
 
-  it("exchanges an owned card from the hand for a deck card of the same level or lower", () => {
-    const { ribbon, deck, grid } = startAtDeck();
+  it("exchanges an owned card from the hand for a deck card of the same level or lower", async () => {
+    const { ribbon, deck, grid } = await startAtDeck();
     const hand = screen.getByLabelText("Loadout cards", LIST);
     const vault = screen.getByLabelText("Vault cards", LIST);
     expect(within(vault).getByLabelText("Exchange Book of Ava at level-up", BUTTON)).toBeInTheDocument();
@@ -191,10 +191,10 @@ describe("Domain Deck in level-up mode", () => {
     expect(within(grid).queryByText(/Exchange for Deft Deceiver/)).toBeNull();
   });
 
-  it("outside the mode the deck takes cards and the hand offers no exchange", () => {
+  it("outside the mode the deck takes cards and the hand offers no exchange", async () => {
     render(createElement(CharacterSheetView, { characterId: "c1" }));
     fireEvent.click(screen.getByRole("tab", { name: "Domains" }));
-    const deck = screen.getByLabelText("Domain Deck", REGION);
+    const deck = await screen.findByLabelText("Domain Deck", REGION);
     expect(within(deck).queryAllByLabelText(/for level 2$/, BUTTON)).toHaveLength(0);
     expect(within(deck).getByLabelText(`No picks left for ${GRACE1.name}`, BUTTON)).toBeDisabled();
     expect(screen.queryAllByLabelText(/Exchange .* at level-up/, BUTTON)).toHaveLength(0);

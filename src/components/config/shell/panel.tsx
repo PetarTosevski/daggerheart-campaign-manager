@@ -3,18 +3,13 @@
 import "../config.css";
 
 import { BookOpen, Check, Clock, Library, ScrollText, Table2, Users, X, type LucideIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import { Suspense, useEffect, useId, useRef, type ComponentType } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { SlotBoundary } from "@/components/party/session/boundary";
 
 import type { CampaignSummary } from "../../../../convex/campaigns";
-import { ExpansionsSection } from "../sections/expansions";
-import { LorekeeperSection } from "../sections/lorekeeper";
-import { PlayersSection } from "../sections/players";
-import { HouseRulesSection } from "../sections/rules";
-import { SessionsSection } from "../sections/sessions";
-import { TableSection } from "../sections/table";
 import { SETTINGS_FOOTER, SETTINGS_SECTIONS, SETTINGS_TITLE, type SettingsSection, type SettingsSectionProps } from "../slots";
 import { closeSettings, openSettings, useSettingsSection } from "./url";
 
@@ -28,14 +23,25 @@ const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   sessions: Clock,
 };
 
-/** Each section's slot (../slots.ts): the tracer that owns the file fills it. */
+function SectionLoading() {
+  return (
+    <p role="status" className="cfg-muted">
+      Loading…
+    </p>
+  );
+}
+
+/**
+ * Each section's slot (../slots.ts): the tracer that owns the file fills it. Each loads with `next/dynamic` when the GM
+ * opens it (dcm-xgbe): the shell mounts this panel on every campaign route, closed.
+ */
 const SECTION_SLOT: Record<SettingsSection, ComponentType<SettingsSectionProps>> = {
-  table: TableSection,
-  rules: HouseRulesSection,
-  expansions: ExpansionsSection,
-  players: PlayersSection,
-  lorekeeper: LorekeeperSection,
-  sessions: SessionsSection,
+  table: dynamic(() => import("../sections/table").then((m) => m.TableSection), { loading: SectionLoading }),
+  rules: dynamic(() => import("../sections/rules").then((m) => m.HouseRulesSection), { loading: SectionLoading }),
+  expansions: dynamic(() => import("../sections/expansions").then((m) => m.ExpansionsSection), { loading: SectionLoading }),
+  players: dynamic(() => import("../sections/players").then((m) => m.PlayersSection), { loading: SectionLoading }),
+  lorekeeper: dynamic(() => import("../sections/lorekeeper").then((m) => m.LorekeeperSection), { loading: SectionLoading }),
+  sessions: dynamic(() => import("../sections/sessions").then((m) => m.SessionsSection), { loading: SectionLoading }),
 };
 
 /**

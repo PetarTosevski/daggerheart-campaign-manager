@@ -396,3 +396,51 @@ cards.
   lazy card and feature effect registries, and `derived.ts` off the `@/lib/srd` barrel.
 - **Adversaries 1,397 / 490.** `srd/adversaries.ts` (321 KB) is the default Catalogue tab's data; a lighter list (names,
   tiers, roles) with stat blocks on open needs `components/adversaries/catalogue` (outside owns).
+
+## RD4: the rest of NB3's list (2026-12-11)
+
+Plan `.omc/plans/ready-batch-1211.yaml`, tracer RD4, bead dcm-xgbe. `bundle.mjs` before (master 3a8704c3) and after,
+back to back in the same worktree (byte counts do not depend on load). Raw / gzip KB of initial JS.
+
+| Route | 2026-11-10 (NB3 after) | Before | After | Change (raw) |
+|---|---:|---:|---:|---:|
+| `/campaigns/[id]` (dashboard) | 1,281 / 491 | 1,295 / 498 | **1,169 / 454** | −126 |
+| `/campaigns/[id]/party` | 1,095 / 427 | 1,102 / 431 | **1,028 / 401** | −74 |
+| `/campaigns/[id]/party/[characterId]` | 1,982 / 690 | 1,999 / 699 | **1,916 / 666** | −83 |
+| `/campaigns/[id]/party/new` | 1,621 / 569 | 1,630 / 573 | 1,556 / 544 | −74 |
+| `/campaigns/[id]/combat-map` | 2,547 / 887 | 2,778 / 963 | **2,721 / 939** | −57 |
+| `/campaigns/[id]/adversaries` | 1,397 / 490 | 1,411 / 497 | **1,337 / 468** | −74 |
+| `/campaigns/[id]/codex`, `world`, `journal`, `lorekeeper`, `[section]`, `combat-map/packs` | | | | −74 each |
+| `/`, `/campaigns`, `/new`, `/frames/[id]` | | | | 0 |
+
+The Combat Map had grown 231 KB between NB3 and this run (other tracers' work); it is below this run's "before",
+not below NB3's number.
+
+### What moved
+
+- **Campaign settings (every campaign route, −74 KB).** `config/shell/panel.tsx` loads each settings section with
+  `next/dynamic` when the GM opens it, and `config/shell/preferences.tsx` loads the preference rows (with the GM's
+  house-rules list) when the avatar popover opens. Before, all six sections and the house-rules rows mounted with
+  the shell, closed.
+- **Dashboard (−52 KB more).** `lib/domain/dice/index.ts` no longer imports `feature-effects/owned.ts`:
+  `holdsPurposefulDesign` reads the ancestry itself (owned's ancestry step: single, mixed, Shapeshifter, Hope & Fear
+  source), so the roll feed's `free-roll.tsx` and `tick-countdowns.tsx` stop bringing
+  `feature-effects/classification.ts` (33 KB), the Beastform data and `owned.ts`. A unit test checks it against
+  `owned` for every single, mixed and Shapeshifter ancestry, Hope & Fear on and off.
+- **Character sheet (−9 KB more).** Pages two and three load with `next/dynamic` when their tab first opens ("Loading
+  page…" meanwhile). Small, since page one already holds most of what they use (domain cards, the rules engine).
+  `sheet-render` and `domain-deck-level-up` wait for the page (`waitFor` / `findBy`) after a tab click.
+
+### What is left, and why
+
+- **Party cards' names.** `partySummary` lives in `convex/charactersReads.ts`, not a `convex/party*.ts` file, and the
+  cards that turn ids into names are in `src/components/party/`; both are outside RD4's owns.
+- **Combat Map rules engine.** `derived.ts` is `src/lib/domain/characters/derived.ts` (outside owns; the plan named
+  `src/lib/srd/derived.ts`). Per-class lazy effect registries make `cardEffect` / `featureEffect` asynchronous, so
+  every caller changes: `src/components/combat-map/**` (hand, result, prompts, use drawer, attack, pick-feature),
+  `src/components/party/dice/situations.ts`, `src/components/cards/used-spells.ts` and `src/lib/domain/**`.
+- **Adversaries catalogue list.** `adversaries/page.tsx` itself reads `ADVERSARIES` on first load (outside owns), so a
+  lighter list in `components/adversaries/catalogue` alone leaves `srd/adversaries.ts` (321 KB) on the route.
+- **Load Campaign → Dashboard** not re-measured (`measure.mjs --profile wan` needs the e2e servers; no e2e run here).
+
+Details and the files each item needs: `docs/tasks/TASK-RD4.md`.

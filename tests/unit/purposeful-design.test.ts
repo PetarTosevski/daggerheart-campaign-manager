@@ -8,7 +8,9 @@ import { readSheet } from "../../convex/lib/characterSheet";
 import { experienceBonus, experienceValue, holdsPurposefulDesign, PURPOSEFUL_DESIGN_ID } from "@/lib/domain/dice";
 import { applyLevelUp, cardsWithin, validateLevelUp, type LevelUpChoice } from "@/lib/domain/level-up";
 import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
+import { owned, type OwnedSheet } from "@/lib/domain/feature-effects/owned";
 import { ANCESTRY_CORE_EFFECTS } from "@/lib/srd/feature-effects/ancestry-core";
+import { ANCESTRIES } from "@/lib/srd/heritage";
 import { characterSheetSchema, experienceSchema, type CharacterSheet } from "@/lib/validation/characters";
 
 // DA11 (dcm-bxp.99.19.18). Purposeful Design, CB p.53 Clank: "At character creation, choose one of your Experiences that
@@ -52,6 +54,21 @@ describe("Purposeful Design: who holds it", () => {
     const shape = { kind: "shapeshifter" as const, form: "clank", feature: "Purposeful Design" };
     expect(holdsPurposefulDesign(shape)).toBe(true);
     expect(holdsPurposefulDesign({ ...shape, feature: "Efficient" })).toBe(false);
+  });
+
+  it("agrees with `owned` for every single, mixed and shapeshifter ancestry, Hope & Fear on and off", () => {
+    const viaOwned = (ancestry: OwnedSheet["ancestry"], hopeAndFear: boolean) => {
+      const sheet: OwnedSheet = { classId: "", subclassId: "", subclassRank: "foundation", ancestry, communityId: "", effects: [], classState: {}, level: 1 };
+      return owned(sheet, { hopeAndFear, beastformId: null }).some((f) => f.featureId === PURPOSEFUL_DESIGN_ID);
+    };
+    const ancestries: OwnedSheet["ancestry"][] = ANCESTRIES.flatMap((a) => [
+      { kind: "single" as const, id: a.id },
+      ...a.features.map((f) => ({ kind: "shapeshifter" as const, form: a.id, feature: f.name })),
+      ...ANCESTRIES.map((b) => ({ kind: "mixed" as const, first: a.id, second: b.id, name: "" })),
+    ]);
+    for (const hopeAndFear of [true, false]) {
+      for (const ancestry of ancestries) expect(holdsPurposefulDesign(ancestry, { hopeAndFear }), JSON.stringify(ancestry)).toBe(viaOwned(ancestry, hopeAndFear));
+    }
   });
 
   it("the ancestry-core entry is no longer a reminder: no manual step", () => {

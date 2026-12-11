@@ -2,6 +2,7 @@
 
 import { useQuery } from "convex/react";
 import { X } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useState, type KeyboardEvent } from "react";
 
@@ -14,12 +15,22 @@ import { useCampaign } from "../../campaign-shell";
 import { LevelUpDraftProvider, useLevelUpDraft, type SheetCollection, type SheetPage } from "./level-up-draft";
 import { LevelUpRibbon } from "./level-up-ribbon";
 import { PageOne } from "./page-one";
-import { PageThree } from "./page-three";
-import { PageTwo } from "./page-two";
 import { SheetBanner, SheetDeathMoves } from "./sections/header";
 import { StatusControls } from "./sections/status";
 import { SheetProvider, useSheet } from "./sheet-context";
 import { nextTabIndex } from "./sheet-helpers";
+
+function PageLoading() {
+  return (
+    <p className="cs-small cs-empty italic" role="status">
+      Loading page…
+    </p>
+  );
+}
+
+// dcm-xgbe: pages two and three (story, advancements, domain cards, heritage) load when their tab first opens.
+const PageTwo = dynamic(() => import("./page-two").then((m) => m.PageTwo), { loading: PageLoading });
+const PageThree = dynamic(() => import("./page-three").then((m) => m.PageThree), { loading: PageLoading });
 
 const PAGES = [
   { id: "sheet", label: "Character Sheet" },

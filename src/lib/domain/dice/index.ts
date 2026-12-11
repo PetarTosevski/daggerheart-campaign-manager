@@ -27,7 +27,9 @@ import type { Rng, RollOption } from "../class-features/types";
 import { actionOutcome, type DieRole, type RolledDie, type RollOutcome, type RollRecord } from "../duality";
 import { applyResourceDelta } from "../characters/index";
 import type { CharacterSheet, Experience } from "../../validation/characters";
-import { owned, type OwnedScope, type OwnedSheet } from "../feature-effects/owned";
+import type { OwnedScope, OwnedSheet } from "../feature-effects/owned";
+import { featureId, featureSlug } from "../feature-effects/ids";
+import { ANCESTRIES } from "../../srd/heritage";
 import type { ModeOf } from "../../rules/registry";
 
 export type { Rng };
@@ -218,8 +220,20 @@ export function experienceValue(e: { value: number; purposefulDesign?: true }): 
  * feature comes from the Clank, or a Shapeshifter whose chosen form feature is Purposeful Design.
  */
 export function holdsPurposefulDesign(ancestry: OwnedSheet["ancestry"], scope: Pick<OwnedScope, "hopeAndFear"> = {}): boolean {
-  const sheet: OwnedSheet = { classId: "", subclassId: "", subclassRank: "foundation", ancestry, communityId: "", effects: [], classState: {}, level: 1 };
-  return owned(sheet, { ...scope, beastformId: null }).some((f) => f.featureId === PURPOSEFUL_DESIGN_ID);
+  // `owned`'s ancestry step, inlined so this module stays off the Beastform and classification data (dcm-xgbe): the
+  // dice box and the roll feed import it. tests/unit/purposeful-design.test.ts checks it against `owned`.
+  const find = (id: string) => ANCESTRIES.find((def) => def.id === id);
+  const holds = (id: string, index?: number) => {
+    const def = find(id);
+    if (!def || (def.source === "hope-and-fear" && scope.hopeAndFear === false)) return false;
+    const features = index === undefined ? def.features : def.features.slice(index, index + 1);
+    return features.some((f) => featureId("ancestry", def.id, f.name) === PURPOSEFUL_DESIGN_ID);
+  };
+  if (ancestry.kind === "single") return holds(ancestry.id);
+  if (ancestry.kind === "mixed") return holds(ancestry.first, 0) || holds(ancestry.second, 1);
+  const def = find(ancestry.form);
+  const index = def ? def.features.findIndex((f) => f.name === ancestry.feature || featureSlug(f.name) === featureSlug(ancestry.feature)) : -1;
+  return def !== undefined && index >= 0 && holds(def.id, index);
 }
 
 // ---------------------------------------------------------------- Hope costs

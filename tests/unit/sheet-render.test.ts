@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,6 +50,14 @@ function tab(name: string) {
   expect(found).toHaveLength(1);
   return found[0]!;
 }
+
+/** Opens a tab; pages two and three load with next/dynamic (dcm-xgbe), so this waits until the page has loaded. */
+async function openTab(name: string) {
+  fireEvent.click(tab(name));
+  await pageLoaded();
+}
+
+const pageLoaded = () => waitFor(() => expect(screen.queryByText("Loading page…")).toBeNull());
 
 const { CharacterSheetView } = await import("@/app/(gm)/campaigns/[campaignId]/party/[characterId]/sheet");
 
@@ -105,7 +113,7 @@ describe("character sheet", () => {
     restsCurrent = { open: null, shortRestsSinceLong: 0, last: null };
   });
 
-  it("renders the board shell: page tabs, Domains sub-tabs with counts, close link to the roster", () => {
+  it("renders the board shell: page tabs, Domains sub-tabs with counts, close link to the roster", async () => {
     show();
     const pages = screen.getByLabelText("Sheet pages", TABLIST);
     expect(within(pages).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Character Sheet", "Story & Advancement", "Domains"]);
@@ -124,6 +132,7 @@ describe("character sheet", () => {
     expect(domains).toHaveAttribute("aria-selected", "true");
     expect(domains).toHaveAttribute("tabindex", "0");
     expect(screen.getByRole("tabpanel", { name: "Domains" })).toBeInTheDocument();
+    await pageLoaded();
 
     const collections = screen.getByLabelText("Card collections", TABLIST);
     const cards = within(collections).getByRole("tab", { name: "Domain Cards" });
@@ -169,10 +178,10 @@ describe("character sheet", () => {
     expect(calls.map((c) => c.args)).toEqual([{ characterId: "c1", damage: 13, useArmorSlot: true, idempotencyKey: expect.any(String) }]);
   });
 
-  it("polish 31: with no rest open the vault button shows the real Recall Cost, even with the rest box ticked", () => {
+  it("polish 31: with no rest open the vault button shows the real Recall Cost, even with the rest box ticked", async () => {
     show();
-    fireEvent.click(tab("Domains"));
-    fireEvent.click(tab("Domain Cards"));
+    await openTab("Domains");
+    await openTab("Domain Cards");
     const vault = screen.getByLabelText("Vault cards", LIST);
     expect(within(vault).getByRole("button", { name: "Move to loadout (2 Stress)" })).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText(/Swapping during a rest/));
@@ -183,7 +192,7 @@ describe("character sheet", () => {
   it("moves domain cards between loadout and vault", async () => {
     restsCurrent = { open: openShortRest(), shortRestsSinceLong: 0, last: null };
     show();
-    fireEvent.click(tab("Domains"));
+    await openTab("Domains");
     const loadout = screen.getByLabelText("Loadout cards", LIST);
     await act(async () => {
       fireEvent.click(within(loadout).getByRole("button", { name: "Move to vault" }));
@@ -199,9 +208,9 @@ describe("character sheet", () => {
     ]);
   });
 
-  it("Domain Deck: no picks left at level 1, owned badges, face-down cards above the level, filters and hide toggle", () => {
+  it("Domain Deck: no picks left at level 1, owned badges, face-down cards above the level, filters and hide toggle", async () => {
     show();
-    fireEvent.click(tab("Domains"));
+    await openTab("Domains");
     expect(screen.getByText("2 of 2 cards chosen")).toBeInTheDocument();
     const deck = screen.getByLabelText("Domain Deck", REGION);
     const grid = within(deck).getByLabelText("Domain Deck cards", LIST);
@@ -233,7 +242,7 @@ describe("character sheet", () => {
   it("Domain Deck: takes a card while picks are left", async () => {
     current = character({ sheet: { ...character().sheet, level: 2 } });
     show();
-    fireEvent.click(tab("Domains"));
+    await openTab("Domains");
     const grid = screen.getByLabelText("Domain Deck cards", LIST);
     const takeable = DOMAIN_CARDS.find((c) => c.domain === "codex" && c.level === 2 && c.source === "core")!;
     await act(async () => {
@@ -242,24 +251,25 @@ describe("character sheet", () => {
     expect(calls).toEqual([{ name: "characters:takeCard", args: { characterId: "c1", cardId: takeable.id } }]);
   });
 
-  it("saves notes on blur and shows subclass tiers", () => {
+  it("saves notes on blur and shows subclass tiers", async () => {
     show();
-    fireEvent.click(tab("Domains"));
-    fireEvent.click(tab("Heritage & Subclass"));
+    await openTab("Domains");
+    await openTab("Heritage & Subclass");
     expect(screen.getByLabelText("Subclass: Troubadour Foundation", ARTICLE)).toBeInTheDocument();
     expect(screen.getByLabelText("Subclass: Troubadour Mastery (locked)", ARTICLE)).toBeInTheDocument();
-    fireEvent.click(tab("Story & Advancement"));
+    await openTab("Story & Advancement");
     const notes = screen.getByLabelText("Notes", { selector: "textarea, input" });
     fireEvent.blur(notes, { target: { value: "Paid the innkeeper." } });
     expect(calls.map((c) => c.args)).toEqual([{ characterId: "c1", patch: { notes: "Paid the innkeeper." } }]);
   });
 
-  it("▲ starts the guided level-up: the ribbon's steps switch pages, the summary lists problems, Cancel ends it", () => {
+  it("▲ starts the guided level-up: the ribbon's steps switch pages, the summary lists problems, Cancel ends it", async () => {
     current = character({ sheet: { ...character().sheet, levelUpPending: true } as CharacterView["sheet"] });
     show();
     const pages = screen.getByLabelText("Sheet pages", TABLIST);
     fireEvent.click(within(pages).getByRole("tab", { name: "Domains" }));
-    fireEvent.click(tab("Heritage & Subclass"));
+    await pageLoaded();
+    await openTab("Heritage & Subclass");
     fireEvent.click(screen.getByLabelText("Level up to 2", BUTTON));
 
     const ribbon = screen.getByLabelText("Level-up to 2", REGION);
@@ -276,8 +286,10 @@ describe("character sheet", () => {
 
     fireEvent.click(within(ribbon).getByRole("button", { name: "Next" }));
     expect(within(pages).getByRole("tab", { name: "Story & Advancement" })).toHaveAttribute("aria-selected", "true");
+    await pageLoaded();
     fireEvent.click(within(ribbon).getByRole("button", { name: "Next" }));
     expect(within(pages).getByRole("tab", { name: "Domains" })).toHaveAttribute("aria-selected", "true");
+    await pageLoaded();
     expect(tab("Domain Cards")).toHaveAttribute("aria-selected", "true");
     fireEvent.click(within(ribbon).getByRole("button", { name: "Next" }));
 
@@ -298,7 +310,7 @@ describe("character sheet", () => {
     expect(calls.at(-1)).toEqual({ name: "drafts:clear", args: { kind: "levelUp", characterId: "c1" } });
   });
 
-  it("renders read-only with no edit controls for another player", () => {
+  it("renders read-only with no edit controls for another player", async () => {
     current = character({ canEdit: false, mine: false });
     show();
     expect(screen.getByTestId("read-only-note")).toBeInTheDocument();
@@ -312,7 +324,7 @@ describe("character sheet", () => {
     expect(within(paper).queryAllByRole("checkbox")).toHaveLength(0);
     expect(screen.getByRole("img", { name: "Hit Point: 1 of 5 marked" })).toBeInTheDocument();
     for (const name of ["Story & Advancement", "Domains", "Heritage & Subclass"]) {
-      fireEvent.click(tab(name));
+      await openTab(name);
       // The Domain Deck keeps its viewing controls (filters, More, card backs, hide toggle) but has no Take buttons.
       // Hand and vault cards keep 'More' (SC1): it only opens the large card to read.
       const deck = screen.queryByLabelText("Domain Deck", REGION);

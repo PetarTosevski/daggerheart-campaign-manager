@@ -5,6 +5,7 @@ import "../config.css";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { LogOut, Settings } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 
 import { BrandButton } from "@/components/brand/buttons";
@@ -13,10 +14,18 @@ import { SlotBoundary } from "@/components/party/session/boundary";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { AppAdminLink } from "../prefs/admin-link";
-import { PreferenceRows } from "../prefs";
 import { PREFERENCES_SAVED_LABEL } from "../slots";
 import { AvatarFace } from "./avatar";
 import { openSettings } from "./url";
+
+// dcm-xgbe: the rows (and the house-rules list they show the GM) load when the popover opens.
+const PreferenceRows = dynamic(() => import("../prefs").then((m) => m.PreferenceRows), {
+  loading: () => (
+    <p role="status" className="cfg-muted">
+      Loading…
+    </p>
+  ),
+});
 
 type Props = {
   campaignId: Id<"campaigns">;
