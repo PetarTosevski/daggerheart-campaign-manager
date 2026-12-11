@@ -472,3 +472,5 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 1. dcm-vx5n / dcm-rj8v Cloaked on plain action rolls: actionRoll takes no target today. How does a roll say it targets an enemy - an optional enemy-token picker on the roll, or a "targets an enemy" tick?
 2. dcm-l715 bearer rider timing: the vocabulary documents a missing `timing` as "after", but the engine runs every rider before the roll. Which is the default, and do "on a failure" riders need a result filter (which riders)?
 3. dcm-a2he Beguile (HF p.75 "when a PC rolls with Fear, a Beguiled PC must mark a Stress or attack"): only the Beguiled PC's own Fear rolls, or any PC's?
+4. RD1 Shadow Stepper (dcm-taw5): a destination on a blocked map square (solid terrain) is refused (MOVE_BLOCKED); the book doesn't say so. Keep? Range is measured from the token's square; no range check with Defined Ranges off.
+5. RD3 Overseer look (kept as is): transcript lines serif like the recap (vs session-log rows with channel icons)? A number badge for a session linked to a Journal session? Connect notetaker purple confirm (vs the board's dashed neutral like '+ Plan session')?
