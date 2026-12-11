@@ -7,7 +7,8 @@
 // <core.txt> and <hopefear.txt> are the text of the two books (one "===== PAGE <printed page> =====" line per
 // page), extracted locally from the PDFs in .reference-private/ (pdfjs-dist). The books and their text are never
 // committed and nothing in CI runs this script: the generated file is committed instead.
-// --check prints the cross-checks and writes nothing.
+// --check prints the cross-checks and writes nothing. A write also regenerates src/lib/srd/adversary-index.ts
+// (gen-adversary-index.mjs).
 //
 // Sources:
 // - Core 129: the ADV constant of reference/designs/project/Adversaries.dc.html (verbatim Core text, and the only
@@ -21,6 +22,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { writeAdversaryIndex } from "./gen-adversary-index.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const BOARD = join(ROOT, "reference/designs/project/Adversaries.dc.html");
@@ -563,7 +566,10 @@ function main() {
   if (!opts.check) {
     writeFileSync(OUT, serialize(defs));
     console.log(`wrote ${OUT}`);
+    return true;
   }
+  return false;
 }
 
-main();
+// The Adversaries route's light list (RD4b) follows the table it was cut from.
+if (main()) await writeAdversaryIndex();

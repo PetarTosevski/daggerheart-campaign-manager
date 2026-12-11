@@ -4,13 +4,14 @@ import "../catalogue/catalogue.css";
 import "./custom.css";
 
 import { useMutation, useQuery } from "convex/react";
+import dynamic from "next/dynamic";
 import { useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
-import { blank, fromSrd, validateCustom, type CustomAdversaryInput, type CustomTier } from "@/lib/adversaries/custom";
+import type { CustomAdversaryInput, CustomTier } from "@/lib/adversaries/custom";
 import { typeLabel } from "@/lib/adversaries/catalogue";
 import { errorMessage } from "@/lib/convex-errors";
-import { ADVERSARIES } from "@/lib/srd/adversaries";
+import { ADVERSARY_INDEX } from "@/lib/srd/adversary-index";
 import { prefersReducedMotion } from "@/lib/use-reduced-motion";
 
 import { api } from "../../../../convex/_generated/api";
@@ -18,7 +19,13 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { StatBlock, type StatBlockAdversary } from "../catalogue/stat-block";
 import type { CatalogueEntryRef, CustomProps } from "../slots";
 import { AddCustomToEncounter } from "./add-to-encounter";
-import { CustomEditor, type EditorTarget } from "./editor";
+import type { EditorTarget } from "./editor";
+
+// RD4c: src/lib/adversaries/custom.ts (blank, fromSrd, validateCustom) reads the full SRD table
+// (src/lib/srd/adversaries.ts, about 320 KB), and so does the editor through it. Both load on the first click that
+// opens the editor, so the Adversaries route's initial JS does not carry the table.
+const CustomEditor = dynamic(() => import("./editor").then((m) => m.CustomEditor));
+const loadCustom = () => import("@/lib/adversaries/custom");
 
 export { AddCustomToEncounter } from "./add-to-encounter";
 
@@ -30,7 +37,8 @@ export function CustomPill({ large }: { large?: boolean }) {
   return <span className={large ? "adx-pill adx-pill-lg" : "adx-pill"}>Custom</span>;
 }
 
-function inputOf(row: Doc<"customAdversaries">): CustomAdversaryInput {
+async function inputOf(row: Doc<"customAdversaries">): Promise<CustomAdversaryInput> {
+  const { validateCustom } = await loadCustom();
   return validateCustom({
     name: row.name,
     tier: row.tier,
@@ -69,15 +77,17 @@ export function DuplicateAdversary({
   onSaved?: (customId: Id<"customAdversaries">) => void;
 }) {
   const [target, setTarget] = useState<EditorTarget | null>(null);
-  const def = ADVERSARIES.find((a) => a.id === adversary.id);
-  if (!def) return null;
-  function open() {
-    const { basedOn, ...initial } = fromSrd(def!);
+  if (!ADVERSARY_INDEX.some((a) => a.id === adversary.id)) return null;
+  async function open() {
+    const [{ ADVERSARIES }, { fromSrd }] = await Promise.all([import("@/lib/srd/adversaries"), loadCustom()]);
+    const def = ADVERSARIES.find((a) => a.id === adversary.id);
+    if (!def) return;
+    const { basedOn, ...initial } = fromSrd(def);
     setTarget({ mode: "new", initial, basedOn });
   }
   return (
     <>
-      <BrandButton variant="neutral" ink onClick={open} aria-label={`Duplicate and edit ${adversary.name}`}>
+      <BrandButton variant="neutral" ink onClick={() => void open()} aria-label={`Duplicate and edit ${adversary.name}`}>
         Duplicate &amp; edit
       </BrandButton>
       <CustomEditor
@@ -155,7 +165,7 @@ export function CustomAdversaries({
         <span className="adx-count">
           {rows.length === 0 ? "None yet" : `${rows.length} ${rows.length === 1 ? "adversary" : "adversaries"}`} · only in this campaign
         </span>
-        <BrandButton variant="confirm" onClick={() => setTarget({ mode: "new", initial: blank(1, "Standard"), blank: true })}>
+        <BrandButton variant="confirm" onClick={() => void loadCustom().then(({ blank }) => setTarget({ mode: "new", initial: blank(1, "Standard"), blank: true }))}>
           New adversary
         </BrandButton>
       </div>
@@ -205,13 +215,15 @@ export function CustomAdversaries({
                   <>
                     <CustomPill large />
                     <AddCustomToEncounter campaignId={campaignId} custom={selected} />
-                    <BrandButton variant="neutral" ink onClick={() => setTarget({ mode: "edit", customId: selected._id, initial: inputOf(selected) })}>
+                    <BrandButton variant="neutral" ink onClick={() => void inputOf(selected).then((initial) => setTarget({ mode: "edit", customId: selected._id, initial }))}>
                       Edit
                     </BrandButton>
                     <BrandButton
                       variant="neutral"
                       ink
-                      onClick={() => setTarget({ mode: "new", initial: inputOf(selected), ...(selected.basedOn ? { basedOn: selected.basedOn } : {}) })}
+                      onClick={() =>
+                        void inputOf(selected).then((initial) => setTarget({ mode: "new", initial, ...(selected.basedOn ? { basedOn: selected.basedOn } : {}) }))
+                      }
                     >
                       Duplicate &amp; edit
                     </BrandButton>

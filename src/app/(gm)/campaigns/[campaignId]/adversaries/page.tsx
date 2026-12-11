@@ -14,7 +14,7 @@ import type { CatalogueEntryRef } from "@/components/adversaries/slots";
 import { BrandButton } from "@/components/brand/buttons";
 import { countLine } from "@/lib/adversaries/catalogue";
 import { adversariesFor } from "@/lib/domain/adversaries";
-import { ADVERSARIES } from "@/lib/srd/adversaries";
+import { ADVERSARY_INDEX } from "@/lib/srd/adversary-index";
 
 import { api } from "../../../../../../convex/_generated/api";
 import type { CampaignSummary } from "../../../../../../convex/campaigns";
@@ -201,7 +201,7 @@ function GmAdversaries({ campaign, initialTab, initialEncounter }: { campaign: C
   const { hopeAndFear } = campaign.options;
   // The catalogue's size, as the board's header line (A2's count line, in place of A0's placeholder).
   const count = useMemo(() => {
-    const visible = adversariesFor(ADVERSARIES, { hopeAndFear, frameId: campaign.frameId });
+    const visible = adversariesFor(ADVERSARY_INDEX, { hopeAndFear, frameId: campaign.frameId });
     return countLine(visible, visible.length);
   }, [hopeAndFear, campaign.frameId]);
   const blurb = campaign.options.hopeAndFear

@@ -477,3 +477,21 @@ file outside RD4b's owns to move any bytes. Details and the files: `docs/tasks/T
 - **Adversaries list (about −275 KB raw: −321 table, +47 index).** Built on `rd4b-adversary-index-wip`; it pays off
   only once `components/adversaries/custom/index.tsx` and `components/adversaries/builder/add-dialog.tsx` stop
   importing `srd/adversaries.ts` statically. Until then it adds the 47 KB index (the table above).
+
+## RD4c: Adversaries list from the light index (2026-12-11)
+
+Plan `.omc/plans/ready-batch-1211.yaml`, tracer RD4c, bead dcm-xgbe. `bundle.mjs` before (master 2a473dc5) and after,
+back to back in the same worktree. Raw / gzip KB of initial JS.
+
+| Route | Before | After |
+|---|---:|---:|
+| `/campaigns/[id]/adversaries` | 1,337 / 468 | 1,052 / 404 |
+| every other route | | ±0 |
+
+- **−285 KB raw, −64 KB gzip on the Adversaries route.** `src/lib/srd/adversaries.ts` (321 KB) leaves its initial JS
+  (`bundle.mjs --why src/lib/srd/adversaries.ts --entry adversaries/page.tsx`: no static import path); the generated
+  `src/lib/srd/adversary-index.ts` (47 KB) comes on. Async JS grows 1,583 -> 1,924 KB: the table is now a lazy chunk.
+- What reads what: the page's count, the catalogue's list and the builder's add dialog read the index; the catalogue
+  loads the table as it mounts (the opened stat block, the text search); `components/adversaries/custom/index.tsx`
+  loads the custom editor (`next/dynamic`) and `lib/adversaries/custom.ts` (which reads the table) on the click that
+  opens the editor (New adversary, Edit, Duplicate & edit).

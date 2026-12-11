@@ -3,7 +3,7 @@
 import "./catalogue.css";
 
 import { ChevronDown } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import {
   NO_FILTERS,
@@ -13,6 +13,7 @@ import {
   filterAdversaries,
   groupByTier,
   moreLabel,
+  normalizeSearch,
   openCount,
   sortAdversaries,
   toggleChip,
@@ -25,9 +26,9 @@ import {
 import { BrandButton } from "@/components/brand/buttons";
 import { useUiState } from "@/lib/use-ui-state";
 import { adversariesFor } from "@/lib/domain/adversaries";
-import { ADVERSARIES } from "@/lib/srd/adversaries";
 import { adversaryArt } from "@/lib/srd/adversary-art";
-import { ADVERSARY_TYPES, type AdversaryType } from "@/lib/srd/types";
+import { ADVERSARY_INDEX, type AdversaryIndexEntry } from "@/lib/srd/adversary-index";
+import { ADVERSARY_TYPES, type AdversaryDef, type AdversaryType } from "@/lib/srd/types";
 import { prefersReducedMotion } from "@/lib/use-reduced-motion";
 import { screenQuery } from "@/lib/zoom-media.mjs";
 
@@ -35,6 +36,45 @@ import type { CatalogueProps } from "../slots";
 import { HopeFearPill, StatBlock } from "./stat-block";
 
 const TIERS: readonly CatalogueTier[] = [1, 2, 3, 4];
+
+/**
+ * The full stat blocks (src/lib/srd/adversaries.ts, about 320 KB) in their own chunk (RD4b): the list and its count
+ * read the light index, and the table loads as the catalogue mounts, for the opened stat block and the text search
+ * (descriptions and features). A failed load shows in the stat block's place with a retry.
+ */
+type TableState = { list: readonly AdversaryDef[] | null; failed: boolean };
+const NO_TABLE: TableState = { list: null, failed: false };
+let table: TableState = NO_TABLE;
+let loading: Promise<void> | null = null;
+const tableListeners = new Set<() => void>();
+
+function setTable(next: TableState) {
+  table = next;
+  for (const listener of tableListeners) listener();
+}
+
+function loadTable() {
+  loading ??= import("@/lib/srd/adversaries").then(
+    (m) => setTable({ list: m.ADVERSARIES, failed: false }),
+    () => {
+      loading = null;
+      setTable({ list: null, failed: true });
+    },
+  );
+}
+
+function subscribeTable(onChange: () => void) {
+  tableListeners.add(onChange);
+  loadTable();
+  return () => {
+    tableListeners.delete(onChange);
+  };
+}
+
+function retryTable() {
+  setTable(NO_TABLE);
+  loadTable();
+}
 const BOOKS: readonly { id: CatalogueBook; label: string }[] = [
   { id: "core", label: "Core Rulebook" },
   { id: "hope-and-fear", label: "Hope & Fear" },
@@ -101,7 +141,9 @@ const TYPE_MEANING: Record<AdversaryType, string> = {
 };
 
 export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProps) {
-  const visible = useMemo(() => adversariesFor(ADVERSARIES, { hopeAndFear, frameId }), [hopeAndFear, frameId]);
+  const full = useSyncExternalStore(subscribeTable, () => table, () => NO_TABLE);
+  const visible = useMemo(() => adversariesFor(ADVERSARY_INDEX, { hopeAndFear, frameId }), [hopeAndFear, frameId]);
+  const visibleFull = useMemo(() => (full.list ? adversariesFor(full.list, { hopeAndFear, frameId }) : null), [full.list, hopeAndFear, frameId]);
   const [filters, setFilters] = useState<CatalogueFilters>(NO_FILTERS);
   const [limit, setLimit] = useState(PAGE_FIRST);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -118,10 +160,27 @@ export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProp
   // The Book row exists only with Hope & Fear on; a Book filter left over from before the switch went off is ignored.
   const book = hopeAndFear ? filters.book : null;
   const { query, tier, type } = filters;
-  const matches = useMemo(() => sortAdversaries(filterAdversaries(visible, { query, tier, type, book }), sort), [visible, query, tier, type, book, sort]);
+  const fullMatches = useMemo(
+    () => (visibleFull ? sortAdversaries(filterAdversaries(visibleFull, { query, tier, type, book }), sort) : null),
+    [visibleFull, query, tier, type, book, sort],
+  );
+  // Until the table loads, the chips filter the index; a text query waits for the texts it searches.
+  const searching = fullMatches === null && normalizeSearch(query) !== "";
+  const indexMatches = useMemo(
+    () =>
+      fullMatches !== null || searching
+        ? []
+        : sortAdversaries(
+            visible.filter((def) => (tier === null || def.tier === tier) && (type === null || def.type === type) && (book === null || def.source === book)),
+            sort,
+          ),
+    [fullMatches, searching, visible, tier, type, book, sort],
+  );
+  const matches: readonly AdversaryIndexEntry[] = fullMatches ?? indexMatches;
   const groups = groupByTier(matches, limit, collapsed);
   const more = moreLabel(openCount(matches, collapsed), limit);
-  const selected = matches.find((def) => def.id === selectedId) ?? matches[0] ?? null;
+  const current = matches.find((def) => def.id === selectedId) ?? matches[0] ?? null;
+  const selected = (current && fullMatches?.find((def) => def.id === current.id)) ?? null;
 
   function update(patch: Partial<CatalogueFilters>) {
     setFilters((current) => ({ ...current, ...patch }));
@@ -216,7 +275,7 @@ export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProp
                   key={def.id}
                   type="button"
                   className="adc-item"
-                  aria-current={def.id === selected?.id ? "true" : undefined}
+                  aria-current={def.id === current?.id ? "true" : undefined}
                   onClick={() => pick(def.id)}
                 >
                   <span className="adc-item-main">
@@ -248,11 +307,30 @@ export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProp
               {more}
             </BrandButton>
           ) : null}
-          {matches.length === 0 ? <p className="adc-empty">No adversaries match these filters. Clear the search or pick another tier or type.</p> : null}
+          {searching ? (
+            <p role="status" className="adc-empty">
+              Loading the search…
+            </p>
+          ) : matches.length === 0 ? (
+            <p className="adc-empty">No adversaries match these filters. Clear the search or pick another tier or type.</p>
+          ) : null}
         </div>
       </section>
       <aside ref={detailRef} className="adc-detail" aria-label="Stat block">
-        {selected ? <StatBlock adversary={selected} actions={renderActions(selected)} /> : null}
+        {selected ? (
+          <StatBlock adversary={selected} actions={renderActions(selected)} />
+        ) : full.failed ? (
+          <div role="alert" className="adc-empty">
+            <p className="m-0">The stat blocks failed to load.</p>
+            <BrandButton variant="neutral" size="sm" className="mt-2" onClick={retryTable}>
+              Try again
+            </BrandButton>
+          </div>
+        ) : current ? (
+          <p role="status" className="adc-empty">
+            Loading the stat block…
+          </p>
+        ) : null}
       </aside>
       </div>
     </>

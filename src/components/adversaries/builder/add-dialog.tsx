@@ -6,8 +6,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { BrandButton } from "@/components/brand/buttons";
 import { Modal } from "@/components/brand/modal";
 import { adversariesFor } from "@/lib/domain/adversaries";
-import { ADVERSARIES } from "@/lib/srd/adversaries";
-import type { AdversaryDef } from "@/lib/srd/types";
+import { ADVERSARY_INDEX, type AdversaryIndexEntry } from "@/lib/srd/adversary-index";
 import { useIntent } from "@/lib/use-intent";
 
 import { api } from "../../../../convex/_generated/api";
@@ -22,11 +21,14 @@ const DEFAULT_GROUP = 4;
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-/** The SRD adversaries this campaign can use (Hope & Fear switch, frame-exclusive blocks), or undefined while loading. */
-function useCatalogue(campaignId: Id<"campaigns">): AdversaryDef[] | undefined {
+/**
+ * The SRD adversaries this campaign can use (Hope & Fear switch, frame-exclusive blocks), or undefined while loading.
+ * The light index (RD4c): the dialog reads only id, name, tier and type, so the full stat blocks stay off the route.
+ */
+function useCatalogue(campaignId: Id<"campaigns">): AdversaryIndexEntry[] | undefined {
   const campaign = useQuery(api.campaigns.get, { campaignId });
   return useMemo(
-    () => (campaign ? adversariesFor(ADVERSARIES, { hopeAndFear: campaign.options.hopeAndFear, frameId: campaign.frameId }) : undefined),
+    () => (campaign ? adversariesFor(ADVERSARY_INDEX, { hopeAndFear: campaign.options.hopeAndFear, frameId: campaign.frameId }) : undefined),
     [campaign],
   );
 }
