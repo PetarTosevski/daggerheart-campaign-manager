@@ -444,3 +444,36 @@ not below NB3's number.
 - **Load Campaign → Dashboard** not re-measured (`measure.mjs --profile wan` needs the e2e servers; no e2e run here).
 
 Details and the files each item needs: `docs/tasks/TASK-RD4.md`.
+
+## RD4b: RD4's skipped items (2026-12-11)
+
+Plan `.omc/plans/ready-batch-1211.yaml`, tracer RD4b, bead dcm-xgbe. `bundle.mjs` before (master 3d7cfe60) and after,
+back to back in the same worktree. Raw / gzip KB of initial JS.
+
+| Route | Before | After (this branch) | With the adversary index (branch `rd4b-adversary-index-wip`) |
+|---|---:|---:|---:|
+| `/campaigns/[id]` (dashboard) | 1,169 / 454 | 1,169 / 454 | 1,169 / 454 |
+| `/campaigns/[id]/party` | 1,028 / 401 | 1,028 / 401 | 1,028 / 401 |
+| `/campaigns/[id]/combat-map` | 2,721 / 939 | 2,720 / 939 | 2,720 / 939 |
+| `/campaigns/[id]/adversaries` | 1,337 / 468 | 1,337 / 468 | 1,386 / 480 |
+| every other route | | ±0 | ±0 |
+
+The acceptance ("Party, Dashboard and Adversaries initial JS drop again") is not met: each of the three items needs a
+file outside RD4b's owns to move any bytes. Details and the files: `docs/tasks/TASK-RD4b.md`.
+
+### What moved
+
+- **`derived.ts` off the barrel (−0.5 KB).** `src/lib/domain/characters/derived.ts` reads `getWeapon` / `getArmor`
+  from the new leaf `src/lib/srd/equipment-index.ts`, and `srd/index.ts` leaves the Combat Map's initial JS. Every list
+  the barrel held (domain cards, both equipment files, classes, subclasses, heritage, art, Beastforms) is still
+  imported directly by other Combat Map modules, so only the barrel's own code goes.
+
+### What is left, and why
+
+- **Party cards' names (Dashboard, about −35 KB).** The server can send the names, but the card still imports
+  `party-display.ts` for its tiles, and that module's top-level SRD imports stay with it; the existing
+  `tests/convex/characters-summary.test.ts` also pins the row's keys. Needs `party-display.ts` split (tile helpers to a
+  leaf) and that test.
+- **Adversaries list (about −275 KB raw: −321 table, +47 index).** Built on `rd4b-adversary-index-wip`; it pays off
+  only once `components/adversaries/custom/index.tsx` and `components/adversaries/builder/add-dialog.tsx` stop
+  importing `srd/adversaries.ts` statically. Until then it adds the 47 KB index (the table above).

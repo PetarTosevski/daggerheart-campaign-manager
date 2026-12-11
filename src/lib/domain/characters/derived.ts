@@ -1,4 +1,4 @@
-import { getArmor, getWeapon } from "../../srd/index";
+import { getArmor, getWeapon } from "../../srd/equipment-index";
 import { augmentDefense } from "../../frames/extras/motherboard-defense";
 import { overrideEvasion } from "../class-features/hooks";
 import type { FeatureScope } from "../class-features/types";
