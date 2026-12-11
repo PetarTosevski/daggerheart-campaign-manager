@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { useState } from "react";
 
-import { BrandButton } from "@/components/brand/buttons";
+import { BrandButton, brandButton } from "@/components/brand/buttons";
 import { fearByHandText } from "@/lib/domain/adversary-actions/rule-notes";
 import type { Range } from "@/lib/domain/card-effects/types";
 
@@ -12,6 +12,7 @@ import { darkHeartedOption } from "../../../combat-map/hud/statblock/model";
 import { withinText, type Square } from "../../../combat-map/hud/pick-area/model";
 import { startAreaPick, useAreaPick } from "../../../combat-map/map-view/area-pick";
 import type { StatBlockAdversary } from "../../catalogue/stat-block";
+import { CountdownStart, startableLabels } from "../countdowns";
 import { needsChoices, type Creature, type FeatureAsk } from "./ask";
 import { FeatureChoices, type ChoiceArgs } from "./choices";
 import { FeatureUse } from "./feature-use";
@@ -55,7 +56,9 @@ function namesOf(ids: readonly string[], options: readonly TargetOption[]): stri
  * F4 Manual (an Experience asks no Fear: "spend 1 Fear by hand"), and a "path" feature's destination (`pathMove`:
  * Rampaging Fury, Trample) picked on the tab's live map pane, sent as `useFeature` `destination` with everyone the
  * line crosses pre-picked. FP6: the Dark-Hearted toggle switches itself off after the roll it was sent with. NB2: F5
- * `fearFeatures` Manual drops a feature's Fear badge and Use label for "Spend N Fear by hand".
+ * `fearFeatures` Manual drops a feature's Fear badge and Use label for "Spend N Fear by hand". RD2 (dcm-bxp.78): a
+ * feature that names a countdown has its Start buttons (also on a defeated instance: some start on defeat), and the
+ * result's countdown prompts too.
  */
 export function ActionPanel({
   instanceId,
@@ -273,7 +276,15 @@ export function ActionPanel({
         {acts.error}
       </p>
       {acts.result && acts.result.instanceId === instanceId ? (
-        <ActionResultView shown={acts.result} nameOf={nameOf} pending={acts.pending} onFire={(intent) => void fire(intent)} onDismiss={acts.dismiss} glass />
+        <ActionResultView
+          shown={acts.result}
+          nameOf={nameOf}
+          pending={acts.pending}
+          onFire={(intent) => void fire(intent)}
+          onDismiss={acts.dismiss}
+          glass
+          countdowns={{ campaignId, block }}
+        />
       ) : null}
 
       <div className="trk-act-h">
@@ -305,6 +316,9 @@ export function ActionPanel({
             ) : (
               <span className="trk-act-note">Modifier: applies on its own</span>
             )}
+            {startableLabels(f).length > 0 ? (
+              <CountdownStart campaignId={campaignId} instanceId={instanceId} feature={f} defaultPc={picked[0]} disabled={acts.pending} buttonClass={brandButton({ variant: "neutral", size: "sm" })} />
+            ) : null}
           </li>
         ))}
       </ul>

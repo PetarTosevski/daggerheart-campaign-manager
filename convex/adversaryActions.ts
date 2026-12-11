@@ -440,8 +440,8 @@ export const resolve = keyedGmMutation({
  * stat block. Builds a dashboard countdown from the label (mode, repeat, fixed or rolled start, as the environments'
  * `startCountdown`), Private, armed only when it ticks on action rolls (CB p.162). `characterId` makes it a per-PC one,
  * "<Adversary>: <Feature> - <PC>". GM only, keyed. INVALID when the feature names no such countdown; NOT_FOUND for an
- * instance, feature or PC outside the campaign. Linking it to the instance (the "End this countdown?" prompt on defeat)
- * needs a countdowns field: follow-up bead (TASK-LN-E7.md).
+ * instance, feature or PC outside the campaign. RD2: the countdown keeps its starting instance (`sourceInstanceId`, and
+ * `sourceDefeated` when it was already defeated) for the "End this countdown?" ask (`instanceCountdownAsks`).
  */
 export const startCountdown = keyedGmMutation({
   args: { instanceId: v.string(), feature: v.string(), label: v.optional(v.string()), characterId: v.optional(v.id("characters")) },
@@ -488,9 +488,68 @@ export const startCountdown = keyedGmMutation({
         ...(mode !== "standard" ? { mode } : {}),
         ...(repeat !== null && mode !== "longTerm" ? { repeat, initialValue: startingValue } : {}),
         ...(startDice !== undefined && mode !== "longTerm" ? { startDice } : {}),
+        sourceInstanceId: instance._id,
+        ...(instance.defeated ? { sourceDefeated: true } : {}),
       });
       await recordHistory(ctx, ctx.user._id, { campaignId, kind: "countdown", action: "create", countdownId, before: null, after: { currentValue: startingValue, status: "active" } });
       return { countdownId, name, startingValue, armed };
     });
   },
+});
+
+/** Why a linked countdown asks "End this countdown?": its starting instance was defeated, or removed from the encounter. */
+const askReasonValidator = v.union(v.literal("defeated"), v.literal("removed"));
+
+/**
+ * RD2 (dcm-bxp.78; user answers 2026-10-30): the GM's "End this countdown?" asks. A dashboard countdown started from an
+ * instance's stat block (`startCountdown`) asks once that instance is defeated (unless it already was at the start:
+ * Lingering Haunt, Midnight Heart start on defeat) or removed. Only active or paused countdowns ask; never auto-removed.
+ * Reads the dashboard list (`by_campaign_owner`, ownerKey unset: a campaign has few, as `countdowns.listByCampaign`).
+ */
+export const instanceCountdownAsks = gmQuery({
+  args: {},
+  returns: v.array(v.object({ countdownId: v.id("countdowns"), name: v.string(), reason: askReasonValidator })),
+  handler: async (ctx) => {
+    const rows = await ctx.db
+      .query("countdowns")
+      .withIndex("by_campaign_owner", (q) => q.eq("campaignId", ctx.campaign._id).eq("ownerKey", undefined))
+      .collect();
+    const asks: { countdownId: Id<"countdowns">; name: string; reason: "defeated" | "removed" }[] = [];
+    for (const row of rows) {
+      if (row.sourceInstanceId === undefined || (row.status !== "active" && row.status !== "paused")) continue;
+      const instance = await ctx.db.get("encounterAdversaries", row.sourceInstanceId);
+      if (instance === null || instance.campaignId !== ctx.campaign._id) asks.push({ countdownId: row._id, name: row.name, reason: "removed" });
+      else if (instance.defeated && row.sourceDefeated !== true) asks.push({ countdownId: row._id, name: row.name, reason: "defeated" });
+    }
+    return asks;
+  },
+});
+
+/**
+ * RD2: the GM's answer to "End this countdown?": Keep leaves it running, End cancels it (as the dashboard's Cancel,
+ * recorded in history). Either way the link to the instance goes, so it asks no more. GM only, keyed. NOT_FOUND for a
+ * countdown outside the campaign or a frame-owned one; INVALID when it is linked to no instance (nothing to answer).
+ */
+export const answerInstanceCountdown = keyedGmMutation({
+  args: { countdownId: v.id("countdowns"), end: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) =>
+    ctx.once("adversary_answer_instance_countdown", args, async () => {
+      const row = await ctx.db.get("countdowns", args.countdownId);
+      if (row === null || row.campaignId !== ctx.campaign._id || row.ownerKey !== undefined) throw appError("NOT_FOUND");
+      if (row.sourceInstanceId === undefined) throw appError("INVALID", "That countdown is linked to no adversary.");
+      const ends = args.end && row.status !== "cancelled";
+      await ctx.db.patch("countdowns", row._id, { sourceInstanceId: undefined, sourceDefeated: undefined, ...(ends ? { status: "cancelled" as const } : {}) });
+      if (ends) {
+        await recordHistory(ctx, ctx.user._id, {
+          campaignId: row.campaignId,
+          kind: "countdown",
+          action: "cancel",
+          countdownId: row._id,
+          before: { currentValue: row.currentValue, status: row.status },
+          after: { currentValue: row.currentValue, status: "cancelled" },
+        });
+      }
+      return null;
+    }),
 });

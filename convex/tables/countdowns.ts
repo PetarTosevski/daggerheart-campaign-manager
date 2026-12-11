@@ -131,6 +131,15 @@ export const countdownTables = {
      * a side reopens. Absent while undecided or when only one side reached 0 (that side tells the outcome).
      */
     chaseResult: v.optional(countdownChaseResultValidator),
+    /**
+     * dcm-bxp.78 (widened, absent = not linked): the encounter instance whose stat-block countdown this is
+     * (`adversaryActions.startCountdown`). When that instance is defeated or removed the GM is asked "End this
+     * countdown?" (Keep / End, `adversaryActions.instanceCountdownAsks` / `answerInstanceCountdown`); never auto-removed.
+     * Either answer clears it. The instance row may be gone (removed).
+     */
+    sourceInstanceId: v.optional(v.id("encounterAdversaries")),
+    /** The linked instance was already defeated at the start (Lingering Haunt starts on defeat): only its removal asks. */
+    sourceDefeated: v.optional(v.boolean()),
   })
     /** The dashboard list: `ownerKey` undefined, i.e. countdowns no frame tracker owns. */
     .index("by_campaign_owner", ["campaignId", "ownerKey"])

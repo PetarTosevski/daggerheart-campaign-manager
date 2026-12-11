@@ -38,12 +38,15 @@ import { prefersReducedMotion } from "@/lib/use-reduced-motion";
  * - the death move confirm: `deathMoves.state` per PC — H4.3's `GmDeathConfirm` (Confirm the death move / Send it back);
  * - X1 Manual (rule switches DEF): a death move due that nobody is asked for (`deathMoves.state.gmRecord`) —
  *   `GmDeathRecord` (the three moves, Record the death move: `deathMoves.choose`).
+ * - RD2 (dcm-bxp.78): "End this countdown?" for a countdown whose starting instance was defeated or removed:
+ *   `adversaryActions.instanceCountdownAsks` — End / Keep (`adversaryActions.answerInstanceCountdown`). A countdown
+ *   prompt that starts one carries its Start button (`adversaryActions.startCountdown`, a PC to pick optionally).
  *
  * Every answer is the existing keyed mutation with an optimistic update that drops the card at once. A request someone
  * else answered first (REQUEST_NOT_OPEN, DEATH_MOVE_NOT_WAITING) toasts "Already answered" (H6.3: the refusal table's
  * STALE_REQUEST row, in the HUD's toast host) and drops out as the reads refresh; one the player
  * withdraws (HD3) leaves the reads, so its card disappears live. No Momentum prompt (answer 7a: automatic; its line
- * and Undo are in Resolutions) and no Hope split (answer 14a). "End this countdown?" waits on dcm-pgfr's server.
+ * and Undo are in Resolutions) and no Hope split (answer 14a).
  * The GM's classic lists stay in the Map tools drawer.
  *
  * Placement (plan combat-hud H9.2, GMDesktop / GMTablet `.wchip`, user answer Q10a): closed by default behind the
@@ -102,6 +105,7 @@ function useQueue(campaignId: Id<"campaigns">): Queue {
   const keywords = useQuery(api.hitKeywordsReads.asks, { campaignId });
   const gmPrompts = useQuery(api.adversaryPromptsReads.pending, { campaignId });
   const allyPicks = useQuery(api.allyPicksReads.open, { campaignId });
+  const countdownAsks = useQuery(api.adversaryActions.instanceCountdownAsks, { campaignId });
   const characters = useQuery(api.charactersReads.listByCampaign, { campaignId });
   const live = useMemo(() => (characters ?? []).filter((c) => !c.corrupt), [characters]);
   // `allyRolls` reads for a character the caller edits; the GM's `pending` lists every open throw of the campaign.
@@ -127,6 +131,7 @@ function useQueue(campaignId: Id<"campaigns">): Queue {
     allyRolls: ally?.pending,
     gmPrompts,
     allyPicks,
+    countdownAsks,
   });
   const dying = live.flatMap((c) => {
     const s: unknown = deaths[c._id];
@@ -141,6 +146,7 @@ function useQueue(campaignId: Id<"campaigns">): Queue {
     return [{ key: `deathRecord:${c._id}`, title: `${c.sheet.name}: death move at the table` }];
   });
   const count = items.length + dying.length + recording.length;
+  // RD2: the "End this countdown?" asks are no stored requests; they join when they load and do not hold up the rest.
   const loading = mine === undefined || cards === undefined || features === undefined || difficulties === undefined || windows === undefined || cloaks === undefined || keywords === undefined || gmPrompts === undefined || allyPicks === undefined;
   const settled = !loading && characters !== undefined && (anyPc === undefined || ally !== undefined) && live.every((c) => deaths[c._id] !== undefined);
   const arrivals = settled ? [...items.map((item) => ({ key: item.key, title: arrivalTitle(item) })), ...dying, ...recording] : null;

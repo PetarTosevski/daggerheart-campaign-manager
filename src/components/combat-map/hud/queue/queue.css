@@ -332,3 +332,22 @@
   text-decoration: line-through;
   color: var(--hud-muted);
 }
+
+/* RD2 (dcm-bxp.78): a countdown prompt's Start button and its optional PC pick. */
+.hud-q .trk-cd-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.hud-q-select {
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--hud-line-2);
+  background: #0b1214;
+  color: var(--hud-ink);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+}

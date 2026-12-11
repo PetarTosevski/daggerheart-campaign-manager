@@ -66,11 +66,24 @@ export async function setup(w: World) {
       responses: [],
       payload: { schemaVersion: 1, kind: "gmPrompt", instanceId: bear, instanceLabel: "Bear", feature: "Bite", prompt: "manual", text: "Bite: apply by hand", groupId: "matrix-group" },
     });
-    return { bear, requestId, promptId };
+    // RD2 (dcm-bxp.78): a dashboard countdown linked to no instance, for `answerInstanceCountdown` (GM: INVALID past the check).
+    const countdownId = await ctx.db.insert("countdowns", {
+      campaignId,
+      name: "Unlinked",
+      description: "",
+      category: "other",
+      startingValue: 4,
+      currentValue: 4,
+      status: "active",
+      consequence: "",
+      createdAt: now,
+    });
+    return { bear, requestId, promptId, countdownId };
   });
   w.set("bear", ids.bear);
   w.set("requestId", ids.requestId);
   w.set("promptId", ids.promptId);
+  w.set("countdownId", ids.countdownId);
 }
 
 // Another player answering for, or reading the hits of, characterA is refused by `loadCharacter` (edit).
@@ -93,6 +106,9 @@ const entries: Entry[] = [
   // Rule switches WF (W3 Tier 3): whether adversaries have Dark-Hearted (GM only).
   { fn: api.adversaryActions.darkHearted, access: "gm" },
   { fn: api.adversaryActions.startCountdown, access: "gm", args: (w) => ({ instanceId: w.ids.bear, feature: "Bite" }), okCodes: ["INVALID"] },
+  // RD2 (dcm-bxp.78): the "End this countdown?" asks and their Keep / End answer (GM only).
+  { fn: api.adversaryActions.instanceCountdownAsks, access: "gm" },
+  { fn: api.adversaryActions.answerInstanceCountdown, access: "gm", args: (w) => ({ countdownId: w.ids.countdownId as Id<"countdowns">, end: false }), okCodes: ["INVALID"] },
   // Lanes-2 E7 (dcm-idz): a GM-controlled PC attacks; characterA isn't GM-controlled, so the GM gets INVALID past the check.
   { fn: api.adversaryActions.gmControlledAttack, access: "gm", args: (w) => ({ characterId: w.characterA, targets: [w.ids.bear] }), okCodes: ["INVALID"] },
   // Lanes-2 E7 round 3 (dcm-f70y): a forced standard attack outside the spotlight.

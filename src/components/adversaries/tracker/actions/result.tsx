@@ -5,6 +5,8 @@ import { useState } from "react";
 import { brandButton } from "@/components/brand/buttons";
 
 import type { Id } from "../../../../../convex/_generated/dataModel";
+import type { StatBlockAdversary } from "../../catalogue/stat-block";
+import { CountdownStart } from "../countdowns";
 import { rollText } from "./model";
 import type { ActionResult, Intent } from "./use-adversary-actions";
 
@@ -16,7 +18,9 @@ const HUD_BUTTON = "trk-btn trk-btn-parch trk-btn-sm";
 /**
  * The GM's view of an adversary action (AA2's `resolved` answer): the roll, hit or miss and damage per target and
  * whether its reaction window is still open, the Fear gained or spent, the GM prompts (summons, countdowns, reaction
- * rolls, the feature's words) and the reactions the server offers (Q19: one tap, default No).
+ * rolls, the feature's words) and the reactions the server offers (Q19: one tap, default No). RD2 (dcm-bxp.78): with
+ * `countdowns` (the Encounter tab), a countdown prompt that starts one has its Start buttons (the hit PC picked first
+ * for a per-PC one).
  */
 export function ActionResultView({
   shown,
@@ -25,6 +29,7 @@ export function ActionResultView({
   onFire,
   onDismiss,
   glass = false,
+  countdowns,
 }: {
   shown: ActionResult;
   nameOf: (id: string) => string;
@@ -33,6 +38,8 @@ export function ActionResultView({
   onDismiss: () => void;
   /** The Encounter tab's glass buttons (plan glass-buttons G9): Clear and No back out, Yes confirms. Off in the HUD. */
   glass?: boolean;
+  /** RD2: the campaign and the acting instance's stat block, for the countdown prompts' Start buttons. */
+  countdowns?: { campaignId: Id<"campaigns">; block: StatBlockAdversary };
 }) {
   const button = (variant: "confirm" | "cancel") => (glass ? brandButton({ variant, size: "sm" }) : HUD_BUTTON);
   const { label, result, actor, instanceId } = shown;
@@ -41,6 +48,7 @@ export function ActionResultView({
   const said = declined.entryId === result.entryId ? declined.uses : [];
   const hitIds = result.targets.filter((t) => t.hit && t.characterId !== undefined).map((t) => t.characterId as string);
   const offers = result.offers.filter((o) => !said.includes(o.useId));
+  const startable = countdowns && shown.feature !== undefined ? countdowns.block.features.find((f) => f.name === shown.feature) : undefined;
 
   return (
     <section className="trk-res" aria-label="Action result" data-testid="tracker-action-result">
@@ -77,6 +85,9 @@ export function ActionResultView({
           {result.prompts.map((p, i) => (
             <li key={`${i}-${p.kind}`}>
               <b>{PROMPT_LABEL[p.kind]}</b> {p.text}
+              {countdowns && startable && p.kind === "countdown" && p.text.includes(": start") ? (
+                <CountdownStart campaignId={countdowns.campaignId} instanceId={instanceId} feature={startable} defaultPc={hitIds[0]} disabled={pending} buttonClass={button("confirm")} />
+              ) : null}
             </li>
           ))}
         </ul>

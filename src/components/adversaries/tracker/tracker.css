@@ -246,3 +246,6 @@
 .trk-ask-trigger { margin: 0; font-size: 15px; font-style: italic; color: var(--adv-hf-fear); }
 .trk-ask-cost { margin: 0; font-size: 14px; color: var(--adv-text); }
 .trk-act-why { flex: 1 1 100%; margin: 0; font-size: 12px; font-style: italic; color: var(--adv-ink-soft); text-align: right; }
+
+/* RD2 (dcm-bxp.78): a feature's countdown Start buttons, with the "For" PC pick of a per-PC countdown. */
+.trk-cd-start { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }

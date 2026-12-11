@@ -18,8 +18,11 @@ export type Resolved = Extract<FunctionReturnType<typeof api.adversaryActions.at
 /** One GM intent: the standard attack or a feature use, with what the panel shows about it. */
 export type Intent = ({ kind: "attack"; args: AttackArgs } | { kind: "feature"; args: FeatureArgs }) & { label: string; actor: string };
 
-/** The result the panel shows, with the label of the action that made it ("Bear attacks", "Bear uses Bite"). */
-export type ActionResult = { label: string; actor: string; instanceId: string; result: Resolved };
+/**
+ * The result the panel shows, with the label of the action that made it ("Bear attacks", "Bear uses Bite") and, for a
+ * feature use, the feature (RD2: its countdown prompt's Start button).
+ */
+export type ActionResult = { label: string; actor: string; instanceId: string; feature?: string; result: Resolved };
 
 /**
  * The Encounter tab's adversary actions (AA2's server API): `fire` sends one attack or feature use; when the server
@@ -58,7 +61,7 @@ export function useAdversaryActions(campaignId: Id<"campaigns">) {
         return null;
       }
       setConfirm(null);
-      setResult({ label: intent.label, actor: intent.actor, instanceId: intent.args.instanceId, result: answer });
+      setResult({ label: intent.label, actor: intent.actor, instanceId: intent.args.instanceId, ...(intent.kind === "feature" ? { feature: intent.args.feature } : {}), result: answer });
       return answer;
     } catch (e) {
       setError(errorMessage(e));

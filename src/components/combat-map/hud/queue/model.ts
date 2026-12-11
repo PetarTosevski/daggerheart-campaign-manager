@@ -71,6 +71,8 @@ export type AllyRollAsk = { requestId: string; characterName: string; rollerName
  */
 export type GmPromptAsk = {
   requestId: string;
+  /** The instance whose feature it is (RD2: a countdown prompt's Start button needs it). */
+  instanceId?: string;
   instanceLabel: string;
   feature: string;
   prompt: "manual" | "move" | "pcSave" | "summon" | "countdown" | "spotlight" | "choice";
@@ -89,7 +91,14 @@ export type QueueItem =
   | { kind: "keyword"; key: string; createdAt: number; row: KeywordAsk }
   | { kind: "allyRoll"; key: string; createdAt: number; row: AllyRollAsk }
   | { kind: "gmPrompt"; key: string; createdAt: number; row: GmPromptAsk }
-  | { kind: "allyPick"; key: string; createdAt: number; row: AllyPickAsk };
+  | { kind: "allyPick"; key: string; createdAt: number; row: AllyPickAsk }
+  | { kind: "countdownAsk"; key: string; createdAt: number; row: CountdownAsk };
+
+/**
+ * `adversaryActions.instanceCountdownAsks` (RD2, dcm-bxp.78): "End this countdown?" for a countdown whose starting
+ * instance was defeated or removed. Not a stored request, so it has no time: these cards come after the others.
+ */
+export type CountdownAsk = { countdownId: string; name: string; reason: "defeated" | "removed" };
 
 /** FH-AP: one outstanding per-ally pick (its request id up front, as every other card's row). */
 export type AllyPickAsk = MyPick & { requestId: string };
@@ -106,6 +115,7 @@ export type QueueSources = {
   gmPrompts?: readonly GmPromptAsk[] | undefined;
   /** FH-AP: `allyPicksReads.open` (the GM's): every outstanding per-ally pick, one card each (a no-show's pick). */
   allyPicks?: readonly PickRow[] | undefined;
+  countdownAsks?: readonly CountdownAsk[] | undefined;
 };
 
 /**
@@ -125,6 +135,7 @@ export function queueItems(s: QueueSources): QueueItem[] {
     ...(s.allyRolls ?? []).map((row) => ({ kind: "allyRoll" as const, key: row.requestId, createdAt: row.createdAt, row })),
     ...(s.gmPrompts ?? []).map((row) => ({ kind: "gmPrompt" as const, key: row.requestId, createdAt: row.createdAt, row })),
     ...myPicks(s.allyPicks ?? []).map((pick) => ({ kind: "allyPick" as const, key: pick.key, createdAt: pick.row.createdAt, row: { ...pick, requestId: pick.row.requestId } })),
+    ...(s.countdownAsks ?? []).map((row) => ({ kind: "countdownAsk" as const, key: `countdown:${row.countdownId}`, createdAt: Number.MAX_SAFE_INTEGER, row })),
   ];
   return items.map((item, i) => ({ item, i })).sort((a, b) => a.item.createdAt - b.item.createdAt || a.i - b.i).map(({ item }) => item);
 }
@@ -237,6 +248,8 @@ export function itemLabel(item: QueueItem): string {
       return `${item.row.instanceLabel} · ${item.row.feature}`;
     case "allyPick":
       return `${item.row.chooser.name} · ${item.row.row.name}`;
+    case "countdownAsk":
+      return item.row.name;
   }
 }
 
@@ -266,6 +279,8 @@ export function arrivalTitle(item: QueueItem): string {
       return `${item.row.instanceLabel}: ${item.row.feature}`;
     case "allyPick":
       return `${item.row.chooser.name}: ${item.row.row.name} pick`;
+    case "countdownAsk":
+      return `${item.row.name}: end this countdown?`;
   }
 }
 

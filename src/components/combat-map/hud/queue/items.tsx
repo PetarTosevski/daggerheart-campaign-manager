@@ -7,6 +7,7 @@ import { refusalFor, refusalForCode, type Refusal } from "@/lib/errors/refusals"
 
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
+import { CountdownStart, askReason, useAnswerInstanceCountdown } from "../../../adversaries/tracker/countdowns";
 import { AllyPickCard } from "../ally-picks";
 import { RefusalMessage, hudToasts } from "../blocked";
 import { Popup, Stepper, WaitingDots, hudButtonClass, type HudButtonRole } from "../ui";
@@ -100,13 +101,17 @@ export function useQueueAnswers(campaignId: CampaignId) {
     if (rows !== undefined) store.setQuery(api.adversaryPromptsReads.pending, { campaignId }, drop(rows, requestId));
   });
 
+  const answerCountdown = useAnswerInstanceCountdown(campaignId);
+
   async function run(item: QueueItem, send: (key: { campaignId: CampaignId; requestId: RequestId; idempotencyKey: string }) => Promise<AnswerOutcome>) {
     const { key } = item;
     setBusy((b) => new Set(b).add(key));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== key)));
     setResult(null);
     try {
-      const out = await send({ campaignId, requestId: item.row.requestId as RequestId, idempotencyKey: crypto.randomUUID() });
+      // RD2: an "End this countdown?" card is no stored request (its answer names the countdown instead).
+      const requestId = ("requestId" in item.row ? item.row.requestId : "") as RequestId;
+      const out = await send({ campaignId, requestId, idempotencyKey: crypto.randomUUID() });
       if (out?.keep) setErrors((e) => ({ ...e, [key]: out.keep! }));
       else if (out?.line) setResult(out.line);
     } catch (error) {
@@ -178,6 +183,12 @@ export function useQueueAnswers(campaignId: CampaignId) {
       run(item, async ({ requestId, idempotencyKey }) => {
         await gmPrompt({ campaignId, requestId, done, idempotencyKey });
         return { line: `${done ? "Done" : "Dismissed"}: ${item.row.instanceLabel} · ${item.row.feature}.` };
+      }),
+    /** RD2 (dcm-bxp.78): "End this countdown?" once its starting instance was defeated or removed: End or Keep. */
+    countdownAsk: (item: Extract<QueueItem, { kind: "countdownAsk" }>, end: boolean) =>
+      run(item, async () => {
+        await answerCountdown(item.row.countdownId as Id<"countdowns">, end);
+        return { line: `${end ? "Ended" : "Kept"}: ${item.row.name}.` };
       }),
   };
 }
@@ -361,6 +372,31 @@ export function QueueCard({ item, answers }: { item: QueueItem; answers: QueueAn
           secondary={no("Dismiss", () => void answers.gmPrompt(item, false), busy, `Dismiss: ${label}`)}
         >
           <p>{item.row.text}</p>
+          {item.row.prompt === "countdown" && item.row.instanceId !== undefined && item.row.text.includes(": start") ? (
+            <CountdownStart
+              campaignId={answers.campaignId}
+              instanceId={item.row.instanceId}
+              feature={{ name: item.row.feature }}
+              disabled={busy}
+              buttonClass={hudButtonClass("secondary")}
+              selectClass="hud-q-select"
+            />
+          ) : null}
+          <CardError text={error} />
+        </Popup>
+      );
+    case "countdownAsk":
+      return (
+        <Popup
+          icon={ICON.feature}
+          tone="gm"
+          title="End this countdown?"
+          sub={item.row.name}
+          testId="hud-queue-countdown-ask"
+          primary={{ label: "End", ariaLabel: `End: ${label}`, disabled: busy, onClick: () => void answers.countdownAsk(item, true) }}
+          secondary={no("Keep", () => void answers.countdownAsk(item, false), busy, `Keep: ${label}`)}
+        >
+          <p>{askReason(item.row)} The countdown is never ended on its own.</p>
           <CardError text={error} />
         </Popup>
       );

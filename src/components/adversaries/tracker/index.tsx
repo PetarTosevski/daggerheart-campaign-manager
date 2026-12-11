@@ -9,6 +9,7 @@ import { useState, type ReactNode } from "react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { TrackerProps } from "../slots";
+import { brandButton } from "@/components/brand/buttons";
 import { TrackerSessionChip } from "@/components/sessions/session-chip";
 import { extraSpotlight, spotlightCostsFear, turnSpotlights } from "@/lib/domain/encounters/spotlight";
 
@@ -19,6 +20,7 @@ import { ActionPanel } from "./actions/panel";
 import { useAdversaryActions, type AdversaryActions } from "./actions/use-adversary-actions";
 import { ReactionWindows } from "./actions/windows";
 import { TrackerBoundary } from "./boundary";
+import { InstanceCountdownAsks } from "./countdowns";
 import { InstanceCard } from "./instance-card";
 import { rulesFor, type BlockRules } from "./rules";
 import { SelectedBlock } from "./selected-block";
@@ -135,6 +137,9 @@ function Tracker({ campaignId, view, fear }: { campaignId: Id<"campaigns">; view
       <TrackerBoundary label="Reaction windows">
         <ReactionWindows campaignId={campaignId} encounterId={encounter._id} acts={acts} />
       </TrackerBoundary>
+      <TrackerBoundary label="Countdowns to end">
+        <InstanceCountdownAsks campaignId={campaignId} buttonClass={(variant) => brandButton({ variant, size: "sm" })} />
+      </TrackerBoundary>
       {instances.length === 0 ? (
         <p className="trk-muted">This encounter has no adversaries yet. Add them in the builder above.</p>
       ) : (
@@ -231,6 +236,7 @@ function RunningEncounter({ campaignId, fear }: { campaignId: Id<"campaigns">; f
  * (targets, Attack, feature Use, Fear prompts) over AA2's server, the open reaction windows with "Resolve now", and a
  * compact pane of the live Combat Map whose token drags show on the Combat Map (Q12, Q16-Q19). AA3b: the targeted
  * Attack is the only attack, a feature that needs choices asks them in a dialog first, and the map pane can't delete.
+ * RD2 (dcm-bxp.78): "End this countdown?" (Keep / End) for a countdown whose starting instance was defeated or removed.
  */
 export function EncounterTracker({ campaignId, encounterId, fear }: TrackerProps) {
   return encounterId === null ? (
