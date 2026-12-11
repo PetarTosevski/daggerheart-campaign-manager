@@ -166,3 +166,30 @@ waves:
         acceptance:
           - Party, Dashboard and Adversaries initial JS drop again (scripts/perf/bundle.mjs), numbers in docs/performance.md
           - partySummary keeps a returns validator; authz entries unchanged or updated; pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
+  - wave: 6
+    tracers:
+      - id: RD4c
+        beads: [dcm-xgbe]
+        goal: "The Adversaries route lists from the generated light index (rd4b-adversary-index-wip, 1629257e) and no initial-load module imports src/lib/srd/adversaries.ts statically (custom/index.tsx and builder/add-dialog.tsx load it on demand), so the route loses ~275 KB raw initial JS."
+        depends_on: [RD4b]
+        owns:
+          - src/lib/srd/adversary-index.ts
+          - scripts/srd/gen-adversary-index.mjs
+          - scripts/srd/gen-adversaries.mjs
+          - src/app/(gm)/campaigns/[campaignId]/adversaries/**
+          - src/components/adversaries/catalogue/**
+          - src/components/adversaries/custom/index.tsx
+          - src/components/adversaries/builder/add-dialog.tsx
+          - src/lib/domain/adversaries/index.ts
+          - tests/unit/srd-adversary-index.test.ts
+          - tests/unit/adversary-catalogue-lazy.test.tsx
+          - tests/unit/adversar*.test.tsx
+          - docs/performance.md
+          - docs/tasks/TASK-RD4c.md
+        reads:
+          - docs/tasks/TASK-RD4b.md
+          - scripts/perf/**
+        acceptance:
+          - Adversaries initial JS drops by >= 200 KB raw (scripts/perf/bundle.mjs), recorded in docs/performance.md
+          - the catalogue, custom adversaries and the builder's add dialog still work (unit tests; tests/e2e/adversar*.spec.ts pass)
+          - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
