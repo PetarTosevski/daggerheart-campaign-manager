@@ -137,3 +137,32 @@ waves:
         acceptance:
           - unit tests find the pills by those names and Roll options closed; the downtime reference shows the four entries; specs that open the vault pass
           - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
+  - wave: 5
+    tracers:
+      - id: RD4b
+        beads: [dcm-xgbe]
+        goal: "RD4's skipped items with the right files: partySummary sends display names (no SRD lookups on the client for the party cards), derived.ts reads armor/weapons from a light equipment lookup instead of the @/lib/srd barrel, and the Adversaries route reads a light adversary index on first load (full entries only when one is opened); re-measured in docs/performance.md."
+        depends_on: [RD5]
+        owns:
+          - convex/charactersReads.ts
+          - src/components/party/party-card.tsx
+          - src/components/party/slots.ts
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/portrait-frame.tsx
+          - tests/convex/authz/characters.entries.ts
+          - src/lib/domain/characters/derived.ts
+          - src/lib/srd/equipment-index.ts
+          - src/lib/srd/adversary-index.ts
+          - src/lib/domain/adversaries/index.ts
+          - src/app/(gm)/campaigns/[campaignId]/adversaries/**
+          - src/components/adversaries/catalogue/**
+          - scripts/srd/**
+          - tests/unit/**
+          - tests/convex/party-summary*.test.ts
+          - docs/performance.md
+          - docs/tasks/TASK-RD4b.md
+        reads:
+          - docs/tasks/TASK-RD4.md
+          - scripts/perf/**
+        acceptance:
+          - Party, Dashboard and Adversaries initial JS drop again (scripts/perf/bundle.mjs), numbers in docs/performance.md
+          - partySummary keeps a returns validator; authz entries unchanged or updated; pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
