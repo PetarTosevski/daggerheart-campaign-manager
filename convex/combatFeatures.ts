@@ -1,5 +1,8 @@
 import { v } from "convex/values";
 
+import { moveToken } from "../src/components/combat-map/tokens/geometry";
+import { tokenDistance } from "../src/lib/domain/combat-actions/distance";
+import { rangeSquares } from "../src/lib/domain/feature-effects/areas";
 import { withEffects } from "../src/lib/domain/characters/effects";
 import { withPassiveTraits } from "../src/lib/domain/characters/derived";
 import { hopeMax } from "../src/lib/domain/characters/index";
@@ -16,14 +19,15 @@ import { cardChoicesValidator, cardRollValidator, keepDice, keptDice, parseChoic
 import { effectEndsOf, needsChoiceValidator, pendingCardValidator, type ChoiceAsks } from "./lib/cardRows";
 import { actorSheetAfter, buildRun, replaying, runCard, type BuiltRun, type RunOutcome } from "./lib/cardRunner";
 import type { RunPlan } from "../src/lib/domain/card-effects/run";
-import type { CardUse } from "../src/lib/domain/card-effects/types";
+import type { CardUse, TargetSpec } from "../src/lib/domain/card-effects/types";
 import { MAX_AREA_COUNT } from "./lib/combatAreas";
 import { afterUse, foldPcRolls, foldSteps, rerunWith, runWithRiders, autoUsesOn, rollHost, type RiderSheets, type Square } from "./combatCards";
 import { companionFor, companionNumbers } from "./lib/companion";
 import { assertCanAct, loadCharacter, readSheet, saveSheet } from "./lib/characterSheet";
-import { attackScene, defaultOnRiders, riderOptions, riderOptionValidator, weaponSlotValidator, type Host, type RiderRun } from "./lib/combatActions";
+import { attackScene, defaultOnRiders, rangesOn, riderOptions, riderOptionValidator, weaponSlotValidator, type AttackScene, type Host, type RiderRun } from "./lib/combatActions";
 import { outOfRangeRefusal, refusesOutOfRange } from "./combatActions";
-import { closeRequest, encounterRunning, loadOpenRequest } from "./lib/combatRequests";
+import { movementGrid } from "./lib/combatMovement";
+import { closeRequest, encounterRunning, loadOpenRequest, openServerMove } from "./lib/combatRequests";
 import { rollDie } from "./lib/dice";
 import { FLYING_FEATURES, REFOCUS_KEY } from "./lib/featureDrawer";
 import {
@@ -336,6 +340,68 @@ async function resolveWithRiders(ctx: MutationCtx, r: Extract<RiderResolved, { s
   return afterFeatureUse(ctx, { result: named, req: r.req, before: original, built: r.built, plan: r.plan, actorId, riderRuns: [...r.runs, ...postRuns], gmNotes: r.pcLines, ...squares });
 }
 
+// ---------------------------------------------------------------- RD1: a teleport to the picked square (Shadow Stepper)
+
+/**
+ * RD1 (dcm-taw5; Shadow Stepper, CB p.42: "disappear from where you are and reappear inside another shadow within Far
+ * range"): whether the use moves its actor by `teleport` to its picked point, which the server makes when the player
+ * sent the square (`point`). Without the square the move stays a prompt for the table.
+ */
+function teleportsToPoint(use: CardUse): boolean {
+  return use.targets?.side === "point" && use.steps.some((s) => s.kind === "move" && s.mode === "teleport" && s.relativeTo === "point" && s.to === "self");
+}
+
+/**
+ * The token's placement on the picked square, checked before anything is paid: on the map (COMBAT_TARGET_INVALID), free
+ * of other tokens and of blocked squares (MOVE_BLOCKED), within the use's range of the token (COMBAT_TARGET_OUT_OF_RANGE;
+ * Fleeting Shadow's Very Far reaches the whole map; no check with Defined Ranges off, rule switches ODR2). No path: a
+ * teleport passes walls and creatures.
+ */
+async function teleportSquare(ctx: QueryCtx, campaign: Doc<"campaigns">, scene: AttackScene, use: CardUse, square: Square): Promise<{ x: number; y: number; face: number }> {
+  const { attacker, map } = scene;
+  const next = moveToken(attacker, square.x, square.y, map);
+  if (!Number.isInteger(square.x) || !Number.isInteger(square.y) || next.x !== square.x || next.y !== square.y) throw appError("COMBAT_TARGET_INVALID", "That square isn't on the map.");
+  const size = Math.max(1, Math.min(3, Math.trunc(attacker.size) || 1));
+  const at = { x: next.x, y: next.y, size };
+  if (scene.scene.tokens.some((t) => t._id !== attacker._id && tokenDistance(at, t) === 0)) throw appError("MOVE_BLOCKED", "Another token stands there.");
+  const grid = await movementGrid(ctx, campaign._id, map);
+  for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) if (grid.blocked[(at.y + dy) * grid.w + at.x + dx]) throw appError("MOVE_BLOCKED");
+  const range = (use.targets as TargetSpec).range;
+  if (rangesOn(scene) && range !== "weapon" && range !== "unlimited" && tokenDistance(attacker, { x: square.x, y: square.y, size: 1 }) > rangeSquares(range)) {
+    throw appError("COMBAT_TARGET_OUT_OF_RANGE", `${use.name} reaches a square within ${range === "veryFar" ? "Very Far" : range === "far" ? "Far" : range} range.`);
+  }
+  return next;
+}
+
+/** The plan with its teleport-to-point move marked as the server's (`server: true`): no move prompt for the table. */
+function serverTeleport(plan: RunPlan): RunPlan {
+  return { ...plan, steps: plan.steps.map((s) => (s.kind === "prompt" && s.prompt === "move" && s.step?.kind === "move" && s.step.mode === "teleport" && s.step.relativeTo === "point" ? { ...s, server: true } : s)) };
+}
+
+/** The note for the shadow the book asks for (CB p.42): the map has no shadow squares, so the table judges it. */
+export const SHADOW_NOTE = "the map has no shadows: the table judges that the square is in a shadow (CB p.42)";
+
+/**
+ * After `resolveFeatureUse` saved the use (and its Cloaked), in its undo group: the token goes to the square, a `serverMove`
+ * row keeps the square it left (undoing the group puts it back, convex/lib/combatRequests.ts `declineGroupOffers`), and a
+ * public row says where it went with the shadow note. A teleport ends no move in sight: Cloaked stays.
+ */
+async function teleportAfterUse(
+  ctx: MutationCtx,
+  input: { result: ResolvedFeature; req: FeatureUseRequest; scene: AttackScene; next: { x: number; y: number; face: number }; actorId: Id<"users"> },
+): Promise<ResolvedFeature> {
+  const { result, req, scene, next, actorId } = input;
+  const { attacker, map } = scene;
+  const from = { x: attacker.x, y: attacker.y, face: attacker.face };
+  await ctx.db.patch("combatTokens", attacker._id, next);
+  const groupId = (await ctx.db.get("actionLog", result.entryId))?.groupId;
+  if (groupId !== undefined) {
+    await openServerMove(ctx, { campaignId: req.campaign._id, mapId: map._id, createdBy: actorId, payload: { schemaVersion: 1, kind: "serverMove", characterId: req.character._id, groupId, tokenId: attacker._id, from, to: next } });
+    await logAction(ctx, { campaignId: req.campaign._id, characterId: req.character._id, actorId, kind: "feature", visibility: "public", summary: `${req.sheet.name} used ${req.pick.name}: reappears on the picked square (${SHADOW_NOTE})`, groupId, undoable: true });
+  }
+  return { ...result, notes: [...result.notes, SHADOW_NOTE] };
+}
+
 /**
  * Q1: an out-of-range feature use waits for the GM as a `sanction` request. Plan lanes-2 E1.4a (dcm-mcgj; V4's feature
  * `sanctionAction.riders`): the riders the player sent are stored and the approval replays them with the automatic and
@@ -434,12 +500,16 @@ export const useFeature = keyedCampaignMutation({
         return openSanction(ctx, { campaign, character, built: withRiders.built, args, useId: req.pick.use.id, riseOff, riders });
       }
       if (refuse && built.outOfRange.length > 0) throw outOfRangeRefusal(built.outOfRange);
+      // RD1 (dcm-taw5, Shadow Stepper): the picked square is checked before anything is paid.
+      const teleport = args.point && req.scene && teleportsToPoint(req.pick.use) ? { scene: req.scene, next: await teleportSquare(ctx, campaign, req.scene, req.pick.use, args.point) } : null;
       const outcome = await runKept(ctx, req, built, ctx.user._id);
       if (outcome.kind === "needsChoice") return { status: "needsChoice" as const, asks: outcome.asks };
       if (built.outOfRange.length === 0) {
         const folded = await featurePcRolls(ctx, req, built, outcome);
-        const result = await resolveFeatureUse(ctx, req, built, { ...outcome, plan: folded.plan }, ctx.user._id);
-        return afterFeatureUse(ctx, { result, req, before: sheet, built, plan: folded.plan, actorId: ctx.user._id, gmNotes: folded.lines, ...squares });
+        const plan = teleport ? serverTeleport(folded.plan) : folded.plan;
+        const resolved = await resolveFeatureUse(ctx, req, built, { ...outcome, plan }, ctx.user._id);
+        const result = teleport ? await teleportAfterUse(ctx, { result: resolved, req, ...teleport, actorId: ctx.user._id }) : resolved;
+        return afterFeatureUse(ctx, { result, req, before: sheet, built, plan, actorId: ctx.user._id, gmNotes: folded.lines, ...squares });
       }
       await keepDice(ctx, featureSlot(req), outcome.dice, ctx.user._id);
       return openSanction(ctx, { campaign, character, built, args, useId: req.pick.use.id, riseOff: false, riders: [] });
