@@ -38,6 +38,8 @@ test("SF-F2 dice box: Slayer prompt, Slayer and Tide steppers at 1440, 1024 and 
 
   // The Slayer stepper on an attack roll (one die stored).
   await client.mutation(api.rolls.storeSlayerDie, { characterId: slayer, entryId, idempotencyKey: crypto.randomUUID() });
+  // Roll options start closed (dcm-bxp.40).
+  await box.getByText("Roll options", { exact: true }).click();
   await box.getByText("Attack roll", { exact: true }).click();
   await expect(box.getByRole("group", { name: "Slayer Dice to spend" })).toBeVisible();
   await shoot(box, "slayer-stepper");
@@ -46,6 +48,8 @@ test("SF-F2 dice box: Slayer prompt, Slayer and Tide steppers at 1440, 1024 and 
   await client.mutation(api.rolls.manualRoll, { characterId: tide, roll: action, values: [3, 8], idempotencyKey: crypto.randomUUID() });
   await page.goto(`/campaigns/${campaignId}/party/${tide}`);
   const tideBox = page.getByRole("region", { name: "Dice", exact: true });
+  // Roll options start closed (dcm-bxp.40).
+  await tideBox.getByText("Roll options", { exact: true }).click();
   await expect(tideBox.getByRole("group", { name: "Tide tokens to spend" })).toBeVisible();
   await shoot(tideBox, "tide-stepper");
   await expectNoHorizontalScroll(page);

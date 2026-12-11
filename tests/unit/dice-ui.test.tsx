@@ -108,6 +108,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("dice pills and Roll options (dcm-bxp.40)", () => {
+  it("names the pills 'Roll Hope & Fear' and 'Roll damage', and Roll options starts closed", () => {
+    render(<DiceBox campaignId={"k1" as Id<"campaigns">} character={character()} hopeAndFear />);
+    const box = screen.getByRole("region", { name: "Dice" });
+    expect(within(box).getByRole("button", { name: "Roll Hope & Fear" })).toBeInTheDocument();
+    expect(within(box).getByText("Roll options").closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(within(box).getByText("Damage", { exact: true }));
+    expect(within(box).getByRole("button", { name: "Roll damage" })).toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: "Roll Hope & Fear" })).toBeNull();
+  });
+
+  it("opens Roll options when a Tag Team Roll waits for this character's pick", () => {
+    const roll = damage([5], 3);
+    queries["rolls:pendingChoices"] = { slayer: null, tagTeam: { entryId: "e1", rolls: [{ characterId: "c1", entryId: "e1", roll, name: "Mira" }] } };
+    try {
+      render(<DiceBox campaignId={"k1" as Id<"campaigns">} character={character()} hopeAndFear />);
+      const box = screen.getByRole("region", { name: "Dice" });
+      expect(within(box).getByText("Roll options").closest("details")).toHaveAttribute("open");
+    } finally {
+      queries["rolls:pendingChoices"] = { slayer: null, tagTeam: null };
+    }
+  });
+});
+
 describe("damage result under a Waxing moon (dcm-bxp.66)", () => {
   async function rollDamage(sheet: Partial<Sheet>) {
     results["rolls:damageRoll"] = { entryId: "e1", roll: damage([5], 3) };
@@ -115,7 +139,7 @@ describe("damage result under a Waxing moon (dcm-bxp.66)", () => {
     const box = screen.getByRole("region", { name: "Dice" });
     fireEvent.click(within(box).getByText("Damage", { exact: true }));
     await act(async () => {
-      fireEvent.click(within(box).getByRole("button", { name: "Roll" }));
+      fireEvent.click(within(box).getByRole("button", { name: "Roll damage" }));
     });
     return box;
   }

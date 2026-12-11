@@ -16,14 +16,14 @@ test("S5 dice box, idle and after a roll, at 1440 and 390", { tag: "@visual" }, 
   await shoot(box, "dice");
 
   await box.getByLabel("Difficulty").fill("12");
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   await expect(box.getByTestId("last-roll")).toBeVisible();
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   await expect(box.getByRole("list", { name: "Earlier" })).toBeVisible();
   await shoot(box, "dice-rolled");
 
   await box.getByText("Damage", { exact: true }).click();
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll damage", exact: true }).click();
   await expect(box.getByTestId("last-roll")).toContainText("Damage");
   await shoot(box, "dice-damage");
 });

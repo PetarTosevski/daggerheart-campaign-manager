@@ -81,7 +81,7 @@ test("a Brawler without a weapon rolls Brawler's Strike damage with Proficiency-
   // Listed once, as the override: no "Primary: Brawler's Strike" entry next to it.
   await expect(box.getByLabel("Damage source").getByRole("option", { name: /^Primary: / })).toHaveCount(0);
   await box.getByLabel("Damage source").selectOption({ label: "Brawler’s Strike (I Am the Weapon)" });
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll damage", exact: true }).click();
 
   const last = box.getByRole("region", { name: "Last roll" });
   await expect(last.getByTestId("last-roll")).toBeVisible();

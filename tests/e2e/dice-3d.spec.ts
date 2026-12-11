@@ -74,7 +74,7 @@ test("with reduced motion, no canvas appears even when 3D is switched on", async
   const { box } = await gmSheet(page);
   // signInAsTestGm resets the account to its defaults (3D on); wait for the account's value, not the loading default.
   await expect(box.getByRole("checkbox", { name: "3D dice" })).toBeChecked();
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   await expect(box.getByTestId("last-roll")).toBeVisible();
   await expect(box.getByTestId("dice-3d")).toHaveCount(0);
 });
@@ -83,7 +83,7 @@ test("with the toggle on, the dice land in 3D on the server's values, and the fe
   const { campaignId, hero, box } = await gmSheet(page);
   await expect(box.getByRole("checkbox", { name: "3D dice" })).toBeChecked();
   await box.getByRole("button", { name: "More advantage", exact: true }).click();
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   const canvas = box.getByTestId("dice-3d");
   await expect(canvas).toBeVisible();
   // The result shows once the dice have settled (at most 2.5 s of animation).
@@ -110,7 +110,7 @@ test("without WebGL the roll falls back to 2D without an error", async ({ page }
   page.on("pageerror", (e) => errors.push(e.message));
   const { box } = await gmSheet(page);
   await expect(box.getByRole("checkbox", { name: "3D dice" })).toBeChecked();
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   await expect(box.getByTestId("last-roll")).toBeVisible();
   await expect(box.getByTestId("dice-3d")).toHaveCount(0);
   expect(errors).toEqual([]);

@@ -182,6 +182,8 @@ describe("character sheet", () => {
     show();
     await openTab("Domains");
     await openTab("Domain Cards");
+    // The vault starts stacked (dcm-bxp.40): the deck spreads it.
+    fireEvent.click(screen.getByRole("button", { name: /^Open vault/ }));
     const vault = screen.getByLabelText("Vault cards", LIST);
     expect(within(vault).getByRole("button", { name: "Move to loadout (2 Stress)" })).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText(/Swapping during a rest/));

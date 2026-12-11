@@ -74,8 +74,10 @@ for (const viewport of [
       await page.goto(`/campaigns/${campaignId}/party/${mira}`);
       const box = diceBox(page);
       await box.getByText("Damage", { exact: true }).click();
+      // Roll options start closed (dcm-bxp.40).
+      await box.getByText("Roll options", { exact: true }).click();
       await expect(box.getByText("Waxing Moon +2 (always)")).toBeVisible();
-      await box.getByRole("button", { name: "Roll", exact: true }).click();
+      await box.getByRole("button", { name: "Roll damage", exact: true }).click();
       // Dagger 1d8+1 at Proficiency 3 (level 7): the flat part is 1 + 2.
       await expect(box.getByTestId("last-roll")).toContainText(/Primary: Dagger \(\dd8\+1\) · Waxing Moon \+2 \(.*\+ 3\)/);
       await expectNoHorizontalScroll(page);

@@ -40,6 +40,8 @@ test("sheet cards: hand buttons under the text, 'More' opens the large card on h
   await client.mutation(api.characters.takeCard, { characterId, cardId: codex2.id });
   await client.mutation(api.characters.moveCard, { characterId, cardId: "deft-deceiver", to: "vault" });
   await openTab(page, "Domains");
+  // The vault starts stacked (dcm-bxp.40): the deck spreads it.
+  await sheet.getByRole("button", { name: /^Open vault, / }).click();
   const hand = sheet.getByRole("list", { name: "Loadout cards" });
   const vault = sheet.getByRole("list", { name: "Vault cards" });
   await expect(hand.getByRole("article", { name: ava.name })).toBeVisible();
@@ -97,6 +99,8 @@ test("sheet cards: every hand card and every vault card share one height", async
   for (const cardId of ["inspirational-words", "troublemaker", "book-of-vagras"]) await client.mutation(api.characters.takeCard, { characterId, cardId });
   for (const cardId of ["deft-deceiver", "book-of-vagras"]) await client.mutation(api.characters.moveCard, { characterId, cardId, to: "vault" });
   await openTab(page, "Domains");
+  // The vault starts stacked (dcm-bxp.40): the deck spreads it.
+  await sheet.getByRole("button", { name: /^Open vault, / }).click();
   const hand = sheet.getByRole("list", { name: "Loadout cards" });
   const vault = sheet.getByRole("list", { name: "Vault cards" });
   await expect(hand.getByRole("article")).toHaveCount(3);

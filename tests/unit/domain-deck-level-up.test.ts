@@ -172,6 +172,8 @@ describe("Domain Deck in level-up mode", () => {
   it("exchanges an owned card from the hand for a deck card of the same level or lower", async () => {
     const { ribbon, deck, grid } = await startAtDeck();
     const hand = screen.getByLabelText("Loadout cards", LIST);
+    // The vault starts stacked (dcm-bxp.40): the deck spreads it.
+    fireEvent.click(screen.getByRole("button", { name: /^Open vault/ }));
     const vault = screen.getByLabelText("Vault cards", LIST);
     expect(within(vault).getByLabelText("Exchange Book of Ava at level-up", BUTTON)).toBeInTheDocument();
     fireEvent.click(within(hand).getByLabelText("Exchange Deft Deceiver at level-up", BUTTON));

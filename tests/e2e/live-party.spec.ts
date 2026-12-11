@@ -81,11 +81,11 @@ test("a roll from the player's sheet lands in the GM's open roll feed", async ({
     const box = player.getByRole("region", { name: "Dice", exact: true });
     await box.getByLabel("Trait").selectOption("presence");
     await box.getByLabel("Difficulty").fill("12");
-    await box.getByRole("button", { name: "Roll", exact: true }).click();
+    await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
     await expect(box.getByTestId("last-roll")).toContainText("Presence +2 action roll vs 12");
     await expect(line).toHaveCount(1);
 
-    await box.getByRole("button", { name: "Roll", exact: true }).click();
+    await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
     await expect(box.getByRole("list", { name: "Earlier" }).getByRole("listitem")).toHaveCount(1);
     await expect(line).toHaveCount(2);
   } finally {

@@ -174,7 +174,7 @@ test("GM: the sheet's three pages, the dice box and the level-up ribbon", async 
 
   const box = gm.getByRole("region", { name: "Dice", exact: true });
   await box.getByLabel("Difficulty").fill("12");
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   await expect(box.getByTestId("last-roll")).toBeVisible();
   await scan(gm, "dice box after a roll (GM)", { include: '[aria-label="Dice"]', ...DICE_CANVAS });
 
@@ -209,7 +209,7 @@ test("player: roster, sheet pages, dice box and level-up ribbon", async () => {
   await scan(player, "sheet: Domains (player)", DICE_CANVAS);
   await openTab(player, "Character Sheet");
   const box = player.getByRole("region", { name: "Dice", exact: true });
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   await expect(box.getByTestId("last-roll")).toBeVisible();
   await scan(player, "dice box after a roll (player)", { include: '[aria-label="Dice"]', ...DICE_CANVAS });
   await player.getByRole("button", { name: "Level up to 2" }).click();
@@ -327,7 +327,7 @@ const TABLET_ROUTES: TabletRoute[] = [
     path: sheetUrl,
     role: "player",
     ready: (p) => expect(p.getByRole("heading", { level: 1, name: table.characterName })).toBeVisible(),
-    primary: (p) => p.getByRole("region", { name: "Dice", exact: true }).getByRole("button", { name: "Roll", exact: true }),
+    primary: (p) => p.getByRole("region", { name: "Dice", exact: true }).getByRole("button", { name: "Roll Hope & Fear", exact: true }),
     controls: (p) => p.getByRole("tablist").first().getByRole("tab"),
   },
   {

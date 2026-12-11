@@ -52,11 +52,13 @@ test("a Slayer stores a Slayer Die and spends it on a damage roll; a Seaborne PC
 
   // Damage roll with the stored die: the server rolls it and adds a "Slayer d6".
   await box.getByText("Damage", { exact: true }).click();
+  // Roll options start closed (dcm-bxp.40).
+  await box.getByText("Roll options", { exact: true }).click();
   const slayerStepper = box.getByRole("group", { name: "Slayer Dice to spend" });
   await expect(slayerStepper).toBeVisible();
   await expect(box.getByText("1 held", { exact: true })).toBeVisible();
   await slayerStepper.getByRole("button", { name: "Increase Slayer Dice to spend" }).click();
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll damage", exact: true }).click();
   await expect(box.getByTestId("last-roll")).toContainText("Slayer d6");
   await expect(box.getByRole("listitem", { name: /^Slayer d6: \d$/ })).toHaveCount(1);
   // The pool is empty now, so the stepper is gone.
@@ -67,11 +69,13 @@ test("a Slayer stores a Slayer Die and spends it on a damage roll; a Seaborne PC
   await page.goto(`/campaigns/${campaignId}/party/${tide}`);
   await expect(page.getByRole("heading", { level: 1, name: tideName })).toBeVisible();
   const tideBox = diceBox(page);
+  // Roll options start closed (dcm-bxp.40).
+  await tideBox.getByText("Roll options", { exact: true }).click();
   const tideStepper = tideBox.getByRole("group", { name: "Tide tokens to spend" });
   await expect(tideStepper).toBeVisible();
   await expect(tideBox.getByText("1 held (+1 each)")).toBeVisible();
   await tideStepper.getByRole("button", { name: "Increase Tide tokens to spend" }).click();
-  await tideBox.getByRole("button", { name: "Roll", exact: true }).click();
+  await tideBox.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   await expect(tideBox.getByTestId("last-roll")).toContainText("Know the Tide +1");
   // The stepper resets after the roll; the Slayer stepper never shows for a non-Slayer.
   await expect(tideStepper.locator("output")).toHaveText("0");

@@ -103,6 +103,8 @@ describe("domain cards used on the map (CA7)", () => {
   it("shows the same state on a used card resting in the vault", () => {
     current = { ...sheet(USED), domainCards: { owned: LOADOUT, loadout: ["bare-bones"] } };
     render(<DomainCardsSection cls={undefined} />);
+    // The vault starts stacked (dcm-bxp.40): the deck spreads it.
+    fireEvent.click(screen.getByRole("button", { name: /^Open vault/ }));
     const vault = screen.getByRole("list", { name: "Vault cards" });
     expect(within(vault).getByRole("article", { name: /^Lean on Me/ })).toHaveAccessibleName("Lean on Me, used: Back after a long rest");
   });
@@ -151,6 +153,8 @@ describe("grimoire cards list their used spells (G3, dcm-bxp.99.20)", () => {
       this.setAttribute("open", "");
     };
     render(<DomainCardsSection cls={undefined} />);
+    // The vault starts stacked (dcm-bxp.40): the deck spreads it.
+    fireEvent.click(screen.getByRole("button", { name: /^Open vault/ }));
     const vault = screen.getByRole("list", { name: "Vault cards" });
     const card = within(vault).getByRole("article", { name: "Book of Illiat" });
     expect(spells(card)).toEqual(["Used: Arcane Barrage - back after a rest"]);
@@ -182,6 +186,8 @@ describe("'More' on every sheet card (SC1)", () => {
       expect(buttons.map((b) => b.textContent)).toEqual(["More", "Move to vault"]);
       expect(buttons[0]).toHaveAccessibleName(`More about ${name}`);
     }
+    // The vault starts stacked (dcm-bxp.40): the deck spreads it.
+    fireEvent.click(screen.getByRole("button", { name: /^Open vault/ }));
     const vault = screen.getByRole("list", { name: "Vault cards" });
     expect(within(vault).getByRole("button", { name: "More about Critical Inspiration" })).toBeInTheDocument();
   });

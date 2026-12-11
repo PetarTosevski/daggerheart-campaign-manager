@@ -5,7 +5,7 @@ import { FateRoll } from "./free-roll";
 import "./dice.css";
 
 import { useQuery } from "convex/react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Label, Pill, SheetBox } from "@/components/party/sheet-ui";
 import { BRAWLERS_STRIKE } from "@/lib/domain/class-features/classes/brawler";
@@ -173,6 +173,12 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
   const extras = useQuery(api.characterExtras.get, { characterId: character._id });
   // The open Slayer choice and a Tag Team Roll waiting for its pick, whoever rolled (U2, U9).
   const choices = useQuery(api.rolls.pendingChoices, { characterId: character._id });
+  // Roll options start closed (dcm-bxp.40); a Tag Team Roll waiting for its pick opens them, so the pick is in view.
+  const opts = useRef<HTMLDetailsElement>(null);
+  const tagTeamEntry = choices?.tagTeam?.entryId;
+  useEffect(() => {
+    if (tagTeamEntry && opts.current) opts.current.open = true;
+  }, [tagTeamEntry]);
   // Rule switches WR: R2 / R6 / R7 change what the box offers (Book until loaded).
   const ruleModes = useQuery(api.ruleSettings.get, { campaignId })?.modes;
   const helpBook = (ruleModes?.helpAnAlly ?? "book") === "book";
@@ -400,7 +406,7 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
                 "Rolling…"
               ) : (
                 <>
-                  <span aria-hidden="true">⚔ </span>Roll<span aria-hidden="true"> damage</span>
+                  <span aria-hidden="true">⚔ </span>Roll damage
                 </>
               )}
             </Pill>
@@ -424,13 +430,7 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
             </label>
             <AdvantageStepper value={edge} limit={ADVANTAGE_LIMIT} onChange={setEdge} />
             <Pill variant="roll" className="dc-go" disabled={!canRoll} onClick={() => void roll()}>
-              {pending ? (
-                "Rolling…"
-              ) : (
-                <>
-                  Roll<span aria-hidden="true"> Hope &amp; Fear</span>
-                </>
-              )}
+              {pending ? "Rolling…" : "Roll Hope & Fear"}
             </Pill>
           </>
         )}
@@ -455,7 +455,7 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
         {error}
       </p>
 
-      <details className="dc-opts" open>
+      <details ref={opts} className="dc-opts">
         <summary className="sh-lbl">Roll options</summary>
         <div className="dc-opts-row">
           {mode !== "damage" && view.experiences.length > 0 ? (

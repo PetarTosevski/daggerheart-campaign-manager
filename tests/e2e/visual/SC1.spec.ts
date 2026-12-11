@@ -17,6 +17,8 @@ test("SC1 sheet cards and the card dialog at 1440 and 390", { tag: "@visual" }, 
   await client.mutation(api.characters.moveCard, { characterId, cardId: "deft-deceiver", to: "vault" });
   await openTab(page, "Domains");
   const felt = sheet.getByRole("region", { name: "Loadout and vault" });
+  // The vault starts stacked (dcm-bxp.40): the deck spreads it.
+  await felt.getByRole("button", { name: /^Open vault, / }).click();
   await expect(felt.getByRole("list", { name: "Vault cards" }).getByRole("article", { name: "Deft Deceiver" })).toBeVisible();
   await shoot(felt, "felt");
 

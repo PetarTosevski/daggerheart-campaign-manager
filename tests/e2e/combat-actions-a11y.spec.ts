@@ -75,7 +75,7 @@ test("phone (390): the player's Attack and Dice tabs pass axe, with no sideways 
     await tabs.getByRole("tab", { name: "Dice" }).click();
     const box = player.getByTestId("hud-phone-tab-dice").getByTestId("hud-dice-box");
     await expect(box).toBeVisible({ timeout: 30_000 });
-    await box.getByRole("button", { name: "Roll", exact: true }).click();
+    await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
     await expect(box.getByTestId("last-roll")).toBeVisible({ timeout: 30_000 });
     await expectNoSeriousA11yViolations(player, { include: '[data-testid="hud-phone-tab-dice"]', ...DICE_CANVAS });
     await expectFitsViewport(player);
@@ -95,7 +95,7 @@ test("desktop (1440): the player's Dice dialog passes axe after a roll", async (
     const dialog = player.getByRole("dialog", { name: "Dice" });
     const box = dialog.getByTestId("hud-dice-box");
     await expect(box).toBeVisible({ timeout: 30_000 });
-    await box.getByRole("button", { name: "Roll", exact: true }).click();
+    await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
     await expect(box.getByTestId("last-roll")).toBeVisible({ timeout: 30_000 });
     await expectNoSeriousA11yViolations(player, { include: '[data-testid="hud-dice-box"]', ...DICE_CANVAS });
   } finally {

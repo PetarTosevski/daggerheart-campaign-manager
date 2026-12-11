@@ -17,8 +17,7 @@ test("S12 domain cards and hero cards at 1440 and 390", { tag: "@visual" }, asyn
   const felt = sheet.getByRole("region", { name: "Loadout and vault" });
   const deck = felt.getByRole("button", { name: /vault, \d+ cards?$/ });
   await expect(felt.getByRole("list", { name: "Loadout cards" }).getByRole("article")).toHaveCount(2);
-  // Gathered vault: the hand and the deck only.
-  await deck.click();
+  // The vault starts gathered (dcm-bxp.40): the hand and the deck only.
   await expect(deck).toHaveAttribute("aria-expanded", "false");
   await expect(felt.getByRole("list", { name: "Vault cards" })).toHaveCount(0);
   await shoot(felt, "loadout");

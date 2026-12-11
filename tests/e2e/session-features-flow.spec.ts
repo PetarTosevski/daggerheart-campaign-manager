@@ -183,7 +183,7 @@ for (const viewport of [
       // Waxing: +2 to damage rolls, applied automatically (U6).
       const miraBox = diceBox(page);
       await miraBox.getByText("Damage", { exact: true }).click();
-      await miraBox.getByRole("button", { name: "Roll", exact: true }).click();
+      await miraBox.getByRole("button", { name: "Roll damage", exact: true }).click();
       // Dagger d8+1: the flat part is 1 + 2. The box's result line does not name the bonus (G2, dcm-bxp.66); the feed does.
       await expect(miraBox.getByTestId("last-roll")).toContainText(/\(\d \+ 3\)/);
       const feed = await gm.query(api.feed.list, { campaignId, paginationOpts: { numItems: 3, cursor: null } });
@@ -192,6 +192,8 @@ for (const viewport of [
       // ---- Tag Team (Q1, U9): the GM starts it from Bryn's box; the player picks Kai's roll in Kai's box.
       await page.goto(`/campaigns/${campaignId}/party/${bryn}`);
       const brynBox = diceBox(page);
+      // Roll options start closed (dcm-bxp.40).
+      await brynBox.getByText("Roll options", { exact: true }).click();
       await brynBox.getByRole("button", { name: "Tag Team Roll…" }).click();
       const tag = brynBox.getByRole("region", { name: "Tag Team Roll" });
       await tag.getByRole("combobox", { name: "Partner", exact: true }).selectOption({ label: "Kai" });
@@ -232,9 +234,11 @@ for (const viewport of [
       expect((await sheetOf(bryn)).hope).toBe(brynHope);
       await expect(chips(page, "Bryn")).toContainText("Slayer Dice 1/1");
       await brynBox.getByText("Damage", { exact: true }).click();
+      // Roll options start closed (dcm-bxp.40).
+      await brynBox.getByText("Roll options", { exact: true }).click();
       const slayerStepper = brynBox.getByRole("group", { name: "Slayer Dice to spend" });
       await slayerStepper.getByRole("button", { name: "Increase Slayer Dice to spend" }).click();
-      await brynBox.getByRole("button", { name: "Roll", exact: true }).click();
+      await brynBox.getByRole("button", { name: "Roll damage", exact: true }).click();
       await expect(brynBox.getByRole("listitem", { name: /^Slayer d6: [1-6]$/ })).toHaveCount(1);
       await expect.poll(async () => (await sheetOf(bryn)).sessionFeatures?.slayerDice ?? 0).toBe(0);
       // A second roll with Hope stores another die, left for the End.
@@ -247,12 +251,14 @@ for (const viewport of [
       await playerClient.mutation(api.rolls.manualRoll, { characterId: kai, roll: action, values: [3, 8], idempotencyKey: crypto.randomUUID() });
       expect((await sheetOf(kai)).sessionFeatures?.tideTokens).toBe(1);
       await player.reload();
+      // Roll options start closed (dcm-bxp.40).
+      await kaiBox.getByText("Roll options", { exact: true }).click();
       const tideStepper = kaiBox.getByRole("group", { name: "Tide tokens to spend" });
       await expect(kaiBox.getByText("1 held (+1 each)")).toBeVisible();
       await expect(chips(player, "Kai")).toContainText("Tide tokens 1/1");
       await expect(kaiBox.getByRole("group", { name: "Slayer Dice to spend" })).toHaveCount(0);
       await tideStepper.getByRole("button", { name: "Increase Tide tokens to spend" }).click();
-      await kaiBox.getByRole("button", { name: "Roll", exact: true }).click();
+      await kaiBox.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
       await expect(kaiBox.getByTestId("last-roll")).toContainText("Know the Tide +1");
       // The spending roll's own dice are the server's; a fixed roll with Fear leaves exactly one token for the End.
       await playerClient.mutation(api.rolls.manualRoll, { characterId: kai, roll: action, values: [2, 9], idempotencyKey: crypto.randomUUID() });

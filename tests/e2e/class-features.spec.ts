@@ -93,8 +93,10 @@ test("a Bard rallies, a Warrior spends the Rally Die on a roll in the dice box, 
   // The "Rally Die: clear Stress" action shows only while a Rally Die is held.
   await expect(warriorFeatures.getByRole("button", { name: "Use Rally Die: clear Stress" })).toBeVisible();
   const box = page.getByRole("region", { name: "Dice", exact: true });
+  // Roll options start closed (dcm-bxp.40).
+  await box.getByText("Roll options", { exact: true }).click();
   await box.getByLabel("Rally Die d6").check();
-  await box.getByRole("button", { name: "Roll", exact: true }).click();
+  await box.getByRole("button", { name: "Roll Hope & Fear", exact: true }).click();
   await expect(box.getByTestId("last-roll")).toBeVisible();
   await expect(box.getByRole("listitem", { name: /^Extra d6: \d$/ })).toHaveCount(1);
   await expect(warriorFeatures.getByRole("list", { name: "Held dice" })).toHaveCount(0);

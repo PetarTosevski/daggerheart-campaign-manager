@@ -84,7 +84,7 @@ Do not rename these. A wave-2 tracer that must change one updates every spec tha
   - "Active effects", "Held dice", "Conditions".
 - **Groups and controls:**
   - groups "Hit Point: n of m marked", "Stress: …", "Hope: … [, k lost to scars]", "Armor Slot: …", "Character status";
-  - buttons "Hit Point k of m", "Stress k of m", "Hope k of m", "Increase/Decrease Scars", "Increase/Decrease Hit Point slots", "Increase/Decrease Stress slots", "Apply", "Move to vault", "Move to loadout (…)", "Level up to N", "Undo level N", "Advancements";
+  - buttons "Hit Point k of m", "Stress k of m", "Hope k of m", "Increase/Decrease Scars", "Increase/Decrease Hit Point slots", "Increase/Decrease Stress slots", "Apply", "Move to vault", "Move to loadout (…)", "Level up to N", "Undo level N";
   - fields "Damage roll", "Use an Armor Slot…", "Base Evasion", "Primary weapon", "Secondary weapon", "Active armor", "Swapping during a rest…", textbox "Notes";
   - img "Evasion N", "Armor Score N", "Proficiency N";
   - articles "Subclass: <name> <tier>[ (locked)]" and the card names;
@@ -100,7 +100,7 @@ Do not rename these. A wave-2 tracer that must change one updates every spec tha
 
 - **Banner heading:** the banner's heading is the character's name (the page `h1`, which names the article) at 28 px. The class name follows at 20 px, then the domain emblems and names. The board shows only the class as its heading, but the route needs a visible `h1` naming the sheet. Pronouns left the header (they stay in the identity grid).
 - **Dead badge:** it reads "Dead" in the board's dark FALLEN colours. S9 owns the wording.
-- **Header wrap:** at 1440 the level circle, "Level up to 2", "Advancements" and × wrap onto a second header line, because the level-up buttons are still separate pills. S8 folds them into the circle (▲ / −), which brings the row back to one line.
+- **Header wrap:** at 1440 the level circle, "Level up to 2" and × wrap onto a second header line, because the level-up buttons are still separate pills. S8 folds them into the circle (▲ / −), which brings the row back to one line.
 - **Nested Features box:** FeaturesPanel keeps its own `cs-box` inside Class Features, so there are two nested boxes until S6 restyles it.
 - **Downtime box:** it holds a one-line placeholder until S10 adds the board's SHORT REST / LONG REST text.
 - **Gold & Inventory:** the old box is split into the board's Wealth and Inventory boxes on page 2. Region names changed: "Description" → "Character Description", "Background" → "Background Questions" (no spec used the old names).

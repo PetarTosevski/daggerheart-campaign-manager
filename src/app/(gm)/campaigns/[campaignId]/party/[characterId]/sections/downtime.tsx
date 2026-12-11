@@ -7,13 +7,17 @@ import { Component, type ReactNode } from "react";
 
 import { RestPicker } from "@/components/party/rest";
 import { SheetBox } from "@/components/party/sheet-ui";
+import { frameRestMoves } from "@/lib/domain/rest/frame-hooks";
 import type { RestKind, RestMove } from "@/lib/domain/rest/moves";
 
 import { api } from "../../../../../../../../convex/_generated/api";
+import { useCampaign } from "../../../campaign-shell";
 import { useSheet } from "../sheet-context";
 
 // Downtime box of page 1 (board: Party.dc.html "Downtime"): the rest picker on top while the GM has a rest open,
-// then the board's SHORT REST / LONG REST reference text, with the moves this character picked highlighted.
+// then the board's SHORT REST / LONG REST reference text, with the moves this character picked highlighted. Below them,
+// the frame and class moves this character can take on either rest (bead dcm-bxp.40, user 2026-10-30): the book's
+// move text with its page, only in that frame's campaigns / for characters who have the move (`frameRestMoves`).
 
 type Entry = { name: string; text: string; moves: readonly RestMove[] };
 
@@ -67,40 +71,82 @@ const REFERENCE: Record<RestKind, { head: string; intro: string; entries: readon
   },
 };
 
-/** The board's reference text; `picked` (the open rest's kind and this character's saved moves) highlights entries. */
-function RestReference({ picked }: { picked?: { kind: RestKind; moves: readonly RestMove[] } }) {
+/** The frame and class moves of either rest, in the book's words with the page (bead dcm-bxp.40). */
+const EXTRA_REFERENCE: Partial<Record<RestMove, Entry>> = {
+  makeAFeast: {
+    name: "Make a Feast",
+    text: "When they choose this move, the PCs can contribute any ingredients they’re carrying to the party’s collective meal and gain the benefits of the resulting feast. (CB 278)",
+    moves: ["makeAFeast"],
+  },
+  keepWatch: {
+    name: "Keep Watch",
+    text: "Describe how you stay vigilant against what lurks beyond your camp. When the GM makes a Lurking Darkness roll at the end of downtime, you roll your Hope Die and choose whether to replace their roll with yours. If multiple players choose this move, you can take the highest die roll. (CB 289)",
+    moves: ["keepWatch"],
+  },
+  tribute: {
+    name: "Tribute",
+    text: "You can use a downtime move to show tribute to your patron. Describe how and gain Favor equal to your Spellcast trait. (HF 14)",
+    moves: ["tribute"],
+  },
+  haltLycanthropy: {
+    name: "Halt lycanthropy",
+    text: "The Lycanthropy Countdown (6) “ticks down each time the PC takes a rest without using a downtime move to halt their lycanthropy’s progression. When it triggers, the PC gains the Werewolf transformation.” (HF 153)",
+    moves: ["haltLycanthropy"],
+  },
+};
+
+/**
+ * The board's reference text; `picked` (the open rest's kind and this character's saved moves) highlights entries.
+ * `extra` lists the frame and class moves this character has (`EXTRA_REFERENCE`), under "SHORT OR LONG REST".
+ */
+export function RestReference({ picked, extra = [] }: { picked?: { kind: RestKind; moves: readonly RestMove[] }; extra?: readonly RestMove[] }) {
+  const extraEntries = extra.flatMap((m) => EXTRA_REFERENCE[m] ?? []);
+  const entry = (e: Entry, times: number) => (
+    <span key={e.name} className={times > 0 ? "dt-entry dt-picked" : "dt-entry"}>
+      <strong>{e.name}:</strong> {e.text}
+      {times > 0 ? <span className="dt-tag">{times > 1 ? `Picked ×${times}` : "Picked"}</span> : null}
+    </span>
+  );
+  const count = (e: Entry) => (picked ? picked.moves.filter((m) => e.moves.includes(m)).length : 0);
   return (
     <div className="sh-small dt-ref">
       {(["short", "long"] as const).map((kind) => (
         <div key={kind} className="dt-block">
           <strong className="dt-head">{REFERENCE[kind].head}</strong>
           <span>{REFERENCE[kind].intro}</span>
-          {REFERENCE[kind].entries.map((entry) => {
-            const times = picked?.kind === kind ? picked.moves.filter((m) => entry.moves.includes(m)).length : 0;
-            return (
-              <span key={entry.name} className={times > 0 ? "dt-entry dt-picked" : "dt-entry"}>
-                <strong>{entry.name}:</strong> {entry.text}
-                {times > 0 ? <span className="dt-tag">{times > 1 ? `Picked ×${times}` : "Picked"}</span> : null}
-              </span>
-            );
-          })}
+          {REFERENCE[kind].entries.map((e) => entry(e, picked?.kind === kind ? count(e) : 0))}
         </div>
       ))}
+      {extraEntries.length > 0 ? (
+        <div className="dt-block">
+          <strong className="dt-head">SHORT OR LONG REST</strong>
+          {extraEntries.map((e) => entry(e, count(e)))}
+        </div>
+      ) : null}
     </div>
   );
 }
 
+/** The frame and class moves this character can take (as `restMovesFor` on the server) that have reference text. */
+function useExtraMoves(): RestMove[] {
+  const campaign = useCampaign();
+  const { sheet } = useSheet();
+  const warlock = [sheet.classId, sheet.multiclass?.classId].includes("warlock") && campaign.options.hopeAndFear;
+  const { extra } = frameRestMoves({ frameId: campaign.frameId, transformations: campaign.options.transformations, warlock });
+  return extra.filter((m) => m in EXTRA_REFERENCE);
+}
+
 /** The reference text with this character's picks from the open rest. */
-function LiveRestReference() {
+function LiveRestReference({ extra }: { extra: readonly RestMove[] }) {
   const { slot } = useSheet();
   const state = useQuery(api.restsReads.current, { campaignId: slot.campaignId });
   const open = state?.open ?? null;
   const choice = open?.choices.find((c) => c.characterId === slot.character._id);
-  return <RestReference picked={open && choice ? { kind: open.kind, moves: choice.moves.map((m) => m.move) } : undefined} />;
+  return <RestReference extra={extra} picked={open && choice ? { kind: open.kind, moves: choice.moves.map((m) => m.move) } : undefined} />;
 }
 
 /** If the rest query fails, the reference text still shows, without highlights (CL1). */
-class ReferenceBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+class ReferenceBoundary extends Component<{ extra: readonly RestMove[]; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -108,17 +154,18 @@ class ReferenceBoundary extends Component<{ children: ReactNode }, { failed: boo
   }
 
   override render() {
-    return this.state.failed ? <RestReference /> : this.props.children;
+    return this.state.failed ? <RestReference extra={this.props.extra} /> : this.props.children;
   }
 }
 
 export function DowntimeBox() {
   const { slot } = useSheet();
+  const extra = useExtraMoves();
   return (
     <SheetBox title="Downtime">
       <RestPicker {...slot} />
-      <ReferenceBoundary>
-        <LiveRestReference />
+      <ReferenceBoundary extra={extra}>
+        <LiveRestReference extra={extra} />
       </ReferenceBoundary>
     </SheetBox>
   );

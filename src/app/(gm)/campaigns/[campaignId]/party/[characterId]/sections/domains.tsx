@@ -160,8 +160,8 @@ export function DomainCardsSection({ cls }: { cls: ClassDef | undefined }) {
   const { sheet, canEdit, moveCard, slot } = useSheet();
   const leveling = useLevelUpDraft().active && canEdit;
   const [duringRest, setDuringRest] = useState(false);
-  // The vault starts spread so its cards and recall costs are in view; the deck gathers and spreads it again.
-  const [vaultOpen, setVaultOpen] = useState(true);
+  // The vault starts stacked (dcm-bxp.40); the deck spreads it to show its cards and recall costs, and gathers it again.
+  const [vaultOpen, setVaultOpen] = useState(false);
   // The server makes a "during rest" swap free only while the campaign has an open rest (CB 101, 105).
   const rests = useQuery(api.restsReads.current, canEdit ? { campaignId: slot.campaignId } : "skip");
   const restOpen = Boolean(rests?.open);
