@@ -6,6 +6,7 @@
  * overlay, and the feature picker: which flow a feature takes, its riders on the action roll (Fangs + Feed), the
  * panel's switches and the `useFeature` arguments, a chain's next link from `needsChoice`. Convex is mocked.
  */
+import { ConvexError } from "convex/values";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -37,6 +38,7 @@ import type { RiderOption } from "@/components/combat-map/actions/attack/riders"
 import { ridersToSend } from "@/components/combat-map/actions/attack/riders";
 import { HudProvider } from "@/components/combat-map/hud/state";
 import type { CombatPageState, MapLayerProps } from "@/components/combat-map/slots";
+import { errorMessage } from "@/lib/convex-errors";
 
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -57,7 +59,9 @@ vi.mock("convex/react", () => ({
     const name = functionName(ref);
     const run = async (args: Record<string, unknown>) => {
       calls.push({ name, args });
-      return results.shift() ?? { status: "withdrawn" };
+      const out = results.shift();
+      if (out instanceof Error) throw out;
+      return out ?? { status: "withdrawn" };
     };
     return Object.assign(run, { withOptimisticUpdate: () => run });
   },
@@ -358,7 +362,7 @@ describe("feature uses: the model", () => {
     expect(featurePlan("transformation:vampire:fangs", "main").kind).toBe("panel");
     expect(featurePlan("subclass:nightwalker:dark-cloud", "main").kind).toBe("area");
     expect(featurePlan("subclass:hedge:circle-of-power", "main").kind).toBe("area");
-    expect(featurePlan("subclass:nightwalker:shadow-stepper", "main").kind).toBe("panel");
+    expect(featurePlan("subclass:nightwalker:shadow-stepper", "main").kind).toBe("point");
     expect(featurePlan("subclass:warden-of-renewal:wardens-protection", "main").kind).toBe("classic");
     expect(featurePlan("ancestry:firbolg:charge", "main").kind).toBe("classic");
     expect(featurePlan("nope", "main").kind).toBe("classic");
@@ -372,7 +376,7 @@ describe("feature uses: the model", () => {
     expect(riders.map((r) => [r.id, r.useId, r.phase])).toEqual([["transformation:vampire:feed", "fear-die", "before"]]);
     // Nothing rides on a use without an action roll (the picker asks the server nothing for it).
     const cloak = featurePlan("subclass:nightwalker:shadow-stepper", "main");
-    if (cloak.kind !== "panel") throw new Error("panel");
+    if (cloak.kind !== "point") throw new Error("point");
     expect(hasActionRoll(cloak.use)).toBe(false);
     // The switches and what goes to the server.
     const options = featureOptions(plan.form, riders);
@@ -382,9 +386,19 @@ describe("feature uses: the model", () => {
     expect(ridersToSend(riders, riderPicksOf(riders, {}))).toEqual([]);
   });
 
+  it("RD1b: Shadow Stepper picks one square within its range: Far, the drawer's upgraded Very Far (Fleeting Shadow), no limit for an unlimited range", () => {
+    const plan = (range?: string) => featurePlan("subclass:nightwalker:shadow-stepper", "main", range);
+    expect(plan()).toMatchObject({ kind: "point", name: "Shadow Stepper", within: "far" });
+    expect(plan("far")).toMatchObject({ kind: "point", within: "far" });
+    expect(plan("veryFar")).toMatchObject({ kind: "point", within: "veryFar" });
+    expect(plan("unlimited")).toMatchObject({ kind: "point", within: null });
+    // The upgraded range touches only the teleport plan.
+    expect(featurePlan("subclass:nightwalker:dark-cloud", "main", "veryFar")).toMatchObject({ kind: "area", area: { placeWithin: "close" } });
+  });
+
   it("situations are switches the primary waits for; costs make the footer line and the Hope shortfall", () => {
     const plan = featurePlan("subclass:nightwalker:shadow-stepper", "main");
-    if (plan.kind !== "panel") throw new Error("panel");
+    if (plan.kind !== "point") throw new Error("point");
     const options = featureOptions(plan.form, []);
     expect(options).toHaveLength(1);
     const data = { numbers: {}, eithers: {}, recipients: {}, options: {} };
@@ -539,8 +553,8 @@ describe("feature uses: the picker (useFeatureUse)", () => {
     expect(await screen.findByTestId("hud-area-line")).toHaveTextContent("Dark Cloud: waiting for the GM to approve.");
   });
 
-  it("Shadow Stepper: 'On yourself' with you as the locked row; the situation switch gates the primary; no target id is sent", async () => {
-    seedFeatures();
+  /** Shadow Stepper's Use: the panel (its situation), then "Pick the square" starts the one-square pick. */
+  async function startShadowStepper() {
     render(
       <Hud>
         <UseButton featureId="subclass:nightwalker:shadow-stepper" onOpened={() => {}} />
@@ -548,18 +562,62 @@ describe("feature uses: the picker (useFeatureUse)", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Use subclass:nightwalker:shadow-stepper" }));
     const panel = await screen.findByRole("dialog", { name: "Shadow Stepper" });
-    expect(within(panel).getByTestId("hud-pick-rule")).toHaveTextContent("On yourself");
+    expect(within(panel).getByTestId("hud-pick-rule")).toHaveTextContent("Then pick a square on the map");
     expect(within(panel).getByTestId("hud-pick-pay")).toHaveTextContent("Marks 1 Stress");
     const go = within(panel).getByTestId("hud-pick-go");
     expect(go).toBeDisabled();
     fireEvent.click(within(panel).getByRole("switch", { name: /shadow/i }));
-    results = [{ status: "resolved", entryId: "e", featureId: "f", useId: "main", roll: null, damage: [], success: true, targets: [], fearDelta: 0, prompts: [], notes: [] }];
+    expect(go).toHaveAccessibleName("Pick the square");
     fireEvent.click(go);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Shadow Stepper" })).toBeNull());
+    expect(calls).toHaveLength(0);
+  }
+
+  const SHADOW_DONE = { status: "resolved", entryId: "e", featureId: "f", useId: "main", roll: null, damage: [], success: true, targets: [], fearDelta: 0, prompts: [], notes: [] };
+
+  it("RD1b: Shadow Stepper picks a square within Far on the map and sends it as the point; the result panel shows", async () => {
+    seedFeatures();
+    await startShadowStepper();
+    const bar = screen.getByTestId("hud-area-bar");
+    expect(within(bar).getByTestId("hud-area-banner")).toHaveTextContent("Shadow Stepper within Far");
+    // Vex stands on (7, 6): 18 squares right is past Far (12 squares), the confirm waits.
+    fireEvent.click(screen.getByTestId("hud-area-layer"), px(25, 6));
+    expect(screen.getByRole("button", { name: "Teleport here" })).toBeDisabled();
+    expect(within(bar).getByTestId("hud-area-why")).toHaveTextContent("within Far");
+    fireEvent.click(screen.getByTestId("hud-area-layer"), px(12, 9));
+    results = [SHADOW_DONE];
+    fireEvent.click(screen.getByRole("button", { name: "Teleport here" }));
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]!.args).toMatchObject({ featureId: "subclass:nightwalker:shadow-stepper", targetTokenIds: [] });
-    // dcm-bxp.99.32.26: the result panel ("Vex · Feature", no roll), not the square-picking bar.
+    expect(calls[0]!.args).toMatchObject({ featureId: "subclass:nightwalker:shadow-stepper", useId: "main", targetTokenIds: [], point: { x: 12, y: 9 }, choices: [{ id: "situations" }] });
+    expect(calls[0]!.args).not.toHaveProperty("points");
     await waitFor(() => expect(hudResults.get()).toMatchObject({ kind: "result", view: { kind: "feature", title: "Shadow Stepper", sub: "Vex · Feature" } }));
+    expect(screen.queryByTestId("hud-area-bar")).toBeNull();
     expect(screen.queryByTestId("hud-area-line")).toBeNull();
+  });
+
+  it("RD1b: with Fleeting Shadow (the drawer's Very Far) any square is in reach; a refused square shows the server's refusal and keeps the pick", async () => {
+    seedFeatures();
+    queries["combatFeaturesReads:drawer"] = {
+      characterId: CHARACTER,
+      trackers: { hope: { value: 2, max: 6 } },
+      features: [FEED, { featureId: "subclass:nightwalker:shadow-stepper", name: "Shadow Stepper", usage: "combat", uses: [{ useId: "main", ready: true, targets: { side: "point", range: "veryFar", count: "one" } }] }],
+    };
+    await startShadowStepper();
+    expect(screen.getByTestId("hud-area-banner")).toHaveTextContent("Shadow Stepper within Very Far");
+    fireEvent.click(screen.getByTestId("hud-area-layer"), px(25, 6));
+    const confirm = screen.getByRole("button", { name: "Teleport here" });
+    expect(confirm).toBeEnabled();
+    const refusal = new ConvexError({ code: "MOVE_BLOCKED" });
+    results = [refusal];
+    fireEvent.click(confirm);
+    expect(await screen.findByTestId("hud-area-error")).toHaveTextContent(errorMessage(refusal));
+    expect(screen.getByTestId("hud-area-bar")).toBeInTheDocument();
+    results = [SHADOW_DONE];
+    fireEvent.click(screen.getByTestId("hud-area-layer"), px(24, 6));
+    fireEvent.click(screen.getByRole("button", { name: "Teleport here" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]!.args).toMatchObject({ point: { x: 24, y: 6 } });
+    await waitFor(() => expect(screen.queryByTestId("hud-area-bar")).toBeNull());
   });
 
   it("a sheet the viewer can't use (view only, GM without Play for): no drawer or hand read (a hidden hand refuses them), classic", () => {

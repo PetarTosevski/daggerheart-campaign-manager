@@ -55,7 +55,9 @@ import {
  *   `pending` and "Waiting for the GM" shows (H3.0). After the roll the server's asks come back (`needsChoice`): the next
  *   panel answers them; a chain's next link is picked on the map with numbered links (CmpPicking 'Chain links').
  * - "area": square picking on the map (Dark Cloud: crosshair, radius, banner; a wall's two draggable ends); when the use
- *   also has riders or options the panel comes first and its primary ("Pick the square") starts the square pick.
+ *   also has riders or options the panel comes first and its primary ("Pick the square") starts the square pick. A
+ *   teleport to a square (Shadow Stepper, RD1b) picks one square within the use's upgraded range the same way and sends
+ *   it as `point`; the result shows in the result panel.
  * - "classic": the HUD has no flow for it; the caller keeps the classic `FeatureUse` (Warden's Protection's rolled count,
  *   Charge), or there is no live map / token to act from.
  * The result shows in the result panel (H4.1, `showFeatureResult`; dcm-bxp.99.32.26): the roll, Hit / Miss / Defeated
@@ -214,7 +216,9 @@ export function useFeatureUse({ campaignId, role, map, characterId, canUse = tru
   const hope = drawer?.trackers.hope.value ?? null;
 
   function open({ featureId, useId, name }: FeatureUseOpen): "picker" | "area" | "classic" {
-    const plan = featurePlan(featureId, useId);
+    // RD1b: the use's range with the sheet's upgrades (Fleeting Shadow's Very Far), as the drawer shows it.
+    const upgradedRange = drawer?.features.find((f) => f.featureId === featureId)?.uses.find((u) => u.useId === useId)?.targets?.range;
+    const plan = featurePlan(featureId, useId, upgradedRange);
     if (!canUse || plan.kind === "classic" || live === null || self === null) return "classic";
     const mapId = live._id;
     const title = name ?? plan.name;
@@ -245,10 +249,10 @@ export function useFeatureUse({ campaignId, role, map, characterId, canUse = tru
     } else {
       start(plan, []);
     }
-    return plan.kind === "area" ? "area" : "picker";
+    return plan.kind === "area" || plan.kind === "point" ? "area" : "picker";
 
     /** Opens the panel (or the square pick) once the riders are known. */
-    function start(chosen: Extract<FeaturePlan, { kind: "panel" | "area" }>, riders: RiderOption[]): void {
+    function start(chosen: Extract<FeaturePlan, { kind: "panel" | "area" | "point" }>, riders: RiderOption[]): void {
       const options = featureOptions(chosen.form, riders);
       const hopeShort = hopeShortfall(chosen.use.costs, hope);
       const base = { campaignId, characterId, mapId, featureId, useId: chosen.use.id };
@@ -305,8 +309,29 @@ export function useFeatureUse({ campaignId, role, map, characterId, canUse = tru
       }
 
       // ---- squares on the map
-      if (chosen.kind === "area") {
+      if (chosen.kind === "area" || chosen.kind === "point") {
         const startSquares = (choices: CardChoice[], ridersSent: ReturnType<typeof ridersToSend>, roll: { trait?: TraitId; help?: number; helpers?: Id<"characters">[] } | undefined, n: number) => {
+          if (chosen.kind === "point") {
+            // RD1b (dcm-taw5): one square within the use's range; the server checks it again and moves the token there.
+            startAreaPick({
+              name: title,
+              label: title,
+              shape: "circle",
+              count: 1,
+              ...(chosen.within ? { within: chosen.within } : {}),
+              origin,
+              id: baseId,
+              mapId,
+              confirm: "Teleport here",
+              pay: payLine(chosen.use.costs, hope),
+              send: async (squares) => {
+                const { point } = areaUseArgs({ kind: "one" }, squares);
+                const out = await run({ targetTokenIds: [], choices, ...(roll ? { roll } : {}), riders: ridersSent, point }, 0, [], [selfRow]);
+                return out.kind === "pending" ? { kind: "pending", line: `${title}: waiting for the GM to approve.` } : { kind: "done" };
+              },
+            });
+            return;
+          }
           startAreaPick({
             ...areaAskOf(title, chosen.area, chosen.picks, origin, n),
             id: baseId,
@@ -368,10 +393,10 @@ export function useFeatureUse({ campaignId, role, map, characterId, canUse = tru
         );
       });
 
-      function openPanel(p: Extract<FeaturePlan, { kind: "panel" | "area" }>, go: (s: PickSelection, data: FormData) => Promise<PickOutcome>) {
+      function openPanel(p: Extract<FeaturePlan, { kind: "panel" | "area" | "point" }>, go: (s: PickSelection, data: FormData) => Promise<PickOutcome>) {
         const rule = ruleOf(p.form);
         const primaryFor = (data: FormData): PickSessionSpec<FormData>["primary"] => ({
-          label: (s) => (p.kind === "area" ? (p.picks.kind === "wall" ? "Pick the two ends" : "Pick the square") : s.targets[0] && rule ? `Use ${title} on ${s.targets[0].name}` : `Use ${title}`),
+          label: (s) => (p.kind === "point" ? "Pick the square" : p.kind === "area" ? (p.picks.kind === "wall" ? "Pick the two ends" : "Pick the square") : s.targets[0] && rule ? `Use ${title} on ${s.targets[0].name}` : `Use ${title}`),
           pay: () => payLine(p.use.costs, hope),
           blocked: (s) => featureBlocked(p.form, data, s, hopeShort),
           send: (s) => go(s, data),
@@ -381,7 +406,7 @@ export function useFeatureUse({ campaignId, role, map, characterId, canUse = tru
         latest.current.open<FormData>({
           id: baseId,
           source: { kind: "feature", name: title },
-          rule: rule ? { ...rule, min: 1 } : { side: "selfOrAlly", max: 1, range: "unlimited", min: 0, locked: true, text: p.kind === "area" ? `Then pick ${p.picks.kind === "wall" ? "two points" : "a square"} on the map` : noPickText(p.use.targets) },
+          rule: rule ? { ...rule, min: 1 } : { side: "selfOrAlly", max: 1, range: "unlimited", min: 0, locked: true, text: p.kind === "point" ? "Then pick a square on the map" : p.kind === "area" ? `Then pick ${p.picks.kind === "wall" ? "two points" : "a square"} on the map` : noPickText(p.use.targets) },
           ...(rule ? {} : { rows: [selfRow], picked: [self!.tokenId] }),
           ...actorSpec,
           options,

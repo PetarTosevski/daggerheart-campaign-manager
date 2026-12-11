@@ -12,8 +12,9 @@ import { HUD_MAP_W, hudScene } from "./hud/helpers";
 // Dark Cloud, CB p.42 "a temporary dark cloud that covers any area within Close range"): Use opens square picking (the
 // banner "Pick the centre of Dark Cloud within Close · Esc cancels", the crosshair with the radius); Esc cancels; the
 // keyboard places it (arrows + Enter, Enter again confirms); a click lands on the square under the pointer while the map
-// is shifted for the open sheet (H2.2). Shadow Stepper (CB p.42, a Stress and a situation to confirm) opens the picking
-// panel: its primary waits for the situation switch, then the use goes out and Vex marks the Stress.
+// is shifted for the open sheet (H2.2). Shadow Stepper (CB p.42, a Stress and a situation to confirm; RD1b) opens the
+// picking panel: its primary waits for the situation switch, then "Pick the square" picks one square within Far on the
+// map; "Teleport here" sends it, Vex's token moves there and Vex marks the Stress.
 
 /** Levels 2-5 with the upgraded subclass (the specialization) at level 5 (CB p.42 Nightwalker), as area-overlay.spec.ts. */
 const TO_SPECIALIZATION = [
@@ -45,7 +46,7 @@ async function useDarkCloud(page: Page) {
   await expect(bar).toBeVisible();
 }
 
-test("the GM plays for Vex: Dark Cloud by keyboard and by pointer on a shifted map, Esc cancels; Shadow Stepper through the panel", async ({ browser }) => {
+test("the GM plays for Vex: Dark Cloud by keyboard and by pointer on a shifted map, Esc cancels; Shadow Stepper to a picked square", async ({ browser }) => {
   test.setTimeout(360_000);
   const s = await hudScene(browser);
   const { gm, client, campaignId, mapId } = s;
@@ -106,12 +107,12 @@ test("the GM plays for Vex: Dark Cloud by keyboard and by pointer on a shifted m
       await expect.poll(async () => (await areas()).map((a) => a.centre)).toContainEqual({ kind: "square", x: target.x, y: target.y });
     }
 
-    // ---- Shadow Stepper: the picking panel; the primary waits for the situation; then Vex marks a Stress.
+    // ---- Shadow Stepper (RD1b): the panel's situation, then one square within Far; the token moves there, a Stress marked.
     const stressBefore = (await client.query(api.charactersReads.get, { characterId: vex.characterId }))!.sheet.stress;
     await sheet.getByRole("button", { name: /^Use Shadow Stepper/ }).click();
     const panel = gm.getByRole("dialog", { name: "Shadow Stepper" });
     await expect(panel).toBeVisible();
-    await expect(panel.getByTestId("hud-pick-rule")).toHaveText("On yourself");
+    await expect(panel.getByTestId("hud-pick-rule")).toHaveText("Then pick a square on the map");
     await expect(panel.getByTestId("hud-pick-pay")).toHaveText("Marks 1 Stress");
     const go = panel.getByTestId("hud-pick-go");
     await expect(go).toBeDisabled();
@@ -119,13 +120,25 @@ test("the GM plays for Vex: Dark Cloud by keyboard and by pointer on a shifted m
     await expectNoSeriousA11yViolations(gm);
     await panel.getByRole("switch", { name: /shadow/i }).click();
     await expect(go).toBeEnabled();
+    await expect(go).toHaveText(/Pick the square/);
     await go.click();
     await expect(panel).toHaveCount(0);
+    await expect(bar.getByTestId("hud-area-banner")).toContainText("Shadow Stepper within Far");
+    const stepBox = (await layer.boundingBox())!;
+    const stepSquare = stepBox.width / HUD_MAP_W;
+    const shadow = { x: vexToken.x + 3, y: vexToken.y - 2 };
+    await gm.mouse.click(stepBox.x + (shadow.x + 0.5) * stepSquare, stepBox.y + (shadow.y + 0.5) * stepSquare);
+    await expect(gm.getByTestId("hud-area-point")).toHaveAttribute("data-x", String(shadow.x));
+    await expect(gm.getByTestId("hud-area-point")).toHaveAttribute("data-y", String(shadow.y));
+    await bar.getByRole("button", { name: "Teleport here" }).click();
+    await expect(bar).toHaveCount(0);
     // dcm-bxp.99.32.26: a feature use's result shows in the result panel (not the square-picking bar).
     const result = gm.getByTestId("hud-result");
     await expect(result).toHaveAttribute("data-kind", "feature");
     await expect(result).toContainText("Shadow Stepper");
-    await expect(gm.getByTestId("hud-area-line").filter({ hasText: "Shadow Stepper" })).toHaveCount(0);
+    await expect
+      .poll(async () => (await client.query(api.combatTokensReads.list, { campaignId, mapId })).find((t) => t._id === vex.tokenId))
+      .toMatchObject({ x: shadow.x, y: shadow.y });
     await expect.poll(async () => (await client.query(api.charactersReads.get, { characterId: vex.characterId }))!.sheet.stress).toBe(stressBefore + 1);
   } finally {
     await s.close();

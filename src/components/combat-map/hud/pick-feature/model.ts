@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 
 import { pickUse } from "@/lib/domain/card-effects/run";
-import type { AreaSpec, CardUse, Cost, TargetSpec } from "@/lib/domain/card-effects/types";
+import type { AreaSpec, CardUse, Cost, Range, TargetSpec } from "@/lib/domain/card-effects/types";
 import type { Footprint } from "@/lib/domain/combat-actions/distance";
 import { shortfallLabel, shortfallOf } from "@/lib/domain/combat-actions/shortfall";
 import { asCardEffect } from "@/lib/domain/feature-effects/run";
@@ -37,20 +37,34 @@ export type FeaturePlan =
   | { kind: "classic" }
   /** Squares on the map (Dark Cloud's centre, Circle of Power's point): HUD square picking, after the panel when it asks more. */
   | { kind: "area"; use: CardUse; name: string; area: AreaSpec; picks: AreaPicks; form: UseForm }
+  /**
+   * RD1b (dcm-taw5): a teleport to a picked square (Shadow Stepper, CB p.42: "reappear inside another shadow within Far
+   * range"): one square within `within` (the use's upgraded range; null: no limit), sent as `useFeature({ point })`.
+   */
+  | { kind: "point"; use: CardUse; name: string; within: Range | null; form: UseForm }
   /** The picking panel: targets, riders, options. */
   | { kind: "panel"; use: CardUse; name: string; form: UseForm };
 
 /**
  * A `point`-side use whose steps place a point-centred area (Circle of Power, HF p.? / seraph-witch.ts: `targets.side:
  * "point"`): the classic `pickAreaOf` skips it (it has targets); the area goes on the picked square (`point`). A
- * point-side use without an area (Shadow Stepper's teleport, a move prompt) picks no square.
+ * point-side teleport (Shadow Stepper) is a `point` plan (RD1b); another point-side use without an area picks no square.
  */
 function pointSideArea(use: CardUse): { area: AreaSpec; picks: AreaPicks } | null {
   if (use.targets?.side !== "point") return null;
   return pickAreaOf({ ...use, targets: undefined });
 }
 
-export function featurePlan(featureId: string, useId: string | undefined): FeaturePlan {
+/** Whether the use moves its actor by `teleport` to its picked point (the server's `teleportsToPoint`, convex/combatFeatures.ts). */
+function teleportsToPoint(use: CardUse): boolean {
+  return use.targets?.side === "point" && use.steps.some((s) => s.kind === "move" && s.mode === "teleport" && s.relativeTo === "point" && s.to === "self");
+}
+
+/**
+ * How a feature's Use runs. `range`: the use's range with the sheet's upgrades applied (the drawer's `targets.range`;
+ * Fleeting Shadow makes Shadow Stepper Very Far), else the entry's own.
+ */
+export function featurePlan(featureId: string, useId: string | undefined, range?: string): FeaturePlan {
   const server = serverUseOf(featureId, useId);
   if (server?.kind === "count" || server?.kind === "charge") return { kind: "classic" };
   const entry = featureEffect(featureId);
@@ -59,6 +73,10 @@ export function featurePlan(featureId: string, useId: string | undefined): Featu
   if (use === undefined) return { kind: "classic" };
   const form = formFor(use);
   if (server?.kind === "area") return { kind: "area", use, name: server.name, area: server.area, picks: server.picks, form };
+  if (teleportsToPoint(use)) {
+    const reach = range ?? (use.targets as TargetSpec).range;
+    return { kind: "point", use, name: use.name, within: reach === "weapon" || reach === "unlimited" ? null : (reach as Range), form };
+  }
   const point = pointSideArea(use);
   if (point) return { kind: "area", use, name: use.name, area: point.area, picks: point.picks, form };
   return { kind: "panel", use, name: use.name, form };
