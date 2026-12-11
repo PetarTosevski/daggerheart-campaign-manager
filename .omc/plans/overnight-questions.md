@@ -466,3 +466,9 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 6. RB12 map editor Fill (C3): a low wall lets the fill through (movement treats it as only difficult); windows, unrevealed secret doors and one-way walls stop it; a revealed secret door acts like a door (closed stops, open passes). Should a low wall stop the fill too?
 7. RB11 either costs (no printed adversary has these yet): several choosers of a 'by' optional each pay the one pick asked for that cost; an 'either' the GM is never asked about (nested inside another either, or in a check-table row) takes its first option.
 8. dcm-ab35 / dcm-jkxa: small buttons are 34 px (not 44) on mouse screens 881-1100 px wide since the 0.8 zoom rewrite; GLASS-G6 fails on it. Fix the test (check touch size only on touch / phone widths) or make small buttons 44 px up to 1100 px on mouse screens too? (not changed)
+
+## Ready batch 2026-12-11 (held: need a rule decision before building)
+
+1. dcm-vx5n / dcm-rj8v Cloaked on plain action rolls: actionRoll takes no target today. How does a roll say it targets an enemy - an optional enemy-token picker on the roll, or a "targets an enemy" tick?
+2. dcm-l715 bearer rider timing: the vocabulary documents a missing `timing` as "after", but the engine runs every rider before the roll. Which is the default, and do "on a failure" riders need a result filter (which riders)?
+3. dcm-a2he Beguile (HF p.75 "when a PC rolls with Fear, a Beguiled PC must mark a Stress or attack"): only the Beguiled PC's own Fear rolls, or any PC's?

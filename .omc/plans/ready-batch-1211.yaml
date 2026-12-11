@@ -1,0 +1,120 @@
+# Ready-queue batch (2026-12-11). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-12-11): "push local changes & pick up any work you can do without my input".
+# Audit 2026-12-11: dcm-q861 already done (closed); dcm-lztq needs only its migration run (user/prod step).
+# Held for the user (rule decisions, logged in overnight-questions.md '## Ready batch 2026-12-11'):
+#   dcm-vx5n / dcm-rj8v (how a free action roll names an enemy), dcm-l715 (missing timing = before or after;
+#   'on a failure' riders), dcm-a2he (Beguile: the Beguiled PC's own Fear rolls or any PC's).
+# Agents: at most 3 at once; vitest --maxWorkers=2 on touched tests only; the orchestrator runs the full suite.
+title: Ready batch 2026-12-11
+plan: ready-batch-1211
+waves:
+  - wave: 1
+    tracers:
+      - id: RD1
+        beads: [dcm-taw5]
+        goal: "Shadow Stepper (CB p.42) picks its destination with the HUD area picker (a square within Far, Very Far with Fleeting Shadow), the server moves the PC's token there (teleport, no path) and applies Cloaked, in the use's undo group; the darkness/shadow requirement is a note on the use, since the map has no shadow squares."
+        depends_on: []
+        owns:
+          - src/lib/domain/card-effects/run.ts
+          - convex/lib/featureRunner.ts
+          - convex/combatFeatures.ts
+          - src/components/combat-map/hud/pick-card/**
+          - src/components/combat-map/hud/pick-area/**
+          - src/components/combat-map/actions/hand/model.ts
+          - src/lib/srd/feature-effects/ranger-rogue.ts
+          - tests/unit/shadow-stepper*.test.ts*
+          - tests/convex/shadow-stepper*.test.ts
+          - tests/e2e/shadow-stepper*.spec.ts
+          - docs/tasks/TASK-RD1.md
+        reads:
+          - convex/lib/combatMovement.ts
+          - convex/lib/cloakPrompts.ts
+          - src/components/combat-map/hud/pick-feature/model.ts
+        acceptance:
+          - a Nightwalker using Shadow Stepper picks a square within Far; the token is on it afterwards and Cloaked; a square beyond Far is refused with a ConvexError code; undo puts the token back and clears Cloaked (convex test)
+          - with Fleeting Shadow the reach is Very Far (convex test)
+          - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
+      - id: RD2
+        beads: [dcm-bxp.78]
+        goal: "Adversary stat-block countdowns get Start buttons (tracker action result and the instance stat block) calling adversaryActions.startCountdown with loop / decreasing / dice labels as the 2026-10-30 answers say, a PC pick for per-PC countdowns, the countdown linked to its starting instance (widened countdowns table), and a Keep/End prompt when that instance is defeated or removed."
+        depends_on: []
+        owns:
+          - convex/adversaryActions.ts
+          - convex/tables/countdowns.ts
+          - convex/countdowns.ts
+          - convex/lib/countdowns*.ts
+          - src/components/adversaries/tracker/**
+          - src/components/combat-map/hud/queue/**
+          - tests/convex/adversary-countdowns*.test.ts
+          - tests/unit/adversary-countdown*.test.tsx
+          - tests/convex/authz/adversary-actions.entries.ts
+          - docs/tasks/TASK-RD2.md
+        reads:
+          - src/lib/srd/adversaries.ts
+          - src/components/countdowns/**
+        acceptance:
+          - Start on a stat-block countdown creates it with the right type and value and the instance link; per-PC countdowns ask which PC (unit + convex tests)
+          - defeating or removing the linked instance asks the GM Keep / End; End removes it (convex test)
+          - new public functions have authz matrix entries; pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
+      - id: RD3
+        beads: [dcm-comj.1]
+        goal: "The Overseer sub-tab of the Journal has an e2e spec (GM sees it, a player does not; Connect shows the code once; a POST to /notetaker/v1/deliveries appears live), an axe case and a tablet case, and a visual pass against reference/designs/journal/journal_views.jpg."
+        depends_on: []
+        owns:
+          - tests/e2e/journal-overseer.spec.ts
+          - tests/e2e/a11y-play.spec.ts
+          - tests/e2e/hud-tablet.spec.ts
+          - src/components/journal/overseer/**
+          - docs/tasks/TASK-RD3.md
+        reads:
+          - convex/http.ts
+          - convex/notetaker*.ts
+          - tests/e2e/journal*.spec.ts
+        acceptance:
+          - the new spec, the axe case and the tablet case pass on the worktree's own e2e ports
+          - pnpm lint, pnpm typecheck pass
+  - wave: 2
+    tracers:
+      - id: RD4
+        beads: [dcm-xgbe]
+        goal: "The 'What is left' list in docs/performance.md (dcm-xgbe) lands: dice index on a leaf module, config panel loaded on open, partySummary sends display names, sheet pages two and three lazy, Combat Map effect registries lazy per class and derived.ts off the srd barrel, a lighter adversary catalogue list; re-measured and recorded."
+        depends_on: [RD1, RD2]
+        owns:
+          - src/lib/domain/dice/**
+          - src/components/config/**
+          - convex/party*.ts
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/page.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sheet.tsx
+          - src/lib/srd/index.ts
+          - src/lib/srd/card-effects/index.ts
+          - src/lib/srd/feature-effects/index.ts
+          - src/lib/srd/derived.ts
+          - src/components/adversaries/catalogue/**
+          - tests/unit/**
+          - docs/performance.md
+          - docs/tasks/TASK-RD4.md
+        reads:
+          - scripts/perf/**
+        acceptance:
+          - measured chunk sizes in docs/performance.md drop for Dashboard, Party/sheet, Combat Map and Adversaries against the 2026-11-10 numbers
+          - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
+  - wave: 3
+    tracers:
+      - id: RD5
+        beads: [dcm-bxp.40]
+        goal: "Sheet leftovers items 1, 2, 3, 8 of dcm-bxp.40: Roll options starts closed and the pills are named 'Roll Hope & Fear' / 'Roll damage'; the downtime reference lists Make a Feast, Keep Watch, Tribute and Halt lycanthropy (book wording, pages); TASK-SR-S0 drops the Advancements button lines; the vault starts stacked (specs updated). Item 10 (paper restyle) stays open for a design decision."
+        depends_on: [RD4]
+        owns:
+          - src/components/party/dice/dice-box.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/downtime.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/domains.tsx
+          - docs/tasks/TASK-SR-S0.md
+          - tests/unit/**
+          - tests/e2e/**
+          - docs/tasks/TASK-RD5.md
+        reads:
+          - docs/sources/**
+        acceptance:
+          - unit tests find the pills by those names and Roll options closed; the downtime reference shows the four entries; specs that open the vault pass
+          - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
