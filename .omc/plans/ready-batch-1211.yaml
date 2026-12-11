@@ -76,10 +76,29 @@ waves:
           - pnpm lint, pnpm typecheck pass
   - wave: 2
     tracers:
+      - id: RD1b
+        beads: [dcm-taw5]
+        goal: "The HUD runs Shadow Stepper with the area picker: a point-target teleport use gets a one-square pick plan (startAreaPick) limited to the use's range (Far, Very Far with Fleeting Shadow) and sends useFeature({ point }); the server teleport from RD1 does the rest."
+        depends_on: [RD1]
+        owns:
+          - src/components/combat-map/hud/pick-feature/**
+          - tests/unit/hud/area-pick.test.tsx
+          - tests/e2e/hud-area-pick.spec.ts
+          - tests/unit/hud/shadow-stepper*.test.tsx
+          - docs/tasks/TASK-RD1b.md
+        reads:
+          - convex/combatFeatures.ts
+          - src/components/combat-map/hud/pick-area/**
+          - docs/tasks/TASK-RD1.md
+        acceptance:
+          - in the HUD, Shadow Stepper opens the one-square picker; picking a square calls useFeature with that point (unit test); the e2e area-pick spec moves the token
+          - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
+  - wave: 3
+    tracers:
       - id: RD4
         beads: [dcm-xgbe]
         goal: "The 'What is left' list in docs/performance.md (dcm-xgbe) lands: dice index on a leaf module, config panel loaded on open, partySummary sends display names, sheet pages two and three lazy, Combat Map effect registries lazy per class and derived.ts off the srd barrel, a lighter adversary catalogue list; re-measured and recorded."
-        depends_on: [RD1, RD2]
+        depends_on: [RD1b, RD2]
         owns:
           - src/lib/domain/dice/**
           - src/components/config/**
@@ -99,7 +118,7 @@ waves:
         acceptance:
           - measured chunk sizes in docs/performance.md drop for Dashboard, Party/sheet, Combat Map and Adversaries against the 2026-11-10 numbers
           - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
-  - wave: 3
+  - wave: 4
     tracers:
       - id: RD5
         beads: [dcm-bxp.40]
