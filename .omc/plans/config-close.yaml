@@ -21,7 +21,7 @@ waves:
           - convex/allyPicks.ts
           - convex/featurePrompts.ts
           - convex/characters.ts
-          - convex/lib/**
+          - convex/lib/*.ts
           - src/components/combat-map/tokens/use-tokens.ts
           - tests/convex/rule-followups*.test.ts
           - tests/convex/ally-picks*.test.ts
@@ -48,7 +48,7 @@ waves:
           - tests/convex/lorekeeper-rule-match.test.ts
           - tests/unit/config/rule-suggestion*.test.tsx
           - tests/unit/rule-match*.test.ts
-          - tests/convex/authz/lorekeeper.entries.ts
+          - tests/convex/authz/lorekeeper-rulings.entries.ts
           - docs/tasks/TASK-CF2.md
         reads:
           - convex/lorekeeperRun.ts
