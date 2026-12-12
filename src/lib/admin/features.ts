@@ -40,7 +40,13 @@ export const FEATURES: readonly FeatureInfo[] = [
   { key: "dice3d", name: "3D dice", description: "Players can still turn them off in Preferences.", inert: false },
   { key: "phoneLayout", name: "Phone layout", description: "The Combat Map on screens under 600 px wide.", inert: false },
   { key: "lorekeeperWeb", name: "Lorekeeper internet search", description: "GMs still choose per campaign.", inert: false },
-  { key: "spriteTokens", name: "Sprite tokens", description: "Animated character sprites instead of portraits.", inert: false },
+  {
+    key: "spriteTokens",
+    name: "Sprite tokens",
+    description: "Animated character sprites instead of portraits.",
+    inert: true,
+    note: "Not built yet.",
+  },
   {
     key: "shareLinks",
     name: "Share links",

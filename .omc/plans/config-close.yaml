@@ -1,0 +1,62 @@
+# Closing the Config epic (dcm-jh6d), 2026-12-12. Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER ANSWERS 2026-12-12 (full text in the dcm-jh6d notes):
+#   - Part B homebrew: everything in one plan -> its own plan, .omc/plans/homebrew.yaml (dcm-jh6d.73).
+#   - Part C: the Lorekeeper suggests a matching rule switch when the GM adds a ruling; Apply / Dismiss; the text stays
+#     as a ruling (dcm-jh6d.74).
+#   - Sprite tokens switch: marked 'Not built yet' (dcm-jh6d.75, done by the orchestrator).
+#   - dcm-bxp.134.1: migrations run on dev 2026-12-12; the prod run and the narrow step wait for the user's deploy.
+title: Close the Config epic
+plan: config-close
+waves:
+  - wave: 1
+    tracers:
+      - id: CF1
+        beads: [dcm-jh6d.69]
+        goal: "The rule-switch follow-ups in dcm-jh6d.69 that the 2026-12-11 audit found open land: X1 Manual note on the other last-HP paths (sheet edits, direct damage); a follow-up roll (Double Swipe) posts the R3 note and moves the spotlight; riders in combatActions / combatCards and allyPicks / featurePrompts post the RFC notes and pass the rule modes to instanceWrites; the optimistic applyMark follows D8 Manual; the missing tests exist."
+        depends_on: []
+        owns:
+          - convex/combatCards.ts
+          - convex/combatActions.ts
+          - convex/allyPicks.ts
+          - convex/featurePrompts.ts
+          - convex/characters.ts
+          - convex/lib/**
+          - src/components/combat-map/tokens/use-tokens.ts
+          - tests/convex/rule-followups*.test.ts
+          - tests/convex/ally-picks*.test.ts
+          - tests/unit/defeated-button*.test.tsx
+          - tests/unit/death-record*.test.tsx
+          - docs/tasks/TASK-CF1.md
+        reads:
+          - src/lib/rules/registry.ts
+          - src/components/combat-map/hud/queue/death-record.tsx
+        acceptance:
+          - a convex test for each follow-up in Book and in Manual mode; UI tests for the Defeated button and GmDeathRecord
+          - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
+      - id: CF2
+        beads: [dcm-jh6d.74]
+        goal: "When the GM adds or pins a ruling, the Lorekeeper looks for a matching row of the rule registry and suggests its switch and mode on that ruling ('Matches: Massive Damage -> On'); Apply sets the mode through the existing rule-mode mutation (same locks: GM / co-GM, not while a session is live), Dismiss hides the suggestion for good; the text stays as a ruling either way; no match shows nothing."
+        depends_on: []
+        owns:
+          - convex/lorekeeperRulings.ts
+          - convex/lorekeeperRuleMatch.ts
+          - convex/tables/lorekeeper.ts
+          - convex/lib/validators/lorekeeper.ts
+          - src/lib/lorekeeper/rule-match.ts
+          - src/components/config/sections/rules/**
+          - tests/convex/lorekeeper-rule-match.test.ts
+          - tests/unit/config/rule-suggestion*.test.tsx
+          - tests/unit/rule-match*.test.ts
+          - tests/convex/authz/lorekeeper.entries.ts
+          - docs/tasks/TASK-CF2.md
+        reads:
+          - convex/lorekeeperRun.ts
+          - convex/lib/lorekeeper/**
+          - src/lib/rules/registry.ts
+          - reference/designs/config/Settings.dc.html
+        acceptance:
+          - the matcher's output is one registry id + a mode/choice/param that exists for that row, or nothing; anything else is dropped (unit test)
+          - the ask counts against the Lorekeeper's usage limits and budget, is skipped when the Lorekeeper is off or over budget, and never blocks saving the ruling (convex test with a mocked model)
+          - Apply and Dismiss work for GM and co-GM and are FORBIDDEN for players; new public functions have authz entries
+          - pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched tests pass
