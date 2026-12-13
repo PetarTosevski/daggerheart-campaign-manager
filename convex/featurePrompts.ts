@@ -4,7 +4,7 @@ import { moveToken } from "../src/components/combat-map/tokens/geometry";
 import { pickUse, type RunPlan } from "../src/lib/domain/card-effects/run";
 import { bandOf, rangeCheck, tokenDistance } from "../src/lib/domain/combat-actions/distance";
 import { actorExtras, asCardEffect } from "../src/lib/domain/feature-effects/run";
-import { featureEffect } from "../src/lib/srd/feature-effects/index";
+import { featureEffectIn } from "../src/lib/domain/feature-effects/passives";
 import { checkMove, moveVerdict, type WallsMode } from "../src/lib/domain/combat-map/movement";
 import { appError } from "../src/lib/errors/app-error";
 import type { CharacterSheet } from "../src/lib/validation/characters";
@@ -22,6 +22,8 @@ import { allyRollLive, editableHere, featureName, isAllyRollRow, liveTargetCount
 import {
   featureRefusal,
   featureSlot,
+  homebrewChanged,
+  isHomebrewFeature,
   ownedHere,
   partyFor,
   pickFeature,
@@ -36,6 +38,7 @@ import { ruleMode } from "./lib/ruleModes";
 import { campaignQuery, keyedCampaignMutation, keyedGmMutation } from "./lib/functions";
 import { fearFor } from "./lib/fearVisibility";
 import { atLeast } from "./lib/permissions";
+import { contentOf } from "./lib/homebrew";
 
 /**
  * Feature uses the server decides in part (plan drawer-answers, tracer DA12; docs/tasks/TASK-DA-DA12.md). Players act for
@@ -92,13 +95,14 @@ export const rollCount = keyedCampaignMutation({
     ctx.once("feature_roll_count", args, async () => {
       const { campaign, character, sheet } = await editableHere(ctx, args.characterId);
       assertCanAct(character, sheet, campaign);
+      const overlay = await contentOf(ctx, campaign);
       // Ownership and a usable (non-passive) use, as `useFeature` checks them.
-      const pick = pickFeature({ sheet, campaign, featureId: args.featureId, useId: args.useId, times: 1, rollUsedExperience: false, party: [] });
-      const use = rolledFirstUse(args.featureId, pick.use.id);
+      const pick = pickFeature({ sheet, campaign, featureId: args.featureId, useId: args.useId, times: 1, rollUsedExperience: false, party: [], overlay });
+      const use = rolledFirstUse(args.featureId, pick.use.id, overlay);
       if (limitUsed(sheet, args.featureId)) throw appError("FEATURE_EXHAUSTED");
       const choices = args.choices ?? {};
       if (Object.keys(choices).length > 10 || Object.values(choices).some((n) => !Number.isInteger(n) || n < 0 || n > 99)) throw appError("INVALID", "Each chosen number is a whole number from 0 to 99.");
-      return rollAndStoreCount(ctx, { campaignId: campaign._id, character, sheet, featureId: args.featureId, use, userId: ctx.user._id, choices, spellcastMode: ruleMode(campaign, "multiclassSpellcast") });
+      return rollAndStoreCount(ctx, { campaignId: campaign._id, character, sheet, featureId: args.featureId, use, userId: ctx.user._id, choices, spellcastMode: ruleMode(campaign, "multiclassSpellcast"), overlay });
     }),
 });
 
@@ -120,7 +124,7 @@ export const targetCount = campaignQuery({
   returns: v.object({ roll: v.union(v.null(), countView), allies: v.array(allyChoice) }),
   handler: async (ctx, args) => {
     const { campaign, character, sheet } = await editableHere(ctx, args.characterId);
-    const use = rolledFirstUse(args.featureId, args.useId);
+    const use = rolledFirstUse(args.featureId, args.useId, await contentOf(ctx, campaign));
     const row = await liveTargetCount(ctx, campaign._id, args.characterId, args.featureId, use.id, sheet);
     const allies: Infer<typeof allyChoice>[] = [];
     const spec = use.targets !== undefined && use.targets.side !== "trigger" ? use.targets : undefined;
@@ -311,7 +315,8 @@ async function runCharge(
   await ctx.db.patch("combatTokens", attacker._id, next);
   const scene = await attackScene(ctx, campaign, character, args.mapId);
   const party = await partyFor(ctx, campaign._id, character._id, scene, (c) => readSheet(c.sheet));
-  const pick = pickFeature({ sheet, campaign, featureId: CHARGE, useId: "main", times: 1, rollUsedExperience: (args.roll.experienceIds?.length ?? 0) > 0, party, serverMove: true });
+  const overlay = await contentOf(ctx, campaign);
+  const pick = pickFeature({ sheet, campaign, featureId: CHARGE, useId: "main", times: 1, rollUsedExperience: (args.roll.experienceIds?.length ?? 0) > 0, party, serverMove: true, overlay });
   const choices = [{ id: "optional:stress", value: args.stress }];
   const req: FeatureUseRequest = { campaign, character, sheet, scene, pick, targetTokenIds: [], choices, roll: args.roll };
   const fear = await campaignFearState(ctx, campaign._id);
@@ -404,7 +409,7 @@ export const charge = keyedCampaignMutation({
       }
       if (difficulty !== undefined) throw appError("INVALID", "The GM sets the Difficulty of the Agility Roll.");
       // The player's Charge waits for the GM: check what can be checked now (the feature, the target, the square).
-      pickFeature({ sheet, campaign, featureId: CHARGE, useId: "main", times: 1, rollUsedExperience: false, party: [], serverMove: true });
+      pickFeature({ sheet, campaign, featureId: CHARGE, useId: "main", times: 1, rollUsedExperience: false, party: [], serverMove: true, overlay: await contentOf(ctx, campaign) });
       if (limitUsed(sheet, CHARGE)) throw appError("FEATURE_EXHAUSTED");
       const before = await attackScene(ctx, campaign, character, args.mapId);
       const { target } = await chargeSquare(ctx, before.attacker, before.scene.tokens, before.map, args, false);
@@ -527,8 +532,11 @@ export const allyRoll = keyedCampaignMutation({
       const druid = await ctx.db.get("characters", p.characterId);
       if (druid === null || druid.campaignId !== campaign._id || row.mapId === undefined) throw appError("COMBAT_TARGET_INVALID");
       const druidSheet = readSheet(druid.sheet);
-      const entry = featureEffect(p.featureId);
+      const overlay = await contentOf(ctx, campaign);
+      const entry = featureEffectIn(overlay, p.featureId);
       const base = entry === undefined ? undefined : pickUse(asCardEffect(entry), p.useId);
+      // Plan homebrew HB9: a homebrew feature whose rolled-by-an-ally use an edit removed refuses; the GM cancels the row.
+      if ((entry === undefined || base?.rolledBy === undefined) && isHomebrewFeature(overlay, p.featureId)) throw homebrewChanged();
       if (entry === undefined || base?.rolledBy === undefined) throw appError("INVALID", "That use is not rolled by an ally.");
       const use = rollerUse(base);
       const second = use.steps.find((s) => s.kind === "optional");
@@ -537,8 +545,8 @@ export const allyRoll = keyedCampaignMutation({
       const hopeCost = args.secondTokenId !== undefined && secondId !== null ? optionalHope(base, secondId) : 0;
       if (druidSheet.hope < hopeCost) throw appError("FEATURE_COST_UNPAID", `Short of: ${hopeCost} Hope (${druidSheet.name}).`, { resource: "hope", need: hopeCost, have: druidSheet.hope });
 
-      const name = featureName(p.featureId);
-      const feature = ownedHere(druidSheet, campaign).find((f) => f.featureId === p.featureId) ?? { featureId: p.featureId, source: entry.source, owner: entry.owner, name, text: "", usage: "combat" as const };
+      const name = featureName(p.featureId, overlay);
+      const feature = ownedHere(druidSheet, campaign, overlay).find((f) => f.featureId === p.featureId) ?? { featureId: p.featureId, source: entry.source, owner: entry.owner, name, text: "", usage: "combat" as const };
       const effect = { ...asCardEffect(entry), uses: [use] };
       const druidProficiency = base.rolledBy.proficiency === "actor" ? { proficiency: druidSheet.proficiency } : {};
       const pick: FeaturePick = {

@@ -25,7 +25,8 @@ import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/sp
 import type { CardUse, Cost, Step } from "../../src/lib/domain/card-effects/types";
 import { actorExtras, asCardEffect, featureCostShort, featureCostShortfalls } from "../../src/lib/domain/feature-effects/run";
 import { appError } from "../../src/lib/errors/app-error";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -93,9 +94,12 @@ export async function liveTargetCount(
   return (await countRows(ctx, campaignId, characterId, featureId, useId)).find((r) => sameScene(r, sheet)) ?? null;
 }
 
-/** The feature's `rolledFirst` use (default its first action use), or INVALID. FEATURE_NOT_COMBAT without an entry. */
-export function rolledFirstUse(featureId: string, useId: string | undefined): CardUse {
-  const entry = featureEffect(featureId);
+/**
+ * The feature's `rolledFirst` use (default its first action use), or INVALID. FEATURE_NOT_COMBAT without an entry.
+ * `overlay` (plan homebrew HB9): the campaign's version of the feature.
+ */
+export function rolledFirstUse(featureId: string, useId: string | undefined, overlay: HomebrewOverlay = NO_HOMEBREW): CardUse {
+  const entry = featureEffectIn(overlay, featureId);
   if (entry === undefined) throw appError("FEATURE_NOT_COMBAT");
   const use = pickUse(asCardEffect(entry), useId);
   if (use === undefined || !isRolledFirst(use)) throw appError("INVALID", "That feature has no target count to roll first.");
@@ -121,13 +125,15 @@ export async function rollAndStoreCount(
     choices?: Readonly<Record<string, number>>;
     /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72): a count can read the Spellcast value. */
     spellcastMode: MulticlassSpellcastMode;
+    /** Plan homebrew HB9: the campaign's homebrew (its cards' domains for the actor). */
+    overlay?: HomebrewOverlay;
   },
 ): Promise<{ requestId: Id<"combatRequests">; count: number }> {
   for (const row of await countRows(ctx, input.campaignId, input.character._id, input.featureId, input.use.id)) {
     if (sameScene(row, input.sheet)) throw appError("INVALID", "You already rolled for this use: use it first.");
     await closeRequest(ctx, row._id, "declined", input.userId);
   }
-  const actor = { ...cardActor(input.character._id, input.sheet, `feat:${input.featureId}`, undefined, input.spellcastMode), ...actorExtras(input.sheet) };
+  const actor = { ...cardActor(input.character._id, input.sheet, `feat:${input.featureId}`, undefined, input.spellcastMode, input.overlay), ...actorExtras(input.sheet) };
   const chosen = countChoices(input.use, input.choices ?? {});
   // Plan lanes-2 E8.3 (dcm-atiu, user answer 2026-10-31): the costs that read the count's chosen numbers are paid at the
   // roll, with no backing out; the use then skips them (`withoutRollCosts`). The player must hold them now.
@@ -433,6 +439,7 @@ export async function characterName(ctx: QueryCtx, campaignId: Id<"campaigns">, 
   return c === null || c.campaignId !== campaignId ? "Unknown" : readSheet(c.sheet).name;
 }
 
-export function featureName(featureId: string): string {
-  return featureEffect(featureId)?.uses[0]?.name ?? featureId;
+/** The feature's first use's name (`overlay`, plan homebrew HB9: the campaign's version), else its id. */
+export function featureName(featureId: string, overlay: HomebrewOverlay = NO_HOMEBREW): string {
+  return featureEffectIn(overlay, featureId)?.uses[0]?.name ?? featureId;
 }

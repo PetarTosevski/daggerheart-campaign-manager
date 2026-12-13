@@ -123,7 +123,7 @@ async function dryRun(env: RiderEnv, rider: PickedRider, sheet: CharacterSheet, 
   const transform = (use: CardUse): CardUse => ({ ...use, steps: bindGates(use.steps, hostRoll) });
   let pick: UsePick;
   if (rider.source === "feature") {
-    pick = pickFeature({ sheet, campaign: env.campaign, featureId: rider.id, useId: rider.useId, times: 1, rollUsedExperience: env.rollUsedExperience, party: [], transform, extraFacts: await riderFacts(env, undefined, undefined) });
+    pick = pickFeature({ sheet, campaign: env.campaign, overlay, featureId: rider.id, useId: rider.useId, times: 1, rollUsedExperience: env.rollUsedExperience, party: [], transform, extraFacts: await riderFacts(env, undefined, undefined) });
   } else {
     const base = pickCard(sheet, rider.id, rider.useId, overlay);
     const use = transform(base.use);

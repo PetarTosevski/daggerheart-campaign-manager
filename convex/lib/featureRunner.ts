@@ -39,7 +39,11 @@ import { addGold } from "../../src/lib/domain/characters/index";
 import type { RollRecord } from "../../src/lib/domain/duality";
 import { rangeCheck, rangeFromWeapon, tokenDistance } from "../../src/lib/domain/combat-actions/distance";
 import { FRAME_OF } from "../../src/lib/frames/extras/common";
-import { getWeapon } from "../../src/lib/srd/index";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
+import { parseHeldFeatureId } from "../../src/lib/domain/feature-effects/ids";
+import { homebrewMessages } from "../../src/lib/errors/homebrew";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
 import type { FeatureEffect } from "../../src/lib/domain/feature-effects/types";
 import { applyUpgrades } from "../../src/lib/domain/feature-effects/upgrades";
 import type { OtherSheet } from "../../src/lib/domain/class-features/types";
@@ -49,7 +53,6 @@ import { countsAsActionRoll } from "../../src/lib/domain/countdowns/advanced";
 import { appError } from "../../src/lib/errors/app-error";
 import { resolveOptions } from "../../src/lib/frames/options";
 import { FLYING_EFFECT_ID, ownedHere } from "./featureOwned";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { tickArmedCountdowns } from "../countdownRolls";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -147,20 +150,33 @@ export function splitFeatureChoices(list: readonly CardChoice[]): { rest: CardCh
 /** The choice id of the held dice a feature use spends (`{id: "heldDicePicks", value: ["die-1"]}`). */
 export const HELD_DICE_PICKS = "heldDicePicks";
 
-/** The campaign's feature scope (as convex/lib/featureScope.ts, from the fields a pick has). */
-function scopeOf(campaign: Pick<Doc<"campaigns">, "frameId" | "options">): FeatureScope {
-  return { hopeAndFear: resolveOptions(campaign.frameId, campaign.options).hopeAndFear, ikonis: campaign.frameId === FRAME_OF.motherboard };
+/** The campaign's feature scope (as convex/lib/featureScope.ts, from the fields a pick has), with its homebrew (HB9). */
+function scopeOf(campaign: Pick<Doc<"campaigns">, "frameId" | "options">, overlay: HomebrewOverlay): FeatureScope {
+  return { hopeAndFear: resolveOptions(campaign.frameId, campaign.options).hopeAndFear, ikonis: campaign.frameId === FRAME_OF.motherboard, overlay };
 }
+
+/**
+ * Plan homebrew HB9: whether the campaign's homebrew answers for this feature id (a replacing or beside row, or the
+ * feature of an equipped homebrew item). A use of such a feature that is gone was edited away: HOMEBREW_CHANGED.
+ */
+export function isHomebrewFeature(overlay: HomebrewOverlay, featureId: string): boolean {
+  if (overlay.features.has(featureId)) return true;
+  const parts = parseHeldFeatureId(featureId);
+  return parts?.source === "item" && (overlay.weapons.has(parts.owner) || overlay.armor.has(parts.owner));
+}
+
+/** HOMEBREW_CHANGED (plan homebrew HB9): a queued or stale use of a homebrew feature whose entry or use an edit removed. */
+export const homebrewChanged = () => appError("HOMEBREW_CHANGED", homebrewMessages.HOMEBREW_CHANGED);
 
 /**
  * Plan lanes-2 E8 (dcm-me3, dcm-lk8, dcm-rm9): the facts a feature's own checks read beyond `factsOf`: its own tokens
  * (`cardTokens` under `feat:<featureId>`; Feed, dcm-2g9), the Lunar Phases moon die (`moonPhase`, HF p.17), the items
  * carried (`holdsItem`) and the weapons' ranges (`weaponRange`).
  */
-export function ownFacts(sheet: CharacterSheet, featureId: string): NonNullable<ActorState["facts"]> {
+export function ownFacts(sheet: CharacterSheet, featureId: string, overlay: HomebrewOverlay = NO_HOMEBREW): NonNullable<ActorState["facts"]> {
   const key = tokenKeyOf(featureId);
   const rangeOf = (id: string | undefined) => {
-    const w = id ? getWeapon(id) : undefined;
+    const w = id ? resolveWeapon(overlay, id) : undefined;
     return w ? rangeFromWeapon(w.range) : null;
   };
   const moon = sheet.sessionFeatures?.moonDie;
@@ -211,13 +227,13 @@ export function expandedLimitKey(key: string, targetIds: readonly string[]): str
 }
 
 /** The facts NV7 requirements read from the sheet (Q16 Flying, Q10 Beastform, Q5 stance, feature effects, conditions). */
-export function factsOf(sheet: CharacterSheet, rollUsedExperience: boolean): NonNullable<ActorState["facts"]> {
+export function factsOf(sheet: CharacterSheet, rollUsedExperience: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): NonNullable<ActorState["facts"]> {
   return {
     conditions: sheet.conditions,
     tags: sheet.effects.map((e) => e.text.split("; ")[0] ?? ""),
     flying: sheet.effects.some((e) => e.id === FLYING_EFFECT_ID),
     featureEffects: sheet.effects.flatMap((e) => {
-      const featureId = featureIdOfEffect(e);
+      const featureId = featureIdOfEffect(e, overlay);
       const option = effectOption(e);
       return featureId === null ? [] : [{ featureId, ...(option !== undefined ? { option } : {}) }];
     }),
@@ -250,7 +266,9 @@ export type FeaturePick = UsePick & { featureId: string; feature: OwnedFeature; 
 
 /**
  * The feature and use asked for, ready for the card path. FEATURE_NOT_OWNED for a feature the sheet doesn't hold;
- * FEATURE_NOT_COMBAT for an out-of-combat or narrative feature, one without an effect entry yet, or a passive use.
+ * FEATURE_NOT_COMBAT for an out-of-combat or narrative feature, one without an effect entry yet, or a passive use. Plan
+ * homebrew HB9: with `overlay`, the campaign's version; a use asked of a homebrew feature whose entry or use an edit removed
+ * refuses with HOMEBREW_CHANGED (nothing is paid).
  */
 export function pickFeature(input: {
   sheet: CharacterSheet;
@@ -294,25 +312,33 @@ export function pickFeature(input: {
    * (Marked for Death, HF p.8: "make a successful weapon attack").
    */
   delegateRoll?: RollRecord;
+  /**
+   * Plan homebrew HB9: the campaign's homebrew (`contentOf`): the held features (granted and item ones too), their entries
+   * and the sheet's numbers are the campaign's. Absent: none (the SRD's).
+   */
+  overlay?: HomebrewOverlay;
 }): FeaturePick {
   const { sheet, featureId } = input;
-  const held = ownedHere(sheet, input.campaign);
+  const overlay = input.overlay ?? NO_HOMEBREW;
+  const held = ownedHere(sheet, input.campaign, overlay);
   const feature = held.find((f) => f.featureId === featureId);
   if (feature === undefined) throw appError("FEATURE_NOT_OWNED");
-  if (feature.usage === "outOfCombat" || feature.usage === "narrative") throw appError("FEATURE_NOT_COMBAT");
-  const entry = featureEffect(featureId);
-  if (entry === undefined) throw appError("FEATURE_NOT_COMBAT", `${feature.name} isn't automated on the map yet.`);
+  const homebrew = isHomebrewFeature(overlay, featureId);
+  // HB9: a use asked of a homebrew feature that an edit made text-only or took the use from refuses as changed.
+  if (feature.usage === "outOfCombat" || feature.usage === "narrative") throw homebrew && input.useId !== undefined ? homebrewChanged() : appError("FEATURE_NOT_COMBAT");
+  const entry = featureEffectIn(overlay, featureId);
+  if (entry === undefined) throw homebrew && input.useId !== undefined ? homebrewChanged() : appError("FEATURE_NOT_COMBAT", `${feature.name} isn't automated on the map yet.`);
   const holdings = holdingsFor(sheet, held, entry.owner);
   let upgraded = applyUpgrades(entry, holdings);
   // DA19 (DA9 follow-up 3): only the uses the feature holds (`OwnedFeature.uses`: under an Evolved form, the uses keyed by
   // its base form); any other is refused like a use the entry lacks.
   const card = asCardEffect(upgraded);
   const picked = pickUse({ ...card, uses: card.uses.filter((u) => feature.uses === undefined || feature.uses.includes(u.id)) }, input.useId);
-  if (picked === undefined) throw appError("INVALID", `${feature.name} has no "${input.useId ?? ""}".`);
+  if (picked === undefined) throw homebrew && input.useId !== undefined ? homebrewChanged() : appError("INVALID", `${feature.name} has no "${input.useId ?? ""}".`);
   if (picked.activation.kind === "passive") throw appError("FEATURE_NOT_COMBAT", `${picked.name} is always on.`);
   // Plan lanes-2 E8 (dcm-me3): the sheet's own numbers (Tide tokens, class dice, Armor Score, thresholds) are written into
   // the use as fixed numbers, until run.ts reads them from the actor (dcm-rs1z).
-  const numbers = sheetNumbers(sheet, scopeOf(input.campaign));
+  const numbers = sheetNumbers(sheet, scopeOf(input.campaign, overlay));
   const binds = bindSheetNumbers(picked, numbers) !== picked;
   // Plan lanes-2 E8.3 (dcm-atiu): the costs `featurePrompts.rollCount` paid at the roll are not paid again by the use.
   const rollPaid = withoutRollCosts(picked) !== picked;
@@ -339,7 +365,7 @@ export function pickFeature(input: {
   const rolledCount = isRolledFirst(use) ? { rolledTargetCount: input.rolledTargetCount ?? MAX_CARD_TARGETS } : {};
   const delegates = delegatedKeys(use).length > 0;
   const others: OtherSheet[] = delegates ? input.party.map((m) => ({ characterId: m.key, sheet: m.sheet })) : [];
-  const facts = withExtraFacts({ ...factsOf(sheet, input.rollUsedExperience), ...ownFacts(sheet, featureId) }, input.extraFacts);
+  const facts = withExtraFacts({ ...factsOf(sheet, input.rollUsedExperience, overlay), ...ownFacts(sheet, featureId, overlay) }, input.extraFacts);
 
   const runner = (context: RunContext) => {
     const { useId: _useId, limitKeys: _limitKeys, delegate: _delegate, ...rest } = context;
@@ -432,8 +458,9 @@ export async function withCreatureAreas<F extends object>(
   token: Doc<"combatTokens">,
   facts: F,
   characterId: Id<"characters"> | null = null,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): Promise<F & { areas: { featureId: string; own: boolean }[] }> {
-  const areas = areaFactsFor(await activeAreasOnMap(ctx, scene.scene.map._id), scene.scene.tokens, token, characterId);
+  const areas = areaFactsFor(await activeAreasOnMap(ctx, scene.scene.map._id, overlay), scene.scene.tokens, token, characterId);
   return { ...facts, areas };
 }
 

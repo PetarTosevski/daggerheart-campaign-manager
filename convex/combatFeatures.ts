@@ -7,7 +7,8 @@ import { withEffects } from "../src/lib/domain/characters/effects";
 import { withPassiveTraits } from "../src/lib/domain/characters/derived";
 import { hopeMax } from "../src/lib/domain/characters/index";
 import { appError } from "../src/lib/errors/app-error";
-import { featureEffect } from "../src/lib/srd/feature-effects/index";
+import { featureEffectIn } from "../src/lib/domain/feature-effects/passives";
+import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
 import type { CharacterSheet } from "../src/lib/validation/characters";
 import { FOCUS_HOLD_MAX } from "../src/lib/validation/character-constants";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -49,6 +50,7 @@ import { campaignQuery, keyedCampaignMutation, keyedGmMutation } from "./lib/fun
 import { traitIdValidator } from "./lib/validators/characters";
 import { fearFor } from "./lib/fearVisibility";
 import { featureScope } from "./lib/featureScope";
+import { contentOf } from "./lib/homebrew";
 import { riderValidator, type Rider } from "./lib/validators/combatRequests";
 import { changed } from "./lib/rolls";
 
@@ -97,13 +99,15 @@ type UseInput = { featureId: string; useId?: string; targetTokenIds: readonly st
 /**
  * Checks, picks and builds a feature use (shared by `useFeature` and the GM's approval). Plan lanes-2 E1.3a: `transform`
  * changes the use before it runs (the riders' damage changes, `foldSteps`); `heldDicePicks` goes to the pick (dcm-ef77:
- * which Prayer Dice to spend, CB p.44).
+ * which Prayer Dice to spend, CB p.44). Plan homebrew HB9: the campaign's version of the feature (`contentOf`, read once
+ * per call); a use an edit removed refuses with HOMEBREW_CHANGED (`pickFeature`), so a waiting approval can be declined.
  */
 async function prepare(ctx: QueryCtx, campaign: Doc<"campaigns">, character: Doc<"characters">, sheet: CharacterSheet, mapId: Id<"combatMaps"> | undefined, input: UseInput, transform?: (use: CardUse) => CardUse) {
   assertCanAct(character, sheet, campaign);
   const { rest, times, dieIndexes, heldDicePicks } = splitFeatureChoices(input.choices);
   const parsed = parseChoices(rest);
-  const entry = featureEffect(input.featureId);
+  const overlay = await contentOf(ctx, campaign);
+  const entry = featureEffectIn(overlay, input.featureId);
   const offMapTargets = input.targetTokenIds.length > 0 || parsed.picked.length > 0 || parsed.allies.length > 0 || parsed.followUp.length > 0;
   const scene = mapId === undefined ? null : await attackScene(ctx, campaign, character, mapId);
   const party = await partyFor(ctx, campaign._id, character._id, scene, (c) => readSheet(c.sheet));
@@ -122,6 +126,7 @@ async function prepare(ctx: QueryCtx, campaign: Doc<"campaigns">, character: Doc
     party,
     companion: companion && companionNumbers(companion, sheet.level),
     ...(transform ? { transform } : {}),
+    overlay,
   });
   if (scene === null && (offMapTargets || (entry !== undefined && needsMap(entry, pick.use.id)))) throw appError("FEATURE_NEEDS_MAP");
   const req: FeatureUseRequest = { campaign, character, sheet, scene, pick, targetTokenIds: input.targetTokenIds, choices: input.choices, roll };
@@ -138,7 +143,7 @@ async function prepare(ctx: QueryCtx, campaign: Doc<"campaigns">, character: Doc
     gmFear: fear.fear,
     lastRollWithHope: await lastRollWithHope(ctx, character._id),
   });
-  return { req, built };
+  return { req, built, overlay };
 }
 
 async function runKept(ctx: MutationCtx, req: FeatureUseRequest, built: BuiltRun, userId: Id<"users">): Promise<RunOutcome> {
@@ -235,7 +240,7 @@ type RiderResolved =
  * rider fits its roll (on a map: riders need the scene). INVALID for riders on a use without an action roll;
  * FEATURE_NEEDS_MAP for riders off the map.
  */
-function ridesWith(req: FeatureUseRequest, riders: readonly Rider[], riseOff: boolean): Host | null {
+function ridesWith(req: FeatureUseRequest, riders: readonly Rider[], riseOff: boolean, overlay: HomebrewOverlay): Host | null {
   const host = featureHost(req);
   if (riders.length > 0) {
     if (host === null) throw appError("INVALID", "Riders ride on a feature that makes an action roll.");
@@ -244,7 +249,7 @@ function ridesWith(req: FeatureUseRequest, riders: readonly Rider[], riseOff: bo
   }
   if (host === null || req.scene === null) return null;
   if (autoUsesOn(req.sheet, req.campaign, host).length > 0) return host;
-  return !riseOff && defaultOnRiders(req.sheet, req.campaign, host, false, []).length > 0 ? host : null;
+  return !riseOff && defaultOnRiders(req.sheet, req.campaign, host, false, [], overlay).length > 0 ? host : null;
 }
 
 /**
@@ -460,9 +465,10 @@ export const riders = campaignQuery({
     const { campaign, character } = await loadCharacter(ctx, ctx.user, characterId, "edit", "owner");
     if (campaign._id !== ctx.campaign._id) throw appError("NOT_FOUND");
     const sheet = readSheet(character.sheet);
-    const pick = pickFeature({ sheet, campaign, featureId, useId, times: 1, rollUsedExperience: false, party: [] });
+    const overlay = await contentOf(ctx, campaign);
+    const pick = pickFeature({ sheet, campaign, featureId, useId, times: 1, rollUsedExperience: false, party: [], overlay });
     const host = rollHost(sheet, pick.use, trait ? { trait } : {}, weapon, { id: featureId, useId: pick.use.id });
-    return host === null ? [] : riderOptions(sheet, campaign, host);
+    return host === null ? [] : riderOptions(sheet, campaign, host, overlay);
   },
 });
 
@@ -487,10 +493,10 @@ export const useFeature = keyedCampaignMutation({
       const squares: Squares = { ...(args.point ? { point: args.point } : {}), ...(args.points ? { points: args.points } : {}) };
       const riders = args.riders ?? [];
       const riseOff = args.riseToTheChallenge === false;
-      const { req, built } = await prepare(ctx, campaign, character, sheet, args.mapId, args);
+      const { req, built, overlay } = await prepare(ctx, campaign, character, sheet, args.mapId, args);
       // S2 (plan rule-switches RS2): a feature's action waits while the GM holds the spotlight; a reaction never does.
       await assertMayAct(ctx, campaign, character, useActKind(req.pick.use), sheet.name);
-      const host = ridesWith(req, riders, riseOff);
+      const host = ridesWith(req, riders, riseOff, overlay);
       if (host !== null) {
         const withRiders = await featureWithRiders(ctx, req, host, args.mapId, args, riders, ctx.user._id, riseOff);
         if (withRiders.status === "needsChoice") return { status: "needsChoice" as const, asks: withRiders.asks };
@@ -537,11 +543,11 @@ export const sanction = keyedGmMutation({
       const character = await ctx.db.get("characters", characterId);
       if (character === null || character.campaignId !== ctx.campaign._id || row.mapId === undefined) throw appError("COMBAT_TARGET_INVALID");
       const sheet = readSheet(character.sheet);
-      const { req, built } = await prepare(ctx, ctx.campaign, character, sheet, row.mapId, action);
+      const { req, built, overlay } = await prepare(ctx, ctx.campaign, character, sheet, row.mapId, action);
       const riseOff = action.roll?.riseToTheChallenge === false;
       // dcm-mcgj: the riders the player sent with the use, replayed.
       const riders = action.riders ?? [];
-      const host = ridesWith(req, riders, riseOff);
+      const host = ridesWith(req, riders, riseOff, overlay);
       // dcm-0x2g: the square the player picked for a point area (the payload keeps `point` only, not `points`).
       const squares: Squares = action.point ? { point: action.point } : {};
       let result: ResolvedFeature;
@@ -580,7 +586,7 @@ export const setFlying = keyedCampaignMutation({
   handler: async (ctx, { characterId, flying }) =>
     ctx.once("combat_feature_flying", { characterId, flying }, async () => {
       const { campaign, character, sheet } = await editableHere(ctx, characterId);
-      if (!ownedHere(sheet, campaign).some((f) => FLYING_FEATURES.has(f.featureId))) throw appError("FEATURE_NOT_OWNED");
+      if (!ownedHere(sheet, campaign, await contentOf(ctx, campaign)).some((f) => FLYING_FEATURES.has(f.featureId))) throw appError("FEATURE_NOT_OWNED");
       const now = sheet.effects.some((e) => e.id === FLYING_EFFECT_ID);
       if (now === flying) return null;
       const effects = flying ? [...sheet.effects, { id: FLYING_EFFECT_ID, source: "Flying", text: "Flying", until: "manual" as const }].slice(-20) : sheet.effects.filter((e) => e.id !== FLYING_EFFECT_ID);
@@ -609,7 +615,7 @@ export const shiftStance = keyedCampaignMutation({
       assertCanAct(character, sheet, campaign);
       const martial = sheet.classState.martial;
       if (martial === undefined) throw appError("FEATURE_STATE_MISSING");
-      const held = ownedHere(sheet, campaign);
+      const held = ownedHere(sheet, campaign, await contentOf(ctx, campaign));
       const def = held.find((f) => f.featureId === `stance:martial-artist:${stance}`);
       if (def === undefined) throw appError("FEATURE_NOT_OWNED");
       if (martial.active === stance) throw appError("INVALID", `${def.name} is already your active stance.`);
@@ -662,7 +668,7 @@ export const refocus = keyedCampaignMutation({
       if (martial === undefined) throw appError("FEATURE_STATE_MISSING");
       if (sheet.featureUses.some((u) => u.key === REFOCUS_KEY)) throw appError("FEATURE_EXHAUSTED");
       if (!calm) throw appError("INVALID", "Refocus needs a moment of calm.");
-      const count = Math.max(0, withPassiveTraits(withEffects(sheet), featureScope(campaign)).traits.instinct);
+      const count = Math.max(0, withPassiveTraits(withEffects(sheet), featureScope(campaign, await contentOf(ctx, campaign))).traits.instinct);
       const dice = Array.from({ length: count }, () => rollDie(6));
       const focus = Math.min(FOCUS_HOLD_MAX, Math.max(0, ...dice));
       const next: CharacterSheet = {

@@ -3,7 +3,8 @@ import { v, type Infer } from "convex/values";
 import { pickUse } from "../src/lib/domain/card-effects/run";
 import { rangeCheck } from "../src/lib/domain/combat-actions/distance";
 import { asCardEffect } from "../src/lib/domain/feature-effects/run";
-import { featureEffect } from "../src/lib/srd/feature-effects/index";
+import { featureEffectIn } from "../src/lib/domain/feature-effects/passives";
+import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { Creatures, extraSpecs } from "./lib/cardRunner";
@@ -11,6 +12,7 @@ import { readSheet } from "./lib/characterSheet";
 import { attackScene } from "./lib/combatActions";
 import { characterName, editableHere, featureName, liveAllyRolls, rollerUse, tokenName, type AllyRollRow } from "./lib/featurePrompts";
 import { campaignQuery } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 import { atLeast } from "./lib/permissions";
 import { ruleMode } from "./lib/ruleModes";
 
@@ -53,10 +55,19 @@ const allyRollsView = v.object({
   pending: v.array(v.object({ requestId: v.id("combatRequests"), characterName: v.string(), rollerName: v.string(), featureName: v.string(), createdAt: v.number() })),
 });
 
-/** The enemies the roller sees on the map, with the throw's range and which may be the second target (U1: names only). */
-async function enemyChoices(ctx: QueryCtx, campaign: Doc<"campaigns">, roller: Doc<"characters">, row: AllyRollRow): Promise<Infer<typeof enemyChoice>[]> {
+/** The use an ally rolls, as the campaign has it now (plan homebrew HB9: undefined when an edit removed it). */
+function allyUse(overlay: HomebrewOverlay, featureId: string, useId: string | undefined) {
+  const entry = featureEffectIn(overlay, featureId);
+  return entry === undefined ? undefined : pickUse(asCardEffect(entry), useId);
+}
+
+/**
+ * The enemies the roller sees on the map, with the throw's range and which may be the second target (U1: names only).
+ * None when the use is gone (plan homebrew HB9: `allyRoll` refuses it with HOMEBREW_CHANGED; the GM cancels the row).
+ */
+async function enemyChoices(ctx: QueryCtx, campaign: Doc<"campaigns">, roller: Doc<"characters">, row: AllyRollRow, overlay: HomebrewOverlay): Promise<Infer<typeof enemyChoice>[]> {
   if (row.mapId === undefined) return [];
-  const use = pickUse(asCardEffect(featureEffect(row.payload.featureId)!), row.payload.useId);
+  const use = allyUse(overlay, row.payload.featureId, row.payload.useId);
   if (use?.rolledBy === undefined) return [];
   let scene;
   try {
@@ -88,6 +99,7 @@ export const allyRolls = campaignQuery({
   returns: allyRollsView,
   handler: async (ctx, args) => {
     const { campaign, character } = await editableHere(ctx, args.characterId);
+    const overlay = await contentOf(ctx, campaign);
     const rows = await liveAllyRolls(ctx, campaign._id);
     const asks = [];
     const waiting = [];
@@ -96,19 +108,19 @@ export const allyRolls = campaignQuery({
       if (p.rollerCharacterId === character._id) {
         const druid = await ctx.db.get("characters", p.characterId);
         if (druid === null || druid.campaignId !== campaign._id) continue;
-        const use = pickUse(asCardEffect(featureEffect(p.featureId)!), p.useId);
+        const use = allyUse(overlay, p.featureId, p.useId);
         const second = use?.steps.find((s) => s.kind === "optional");
         const druidSheet = readSheet(druid.sheet);
         asks.push({
           requestId: row._id,
           characterName: druidSheet.name,
-          featureName: featureName(p.featureId),
+          featureName: featureName(p.featureId, overlay),
           hope: druidSheet.hope,
           secondLabel: second?.kind === "optional" ? second.label : null,
-          enemies: await enemyChoices(ctx, campaign, character, row),
+          enemies: await enemyChoices(ctx, campaign, character, row, overlay),
         });
       }
-      if (p.characterId === character._id) waiting.push({ requestId: row._id, rollerName: await characterName(ctx, campaign._id, p.rollerCharacterId), featureName: featureName(p.featureId) });
+      if (p.characterId === character._id) waiting.push({ requestId: row._id, rollerName: await characterName(ctx, campaign._id, p.rollerCharacterId), featureName: featureName(p.featureId, overlay) });
     }
     const allies = [];
     if (args.mapId !== undefined) {
@@ -129,7 +141,7 @@ export const allyRolls = campaignQuery({
           requestId: row._id,
           characterName: await characterName(ctx, campaign._id, row.payload.characterId),
           rollerName: await characterName(ctx, campaign._id, row.payload.rollerCharacterId),
-          featureName: featureName(row.payload.featureId),
+          featureName: featureName(row.payload.featureId, overlay),
           createdAt: row.createdAt,
         });
       }

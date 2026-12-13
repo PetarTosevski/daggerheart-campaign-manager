@@ -258,7 +258,7 @@ export const sheet = userQuery({
     const scope = featureScope(campaign, overlay);
     const augments = await installedAugments(ctx, campaign, character._id);
     const defense = derivedDefense(withEffects(s), augments, scope);
-    const drawer = drawerOf(character._id, s, campaign, augments);
+    const drawer = drawerOf(character._id, s, campaign, augments, overlay);
     const markers = new Map<string, { source: string; until: string }>();
     const markerIds = new Set<string>();
     for (const e of s.effects) {

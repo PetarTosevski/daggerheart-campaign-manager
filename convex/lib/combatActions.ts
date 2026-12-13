@@ -1329,20 +1329,20 @@ export function autoPickRange(host: Pick<Host, "weaponRange">, spec: TargetSpec 
  * HF p.16: "you or an ally within the circle"), and the attacking weapon's range (`weapons.attacking`; Surrounded, HF
  * p.10: "an attack with a Melee weapon").
  */
-export async function riderFacts(env: Pick<RiderEnv, "ctx" | "campaign" | "scene" | "host">, target: CheckedTarget | undefined, subject: string | undefined): Promise<NonNullable<Parameters<typeof pickFeature>[0]["extraFacts"]>> {
-  const targetFacts = target ? await withCreatureAreas(env.ctx, env.scene, target.token, creatureFacts(target.instance, env.scene, target.token)) : undefined;
+export async function riderFacts(env: Pick<RiderEnv, "ctx" | "campaign" | "scene" | "host" | "overlay">, target: CheckedTarget | undefined, subject: string | undefined): Promise<NonNullable<Parameters<typeof pickFeature>[0]["extraFacts"]>> {
+  const targetFacts = target ? await withCreatureAreas(env.ctx, env.scene, target.token, creatureFacts(target.instance, env.scene, target.token), null, await overlayOf(env)) : undefined;
   let subjectFacts: CreatureFacts | undefined;
   if (subject !== undefined && target !== undefined && subject === target.token._id) subjectFacts = targetFacts;
   else if (subject !== undefined) {
     const token = env.scene.scene.tokens.find((t) => t._id === subject);
     if (token?.ref.kind === "adversary") {
       const instance = await env.ctx.db.get("encounterAdversaries", token.ref.adversaryId);
-      if (instance !== null && instance.campaignId === env.campaign._id) subjectFacts = await withCreatureAreas(env.ctx, env.scene, token, creatureFacts(instance, env.scene, token));
+      if (instance !== null && instance.campaignId === env.campaign._id) subjectFacts = await withCreatureAreas(env.ctx, env.scene, token, creatureFacts(instance, env.scene, token), null, await overlayOf(env));
     } else if (token?.ref.kind === "pc") {
       const character = await env.ctx.db.get("characters", token.ref.characterId);
       if (character !== null && character.campaignId === env.campaign._id) {
         const sh = readSheet(character.sheet);
-        subjectFacts = await withCreatureAreas(env.ctx, env.scene, token, { conditions: sh.conditions, hp: sh.hp, hpMax: sh.hpMax, stress: sh.stress, stressMax: sh.stressMax, hope: sh.hope }, character._id);
+        subjectFacts = await withCreatureAreas(env.ctx, env.scene, token, { conditions: sh.conditions, hp: sh.hp, hpMax: sh.hpMax, stress: sh.stress, stressMax: sh.stressMax, hope: sh.hope }, character._id, await overlayOf(env));
       }
     }
   }
@@ -1386,7 +1386,7 @@ export async function runRiderPart(env: RiderEnv, rider: PickedRider, sheet: Cha
   try {
     let pick: UsePick;
     if (rider.source === "feature") {
-      pick = pickFeature({ sheet, campaign: env.campaign, featureId: rider.id, useId: rider.useId, times: 1, rollUsedExperience: env.rollUsedExperience, party: [], transform, extraFacts: await riderFacts(env, target, subject), ...(roll !== null && env.hostRecord !== undefined ? { delegateRoll: env.hostRecord } : {}) });
+      pick = pickFeature({ sheet, campaign: env.campaign, overlay: await overlayOf(env), featureId: rider.id, useId: rider.useId, times: 1, rollUsedExperience: env.rollUsedExperience, party: [], transform, extraFacts: await riderFacts(env, target, subject), ...(roll !== null && env.hostRecord !== undefined ? { delegateRoll: env.hostRecord } : {}) });
     } else {
       const base = pickCard(sheet, rider.id, rider.useId, await overlayOf(env));
       const use = transform(base.use);
@@ -1829,7 +1829,7 @@ export function afterRollOffers(sheet: CharacterSheet, campaign: Doc<"campaigns"
   const hopeDie = roll.dice.find((d) => d.role === "hope")?.value ?? 0;
   const actor = { ...cardActor("self", sheet, "", undefined, ruleMode(campaign, "multiclassSpellcast"), overlay), ...actorExtras(sheet) };
   // Plan lanes-2, E1 (dcm-aeg): the attacking weapon's range (Surrounded, HF p.10: "an attack with a Melee weapon").
-  const own = factsOf(sheet, rollUsedExperience);
+  const own = factsOf(sheet, rollUsedExperience, overlay);
   const weapons = host.weaponRange !== null ? { weapons: { ...(own.weapons ?? {}), attacking: host.weaponRange } } : {};
   const facts = { ...own, ...weapons, ...(target ? { target: creatureFacts(target.instance, scene, target.token) } : {}) };
   const state = { hp: sheet.hp, hpMax: sheet.hpMax, stress: sheet.stress, stressMax: sheet.stressMax, armor: sheet.armorMarked, hope: sheet.hope, armorWorn: actor.armorWorn, loadoutDomains: actor.loadoutDomains, activeCardEffects: actor.activeCardEffects, situations: [], facts };

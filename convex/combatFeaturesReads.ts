@@ -9,6 +9,7 @@ import { drawerOf, drawerValidator } from "./lib/featureDrawer";
 import { ownedHere } from "./lib/featureOwned";
 import { campaignQuery } from "./lib/functions";
 import { handSharedWithPlayers } from "./lib/handSharing";
+import { contentOf } from "./lib/homebrew";
 import { installedAugments } from "./lib/motherboardState";
 import { atLeast } from "./lib/permissions";
 import { rangeBandValidator } from "./lib/validators/combatRequests";
@@ -34,7 +35,7 @@ export const drawer = campaignQuery({
     const { campaign, character, permission } = await loadCharacter(ctx, ctx.user, characterId, "view", "owner");
     if (campaign._id !== ctx.campaign._id) throw appError("NOT_FOUND");
     if (!atLeast(permission, "edit") && !handSharedWithPlayers(campaign, character)) throw appError("FORBIDDEN");
-    return drawerOf(characterId, readSheet(character.sheet), campaign, await installedAugments(ctx, campaign, characterId));
+    return drawerOf(characterId, readSheet(character.sheet), campaign, await installedAugments(ctx, campaign, characterId), await contentOf(ctx, campaign));
   },
 });
 
@@ -74,6 +75,7 @@ export const pending = campaignQuery({
   returns: v.array(pendingView),
   handler: async (ctx) => {
     const gm = ctx.permission === "owner";
+    const overlay = await contentOf(ctx, ctx.campaign);
     const views = [];
     for (const row of await openRequests(ctx, ctx.campaign._id)) {
       if (!gm && row.createdBy !== ctx.user._id) continue;
@@ -89,7 +91,7 @@ export const pending = campaignQuery({
         characterId: p.characterId,
         characterName: sheet?.name ?? "Unknown",
         featureId,
-        featureName: (sheet ? ownedHere(sheet, ctx.campaign).find((f) => f.featureId === featureId)?.name : undefined) ?? featureId,
+        featureName: (sheet ? ownedHere(sheet, ctx.campaign, overlay).find((f) => f.featureId === featureId)?.name : undefined) ?? featureId,
         useId: p.action.useId,
         createdAt: row.createdAt,
         targets,

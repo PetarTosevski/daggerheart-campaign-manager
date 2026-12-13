@@ -23,7 +23,8 @@ import { featureKey } from "../../src/lib/domain/feature-effects/ids";
 import { holdingsFor } from "../../src/lib/domain/feature-effects/owned";
 import { asCardEffect, featureAvailability } from "../../src/lib/domain/feature-effects/run";
 import { activeUpgrades, applyUpgrades } from "../../src/lib/domain/feature-effects/upgrades";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { FEATURE_CLASSIFICATION } from "../../src/lib/srd/feature-effects/classification";
 import { RANGER_ROGUE_IDS } from "../../src/lib/srd/feature-effects/ranger-rogue";
 import { HEX_DROP_CHOICE } from "../../src/lib/srd/feature-effects/seraph-witch";
@@ -94,6 +95,8 @@ export const drawerFeatureValidator = v.object({
   /** The upgrades that hold ("level 5", "Epic Poetry"). */
   upgrades: v.array(v.string()),
   uses: v.array(drawerUseValidator),
+  /** Plan homebrew HB9: the campaign's homebrew answers for it (the Homebrew mark); absent for the book's. */
+  homebrew: v.optional(v.literal(true)),
 });
 
 const track = v.object({ marked: v.number(), max: v.number() });
@@ -158,11 +161,23 @@ function choiceOptions(sheet: CharacterSheet, choiceId: string, spellcastMode: M
 /**
  * The drawer of one character (their own sheet only, U1). `augments`: the character's installed Motherboard augments
  * (`installedAugments`), counted in the Armor maximum as `characters.adjustResource` counts them (SD6 QUESTION 4).
+ * `overlay` (plan homebrew HB9): the campaign's homebrew (`contentOf`): its version of every held feature, granted and
+ * item features included; absent: none.
  */
-export function drawerOf(characterId: Id<"characters">, sheet: CharacterSheet, campaign: Pick<Doc<"campaigns">, "frameId" | "options" | "ruleModes">, augments: readonly string[] = []): Drawer {
-  const held = ownedHere(sheet, campaign);
-  const features = held.map((f) => {
-    const entry = featureEffect(f.featureId);
+export function drawerOf(
+  characterId: Id<"characters">,
+  sheet: CharacterSheet,
+  campaign: Pick<Doc<"campaigns">, "frameId" | "options" | "ruleModes">,
+  augments: readonly string[] = [],
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): Drawer {
+  const held = ownedHere(sheet, campaign, overlay);
+  // HB9: the feature of an equipped homebrew item (source `item`, HB4) is not listed yet: the drawer's client sections
+  // (src/components/combat-map/drawer/list/model.ts, not HB9's) know no `item` source. Its passives count and
+  // `useFeature` runs it; docs/tasks/TASK-HB9.md, Open questions 1, has the change that lists it.
+  const listed = held.filter((f): f is typeof f & { source: Exclude<typeof f.source, "item"> } => f.source !== "item");
+  const features = listed.map((f) => {
+    const entry = featureEffectIn(overlay, f.featureId);
     const holding = ACTIVE_WHILE[f.featureId];
     const isActive = holding !== undefined && holding.holds(sheet);
     const holdings = holdingsFor(sheet, held, f.owner);
@@ -212,17 +227,20 @@ export function drawerOf(characterId: Id<"characters">, sheet: CharacterSheet, c
       card: f.card ?? null,
       multiclass: f.multiclass === true,
       usage: f.usage,
-      how: FEATURE_CLASSIFICATION[f.featureId]?.how ?? "text",
+      // HB9: a homebrew feature's badge reads its own entry (its first use that is not passive), not the book's analysis.
+      how: (f.homebrew && entry ? (entry.uses.find((u) => u.activation.kind !== "passive")?.activation.kind ?? "passive") : undefined) ?? FEATURE_CLASSIFICATION[f.featureId]?.how ?? "text",
       automated: entry !== undefined,
       state,
       resetLabel,
       tokens: sheet.cardTokens?.find((t) => t.cardId === featureKey(f.featureId))?.count ?? 0,
       upgrades: entry ? activeUpgrades(entry, holdings).map((u) => u.note ?? "upgrade") : [],
       uses,
+      ...(f.homebrew ? { homebrew: true as const } : {}),
     };
   });
 
-  const defense = derivedDefense(withEffects(sheet), augments);
+  // HB9: the campaign's armor (a homebrew Armor Score); the scope reads as none besides the overlay (adversaryHits' numbersScope).
+  const defense = derivedDefense(withEffects(sheet), augments, { hopeAndFear: true, ikonis: false, overlay });
   const counters = (Object.keys(CLASS_STATE_LABELS) as (keyof ClassState)[]).flatMap((key) => {
     const value = sheet.classState[key];
     if (key === "martial" || value === undefined || value === false) return [];
@@ -236,7 +254,8 @@ export function drawerOf(characterId: Id<"characters">, sheet: CharacterSheet, c
       hp: { marked: sheet.hp, max: sheet.hpMax },
       stress: { marked: sheet.stress, max: sheet.stressMax },
       hope: { value: sheet.hope, max: hopeMax(sheet.scars, sheet.hopeSlotBonus) },
-      armor: { marked: sheet.armorMarked, max: defense.armorScore },
+      // HB4 / HB9: marked Armor Slots above a lowered Armor Score are clamped on read.
+      armor: { marked: defense.armorMarked, max: defense.armorScore },
     },
     flying: sheet.effects.some((e) => e.id === FLYING_EFFECT_ID),
     canFly: held.some((f) => FLYING_FEATURES.has(f.featureId)),
