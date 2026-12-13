@@ -277,6 +277,9 @@ waves:
           - "derived.ts still reaches no srd/index barrel (bundle.mjs --why)"
       - id: HB5
         title: "Adversaries: replace / beside, effects run on the server"
+        # From HB1 (TASK-HB1.md gaps 3-4): widen the custom attack modifier to dice text and the countdown to a label
+        # in convex/lib/validators/encounters.ts together with CustomAdversaryInput (src/lib/adversaries/custom.ts) and
+        # convex/customAdversaries.ts; customAdversaries.update must patch, not replace (replace drops homebrew fields).
         size: L
         goal: "A copied adversary keeps its working features: in a fight its edited attack and effect data run as the original's did, and a replacing copy is what the campaign gets wherever the original is named (encounters, summons, Transform, Battle Points)."
         depends_on: [HB2, HB3]
