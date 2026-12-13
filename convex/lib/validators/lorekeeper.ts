@@ -193,6 +193,17 @@ export type Reservation = Infer<typeof reservationValidator>;
 export const usageKindValidator = v.union(v.literal("user"), v.literal("campaign"), v.literal("deployment"));
 export type UsageKind = Infer<typeof usageKindValidator>;
 
+/**
+ * The rule switch a ruling describes (plan config-close CF2), as `src/lib/lorekeeper/rule-match.ts` checked it against
+ * the registry: a settable rule's id, its mode / choice id or on / off, and the number of the rule's row when the ruling
+ * names one. Typed, so no schemaVersion (rule 7); readers check it again (`validRuleMatch`), because a variant may go.
+ */
+export const ruleMatchValidator = v.object({
+  ruleId: v.string(),
+  value: v.union(v.string(), v.boolean()),
+  param: v.optional(v.number()),
+});
+
 /** How an Ask-the-GM request ended (Q8). */
 export const askResolutionValidator = v.union(v.literal("pinned"), v.literal("dismissed"));
 export type AskResolution = Infer<typeof askResolutionValidator>;

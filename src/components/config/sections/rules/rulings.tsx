@@ -11,6 +11,7 @@ import { errorMessage } from "@/lib/convex-errors";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { LOREKEEPER_LIMITS } from "../../../../../convex/lib/validators/lorekeeper";
+import { RuleSuggestion } from "./rule-suggestion";
 import { RULES_TEXT, rulingOrigin } from "./text";
 
 type Ruling = {
@@ -27,10 +28,12 @@ type Draft = { title: string; text: string };
  * The table rulings (`lorekeeperRulings.list`, newest first) with their origin line, each with Edit (inline form,
  * only changed fields go to `update`, optimistic) and Unpin (an inline confirm, then `unpin`, optimistic). 'Add a house
  * rule' opens an inline form that calls `pin` without `fromMessageId` or a session. Titles are at most 80 and texts at
- * most 600 characters, as the server enforces; at 50 rulings Add is off and the server's limit text shows.
+ * most 600 characters, as the server enforces; at 50 rulings Add is off and the server's limit text shows. A ruling the
+ * Lorekeeper matched to a rule switch shows the suggestion under it (./rule-suggestion.tsx, CF2).
  */
 export function Rulings({ campaignId }: { campaignId: Id<"campaigns"> }) {
   const rulings = useQuery(api.lorekeeperRulings.list, { campaignId });
+  const suggestions = useQuery(api.lorekeeperRulings.suggestions, { campaignId });
   const pin = useMutation(api.lorekeeperRulings.pin);
   const update = useMutation(api.lorekeeperRulings.update).withOptimisticUpdate(updateRulingLocally);
   const unpin = useMutation(api.lorekeeperRulings.unpin).withOptimisticUpdate(unpinLocally);
@@ -64,8 +67,9 @@ export function Rulings({ campaignId }: { campaignId: Id<"campaigns"> }) {
         <p className="cfg-muted">{RULES_TEXT.empty}</p>
       ) : (
         <ul className="cfg-rules-list" aria-label={RULES_TEXT.rulingsLabel}>
-          {rulings.map((ruling) =>
-            editing === ruling._id ? (
+          {rulings.map((ruling) => {
+            const match = suggestions?.find((s) => s.rulingId === ruling._id)?.match;
+            return editing === ruling._id ? (
               <li key={ruling._id} className="cfg-row cfg-col">
                 <RulingForm
                   legend={`Edit ${ruling.title}`}
@@ -88,6 +92,7 @@ export function Rulings({ campaignId }: { campaignId: Id<"campaigns"> }) {
                   <b>{ruling.title}</b>
                   <span className="cfg-rule-text">{ruling.text}</span>
                   <em>{rulingOrigin(ruling)}</em>
+                  {match ? <RuleSuggestion campaignId={campaignId} rulingId={ruling._id} match={match} /> : null}
                 </div>
                 {confirming === ruling._id ? (
                   <div className="cfg-rule-acts" role="group" aria-label={`Unpin ${ruling.title}?`}>
@@ -123,8 +128,8 @@ export function Rulings({ campaignId }: { campaignId: Id<"campaigns"> }) {
                   </div>
                 )}
               </li>
-            ),
-          )}
+            );
+          })}
         </ul>
       )}
       {adding ? (

@@ -48,6 +48,9 @@ const area: Area = {
     { fn: api.lorekeeperRulings.pin, access: "gm", expect: GM_ONLY, args: () => ({ title: "Falling", text: "1d10 per 10 ft." }) },
     { fn: api.lorekeeperRulings.update, access: "gm", expect: GM_ONLY, args: () => ({ title: "Flank" }) },
     { fn: api.lorekeeperRulings.unpin, access: "gm", expect: GM_ONLY },
+    // CF2: the Lorekeeper's rule-switch suggestions are the GM's; players never read them.
+    { fn: api.lorekeeperRulings.suggestions, access: "gm", expect: GM_ONLY },
+    { fn: api.lorekeeperRulings.dismissSuggestion, access: "gm", expect: GM_ONLY },
     {
       fn: api.lorekeeperAsks.send,
       access: "view",

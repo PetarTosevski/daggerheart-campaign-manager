@@ -25,6 +25,29 @@
   justify-content: flex-end;
   gap: 6px;
 }
+/* CF2: the Lorekeeper's matching rule switch, under the ruling's text. */
+.cfg-rule-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #18232a;
+  box-shadow: inset 0 0 0 1px #33444a;
+}
+.cfg-rule-match > p:first-child {
+  flex: 1 1 180px;
+}
+.cfg-rule-match b {
+  font-size: inherit;
+  color: #e6ecea;
+}
+.cfg-rule-match > .cfg-rules-err {
+  flex-basis: 100%;
+  margin-top: 0;
+}
 .cfg-rule-form {
   display: flex;
   flex-direction: column;

@@ -118,7 +118,11 @@ async function setup() {
   );
   const chunkId = await t.run((c) => c.db.insert("lorekeeperChunks", { bookId, page: 2, section: "Core Mechanics → Duality Dice", text: "Roll two d12s.", ord: 0 }));
   chunks.value = [{ chunkId, bookId, bookKey: "core", bookTitle: "Mini Manual", page: 2, section: "Core Mechanics → Duality Dice", text: "Roll two d12s." }];
-  await gm.mutation(api.lorekeeperRulings.pin, { campaignId, ...RULING });
+  // Inserted directly: a pin now schedules the rule-switch ask (CF2), which would use up one of the mocked replies.
+  await t.run(async (c) => {
+    const pinnedBy = (await c.db.get("campaigns", campaignId))!.ownerId;
+    await c.db.insert("lorekeeperRulings", { campaignId, ...RULING, pinnedBy, pinnedAt: 1, updatedAt: 1 });
+  });
   const row = (id: Id<"lorekeeperMessages">) => t.run((c) => c.db.get("lorekeeperMessages", id));
   const finished = (id: Id<"lorekeeperMessages">) => waitFor(() => row(id), (r) => r !== null && TERMINAL.has(r.status));
   const ask = (webSearch: boolean, question = "Do two Hexes stack?") => player.mutation(api.lorekeeper.ask, { campaignId, question, webSearch });

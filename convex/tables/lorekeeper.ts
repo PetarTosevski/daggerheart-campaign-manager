@@ -10,6 +10,7 @@ import {
   messageStatusValidator,
   partsValidator,
   reservationValidator,
+  ruleMatchValidator,
   usageKindValidator,
   usageValidator,
 } from "../lib/validators/lorekeeper";
@@ -127,6 +128,10 @@ export const lorekeeperTables = {
     pinnedBy: v.id("users"),
     pinnedAt: v.number(),
     updatedAt: v.number(),
+    /** CF2: the rule switch the Lorekeeper found for this text (GM only); cleared when the text changes. */
+    ruleSuggestion: v.optional(ruleMatchValidator),
+    /** CF2: the GM dismissed the suggestion; cleared when the text changes. */
+    ruleSuggestionDismissedAt: v.optional(v.number()),
   }).index("by_campaign_pinned", ["campaignId", "pinnedAt"]),
 
   /** A player's 'Ask the GM' on one of their answers (Q8); open while resolvedAt is unset. */

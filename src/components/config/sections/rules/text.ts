@@ -8,6 +8,8 @@ export const RULES_TEXT = {
   rulingsLabel: "Table rulings",
   empty: "No table rulings yet. Pin one from a Lorekeeper answer, or add a house rule here.",
   add: "Add a house rule",
+  /** CF2: the Lorekeeper found a rule switch for a ruling; the rule and its mode follow. */
+  matches: "Matches a rule switch:",
   /** The server's LOREKEEPER_RULING_LIMIT text, shown before the GM tries a 51st. */
   limit: lorekeeperMessages.LOREKEEPER_RULING_LIMIT,
   fromLorekeeper: "Pinned from the Lorekeeper",

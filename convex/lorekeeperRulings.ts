@@ -1,10 +1,13 @@
 import { v } from "convex/values";
 
 import { appError } from "../src/lib/errors/app-error";
+import { validRuleMatch } from "../src/lib/lorekeeper/rule-match";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { campaignQuery, gmMutation } from "./lib/functions";
-import { LOREKEEPER_LIMITS } from "./lib/validators/lorekeeper";
+import { lorekeeperAvailable } from "./lib/claude";
+import { campaignQuery, gmMutation, gmQuery } from "./lib/functions";
+import { LOREKEEPER_LIMITS, ruleMatchValidator } from "./lib/validators/lorekeeper";
 
 /**
  * Table rulings (D13 L4, Q14): the GM pins, edits and unpins them; every member reads them; the Lorekeeper's prompt
@@ -16,6 +19,12 @@ import { LOREKEEPER_LIMITS } from "./lib/validators/lorekeeper";
  * | pin      | gmMutation         | the GM     |
  * | update   | gmMutation         | the GM     |
  * | unpin    | gmMutation         | the GM     |
+ * | suggestions       | gmQuery    | the GM     |
+ * | dismissSuggestion | gmMutation | the GM     |
+ *
+ * CF2 (dcm-jh6d.74): after a pin or a changed text the Lorekeeper looks for a matching rule switch
+ * (convex/lorekeeperRuleMatch.ts). Only `suggestions` returns it, so players never see one; applying it is
+ * `ruleSettings.set`.
  */
 
 const rulingView = v.object({
@@ -65,6 +74,11 @@ async function pinnableAnswer(ctx: MutationCtx, campaign: Doc<"campaigns">, user
     .first();
   if (asked === null) throw appError("LOREKEEPER_NOT_FOUND");
   return message;
+}
+
+/** Schedules the search for a rule switch that matches the saved text (CF2); nothing while the Lorekeeper is off. */
+async function scheduleRuleMatch(ctx: MutationCtx, rulingId: Id<"lorekeeperRulings">, userId: Id<"users">, text: string) {
+  if (lorekeeperAvailable()) await ctx.scheduler.runAfter(0, internal.lorekeeperRuleMatch.run, { rulingId, userId, text });
 }
 
 /** Every member: the campaign's rulings, newest first, with their 'Pinned by the GM · Session N' line. */
@@ -123,7 +137,7 @@ export const pin = gmMutation({
       if (session === null || session.campaignId !== ctx.campaign._id) throw appError("NOT_FOUND");
     }
     const now = Date.now();
-    return ctx.db.insert("lorekeeperRulings", {
+    const rulingId = await ctx.db.insert("lorekeeperRulings", {
       campaignId: ctx.campaign._id,
       title,
       text,
@@ -133,6 +147,8 @@ export const pin = gmMutation({
       pinnedAt: now,
       updatedAt: now,
     });
+    await scheduleRuleMatch(ctx, rulingId, ctx.user._id, text);
+    return rulingId;
   },
 });
 
@@ -140,13 +156,16 @@ export const pin = gmMutation({
 export const update = gmMutation({
   args: { rulingId: v.id("lorekeeperRulings"), title: v.optional(v.string()), text: v.optional(v.string()) },
   returns: v.null(),
-  handler: async (ctx, { rulingId, title, text }) => {
+  handler: async (ctx, { rulingId, title, text: rawText }) => {
     const ruling = await campaignRuling(ctx, ctx.campaign, rulingId);
+    const text = rawText === undefined ? ruling.text : cleanText(rawText);
+    const textChanged = text !== ruling.text;
     await ctx.db.patch("lorekeeperRulings", ruling._id, {
       ...(title !== undefined ? { title: cleanTitle(title) } : {}),
-      ...(text !== undefined ? { text: cleanText(text) } : {}),
+      ...(textChanged ? { text, ruleSuggestion: undefined, ruleSuggestionDismissedAt: undefined } : {}),
       updatedAt: Date.now(),
     });
+    if (textChanged) await scheduleRuleMatch(ctx, ruling._id, ctx.user._id, text);
     return null;
   },
 });
@@ -158,6 +177,37 @@ export const unpin = gmMutation({
   handler: async (ctx, { rulingId }) => {
     const ruling = await campaignRuling(ctx, ctx.campaign, rulingId);
     await ctx.db.delete("lorekeeperRulings", ruling._id);
+    return null;
+  },
+});
+
+/** The GM: the rule switches found for the campaign's rulings and not dismissed (CF2). */
+export const suggestions = gmQuery({
+  args: {},
+  returns: v.array(v.object({ rulingId: v.id("lorekeeperRulings"), match: ruleMatchValidator })),
+  handler: async (ctx) => {
+    const rows = await ctx.db
+      .query("lorekeeperRulings")
+      .withIndex("by_campaign_pinned", (q) => q.eq("campaignId", ctx.campaign._id))
+      .order("desc")
+      .take(LOREKEEPER_LIMITS.rulingsPerCampaign);
+    return rows.flatMap((r) => {
+      if (r.ruleSuggestion === undefined || r.ruleSuggestionDismissedAt !== undefined) return [];
+      const match = validRuleMatch(r.ruleSuggestion, ctx.campaign.frameId);
+      return match === null ? [] : [{ rulingId: r._id, match }];
+    });
+  },
+});
+
+/** The GM hides a ruling's suggestion for good (until its text changes). */
+export const dismissSuggestion = gmMutation({
+  args: { rulingId: v.id("lorekeeperRulings") },
+  returns: v.null(),
+  handler: async (ctx, { rulingId }) => {
+    const ruling = await campaignRuling(ctx, ctx.campaign, rulingId);
+    if (ruling.ruleSuggestion !== undefined && ruling.ruleSuggestionDismissedAt === undefined) {
+      await ctx.db.patch("lorekeeperRulings", ruling._id, { ruleSuggestionDismissedAt: Date.now() });
+    }
     return null;
   },
 });

@@ -225,6 +225,7 @@ import type * as lorekeeperAsks from "../lorekeeperAsks.js";
 import type * as lorekeeperLibrary from "../lorekeeperLibrary.js";
 import type * as lorekeeperLimitRequests from "../lorekeeperLimitRequests.js";
 import type * as lorekeeperRetention from "../lorekeeperRetention.js";
+import type * as lorekeeperRuleMatch from "../lorekeeperRuleMatch.js";
 import type * as lorekeeperRulings from "../lorekeeperRulings.js";
 import type * as lorekeeperRun from "../lorekeeperRun.js";
 import type * as lorekeeperUsage from "../lorekeeperUsage.js";
@@ -539,6 +540,7 @@ declare const fullApi: ApiFromModules<{
   lorekeeperLibrary: typeof lorekeeperLibrary;
   lorekeeperLimitRequests: typeof lorekeeperLimitRequests;
   lorekeeperRetention: typeof lorekeeperRetention;
+  lorekeeperRuleMatch: typeof lorekeeperRuleMatch;
   lorekeeperRulings: typeof lorekeeperRulings;
   lorekeeperRun: typeof lorekeeperRun;
   lorekeeperUsage: typeof lorekeeperUsage;
