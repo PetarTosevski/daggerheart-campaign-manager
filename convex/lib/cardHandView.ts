@@ -9,9 +9,12 @@ import { cardAvailability, featureUseKey, keyAvailability, RESET_LABEL } from ".
 import type { CardUse, TargetSpec } from "../../src/lib/domain/card-effects/types";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { featureAvailability } from "../../src/lib/domain/feature-effects/run";
-import { cardEffect, cardUsage } from "../../src/lib/srd/card-effects/index";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
-import { getDomainCard } from "../../src/lib/srd/index";
+import type { CardUsage } from "../../src/lib/domain/card-effects/types";
+import { cardUsage } from "../../src/lib/srd/card-effects/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
+import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { resolveOptions } from "../../src/lib/frames/options";
 import type { Doc } from "../_generated/dataModel";
@@ -52,12 +55,24 @@ function specOf(use: CardUse): TargetSpec | undefined {
   return use.targets && use.targets.side !== "trigger" ? (use.targets as TargetSpec) : undefined;
 }
 
-/** One card of the Hand: its state from the sheet's `featureUses` (Q3, the same answer CA7 greys the sheet with). */
-export function handCard(sheet: CharacterSheet, cardId: string, place: "loadout" | "vault"): HandCard | null {
-  const card = getDomainCard(cardId);
+/**
+ * A card's usage (CA0 classification) in the campaign (plan homebrew HB3): a homebrew copy keeps its original's; a card
+ * made from scratch counts as out of combat (it shows its text and runs nothing on the map).
+ */
+export function usageOf(overlay: HomebrewOverlay, cardId: string): CardUsage {
+  const row = overlay.cards.get(cardId);
+  return cardUsage(row === undefined ? cardId : (row.basedOn ?? cardId));
+}
+
+/**
+ * One card of the Hand: its state from the sheet's `featureUses` (Q3, the same answer CA7 greys the sheet with).
+ * `overlay`: the campaign's homebrew (plan homebrew HB3), whose version of the card the Hand shows.
+ */
+export function handCard(sheet: CharacterSheet, cardId: string, place: "loadout" | "vault", overlay: HomebrewOverlay = NO_HOMEBREW): HandCard | null {
+  const card = resolveCard(overlay, cardId);
   if (card === undefined) return null;
-  const usage = cardUsage(cardId);
-  const effect = cardEffect(cardId);
+  const usage = usageOf(overlay, cardId);
+  const effect = resolveCardEffect(overlay, cardId);
   const uses = (effect?.uses ?? []).map((u) => {
     const a = cardAvailability(sheet, cardId, { useId: u.id, ...(u.limit ? { limit: u.limit } : {}) });
     const spec = specOf(u);
@@ -100,9 +115,9 @@ export function handCard(sheet: CharacterSheet, cardId: string, place: "loadout"
 }
 
 /** The loadout, then the vault (`owned − loadout`), each card with its state. */
-export function handOf(sheet: CharacterSheet): { loadout: HandCard[]; vault: HandCard[] } {
-  const loadout = sheet.domainCards.loadout.flatMap((id) => handCard(sheet, id, "loadout") ?? []);
-  const vault = sheet.domainCards.owned.filter((id) => !sheet.domainCards.loadout.includes(id)).flatMap((id) => handCard(sheet, id, "vault") ?? []);
+export function handOf(sheet: CharacterSheet, overlay: HomebrewOverlay = NO_HOMEBREW): { loadout: HandCard[]; vault: HandCard[] } {
+  const loadout = sheet.domainCards.loadout.flatMap((id) => handCard(sheet, id, "loadout", overlay) ?? []);
+  const vault = sheet.domainCards.owned.filter((id) => !sheet.domainCards.loadout.includes(id)).flatMap((id) => handCard(sheet, id, "vault", overlay) ?? []);
   return { loadout, vault };
 }
 
@@ -115,17 +130,17 @@ export type RecallRiderOption = Infer<typeof recallRiderOptionValidator>;
  * `whenYouRecall` trigger and a `reduceRecallCost` step of the loadout's cards and the held features, with whether their
  * limit is ready. Automatic ones are not listed (they always apply).
  */
-export function recallRiderOptions(sheet: CharacterSheet, campaign: Pick<Doc<"campaigns">, "frameId" | "options">): RecallRiderOption[] {
+export function recallRiderOptions(sheet: CharacterSheet, campaign: Pick<Doc<"campaigns">, "frameId" | "options">, overlay: HomebrewOverlay = NO_HOMEBREW): RecallRiderOption[] {
   const out: RecallRiderOption[] = [];
   const offers = (use: CardUse) => use.activation.kind === "rider" && use.activation.trigger.kind === "whenYouRecall" && reductionOf(use) > 0;
   for (const id of sheet.domainCards.loadout) {
-    for (const use of cardEffect(id)?.uses ?? []) {
+    for (const use of resolveCardEffect(overlay, id)?.uses ?? []) {
       if (!offers(use)) continue;
       out.push({ id: `${id}:${use.id}`, name: use.name, ready: keyAvailability(sheet, featureUseKey(id, use.id), use.limit).state === "ready", amount: reductionOf(use) });
     }
   }
   for (const held of owned(sheet, { hopeAndFear: resolveOptions(campaign.frameId, campaign.options).hopeAndFear })) {
-    const entry = featureEffect(held.featureId);
+    const entry = resolveFeatureEffect(overlay, held.featureId);
     for (const use of entry?.uses ?? []) {
       if (!offers(use)) continue;
       out.push({ id: `${held.featureId}:${use.id}`, name: use.name, ready: featureAvailability(sheet, entry!, use.id).state === "ready", amount: reductionOf(use) });

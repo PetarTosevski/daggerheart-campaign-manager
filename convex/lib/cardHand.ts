@@ -14,9 +14,10 @@ import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/sp
 import type { Rng } from "../../src/lib/domain/dice/index";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { runFeature } from "../../src/lib/domain/feature-effects/run";
-import { cardEffect } from "../../src/lib/srd/card-effects/index";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
-import { getDomainCard } from "../../src/lib/srd/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
+import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
 import { loadoutMax } from "../../src/lib/domain/transformations/index";
 import { appError } from "../../src/lib/errors/app-error";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
@@ -26,6 +27,7 @@ import type { MutationCtx } from "../_generated/server";
 import { logAction } from "./actionLog";
 import { actorSheetAfter, cardActor, cardIdOfEffect, tokenKeyOf } from "./cardRunner";
 import { loadCharacter, readSheet, saveSheet } from "./characterSheet";
+import { contentOf } from "./homebrew";
 import { assertMayAct } from "./spotlight";
 import { markStressOn, unshakableText, type UnshakableRoll } from "./unshakable";
 import { ruleMode } from "./ruleModes";
@@ -81,7 +83,9 @@ export async function moveCardFor(
   const refuse = (message: string) => appError("INVALID", message);
   if (!s.domainCards.owned.includes(cardId)) throw refuse("That card isn't in your deck.");
   const inLoadout = s.domainCards.loadout.includes(cardId);
-  const card = getDomainCard(cardId);
+  // Plan homebrew HB3: the campaign's version of the card (level, Recall Cost, name) and of the recall riders.
+  const overlay = await contentOf(ctx, campaign);
+  const card = resolveCard(overlay, cardId);
   let next: CharacterSheet = { ...s };
   let paid = 0;
   let unshakable: UnshakableRoll | null = null;
@@ -107,7 +111,7 @@ export async function moveCardFor(
         .first()) !== null;
     if (!resting && recall > 0) {
       // Plan lanes, E1 (dcm-bxp.99.19.1): a recall rider lowers the Recall Cost (Perfect Recall, CB p.50).
-      const lowered = recallReductions(next, campaign, recall, recallRiders);
+      const lowered = recallReductions(next, campaign, recall, recallRiders, overlay);
       next = lowered.sheet;
       recall = lowered.cost;
       used.push(...lowered.names);
@@ -149,7 +153,13 @@ const MAX_RECALL_RIDERS = 5;
  * `<id>:<useId>`). Each runs through the runner (its limit and costs; one that can't run is skipped, a rider the player
  * took refuses with INVALID) and takes its `reduceRecallCost` amount off. Never below 0.
  */
-export function recallReductions(sheet: CharacterSheet, campaign: Pick<Doc<"campaigns">, "frameId" | "options" | "ruleModes">, cost: number, riders: readonly string[]): { sheet: CharacterSheet; cost: number; names: string[] } {
+export function recallReductions(
+  sheet: CharacterSheet,
+  campaign: Pick<Doc<"campaigns">, "frameId" | "options" | "ruleModes">,
+  cost: number,
+  riders: readonly string[],
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): { sheet: CharacterSheet; cost: number; names: string[] } {
   if (riders.length > MAX_RECALL_RIDERS) throw appError("INVALID", "Too many recall riders.");
   const spellcastMode = ruleMode(campaign, "multiclassSpellcast");
   let next = sheet;
@@ -171,19 +181,19 @@ export function recallReductions(sheet: CharacterSheet, campaign: Pick<Doc<"camp
     names.push(use.name);
   };
   for (const id of sheet.domainCards.loadout) {
-    const effect = cardEffect(id);
+    const effect = resolveCardEffect(overlay, id);
     if (effect === undefined) continue;
     for (const use of effect.uses) {
       const kind = takes(id, use);
-      if (kind !== null && left > 0) apply(kind, use.name, run(effect, { actor: cardActor("self", next, id, undefined, spellcastMode), gmFear: 0, useId: use.id, targets: [], rng: () => 1 }), use);
+      if (kind !== null && left > 0) apply(kind, use.name, run(effect, { actor: cardActor("self", next, id, undefined, spellcastMode, overlay), gmFear: 0, useId: use.id, targets: [], rng: () => 1 }), use);
     }
   }
   for (const held of owned(sheet, { hopeAndFear: resolveOptions(campaign.frameId, campaign.options).hopeAndFear })) {
-    const entry = featureEffect(held.featureId);
+    const entry = resolveFeatureEffect(overlay, held.featureId);
     if (entry === undefined) continue;
     for (const use of entry.uses) {
       const kind = takes(held.featureId, use);
-      if (kind !== null && left > 0) apply(kind, held.name, runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined, spellcastMode), gmFear: 0, targets: [], rng: () => 1 }), use);
+      if (kind !== null && left > 0) apply(kind, held.name, runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined, spellcastMode, overlay), gmFear: 0, targets: [], rng: () => 1 }), use);
     }
   }
   return { sheet: next, cost: left, names };
@@ -203,19 +213,27 @@ export type RestTiming = "afterRest" | "afterLongRest";
  * Runs the loadout cards' `auto` uses timed `at` this point of a rest on the sheet (requirements unmet → skipped, e.g.
  * Wild Surge without its effect). Returns the sheet after them and one line per use that changed it, for the PC's rest
  * row. Pure: the caller saves the sheet and logs it in the rest's group (so the rest's undo takes it back).
- * `spellcastMode`: the campaign's `multiclassSpellcast` house rule (dcm-jh6d.72).
+ * `spellcastMode`: the campaign's `multiclassSpellcast` house rule (dcm-jh6d.72). `overlay`: the campaign's homebrew
+ * (plan homebrew HB3; the rest flow passes it in wave 4).
  */
-export function runRestTiming(sheet: CharacterSheet, actorId: string, at: RestTiming, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; lines: string[] } {
+export function runRestTiming(
+  sheet: CharacterSheet,
+  actorId: string,
+  at: RestTiming,
+  rng: Rng,
+  spellcastMode: MulticlassSpellcastMode,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const cardId of sheet.domainCards.loadout) {
-    const effect = cardEffect(cardId);
-    const card = getDomainCard(cardId);
+    const effect = resolveCardEffect(overlay, cardId);
+    const card = resolveCard(overlay, cardId);
     if (effect === undefined || card === undefined) continue;
     for (const use of effect.uses) {
       const trigger = use.activation.kind === "auto" ? use.activation.trigger : undefined;
       if (trigger?.kind !== "timing" || trigger.at !== at) continue;
-      const result = run(effect, { actor: cardActor(actorId, next, cardId, undefined, spellcastMode), gmFear: 0, useId: use.id, targets: [], rng });
+      const result = run(effect, { actor: cardActor(actorId, next, cardId, undefined, spellcastMode, overlay), gmFear: 0, useId: use.id, targets: [], rng });
       if (!result.ok) continue;
       // DA10: an Unshakable PC rolls a d6 for each Stress the use marks (Wild Surge's rest Stress), with the rest's dice.
       const rolled: UnshakableRoll[] = [];
@@ -226,7 +244,7 @@ export function runRestTiming(sheet: CharacterSheet, actorId: string, at: RestTi
       lines.push(rolled.length > 0 ? `${use.name} (${rolled.map(unshakableText).join("; ")})` : use.name);
     }
   }
-  const features = runFeatureTokenTiming(next, actorId, at, rng, spellcastMode);
+  const features = runFeatureTokenTiming(next, actorId, at, rng, spellcastMode, overlay);
   return { sheet: features.sheet, lines: [...lines, ...features.lines] };
 }
 
@@ -238,17 +256,17 @@ export function runRestTiming(sheet: CharacterSheet, actorId: string, at: RestTi
  * Point, the rest-time moves) belongs to the rest flow (`convex/rests.ts`, SD-R) and is skipped here. Focus is not
  * cleared by a rest: HF p.12 clears it only when the Martial Artist refocuses. Pure, like `runRestTiming`.
  */
-function runFeatureTokenTiming(sheet: CharacterSheet, actorId: string, at: RestTiming, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; lines: string[] } {
+function runFeatureTokenTiming(sheet: CharacterSheet, actorId: string, at: RestTiming, rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const held of owned(sheet)) {
-    const entry = featureEffect(held.featureId);
+    const entry = resolveFeatureEffect(overlay, held.featureId);
     if (entry === undefined) continue;
     for (const use of entry.uses) {
       const trigger = use.activation.kind === "auto" ? use.activation.trigger : undefined;
       if (trigger?.kind !== "timing" || trigger.at !== at) continue;
       if (use.steps.length === 0 || use.steps.some((step) => step.kind !== "tokens")) continue;
-      const result = runFeature(entry, use.id, { actor: cardActor(actorId, next, tokenKeyOf(held.featureId), undefined, spellcastMode), gmFear: 0, targets: [], rng });
+      const result = runFeature(entry, use.id, { actor: cardActor(actorId, next, tokenKeyOf(held.featureId), undefined, spellcastMode, overlay), gmFear: 0, targets: [], rng });
       if (!result.ok) continue;
       const after = actorSheetAfter(next, result.plan, actorId, held.name, { rng });
       if (JSON.stringify(after) === JSON.stringify(next)) continue;

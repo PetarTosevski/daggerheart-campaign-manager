@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 import { CardMore } from "@/components/cards/card-dialog";
 import { CARD_BACKS, deckBacks, fan, GENERIC_BACK } from "@/components/cards/fan";
 import { usedSpellLines } from "@/components/cards/used-spells";
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { DOMAIN_ICONS } from "@/components/party/party-display";
 import { Label, SheetBox, Small } from "@/components/party/sheet-ui";
 import { assetBackground } from "@/lib/design-assets";
@@ -27,6 +28,7 @@ import {
   type Tier,
 } from "@/lib/domain/level-up";
 import { loadoutMax } from "@/lib/domain/transformations";
+import { resolveCard, type ResolvedCard } from "@/lib/homebrew/resolve/card";
 import { DOMAIN_CARD_ART, getDomain, type ClassDef, type DomainCard } from "@/lib/srd";
 import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
 import type { AdvancementOption } from "@/lib/validation/characters";
@@ -34,7 +36,7 @@ import type { AdvancementOption } from "@/lib/validation/characters";
 import { api } from "../../../../../../../../convex/_generated/api";
 import { useLevelUpDraft } from "../level-up-draft";
 import { useSheet } from "../sheet-context";
-import { recallBlock, resolveCards, vaultCardIds } from "../sheet-helpers";
+import { recallBlock, vaultCardIds } from "../sheet-helpers";
 
 // Domains > Domain Cards (board page 3): the class domains box (chips, cards chosen with pips, rest swap toggle)
 // the green felt table with the fanned loadout hand and the vault deck that spreads the vault cards, and the
@@ -78,7 +80,7 @@ function CardFace({
   spells = [],
   children,
 }: {
-  card: DomainCard;
+  card: ResolvedCard;
   focusable?: boolean;
   used?: string | null;
   spells?: readonly string[];
@@ -94,6 +96,7 @@ function CardFace({
       style={style}
       aria-label={used ? `${card.name}, used: ${used}` : card.name}
       data-exhausted={used ? "true" : undefined}
+      data-homebrew={card.homebrew ? "true" : undefined}
       tabIndex={focusable ? 0 : undefined}
     >
       <header className="dk-face-head">
@@ -118,6 +121,8 @@ function CardFace({
       ) : null}
       <div className="dk-face-meta">
         {domain?.name ?? card.domain} {TYPE_LABEL[card.type]} · Recall {card.recallCost}
+        {/* Plan homebrew HB3: the campaign's own version is marked wherever its name shows (docs/glossary.md). */}
+        {card.homebrew ? " · Homebrew" : ""}
       </div>
       <p className="dk-face-text">{card.text}</p>
       <footer className="dk-face-acts">
@@ -167,6 +172,9 @@ export function DomainCardsSection({ cls }: { cls: ClassDef | undefined }) {
   const restOpen = Boolean(rests?.open);
   const [busy, setBusy] = useState<string | null>(null);
   const owned = sheet.domainCards.owned.length;
+  // Plan homebrew HB3: the campaign's version of each card, live with every edit the GM saves.
+  const overlay = useHomebrewOverlay();
+  const resolveCards = (ids: readonly string[]) => ids.flatMap((id) => resolveCard(overlay, id) ?? []);
   const loadout = resolveCards(sheet.domainCards.loadout);
   const vault = resolveCards(vaultCardIds(sheet));
   // Board: level + 1 cards, plus one per "additional domain card" advancement.

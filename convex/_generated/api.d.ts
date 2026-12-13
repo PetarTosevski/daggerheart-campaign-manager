@@ -91,6 +91,8 @@ import type * as feed from "../feed.js";
 import type * as history from "../history.js";
 import type * as hitKeywords from "../hitKeywords.js";
 import type * as hitKeywordsReads from "../hitKeywordsReads.js";
+import type * as homebrew from "../homebrew.js";
+import type * as homebrewCards from "../homebrewCards.js";
 import type * as horizonEncounters from "../horizonEncounters.js";
 import type * as http from "../http.js";
 import type * as journalLog from "../journalLog.js";
@@ -409,6 +411,8 @@ declare const fullApi: ApiFromModules<{
   history: typeof history;
   hitKeywords: typeof hitKeywords;
   hitKeywordsReads: typeof hitKeywordsReads;
+  homebrew: typeof homebrew;
+  homebrewCards: typeof homebrewCards;
   horizonEncounters: typeof horizonEncounters;
   http: typeof http;
   journalLog: typeof journalLog;

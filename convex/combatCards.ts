@@ -3,7 +3,8 @@ import { ConvexError, v } from "convex/values";
 import { countsAsActionRoll } from "../src/lib/domain/countdowns/advanced";
 import { rangeCheck } from "../src/lib/domain/combat-actions/index";
 import { appError } from "../src/lib/errors/app-error";
-import { getDomainCard } from "../src/lib/srd/index";
+import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import { resolveCard } from "../src/lib/homebrew/resolve/card";
 import type { CardUse } from "../src/lib/domain/card-effects/types";
 import type { EndRoll, EndSeverity } from "../src/lib/domain/characters/expiry";
 import type { RollRecord } from "../src/lib/domain/duality";
@@ -41,8 +42,8 @@ import {
   resistanceNotes,
   riderRuleNotes,
   rollText,
-  srdUses,
   targetDamageOf,
+  usesLookup,
   resultPanelOf,
   writeInstances,
   type InstanceWrite,
@@ -96,6 +97,7 @@ import { payHelpers } from "./lib/helpAnAlly";
 import { minionPicker } from "../src/lib/domain/combat-actions/damage";
 import { campaignMutation, keyedCampaignMutation, keyedGmMutation } from "./lib/functions";
 import { fearFor } from "./lib/fearVisibility";
+import { contentOf } from "./lib/homebrew";
 import { assertMayAct, useActKind } from "./lib/spotlight";
 import { changed } from "./lib/rolls";
 import { logUnshakable, unshakePlan, type UnshakableRoll } from "./lib/unshakable";
@@ -179,6 +181,8 @@ type UseRequest = {
   targetTokenIds: readonly string[];
   choices: readonly CardChoice[];
   roll: CardRoll;
+  /** Plan homebrew HB3: the campaign's homebrew (`contentOf`), whose version of the card is used. */
+  overlay: HomebrewOverlay;
   /** Plan lanes, E1 (dcm-p1r): the vault card a `loadout` `swapWithVault` step brings in (Codex-Touched, CB p.333). */
   swapWith?: string;
   /**
@@ -254,12 +258,12 @@ function siphonHeal(plan: RunPlan): number {
  * `swapWith` (a vault card of the deck, at most the character's level) comes into the loadout, with no Stress. INVALID
  * without a fitting `swapWith`. Returns the sheet and the step's prompt texts (they are done, so no manual row).
  */
-function swapWithVault(sheet: CharacterSheet, plan: RunPlan, swapWith: string | undefined): { sheet: CharacterSheet; texts: string[] } {
+function swapWithVault(sheet: CharacterSheet, plan: RunPlan, swapWith: string | undefined, overlay: HomebrewOverlay): { sheet: CharacterSheet; texts: string[] } {
   const steps = plan.steps.flatMap((st) => (st.kind === "prompt" && st.step?.kind === "loadout" && st.step.op === "swapWithVault" ? [st] : []));
   if (steps.length === 0) return { sheet, texts: [] };
   const deck = sheet.domainCards;
   if (swapWith === undefined || !deck.owned.includes(swapWith) || deck.loadout.includes(swapWith)) throw appError("INVALID", "Pick a card from your vault to swap in.");
-  if ((getDomainCard(swapWith)?.level ?? 99) > sheet.level) throw appError("INVALID", "That card is above your level.");
+  if ((resolveCard(overlay, swapWith)?.level ?? 99) > sheet.level) throw appError("INVALID", "That card is above your level.");
   const loadout = deck.loadout.filter((c) => c !== plan.cardId);
   return { sheet: { ...sheet, domainCards: { ...deck, loadout: [...loadout, swapWith] } }, texts: steps.map((st) => st.text) };
 }
@@ -456,7 +460,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
   for (const roll of actorRolls) unshaken.push({ characterId: character._id, name: req.sheet.name, roll });
   const healed = siphonHeal(plan);
   if (healed > 0) next = { ...next, hp: Math.max(0, next.hp - healed) };
-  const swapped = swapWithVault(next, plan, req.swapWith);
+  const swapped = swapWithVault(next, plan, req.swapWith, req.overlay);
   next = swapped.sheet;
   // Plan lanes-2, E1 (dcm-wn7): the card's roll ends the actor's effects that end on it (Spectral Mist, duration nextRoll;
   // the condition markers already went in the runner) and the modifiers its token made that end on its roll (Timejammer).
@@ -520,7 +524,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
 
   // Rule switches RC1: D8 (the last HP defeats, or the GM is told) and D6 (who picks the extra Minions) read the modes.
   const modes = ruleModesOf(campaign);
-  const writes = castWrites(instanceWrites(plan, built.creatures, pick.name, srdUses, modes), plan, built, character._id, pick.name);
+  const writes = castWrites(instanceWrites(plan, built.creatures, pick.name, usesLookup(built.overlay), modes), plan, built, character._id, pick.name);
   await writeInstances(ctx, writes);
   const casterEnds = endRoll !== null && endRoll.kind === "action" ? await endForCasterOnInstances(ctx, campaign._id, actorToken, { kind: "roll", roll: endRoll }) : { before: [], lines: [] };
   const fearDelta = await applyFear(ctx, campaign._id, plan.gmFearDelta);
@@ -726,7 +730,7 @@ export function rollHost(sheet: CharacterSheet, use: CardUse, roll: CardRoll, we
 
 /** What a card's roll is to its riders (INVALID for a card without an action roll). */
 function cardHost(req: UseRequest, weaponChoice: "primary" | "secondary" | undefined): Host {
-  const host = rollHost(req.sheet, req.pick.use, req.roll, weaponChoice, { id: req.pick.effect.cardId, useId: req.pick.use.id }, getDomainCard(req.pick.effect.cardId)?.domain);
+  const host = rollHost(req.sheet, req.pick.use, req.roll, weaponChoice, { id: req.pick.effect.cardId, useId: req.pick.use.id }, resolveCard(req.overlay, req.pick.effect.cardId)?.domain);
   if (host === null) throw appError("INVALID", "Riders ride on a card that makes an action roll.");
   return host;
 }
@@ -1013,7 +1017,7 @@ export async function runWithRiders<P extends UsePick>(ctx: MutationCtx, use: Ri
     let fearDelta = 0;
     const modes = ruleModesOf(use.campaign);
     for (const ran of postRuns) {
-      const w = instanceWrites(ran.plan, ran.built.creatures, ran.name, srdUses, modes);
+      const w = instanceWrites(ran.plan, ran.built.creatures, ran.name, usesLookup(ran.built.overlay), modes);
       await writeInstances(ctx, w);
       // RC1: D8 Manual's note, in the use's group (a note needs a group to be undone with it).
       if (groupId !== undefined) for (const summary of lastHpNotes(w, modes)) await postRuleNote(ctx, use.campaign, { ruleId: "adversaryDefeated", summary, groupId, actorId });
@@ -1325,7 +1329,7 @@ export async function afterUse(ctx: MutationCtx, input: AfterUse): Promise<{ lin
     const out = await applyUseEnds(ctx, { campaignId: campaign._id, character, before: readSheet(now.sheet), built: r.built, plan: r.plan, groupId, actorId: input.actorId });
     lines.push(...out.lines);
   }
-  if (isSpell(input.sourceId)) {
+  if (isSpell(input.sourceId, built.overlay)) {
     const now = await ctx.db.get("characters", character._id);
     if (now !== null) {
       const cast = await endSpellCast(ctx, { campaignId: campaign._id, characterId: character._id, sheet: readSheet(now.sheet), castCardId: input.sourceId, ...(scene ? { casterTokenId: built.context.actor.id } : {}), groupId, actorId: input.actorId });
@@ -1458,10 +1462,11 @@ export const useCard = keyedCampaignMutation({
       const refuse = refusesOutOfRange(campaign, gm);
       assertCanAct(character, sheet, campaign);
       const scene = await attackScene(ctx, campaign, character, args.mapId);
-      const pick = pickCard(sheet, args.cardId, args.spell);
+      const overlay = await contentOf(ctx, campaign);
+      const pick = pickCard(sheet, args.cardId, args.spell, overlay);
       // S2 (plan rule-switches RS2): a card's action waits while the GM holds the spotlight; a reaction card never does.
       await assertMayAct(ctx, campaign, character, useActKind(pick.use), sheet.name);
-      const req: UseRequest = { campaign, character, sheet, scene, pick, targetTokenIds: args.targetTokenIds, choices: args.choices, roll: args.roll ?? {}, ...(args.swapWith !== undefined ? { swapWith: args.swapWith } : {}) };
+      const req: UseRequest = { campaign, character, sheet, scene, pick, targetTokenIds: args.targetTokenIds, choices: args.choices, roll: args.roll ?? {}, overlay, ...(args.swapWith !== undefined ? { swapWith: args.swapWith } : {}) };
       const riders = args.riders ?? [];
       const riseOff = args.riseToTheChallenge === false;
       if ((args.points?.length ?? 0) > MAX_AREA_COUNT) throw appError("INVALID", `At most ${MAX_AREA_COUNT} squares.`);
@@ -1570,10 +1575,11 @@ export const sanction = keyedGmMutation({
       const sheet = readSheet(character.sheet);
       assertCanAct(character, sheet, ctx.campaign);
       const scene = await attackScene(ctx, ctx.campaign, character, row.mapId);
-      const pick = pickCard(sheet, action.cardId, action.useId);
+      const overlay = await contentOf(ctx, ctx.campaign);
+      const pick = pickCard(sheet, action.cardId, action.useId, overlay);
       // dcm-0x2g: the square the player picked for a point area (the payload keeps `point` only, not `points`).
       const squares = action.point ? { point: action.point } : {};
-      const req: UseRequest = { campaign: ctx.campaign, character, sheet, scene, pick, targetTokenIds: action.targetTokenIds, choices: action.choices, roll: action.roll ?? {}, ...(action.point ? { squares: [action.point] } : {}) };
+      const req: UseRequest = { campaign: ctx.campaign, character, sheet, scene, pick, targetTokenIds: action.targetTokenIds, choices: action.choices, roll: action.roll ?? {}, overlay, ...(action.point ? { squares: [action.point] } : {}) };
       const riseOff = action.roll?.riseToTheChallenge === false;
       if ((action.riders && action.riders.length > 0) || riseApplies(req, riseOff)) {
         const withRiders = await cardWithRiders(ctx, req, action.riders ?? [], row.createdBy, riseOff, true);

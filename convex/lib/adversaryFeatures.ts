@@ -42,7 +42,8 @@ import { pathMoveRange } from "../../src/lib/domain/adversary-actions/path-targe
 import type { AdversaryBefore } from "./validators/actionLog";
 import type { HitRider } from "./validators/combatRequests";
 import { MAX_INSTANCE_FEATURE_USES, type InstanceEffect, type InstanceFeatureUse } from "./validators/encounters";
-import { adversaryMarkerOf, effectSource, instanceEffectSource, srdUses } from "./cardRows";
+import { adversaryMarkerOf, effectSource, instanceEffectSource, usesLookup } from "./cardRows";
+import { type HomebrewOverlay, NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 
 // ---------------------------------------------------------------- the stat block
@@ -921,10 +922,10 @@ export function adversaryFeatureSteps(adversaryId: string, feature: string): rea
  * The steps of the entry a lasting effect came from: an adversary feature (`<adversaryId>/<feature>`) or a card / PC
  * feature. Shared with ./combatActions.ts (dcm-egcv).
  */
-export function entrySteps(source: { adversaryId: string; feature: string } | { sourceId: string }): readonly unknown[] {
+export function entrySteps(source: { adversaryId: string; feature: string } | { sourceId: string }, overlay: HomebrewOverlay = NO_HOMEBREW): readonly unknown[] {
   if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature);
   // E6 (dcm-i2tv): a lookup can return the whole entry; walk its upgrades' options too.
-  const entry = srdUses(source.sourceId);
+  const entry = usesLookup(overlay)(source.sourceId);
   if (entry === undefined) return [];
   if (Array.isArray(entry)) return entry.map((u) => u.steps);
   const whole = entry as { uses: readonly { steps: unknown }[]; upgrades?: readonly unknown[] };

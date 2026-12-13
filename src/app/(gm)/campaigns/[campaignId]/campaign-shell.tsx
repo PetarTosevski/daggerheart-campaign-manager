@@ -13,6 +13,7 @@ import { BrandButton, brandButton } from "@/components/brand/buttons";
 import { Modal } from "@/components/brand/modal";
 import { ViewerProvider, viewerFor } from "@/components/brand/viewer";
 import { OwnerViewBanner } from "@/components/config/owner-view-banner";
+import { HomebrewProvider } from "@/components/homebrew/provider";
 import { ConfigMounts, openSettings } from "@/components/config/shell";
 import { sessionOpensOnHref } from "@/lib/config/campaign-settings";
 import { SlotBoundary } from "@/components/party/session/boundary";
@@ -421,6 +422,8 @@ function CampaignShellView({ campaign, children }: { campaign: CampaignSummary |
     <CampaignContext.Provider value={campaign}>
       <OpenTomeContext.Provider value={setTomeChapter}>
       <ViewerProvider viewer={viewer}>
+      {/* Plan homebrew HB3: the campaign's homebrew for every page's sheets (subscribed only when it has some). */}
+      <HomebrewProvider campaignId={campaign._id} hasHomebrew={campaign.hasHomebrew}>
       {/* The viewer for the glass buttons' colours (GM: confirm in Fear, back out in Hope); dialogs inherit it. */}
       <div data-viewer={viewer} className="relative min-h-page overflow-hidden bg-[#0d1417] font-sans text-[#e6ecea]">
         {combatMap ? (
@@ -438,6 +441,7 @@ function CampaignShellView({ campaign, children }: { campaign: CampaignSummary |
             read-only view (AU7) mounts none of them, only its banner (which carries the archived line). */}
         {ownerView ? <OwnerViewBanner archived={campaign.archived} /> : <ConfigMounts campaign={campaign} />}
       </div>
+      </HomebrewProvider>
       </ViewerProvider>
       </OpenTomeContext.Provider>
     </CampaignContext.Provider>

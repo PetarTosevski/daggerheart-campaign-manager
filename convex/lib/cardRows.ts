@@ -23,9 +23,10 @@ import { damageRuleNotes, type DamageRules } from "../../src/lib/domain/combat-a
 import { darknessLabels, underwaterDisadvantage } from "../../src/lib/domain/combat-map/light";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { TRAIT_LABEL } from "../../src/lib/frames/extras/common";
-import { cardEffect } from "../../src/lib/srd/card-effects/index";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
-import { getDomainCard } from "../../src/lib/srd/index";
+import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
+import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
 import type { TraitId } from "../../src/lib/srd/types";
 import type { CharacterSheet, Condition, Effect } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -649,7 +650,17 @@ export type SourceLookup = (sourceId: string) => readonly CardUse[] | SourceEntr
  * The SRD entries: a card's or a feature's whole entry. Plan lanes-2 E6 (dcm-i2tv): the upgrades too, so an effect step
  * an upgrade adds (Reliable Backup's "shield" and "backup" options to Contacts Everywhere) has its ends on the server.
  */
-export const srdUses: SourceLookup = (sourceId) => cardEffect(sourceId) ?? featureEffect(sourceId);
+export const srdUses: SourceLookup = (sourceId) => resolveCardEffect(NO_HOMEBREW, sourceId) ?? resolveFeatureEffect(NO_HOMEBREW, sourceId);
+
+/**
+ * `srdUses` with the campaign's homebrew first (plan homebrew HB3): a card's or feature's entry as the campaign has it.
+ * With no homebrew it is `srdUses` itself, so the SRD step cache (`stepEnds`) keeps working; a campaign's lookup is a
+ * new function per call and is never cached (plan risk "Caches").
+ */
+export function usesLookup(overlay: HomebrewOverlay = NO_HOMEBREW): SourceLookup {
+  if (isEmptyOverlay(overlay)) return srdUses;
+  return (sourceId) => resolveCardEffect(overlay, sourceId) ?? resolveFeatureEffect(overlay, sourceId);
+}
 
 /**
  * An entry's lasting step (an `effect`, or a `condition` by its name) with its ends and its flags; `option`: the option
@@ -1121,9 +1132,9 @@ export async function endCasterAreas(ctx: MutationCtx, campaignId: Id<"campaigns
   return out;
 }
 
-/** Whether a card is a spell (CB p.101: a domain card's type), whose cast ends `castsSpell` effects. */
-export function isSpell(cardId: string): boolean {
-  return getDomainCard(cardId)?.type === "spell";
+/** Whether a card is a spell (CB p.101: a domain card's type, the campaign's version), whose cast ends `castsSpell` effects. */
+export function isSpell(cardId: string, overlay: HomebrewOverlay = NO_HOMEBREW): boolean {
+  return resolveCard(overlay, cardId)?.type === "spell";
 }
 
 /**

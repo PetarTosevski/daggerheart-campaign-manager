@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import { appError } from "../src/lib/errors/app-error";
-import { getDomainCard } from "../src/lib/srd/index";
+import { resolveCard } from "../src/lib/homebrew/resolve/card";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { handCardValidator, handOf, recallRiderOptions, recallRiderOptionValidator } from "./lib/cardHandView";
@@ -9,6 +9,7 @@ import { loadCharacter, readSheet } from "./lib/characterSheet";
 import { encounterRunning, openRequests } from "./lib/combatRequests";
 import { campaignQuery } from "./lib/functions";
 import { handSharedWithPlayers, hiddenHands, playersSeeHands } from "./lib/handSharing";
+import { contentOf } from "./lib/homebrew";
 import { atLeast } from "./lib/permissions";
 import { rangeBandValidator } from "./lib/validators/combatRequests";
 
@@ -42,8 +43,10 @@ export const hand = campaignQuery({
     const editor = atLeast(permission, "edit");
     if (!editor && !handSharedWithPlayers(campaign, character)) throw appError("FORBIDDEN");
     const sheet = readSheet(character.sheet);
-    const riders = editor ? recallRiderOptions(sheet, campaign) : [];
-    return { characterId, ...handOf(sheet), ...(riders.length > 0 ? { recallRiders: riders } : {}) };
+    // Plan homebrew HB3: the campaign's version of each card (name, Recall Cost, uses), live with every edit.
+    const overlay = await contentOf(ctx, campaign);
+    const riders = editor ? recallRiderOptions(sheet, campaign, overlay) : [];
+    return { characterId, ...handOf(sheet, overlay), ...(riders.length > 0 ? { recallRiders: riders } : {}) };
   },
 });
 
@@ -93,6 +96,7 @@ export const pending = campaignQuery({
   handler: async (ctx) => {
     const gm = ctx.permission === "owner";
     const views = [];
+    const overlay = await contentOf(ctx, ctx.campaign);
     for (const row of await openRequests(ctx, ctx.campaign._id)) {
       if (!gm && row.createdBy !== ctx.user._id) continue;
       const p = row.payload;
@@ -105,7 +109,7 @@ export const pending = campaignQuery({
         characterId: p.characterId,
         characterName: character !== null && character.campaignId === row.campaignId ? readSheet(character.sheet).name : "Unknown",
         cardId: p.action.cardId,
-        cardName: getDomainCard(p.action.cardId)?.name ?? p.action.cardId,
+        cardName: resolveCard(overlay, p.action.cardId)?.name ?? p.action.cardId,
         useId: p.action.useId,
         createdAt: row.createdAt,
         targets,

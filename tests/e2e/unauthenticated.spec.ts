@@ -45,6 +45,8 @@ function pageRoutes(s: Seed): { app: string[]; campaign: string[] } {
       `${c}/world`,
       `${c}/codex`,
       `${c}/adversaries`,
+      // Plan homebrew HB3: the GM's Homebrew page.
+      `${c}/homebrew`,
       `${c}/combat-map`,
       `${c}/combat-map/packs`,
       `${c}/journal`,

@@ -39,7 +39,6 @@ import { pickUse, run, type ActorState, type PlanStep, type ResolvedMod, type Ru
 import type { OtherSheet } from "../../src/lib/domain/class-features/types";
 import type { RollRecord } from "../../src/lib/domain/duality";
 import { endsOnOccurrence, type EndRoll } from "../../src/lib/domain/characters/expiry";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
 import type { CardEffect, CardUse, Duration, Mod, Range, Step, TargetSpec } from "../../src/lib/domain/card-effects/types";
 import { featureUseKey, recordUsedOn, usedOnBefore, type CreatureFacts, type PayerState, type StateFacts } from "../../src/lib/domain/card-effects/availability";
 import type { MapCreature, MarkedTracks } from "../../src/lib/domain/combat-actions/numbers";
@@ -61,8 +60,11 @@ import { appError } from "../../src/lib/errors/app-error";
 import { srdAdversary } from "../../src/lib/srd/adversary-lookup";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
 import { adversaryEffects } from "../../src/lib/srd/adversary-effects/index";
-import { cardEffect, cardUsage } from "../../src/lib/srd/card-effects/index";
-import { getDomainCard, getWeapon } from "../../src/lib/srd/index";
+import { getWeapon } from "../../src/lib/srd/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
+import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
 import type { DomainId, TraitId, Weapon } from "../../src/lib/srd/types";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { FEATURE_USES_MAX } from "../../src/lib/validation/character-constants";
@@ -73,10 +75,12 @@ import { campaignLight } from "./campaignLight";
 import type { AttackScene } from "./combatActions";
 import { ADVERSARY_SHEET_EFFECT, adversaryFeatureSteps } from "./adversaryFeatures";
 import { preparedFor } from "./areaSight";
+import { usageOf } from "./cardHandView";
 import { DEFAULT_OPTIONALS, MAX_CARD_TARGETS, MAX_CHAIN_LINKS, type CardRoll, type ParsedChoices } from "./cardChoices";
 import type { ChoiceAsks } from "./cardRows";
 import { rangeBandValidator } from "./validators/combatRequests";
 import { readSheet } from "./characterSheet";
+import { contentOf } from "./homebrew";
 import { NO_HELP, planHelp, type HelpPlan } from "./helpAnAlly";
 import { rules } from "./rolls";
 import { ruleMode, ruleModesOf } from "./ruleModes";
@@ -146,12 +150,13 @@ const invalid = (what: string) => appError("INVALID", what);
 /**
  * The card's effect entry and the use asked for. CARD_NOT_IN_LOADOUT for a card not in the loadout; CARD_NOT_COMBAT for
  * an out-of-combat card (CA0 classification), a card without an entry, or a passive use (always on: nothing to use).
+ * `overlay`: the campaign's homebrew (plan homebrew HB3; `contentOf`), whose version of the card wins.
  */
-export function pickCard(sheet: CharacterSheet, cardId: string, spell: string | undefined): CardPick {
+export function pickCard(sheet: CharacterSheet, cardId: string, spell: string | undefined, overlay: HomebrewOverlay = NO_HOMEBREW): CardPick {
   if (!sheet.domainCards.loadout.includes(cardId)) throw appError("CARD_NOT_IN_LOADOUT");
-  const card = getDomainCard(cardId);
-  const effect = cardEffect(cardId);
-  if (card === undefined || effect === undefined || cardUsage(cardId) === "outOfCombat") throw appError("CARD_NOT_COMBAT");
+  const card = resolveCard(overlay, cardId);
+  const effect = resolveCardEffect(overlay, cardId);
+  if (card === undefined || effect === undefined || usageOf(overlay, cardId) === "outOfCombat") throw appError("CARD_NOT_COMBAT");
   const use = pickUse(effect, spell);
   if (use === undefined) throw invalid(`${card.name} has no "${spell ?? ""}".`);
   if (use.activation.kind === "passive") throw appError("CARD_NOT_COMBAT", `${use.name} is always on.`);
@@ -170,8 +175,12 @@ function weaponInfo(weapon: Weapon | undefined, trait: TraitId | undefined): Wea
   };
 }
 
-/** A PC as the engine reads it (an ally, or the actor before its card fields). Evasion and Armor after gear and effects. */
-export function pcCombatant(id: string, sheet: CharacterSheet): Combatant & { armor: number; armorMax: number } {
+/**
+ * A PC as the engine reads it (an ally, or the actor before its card fields). Evasion and Armor after gear and effects.
+ * `overlay` (plan homebrew HB3): taken for wave 4, which reads the campaign's armor through it; nothing here reads it yet.
+ */
+export function pcCombatant(id: string, sheet: CharacterSheet, overlay: HomebrewOverlay = NO_HOMEBREW): Combatant & { armor: number; armorMax: number } {
+  void overlay;
   const live = withEffects(sheet);
   const defense = derivedDefense(live);
   return {
@@ -195,12 +204,16 @@ export function pcCombatant(id: string, sheet: CharacterSheet): Combatant & { ar
  * The PC using the card, with the values the runner reads (traits after effects, Spellcast value, the card's tokens).
  * `cardId` is the `cardTokens` id: the card id, or `feat:<featureId>` for a feature (SD3). `spellcastMode`: the
  * campaign's `multiclassSpellcast` house rule (`ruleMode(campaign, "multiclassSpellcast")`), which `effectiveSpellcast`
- * reads for the Spellcast value (dcm-jh6d.72).
+ * reads for the Spellcast value (dcm-jh6d.72). `overlay`: the campaign's homebrew (plan homebrew HB3), whose cards' domains
+ * count.
  */
-export function cardActor(id: string, sheet: CharacterSheet, cardId: string, trait: TraitId | undefined, spellcastMode: MulticlassSpellcastMode): ActorState {
+export function cardActor(id: string, sheet: CharacterSheet, cardId: string, trait: TraitId | undefined, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): ActorState {
   // DA19 (B1, dcm-bxp.99.19.19): traits with the passive features' bonuses (a Beastform's statistics, CB p.30).
   const live = withPassiveTraits(withEffects(sheet));
-  const domainsOf = (ids: readonly string[]) => ids.flatMap((c) => (getDomainCard(c) ? [getDomainCard(c)!.domain as DomainId] : []));
+  const domainsOf = (ids: readonly string[]) => ids.flatMap((c) => {
+    const card = resolveCard(overlay, c);
+    return card ? [card.domain as DomainId] : [];
+  });
   const vault = sheet.domainCards.owned.filter((c) => !sheet.domainCards.loadout.includes(c));
   const primary = getWeapon(sheet.primaryWeaponId);
   const secondary = sheet.secondaryWeaponId ? getWeapon(sheet.secondaryWeaponId) : undefined;
@@ -209,7 +222,7 @@ export function cardActor(id: string, sheet: CharacterSheet, cardId: string, tra
   const s = weaponInfo(secondary, trait);
   if (p) weapons.primary = p;
   if (s) weapons.secondary = s;
-  const pc = pcCombatant(id, sheet);
+  const pc = pcCombatant(id, sheet, overlay);
   return {
     ...pc,
     // Plan lanes-2 E4.3 (dcm-q40t, dcm-rs1z): the derived stats a `stat` number reads (Armor Score, thresholds, Evasion).
@@ -489,6 +502,8 @@ export type BuiltRun = {
    * named helpers, paid 1 Hope each with `payHelpers` when the use resolves; Manual: the counter and the GM's note).
    */
   help?: HelpPlan;
+  /** Plan homebrew HB3: the campaign's homebrew the run read (`contentOf`); the use's writes look entries up through it. */
+  overlay?: HomebrewOverlay;
 };
 
 const SECOND_WIND_SITUATION = "The attack succeeded with Hope";
@@ -555,30 +570,33 @@ const SOURCED_INSTANCE_EFFECT = /^(?:card|feat):(.+):\d+(?:~.+)?$/;
  * The steps of the entry a lasting effect came from (a card, a PC feature, or an adversary feature). Unlike
  * ./adversaryFeatures.ts `entrySteps`, a card / PC feature gives only its uses (no upgrades, no `srdUses` lookup).
  */
-function entryStepsOf(source: { adversaryId: string; feature: string } | { sourceId: string }): readonly unknown[] {
+function entryStepsOf(source: { adversaryId: string; feature: string } | { sourceId: string }, overlay: HomebrewOverlay): readonly unknown[] {
   if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature);
-  return (cardEffect(source.sourceId)?.uses ?? featureEffect(source.sourceId)?.uses ?? []).map((u) => u.steps);
+  return (resolveCardEffect(overlay, source.sourceId)?.uses ?? resolveFeatureEffect(overlay, source.sourceId)?.uses ?? []).map((u) => u.steps);
 }
 
-/** The lasting mods a PC carries (dcm-fbsr, dcm-5kxg): each sheet effect's entry mods, found by its label. */
-export function sheetModsOn(sheet: Pick<CharacterSheet, "effects">): Mod[] {
+/**
+ * The lasting mods a PC carries (dcm-fbsr, dcm-5kxg): each sheet effect's entry mods, found by its label. `overlay`: the
+ * campaign's homebrew (plan homebrew HB3), whose cards' and features' entries win.
+ */
+export function sheetModsOn(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): Mod[] {
   const out: Mod[] = [];
   for (const e of sheet.effects) {
     const adv = ADVERSARY_SHEET_EFFECT.exec(e.id);
     const sourceId = adv ? null : (cardIdOfEffect(e) ?? featureIdOfEffect(e));
-    const steps = adv ? entryStepsOf({ adversaryId: adv[1]!, feature: adv[2]! }) : sourceId !== null ? entryStepsOf({ sourceId }) : [];
+    const steps = adv ? entryStepsOf({ adversaryId: adv[1]!, feature: adv[2]! }, overlay) : sourceId !== null ? entryStepsOf({ sourceId }, overlay) : [];
     if (steps.length > 0) out.push(...lastingModsOf(steps, labelOf(e)));
   }
   return out;
 }
 
 /** The lasting mods an adversary instance carries: each modifier's entry mods (an adversary feature's or a card's). */
-export function instanceModsOn(instance: Pick<Doc<"encounterAdversaries">, "effects">): Mod[] {
+export function instanceModsOn(instance: Pick<Doc<"encounterAdversaries">, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): Mod[] {
   const out: Mod[] = [];
   for (const e of instance.effects ?? []) {
     const adv = ADVERSARY_INSTANCE_EFFECT.exec(e.id);
     const sourced = adv ? null : SOURCED_INSTANCE_EFFECT.exec(e.id);
-    const steps = adv ? entryStepsOf({ adversaryId: adv[1]!, feature: adv[2]! }) : sourced ? entryStepsOf({ sourceId: sourced[1]! }) : [];
+    const steps = adv ? entryStepsOf({ adversaryId: adv[1]!, feature: adv[2]! }, overlay) : sourced ? entryStepsOf({ sourceId: sourced[1]! }, overlay) : [];
     if (steps.length > 0) out.push(...lastingModsOf(steps, e.label));
   }
   return out;
@@ -756,7 +774,9 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   if ((roll.helpers?.length ?? 0) > 0 && use.roll === undefined) throw invalid("This card makes no roll to help.");
   const help = use.roll === undefined && (roll.help ?? 0) === 0 ? NO_HELP : await planHelp(ctx, req.campaign, { characterId: req.character._id, name: sheet.name }, { kind: use.roll?.kind === "reaction" ? "reaction" : "action", help: roll.help ?? 0, ...(roll.helpers !== undefined ? { helpers: roll.helpers } : {}) });
   const paidSheet = rules(() => spendHope(sheet, exp.hope));
-  const base = cardActor(actorTokenId, paidSheet, pick.limitKey, roll.trait, modes.multiclassSpellcast);
+  // Plan homebrew HB3: the campaign's homebrew, read once per call (`contentOf` memoizes it).
+  const overlay = await contentOf(ctx, req.campaign);
+  const base = cardActor(actorTokenId, paidSheet, pick.limitKey, roll.trait, modes.multiclassSpellcast, overlay);
   const own = pick.actor ? pick.actor(base) : base;
   // Plan lanes E4 (SD-A, Q14): the live map areas the actor stands in at this roll (`inArea` checks).
   const mapAreas = scene ? await activeAreasOnMap(ctx, scene.scene.map._id) : [];
@@ -953,7 +973,7 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   if (choices.triggerDamageType !== undefined) trigger.damageType = choices.triggerDamageType;
 
   // ---- Plan lanes-2 E4.3: what each named creature carries (dcm-q40t, dcm-x4ft) and the facts the checks read (dcm-gl9).
-  const actorMods = sheetModsOn(paidSheet);
+  const actorMods = sheetModsOn(paidSheet, overlay);
   const modsOn: Record<string, readonly Mod[]> = {};
   const effectsOn: Record<string, string[]> = { [actor.id]: paidSheet.effects.map(labelOf) };
   const hopeOf: Record<string, number> = { [actor.id]: actor.hope };
@@ -962,7 +982,7 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   if (actorMods.length > 0) modsOn[actor.id] = actorMods;
   for (const c of creatures.all) {
     if (c.kind === "self") continue;
-    const mods = c.kind === "pc" ? sheetModsOn(c.sheet) : instanceModsOn(c.instance);
+    const mods = c.kind === "pc" ? sheetModsOn(c.sheet, overlay) : instanceModsOn(c.instance, overlay);
     if (mods.length > 0) modsOn[c.tokenId] = mods;
     if (c.kind === "pc") {
       effectsOn[c.tokenId] = c.sheet.effects.map(labelOf);
@@ -1084,7 +1104,7 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
       ...(roll.difficulty !== undefined ? { difficulty: roll.difficulty } : {}),
     },
   };
-  return { context, paidSheet, creatures, targets, outOfRange, range, definedRanges: modes.definedRanges, ruleNotes, help };
+  return { context, paidSheet, creatures, targets, outOfRange, range, definedRanges: modes.definedRanges, ruleNotes, help, overlay };
 }
 
 /**
