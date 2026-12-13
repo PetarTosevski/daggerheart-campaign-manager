@@ -3,7 +3,8 @@ import { v, type Infer } from "convex/values";
 import { BP_COSTS, budgetFor, minionGroups, spentFor, verdict, type BudgetEntry } from "../src/lib/domain/encounters/budget";
 import { sceneEncounterId } from "../src/lib/domain/journal/scenes";
 import { appError } from "../src/lib/errors/app-error";
-import { srdAdversary } from "../src/lib/srd/adversary-lookup";
+import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import { resolveAdversary } from "../src/lib/homebrew/resolve/adversary";
 import type { AdversaryType } from "../src/lib/srd/types";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -11,6 +12,7 @@ import { placedInstances } from "./lib/combatTokenViews";
 import { liveCombatMap, tokensOnMap } from "./lib/combatMaps";
 import { loadEncounter, MAX_ENCOUNTERS, MAX_INSTANCES, MAX_PCS } from "./lib/encounters";
 import { gmMutation, gmQuery, keyedGmMutation } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 import { campaignEncounter, cleanText, currentSessionEncounter, loadSession, playScene, sessionPrepOf } from "./lib/sessions";
 import { adversaryTypeValidator, encounterStatusValidator } from "./lib/validators/encounters";
 import { MAX_SCENES, sessionSceneStateValidator, sessionSceneTypeValidator, sessionSceneValidator, type SessionScene } from "./lib/validators/sessions";
@@ -107,7 +109,7 @@ async function linkedEncounter(ctx: QueryCtx, campaignId: Id<"campaigns">, prep:
 type InstanceEntry = { row: Doc<"encounterAdversaries">; entry: BudgetEntry };
 
 /** The encounter's instances in order with their stat block type and tier (SRD bundle or the campaign's custom adversary; null when it is gone). */
-async function instanceEntries(ctx: QueryCtx, encounter: Doc<"encounters">): Promise<InstanceEntry[]> {
+async function instanceEntries(ctx: QueryCtx, encounter: Doc<"encounters">, overlay: HomebrewOverlay): Promise<InstanceEntry[]> {
   const rows = await ctx.db
     .query("encounterAdversaries")
     .withIndex("by_encounter_order", (q) => q.eq("encounterId", encounter._id))
@@ -117,7 +119,8 @@ async function instanceEntries(ctx: QueryCtx, encounter: Doc<"encounters">): Pro
   for (const row of rows) {
     let block: { type: AdversaryType; tier: number } | null;
     if (row.source.kind === "srd") {
-      block = srdAdversary(row.source.adversaryId) ?? null;
+      // Plan homebrew HB5: Battle Points count the campaign's replacing copy of an SRD entry.
+      block = resolveAdversary(overlay, row.source.adversaryId) ?? null;
     } else {
       const customId = row.source.customId;
       if (!customs.has(customId)) {
@@ -213,7 +216,8 @@ export const get = gmQuery({
     const session = await loadSession(ctx, campaignId, sessionId);
     const prep = await sessionPrepOf(ctx, session._id);
     const encounter = await linkedEncounter(ctx, campaignId, prep);
-    const legacy = encounter === null ? null : summaryOf(encounter, await instanceEntries(ctx, encounter));
+    const overlay = await contentOf(ctx, ctx.campaign);
+    const legacy = encounter === null ? null : summaryOf(encounter, await instanceEntries(ctx, encounter, overlay));
     if (prep === null) return { scenes: [], hooks: "", encounter: legacy };
 
     // Tokens on the live map, read once (a map holds at most MAX_COMBAT_TOKENS).
@@ -231,7 +235,7 @@ export const get = gmQuery({
       const linked = scene.type === "combat" ? await campaignEncounter(ctx, campaignId, sceneEncounterId(scene, i, prep)) : null;
       let summary = null;
       if (linked !== null) {
-        const entries = await instanceEntries(ctx, linked);
+        const entries = await instanceEntries(ctx, linked, overlay);
         const set = await placed();
         const instances = entries.map(({ row, entry }) => ({
           _id: row._id,

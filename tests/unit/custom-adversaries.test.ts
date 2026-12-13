@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { blank, changedFields, fromSrd, IMPROVISED, validateCustom, withImprovisedStats } from "@/lib/adversaries/custom";
 import { RuleError } from "@/lib/errors/app-error";
 import { ADVERSARIES } from "@/lib/srd/adversaries";
+import { adversaryEffects } from "@/lib/srd/adversary-effects/index";
+import { ADVERSARY_RESISTANCE } from "@/lib/srd/adversary-resistance";
 
 // D8 A5: custom adversaries, pure helpers. CB p.208 "Improvised Statistics by Tier".
 
@@ -78,6 +80,19 @@ describe("fromSrd", () => {
 
   it("produces a valid block for every SRD adversary", () => {
     for (const def of ADVERSARIES) expect([def.id, ruleCode(() => validateCustom(fromSrd(def)))]).toEqual([def.id, null]);
+  });
+
+  it("copies the effect data and the resistance, and validateCustom carries them (plan homebrew HB5)", () => {
+    const bear = fromSrd(byId("bear"));
+    expect(JSON.parse(bear.effects!)).toEqual(JSON.parse(JSON.stringify(adversaryEffects("bear"))));
+    expect(bear.resistance).toBeUndefined();
+    const always = fromSrd(byId("skeleton-warrior"));
+    expect(always.resistance).toEqual({ physical: "resistant", magic: "none" });
+    const conditional = Object.entries(ADVERSARY_RESISTANCE).find(([, r]) => r.conditional !== undefined)!;
+    expect(fromSrd(byId(conditional[0])).resistance).toEqual({ physical: conditional[1].physical, magic: conditional[1].magic, conditional: conditional[1].conditional });
+    expect(validateCustom(always)).toMatchObject({ resistance: always.resistance, effects: always.effects });
+    const none = ADVERSARIES.find((a) => adversaryEffects(a.id).length === 0);
+    if (none) expect(fromSrd(none).effects).toBeUndefined();
   });
 });
 

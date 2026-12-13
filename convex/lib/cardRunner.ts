@@ -57,11 +57,12 @@ import { gainSlots, type SlotCounts } from "../../src/lib/domain/characters/slot
 import { minionValue } from "../../src/lib/domain/adversaries/index";
 import { assertTypedModifier, criticalDamageNote, experienceBonus, experienceNote, spendHope, type Rng } from "../../src/lib/domain/dice/index";
 import { appError } from "../../src/lib/errors/app-error";
-import { srdAdversary } from "../../src/lib/srd/adversary-lookup";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
-import { adversaryEffects } from "../../src/lib/srd/adversary-effects/index";
 import { getWeapon } from "../../src/lib/srd/index";
 import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { homebrewId } from "../../src/lib/homebrew/ids";
+import { resolveAdversary } from "../../src/lib/homebrew/resolve/adversary";
+import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
 import { resolveCard } from "../../src/lib/homebrew/resolve/card";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
@@ -73,7 +74,7 @@ import type { QueryCtx } from "../_generated/server";
 import { activeAreasOnMap, areaFactsFor, memberConditionsFor, observerConditions } from "./combatAreas";
 import { campaignLight } from "./campaignLight";
 import type { AttackScene } from "./combatActions";
-import { ADVERSARY_SHEET_EFFECT, adversaryFeatureSteps } from "./adversaryFeatures";
+import { ADVERSARY_SHEET_EFFECT, adversaryFeatureSteps, homebrewResistance } from "./adversaryFeatures";
 import { preparedFor } from "./areaSight";
 import { usageOf } from "./cardHandView";
 import { DEFAULT_OPTIONALS, MAX_CARD_TARGETS, MAX_CHAIN_LINKS, type CardRoll, type ParsedChoices } from "./cardChoices";
@@ -247,14 +248,19 @@ export function cardActor(id: string, sheet: CharacterSheet, cardId: string, tra
 
 type Block = { minion: boolean; minionX: number | null; resistance: Combatant["resistance"] };
 
-/** Minion type and X, and the resistance that applies now (as CA3's `blockOf`: the instance's own, a conditional one only while toggled on). */
-async function blockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries">): Promise<Block> {
+/**
+ * Minion type and X, and the resistance that applies now (as CA3's `blockOf`: the instance's own, a conditional one only
+ * while toggled on). Plan homebrew HB5: an SRD slug reads the campaign's replacing copy (`overlay`).
+ */
+async function blockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries">, overlay: HomebrewOverlay): Promise<Block> {
   const own = instance.resistance;
   const fromInstance = own === undefined ? undefined : own.conditional === undefined || instance.resistanceActive === true ? { physical: own.physical, magic: own.magic } : { physical: "none" as const, magic: "none" as const };
   if (instance.source.kind === "srd") {
-    const def = srdAdversary(instance.source.adversaryId);
+    const id = instance.source.adversaryId;
+    const def = resolveAdversary(overlay, id);
     const minionX = def ? minionValue(def) : null;
-    return { minion: def?.type === "Minion" || minionX !== null, minionX, resistance: fromInstance ?? alwaysOnResistance(instance.source.adversaryId) };
+    const printed = def?.homebrew !== undefined ? homebrewResistance(overlay, id) : alwaysOnResistance(id);
+    return { minion: def?.type === "Minion" || minionX !== null, minionX, resistance: fromInstance ?? printed };
   }
   const block = await ctx.db.get("customAdversaries", instance.source.customId);
   let minionX: number | null = null;
@@ -337,6 +343,8 @@ export class Creatures {
     private readonly liveScene: AttackScene | null,
     readonly actorSheet: CharacterSheet,
     private readonly sightMode: SightMode = "book",
+    /** Plan homebrew HB5: the campaign's homebrew (`contentOf`), whose adversaries' blocks win. */
+    private readonly overlay: HomebrewOverlay = NO_HOMEBREW,
   ) {}
 
   /** The live map (SD3: a feature used without one has none; asking for it is FEATURE_NEEDS_MAP). */
@@ -374,7 +382,7 @@ export class Creatures {
       if (sightRule("", sight, this.sightMode, seen).refused) throw appError("COMBAT_NO_LINE_OF_SIGHT");
       const linked = await enemyInstance(this.ctx, this.campaignId, token);
       if (linked === null) throw appError(seen && sight.lineOfSight ? "COMBAT_TARGET_INVALID" : "COMBAT_NO_LINE_OF_SIGHT");
-      const block = await blockOf(this.ctx, linked.instance);
+      const block = await blockOf(this.ctx, linked.instance, this.overlay);
       creature = { kind: "enemy", tokenId: token._id, token, ...linked, minion: block.minion, combatant: enemyCombatant(token._id, linked.instance, block), sight, ...(seen ? {} : { unseen: true as const }) };
     } else if (token.side === "pc" && token.ref.kind === "pc") {
       const character = await this.ctx.db.get("characters", token.ref.characterId);
@@ -545,11 +553,19 @@ export function paysHope(use: Pick<CardUse, "costs" | "steps">): boolean {
 
 /**
  * Plan lanes E4 (dcm-zos): the instance's stat block has a modifier `noHopeFeaturesAgainst` (Fearsome Presence, CB p.239:
- * "PCs can't spend Hope to use features against the Zombie"), read from its adversary effect entries.
+ * "PCs can't spend Hope to use features against the Zombie"), read from its adversary effect entries. Plan homebrew HB5:
+ * the campaign's version (`overlay`): a replacing copy under the SRD slug, a homebrew custom block under `hb-<key>`.
  */
-export function barsHopeFeatures(instance: Doc<"encounterAdversaries">): boolean {
-  if (instance.source.kind !== "srd") return false;
-  return adversaryEffects(instance.source.adversaryId).some((entry) => entry.uses.some((u) => (u.modifiers ?? []).some((m) => m.kind === "mod" && m.mod.kind === "flag" && m.mod.flag === "noHopeFeaturesAgainst")));
+export async function barsHopeFeatures(ctx: QueryCtx, instance: Doc<"encounterAdversaries">, overlay: HomebrewOverlay = NO_HOMEBREW): Promise<boolean> {
+  let id: string;
+  if (instance.source.kind === "srd") id = instance.source.adversaryId;
+  else {
+    if (overlay.adversaries.size === 0) return false;
+    const row = await ctx.db.get("customAdversaries", instance.source.customId);
+    if (row === null || row.key === undefined || row.mode === undefined || !overlay.adversaries.has(homebrewId(row.key))) return false;
+    id = homebrewId(row.key);
+  }
+  return resolveAdversaryEffects(overlay, id).some((entry) => entry.uses.some((u) => (u.modifiers ?? []).some((m) => m.kind === "mod" && m.mod.kind === "flag" && m.mod.flag === "noHopeFeaturesAgainst")));
 }
 
 // ---------------------------------------------------------------- plan lanes-2 E4.3: what each creature carries
@@ -571,7 +587,7 @@ const SOURCED_INSTANCE_EFFECT = /^(?:card|feat):(.+):\d+(?:~.+)?$/;
  * ./adversaryFeatures.ts `entrySteps`, a card / PC feature gives only its uses (no upgrades, no `srdUses` lookup).
  */
 function entryStepsOf(source: { adversaryId: string; feature: string } | { sourceId: string }, overlay: HomebrewOverlay): readonly unknown[] {
-  if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature);
+  if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature, overlay);
   return (resolveCardEffect(overlay, source.sourceId)?.uses ?? resolveFeatureEffect(overlay, source.sourceId)?.uses ?? []).map((u) => u.steps);
 }
 
@@ -763,7 +779,9 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   const actorTokenId: string = scene ? scene.attacker._id : req.character._id;
   // Rule switches RFC: the campaign's modes (M1 in the creatures, C1 on the roll, the damage modes in the runner).
   const modes = ruleModesOf(req.campaign);
-  const creatures = new Creatures(ctx, req.campaign._id, scene, sheet, modes.lineOfSight);
+  // Plan homebrew HB3: the campaign's homebrew, read once per call (`contentOf` memoizes it). HB5: the creatures read it too.
+  const overlay = await contentOf(ctx, req.campaign);
+  const creatures = new Creatures(ctx, req.campaign._id, scene, sheet, modes.lineOfSight, overlay);
 
   // Experiences: 1 Hope each, their value added to the roll (CB p.90). WR (R6 Manual): no Hope, a GM note instead.
   rules(() => assertTypedModifier(roll.modifier ?? 0));
@@ -774,8 +792,6 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   if ((roll.helpers?.length ?? 0) > 0 && use.roll === undefined) throw invalid("This card makes no roll to help.");
   const help = use.roll === undefined && (roll.help ?? 0) === 0 ? NO_HELP : await planHelp(ctx, req.campaign, { characterId: req.character._id, name: sheet.name }, { kind: use.roll?.kind === "reaction" ? "reaction" : "action", help: roll.help ?? 0, ...(roll.helpers !== undefined ? { helpers: roll.helpers } : {}) });
   const paidSheet = rules(() => spendHope(sheet, exp.hope));
-  // Plan homebrew HB3: the campaign's homebrew, read once per call (`contentOf` memoizes it).
-  const overlay = await contentOf(ctx, req.campaign);
   const base = cardActor(actorTokenId, paidSheet, pick.limitKey, roll.trait, modes.multiclassSpellcast, overlay);
   const own = pick.actor ? pick.actor(base) : base;
   // Plan lanes E4 (SD-A, Q14): the live map areas the actor stands in at this roll (`inArea` checks).
@@ -812,7 +828,7 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   }
   const min = targetMin(spec);
   if (min !== undefined && targets.length < min) throw appError("COMBAT_TARGET_INVALID", `Pick at least ${min} targets.`);
-  if (paysHope(use)) for (const t of targets) if (t.kind === "enemy" && barsHopeFeatures(t.instance)) throw appError("COMBAT_TARGET_INVALID", `You can't spend Hope to use features against ${t.instance.label}.`);
+  if (paysHope(use)) for (const t of targets) if (t.kind === "enemy" && (await barsHopeFeatures(ctx, t.instance, overlay))) throw appError("COMBAT_TARGET_INVALID", `You can't spend Hope to use features against ${t.instance.label}.`);
 
   // ---- other creatures
   const list = async (tokenIds: readonly string[], allow: (c: Creature) => boolean) => {
@@ -1041,7 +1057,7 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   const nameOfToken = (t: Doc<"combatTokens">): string | undefined => {
     const c = creatures.get(t._id);
     if (c?.kind !== "enemy") return undefined;
-    return c.instance.source.kind === "srd" ? (srdAdversary(c.instance.source.adversaryId)?.name ?? c.instance.label) : c.instance.label;
+    return c.instance.source.kind === "srd" ? (resolveAdversary(overlay, c.instance.source.adversaryId)?.name ?? c.instance.label) : c.instance.label;
   };
 
   const context: Omit<RunContext, "rng"> = {
@@ -1334,7 +1350,7 @@ export function planHandoff(built: BuiltRun, plan: RunPlan): PlanHandoff {
     else if (s.kind === "changeForm") {
       const tokenId = tokenIdsOf(built, [s.targetId])[0];
       if (tokenId !== undefined) out.changeForms.push({ tokenId, adversaryId: s.adversaryId });
-      out.notes.push(`${runnerName(built, s.targetId)} changes form (${srdAdversary(s.adversaryId)?.name ?? s.adversaryId})`);
+      out.notes.push(`${runnerName(built, s.targetId)} changes form (${resolveAdversary(built.overlay ?? NO_HOMEBREW, s.adversaryId)?.name ?? s.adversaryId})`);
     } else if (s.kind === "forcedAttack") {
       out.forcedAttacks.push({ attackerTokenIds: tokenIdsOf(built, s.attackerIds), againstTokenIds: tokenIdsOf(built, s.againstIds) });
       const against = s.againstIds.length > 0 ? s.againstIds.map((id) => runnerName(built, id)).join(", ") : "a creature the GM picks";

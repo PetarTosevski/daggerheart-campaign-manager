@@ -4,7 +4,8 @@ import { adversariesFor } from "../src/lib/domain/adversaries/index";
 import { instanceStats, nextLabels, type StatSource } from "../src/lib/domain/encounters/instances";
 import { appError } from "../src/lib/errors/app-error";
 import { resolveOptions } from "../src/lib/frames/options";
-import { srdAdversary } from "../src/lib/srd/adversary-lookup";
+import { isHomebrewId } from "../src/lib/homebrew/ids";
+import { resolveAdversary } from "../src/lib/homebrew/resolve/adversary";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import {
@@ -25,6 +26,7 @@ import { endScene } from "./combatScenes";
 import { refillActionTokens, trackerTokens } from "./lib/actionTokens";
 import { closeEncounterRequests } from "./lib/combatRequests";
 import { gmMutation, gmQuery, keyedGmMutation } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 import {
   adversarySourceValidator,
   adversaryTypeValidator,
@@ -119,7 +121,9 @@ async function activePcs(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<nu
 
 /**
  * The stat block an instance is made from: an SRD entry this campaign can use (Hope & Fear switch, frame-exclusive
- * blocks) or one of this campaign's custom adversaries; anything else is ADVERSARY_UNKNOWN.
+ * blocks) or one of this campaign's custom adversaries; anything else is ADVERSARY_UNKNOWN. Plan homebrew HB5: an SRD
+ * slug gives the campaign's live replacing copy (its numbers and name; summons and Battle Points read the same), a
+ * homebrew block's own id is not an SRD source (it is added as `custom`), and an archived block is out of the pickers.
  */
 async function resolveSource(
   ctx: QueryCtx,
@@ -128,13 +132,13 @@ async function resolveSource(
 ): Promise<{ name: string; block: StatSource }> {
   if (source.kind === "srd") {
     const options = resolveOptions(campaign.frameId, campaign.options);
-    const def = srdAdversary(source.adversaryId);
+    const def = isHomebrewId(source.adversaryId) ? undefined : resolveAdversary(await contentOf(ctx, campaign), source.adversaryId);
     const usable = def && adversariesFor([def], { hopeAndFear: options.hopeAndFear, frameId: campaign.frameId }).length === 1;
     if (!def || !usable) throw appError("ADVERSARY_UNKNOWN");
     return { name: def.name, block: def };
   }
   const custom = await ctx.db.get("customAdversaries", source.customId);
-  if (custom === null || custom.campaignId !== campaign._id) throw appError("ADVERSARY_UNKNOWN");
+  if (custom === null || custom.campaignId !== campaign._id || custom.archivedAt !== undefined) throw appError("ADVERSARY_UNKNOWN");
   return { name: custom.name, block: custom };
 }
 
@@ -182,6 +186,7 @@ export const get = gmQuery({
     const encounter = id === null ? null : await ctx.db.get("encounters", id);
     if (encounter === null || encounter.campaignId !== ctx.campaign._id) return null;
     const rows = (await instancesOf(ctx, encounter._id)).slice(0, MAX_INSTANCES);
+    const overlay = await contentOf(ctx, ctx.campaign);
     const customs = new Map<Id<"customAdversaries">, Doc<"customAdversaries"> | null>();
     for (const row of rows) {
       if (row.source.kind === "custom" && !customs.has(row.source.customId)) {
@@ -190,7 +195,7 @@ export const get = gmQuery({
       }
     }
     const instances = rows.map((row) => {
-      const block = row.source.kind === "srd" ? (srdAdversary(row.source.adversaryId) ?? null) : (customs.get(row.source.customId) ?? null);
+      const block = row.source.kind === "srd" ? (resolveAdversary(overlay, row.source.adversaryId) ?? null) : (customs.get(row.source.customId) ?? null);
       return { ...row, name: block?.name ?? null, type: block?.type ?? null, tier: block?.tier ?? null };
     });
     return { encounter, instances };

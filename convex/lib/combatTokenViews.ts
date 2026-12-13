@@ -3,12 +3,14 @@
  * `convex/combatTokens.ts` by dcm-uh6r so the HUD's token reads load without the movement and area engines.
  */
 import { isDefeated, type DamageRules } from "../../src/lib/domain/encounters/damage";
-import { srdAdversary } from "../../src/lib/srd/adversary-lookup";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveAdversary } from "../../src/lib/homebrew/resolve/adversary";
 import { CLASSES } from "../../src/lib/srd/classes";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { readSheet } from "./characterSheet";
-import { adversaryArtSrc, MAX_INSTANCES } from "./encounters";
+import { adversaryArtSrc, adversaryOverlay, MAX_INSTANCES } from "./encounters";
+import { contentOf } from "./homebrew";
 import { pcPortrait } from "./pcPortrait";
 import { atLeast, permissionFor, type Permission } from "./permissions";
 import { ruleModesOf } from "./ruleModes";
@@ -31,9 +33,12 @@ export function runningEncounter(ctx: QueryCtx, campaignId: Id<"campaigns">) {
     .first();
 }
 
-/** An instance's adversary type (SRD entry or the campaign's custom block), or null. */
-export async function adversaryType(ctx: QueryCtx, campaignId: Id<"campaigns">, instance: Doc<"encounterAdversaries">): Promise<string | null> {
-  if (instance.source.kind === "srd") return srdAdversary(instance.source.adversaryId)?.type ?? null;
+/**
+ * An instance's adversary type (SRD entry or the campaign's custom block), or null. Plan homebrew HB5: an SRD slug reads
+ * the campaign's replacing copy (`overlay`, read here when the caller passes none).
+ */
+export async function adversaryType(ctx: QueryCtx, campaignId: Id<"campaigns">, instance: Doc<"encounterAdversaries">, overlay?: HomebrewOverlay): Promise<string | null> {
+  if (instance.source.kind === "srd") return resolveAdversary(overlay ?? (await adversaryOverlay(ctx, campaignId)), instance.source.adversaryId)?.type ?? null;
   const block = await ctx.db.get("customAdversaries", instance.source.customId);
   return block !== null && block.campaignId === campaignId ? block.type : null;
 }
@@ -146,7 +151,7 @@ export async function viewsOf(ctx: CampaignCtx<QueryCtx>, tokens: Doc<"combatTok
       }
       if (!encounters.has(instance.encounterId)) encounters.set(instance.encounterId, await ctx.db.get("encounters", instance.encounterId));
       const encounter = encounters.get(instance.encounterId) ?? null;
-      const type = await adversaryType(ctx, ctx.campaign._id, instance);
+      const type = await adversaryType(ctx, ctx.campaign._id, instance, await contentOf(ctx, ctx.campaign));
       views.push({
         ...base,
         kind: "adversary",

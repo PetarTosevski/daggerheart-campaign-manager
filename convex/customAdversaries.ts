@@ -2,18 +2,33 @@ import { v } from "convex/values";
 
 import { validateCustom, type CustomAdversaryInput } from "../src/lib/adversaries/custom";
 import { appError } from "../src/lib/errors/app-error";
-import { srdAdversary } from "../src/lib/srd/adversary-lookup";
+import { dryRun } from "../src/lib/homebrew/effect-schema/dry-run";
+import { validateEffect } from "../src/lib/homebrew/effect-schema/validate";
+import { homebrewKeyFor, isHomebrewId } from "../src/lib/homebrew/ids";
+import { NO_HOMEBREW } from "../src/lib/homebrew/overlay";
+import { resolveAdversary } from "../src/lib/homebrew/resolve/adversary";
+import { HOMEBREW_SCHEMA_VERSION } from "../src/lib/homebrew/types";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { MAX_CUSTOM, MAX_INSTANCES } from "./lib/encounters";
+import { featureOn } from "./lib/features";
 import { gmMutation, gmQuery, keyedGmMutation } from "./lib/functions";
-import { customAdversaryFields } from "./lib/validators/encounters";
+import { assertEffectsRoom, assertOneLiveReplace, assertVersion, insertHomebrew, saveRevision } from "./lib/homebrew";
+import { homebrewModeValidator } from "./lib/validators/homebrew";
+import { customAdversaryFields, resistanceValidator } from "./lib/validators/encounters";
 
 /**
  * A campaign's custom adversaries (D8 A5, open question 6: yes): "Duplicate & edit" of an SRD stat block, or a blank
  * one prefilled with the improvised statistics by tier (CB p.208). GM-only: every function is a GM wrapper, so a
  * player gets FORBIDDEN and an outsider NOT_FOUND. Encounters use them through encounters.addAdversary
  * (source `custom`), which snapshots their numbers, so an edit never moves live pips.
+ *
+ * Plan homebrew HB5: while the `homebrew` switch is on for the campaign's GM, a new block is a homebrew adversary (a
+ * key, a mode, its effect data as JSON text checked with HB2's `validateEffect` and dry run, a version): it sits beside
+ * its original (`mode: "beside"`, the default, as custom blocks always did) or replaces it in the campaign
+ * (`"replace"`: the SRD slug then answers with this block wherever the campaign names it). Its attack, features and
+ * effects reach a running encounter at once; the instance's numbers change on the tracker's "Update numbers"
+ * (`encounterTracking.updateNumbers`; user answer Q7 a). Rows made before homebrew (no mode) behave as before.
  */
 
 
@@ -32,6 +47,9 @@ const inputFields = {
   attack: f.attack,
   experiences: f.experiences,
   features: f.features,
+  /** Plan homebrew HB5 (widened args): resistance and immunity; effect data as JSON text (kept on a homebrew block only). */
+  resistance: f.resistance,
+  effects: f.effects,
 };
 
 /** The editable fields, as the editor sends them on create. */
@@ -52,6 +70,9 @@ const customPatchValidator = v.object({
   attack: v.optional(inputFields.attack),
   experiences: v.optional(inputFields.experiences),
   features: v.optional(inputFields.features),
+  /** Plan homebrew HB5 (widened): `null` clears. `effects` only on a homebrew block (INVALID otherwise). */
+  resistance: v.optional(v.union(resistanceValidator, v.null())),
+  effects: v.optional(v.union(v.string(), v.null())),
 });
 
 const customDocValidator = v.object({ _id: v.id("customAdversaries"), _creationTime: v.number(), ...customAdversaryFields });
@@ -82,6 +103,44 @@ function inputOf(row: Doc<"customAdversaries">): CustomAdversaryInput {
   };
 }
 
+/** Whether the `homebrew` switch is on for the campaign's GM (its creator), read as `contentOf` reads it. */
+async function homebrewOn(ctx: QueryCtx, campaign: Doc<"campaigns">): Promise<boolean> {
+  return featureOn(ctx, await ctx.db.get("users", campaign.ownerId), "homebrew");
+}
+
+/** Refuses adversary effects text that does not validate, or whose uses throw in the runner's dry run (INVALID, with the path). */
+function checkEffects(text: string, schemaVersion: number): void {
+  const check = validateEffect("adversary", text, schemaVersion);
+  if (!check.ok) {
+    const issue = check.issues[0];
+    throw appError("INVALID", issue ? `${issue.path === "" ? "Effect" : issue.path}: ${issue.message}` : "The effect isn't valid.");
+  }
+  const broken = dryRun("adversary", check.value).find((u) => !u.ok && u.reason === "error");
+  if (broken && !broken.ok) throw appError("INVALID", `${broken.useId}: ${broken.detail}`);
+}
+
+/** `row` without the named fields. */
+function without(row: object, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([k]) => !keys.includes(k)));
+}
+
+/** Keeps a homebrew block's current version for Restore (`homebrewRevisions`); the next version number. */
+async function keepRevision(ctx: MutationCtx & { user: Doc<"users"> }, row: Doc<"customAdversaries">): Promise<number> {
+  const version = row.version ?? 1;
+  const snapshot = without(row, ["_id", "_creationTime", "campaignId", "createdAt", "updatedAt"]);
+  await saveRevision(ctx, { campaignId: row.campaignId, table: "customAdversaries", entryId: row._id, version, snapshot: JSON.stringify(snapshot), createdBy: ctx.user._id });
+  return version + 1;
+}
+
+/** The campaign's homebrew block based on `version`: NOT_FOUND as `loadCustom`, INVALID for a block made before homebrew, FEATURE_OFF while the switch is off. */
+async function loadHomebrew(ctx: QueryCtx & { campaign: Doc<"campaigns"> }, customId: string, version: number): Promise<Doc<"customAdversaries">> {
+  const row = await loadCustom(ctx, ctx.campaign._id, customId);
+  if (row.mode === undefined) throw appError("INVALID", "Only a homebrew adversary has a mode, an archive and versions.");
+  if (!(await homebrewOn(ctx, ctx.campaign))) throw appError("FEATURE_OFF");
+  assertVersion(row, version);
+  return row;
+}
+
 /** The campaign's custom adversaries by name (at most MAX_CUSTOM). */
 export const list = gmQuery({
   args: {},
@@ -93,52 +152,128 @@ export const list = gmQuery({
       .take(MAX_CUSTOM),
 });
 
-/** A new custom adversary; `basedOn` names the SRD entry it was duplicated from. CUSTOM_ADVERSARY_LIMIT past MAX_CUSTOM. */
+/**
+ * A new custom adversary; `basedOn` names the SRD entry it was duplicated from. CUSTOM_ADVERSARY_LIMIT past MAX_CUSTOM.
+ * Plan homebrew HB5: with the `homebrew` switch on it is a homebrew block (`mode`, default "beside"; its `effects`
+ * checked, INVALID with the path; HOMEBREW_REPLACED when another live block replaces the same original; HOMEBREW_LIMIT
+ * at the row cap). `mode` with the switch off is FEATURE_OFF; without the switch `effects` is not kept.
+ */
 export const create = keyedGmMutation({
-  args: { adversary: customInputValidator, basedOn: v.optional(v.string()) },
+  args: { adversary: customInputValidator, basedOn: v.optional(v.string()), mode: v.optional(homebrewModeValidator) },
   returns: v.object({ customId: v.id("customAdversaries") }),
-  handler: async (ctx, { adversary, basedOn }) =>
-    ctx.once("custom_adversary_create", { adversary, basedOn: basedOn ?? null }, async () => {
+  handler: async (ctx, { adversary, basedOn, mode }) =>
+    ctx.once("custom_adversary_create", { adversary, basedOn: basedOn ?? null, ...(mode !== undefined ? { mode } : {}) }, async () => {
       const campaignId = ctx.campaign._id;
-      const input = validateCustom(adversary);
-      if (basedOn !== undefined && srdAdversary(basedOn) === undefined) throw appError("ADVERSARY_UNKNOWN");
+      const { effects, ...input } = validateCustom(adversary);
+      const original = basedOn === undefined || isHomebrewId(basedOn) ? undefined : resolveAdversary(NO_HOMEBREW, basedOn);
+      if (basedOn !== undefined && original === undefined) throw appError("ADVERSARY_UNKNOWN");
       const existing = await ctx.db
         .query("customAdversaries")
         .withIndex("by_campaign_name", (q) => q.eq("campaignId", campaignId))
         .take(MAX_CUSTOM);
       if (existing.length >= MAX_CUSTOM) throw appError("CUSTOM_ADVERSARY_LIMIT");
+      const homebrew = await homebrewOn(ctx, ctx.campaign);
+      if (mode !== undefined && !homebrew) throw appError("FEATURE_OFF");
       const now = Date.now();
-      const customId = await ctx.db.insert("customAdversaries", {
-        campaignId,
-        ...input,
-        ...(basedOn !== undefined ? { basedOn } : {}),
-        createdAt: now,
-        updatedAt: now,
+      const row = { campaignId, ...input, ...(basedOn !== undefined ? { basedOn } : {}), createdAt: now, updatedAt: now };
+      if (!homebrew) return { customId: await ctx.db.insert("customAdversaries", row) };
+      const rowMode = mode ?? "beside";
+      if (rowMode === "replace" && basedOn === undefined) throw appError("INVALID", "A block made from scratch has no original to replace.");
+      if (effects !== undefined) checkEffects(effects, HOMEBREW_SCHEMA_VERSION);
+      const key = homebrewKeyFor(input.name, existing.flatMap((r) => (r.key === undefined ? [] : [r.key])));
+      const customId = await insertHomebrew(ctx, campaignId, "customAdversaries", {
+        ...row,
+        key,
+        mode: rowMode,
+        schemaVersion: HOMEBREW_SCHEMA_VERSION,
+        ...(effects !== undefined ? { effects } : {}),
+        version: 1,
       });
       return { customId };
     }),
 });
 
-/** An edit of one custom adversary: the changed fields only, checked together with the rest of the block. */
+/**
+ * An edit of one custom adversary: the changed fields only, checked together with the rest of the block. Patched, so a
+ * homebrew block keeps its key, mode and effects (plan homebrew HB5); on a homebrew block the previous version goes to
+ * `homebrewRevisions` and `version` (when sent) must be the current one (HOMEBREW_CHANGED). `effects` (JSON text, or
+ * null to clear) only on a homebrew block, with the switch on.
+ */
 export const update = gmMutation({
-  args: { customId: v.string(), patch: customPatchValidator },
+  args: { customId: v.string(), patch: customPatchValidator, version: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { customId, patch }) => {
+  handler: async (ctx, { customId, patch, version }) => {
     const custom = await loadCustom(ctx, ctx.campaign._id, customId);
-    const { hordePerHp, ...rest } = patch;
+    const homebrew = custom.mode !== undefined;
+    if (homebrew && version !== undefined) assertVersion(custom, version);
+    const { hordePerHp, resistance, effects, ...rest } = patch;
+    if (effects !== undefined) {
+      if (!homebrew) throw appError("INVALID", "Only a homebrew adversary keeps effect data.");
+      if (!(await homebrewOn(ctx, ctx.campaign))) throw appError("FEATURE_OFF");
+    }
     const merged: CustomAdversaryInput = { ...inputOf(custom), ...rest };
     if (hordePerHp === null) delete merged.hordePerHp;
     else if (hordePerHp !== undefined) merged.hordePerHp = hordePerHp;
     const input = validateCustom(merged);
-    // `replace` so a field the checked block no longer has (hordePerHp off a non-Horde) is removed.
-    await ctx.db.replace("customAdversaries", custom._id, {
-      campaignId: custom.campaignId,
-      ...input,
-      ...(custom.basedOn !== undefined ? { basedOn: custom.basedOn } : {}),
-      createdAt: custom.createdAt,
-      updatedAt: Date.now(),
-    });
+    // A patch: `hordePerHp: undefined` removes it from a block that is no longer a Horde; every other field is kept.
+    const next: Partial<Doc<"customAdversaries">> = { ...input, hordePerHp: input.hordePerHp, updatedAt: Date.now() };
+    if (resistance !== undefined) next.resistance = resistance ?? undefined;
+    if (effects !== undefined) {
+      if (effects !== null) {
+        checkEffects(effects, custom.schemaVersion ?? HOMEBREW_SCHEMA_VERSION);
+        await assertEffectsRoom(ctx, "customAdversaries", ctx.campaign._id, effects, custom._id);
+      }
+      next.effects = effects ?? undefined;
+    }
+    if (homebrew) next.version = await keepRevision(ctx, custom);
+    await ctx.db.patch("customAdversaries", custom._id, next);
     return null;
+  },
+});
+
+/**
+ * Plan homebrew HB5: a homebrew block replaces its original in the campaign, or sits beside it. A live switch to
+ * `replace` refuses HOMEBREW_REPLACED when another block replaces it; INVALID for a block made from scratch.
+ */
+export const setMode = gmMutation({
+  args: { customId: v.string(), version: v.number(), mode: homebrewModeValidator },
+  returns: v.object({ version: v.number() }),
+  handler: async (ctx, { customId, version, mode }) => {
+    const row = await loadHomebrew(ctx, customId, version);
+    if (mode === "replace") {
+      if (row.basedOn === undefined) throw appError("INVALID", "A block made from scratch has no original to replace.");
+      if (row.archivedAt === undefined) await assertOneLiveReplace(ctx, "customAdversaries", ctx.campaign._id, row.basedOn, row._id);
+    }
+    const next = await keepRevision(ctx, row);
+    await ctx.db.patch("customAdversaries", row._id, { mode, version: next, updatedAt: Date.now() });
+    return { version: next };
+  },
+});
+
+/** Plan homebrew HB5: archives a homebrew block ("delete"): out of the pickers, encounters keep it; an archived replacing block gives the original back. */
+export const archive = gmMutation({
+  args: { customId: v.string(), version: v.number() },
+  returns: v.object({ version: v.number() }),
+  handler: async (ctx, { customId, version }) => {
+    const row = await loadHomebrew(ctx, customId, version);
+    if (row.archivedAt !== undefined) return { version };
+    const next = await keepRevision(ctx, row);
+    await ctx.db.patch("customAdversaries", row._id, { archivedAt: Date.now(), version: next, updatedAt: Date.now() });
+    return { version: next };
+  },
+});
+
+/** Plan homebrew HB5: brings an archived homebrew block back; a replacing one refuses HOMEBREW_REPLACED while another live block replaces its original. */
+export const restore = gmMutation({
+  args: { customId: v.string(), version: v.number() },
+  returns: v.object({ version: v.number() }),
+  handler: async (ctx, { customId, version }) => {
+    const row = await loadHomebrew(ctx, customId, version);
+    if (row.archivedAt === undefined) return { version };
+    if (row.mode === "replace" && row.basedOn !== undefined) await assertOneLiveReplace(ctx, "customAdversaries", ctx.campaign._id, row.basedOn, row._id);
+    const next = await keepRevision(ctx, row);
+    await ctx.db.patch("customAdversaries", row._id, { archivedAt: undefined, version: next, updatedAt: Date.now() });
+    return { version: next };
   },
 });
 

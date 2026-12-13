@@ -1,7 +1,9 @@
 import { appError } from "../../src/lib/errors/app-error";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { adversaryArt } from "../../src/lib/srd/adversary-art";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { contentOf } from "./homebrew";
 
 /**
  * Shared helpers of the D8 adversary and encounter functions: caps the validators cannot express, loaders that
@@ -108,4 +110,13 @@ export async function adversaryArtSrc(ctx: QueryCtx, campaignId: Id<"campaigns">
   const block = await ctx.db.get("customAdversaries", instance.source.customId);
   if (block === null || block.campaignId !== campaignId) return null;
   return adversaryArt(block.basedOn)?.src ?? null;
+}
+
+/**
+ * Plan homebrew HB5: the homebrew overlay of a campaign (`contentOf`, read once per call), for callers that hold only its
+ * id. Empty when the campaign is gone. Callers holding the campaign call `contentOf` themselves.
+ */
+export async function adversaryOverlay(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<HomebrewOverlay> {
+  const campaign = await ctx.db.get("campaigns", campaignId);
+  return campaign === null ? NO_HOMEBREW : contentOf(ctx, campaign);
 }

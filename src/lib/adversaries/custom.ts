@@ -13,9 +13,15 @@
 // blank(2, "Standard");          // { name: "New adversary", difficulty: 14, thresholds: { major: 10, severe: 20 }, … }
 // validateCustom(draft);         // the trimmed draft, or a RuleError (ENCOUNTER_RULE)
 // ```
+//
+// Plan homebrew HB5: `fromSrd` copies the entry's effect data (JSON text, HB2's adversary vocabulary) and its
+// resistance, so a copied block keeps its working features. A dice attack bonus and a non-plain countdown still fold
+// into the text until the stored row is widened (docs/tasks/TASK-HB5.md, open question 1).
 
 import { RuleError } from "../errors/app-error";
 import { adversaryTable } from "../srd/adversaries";
+import { adversaryEffects } from "../srd/adversary-effects/index";
+import { ADVERSARY_RESISTANCE } from "../srd/adversary-resistance";
 import type { AdversaryDef, AdversaryFeatureKind, AdversaryType } from "../srd/types";
 
 export type CustomTier = 1 | 2 | 3 | 4;
@@ -26,6 +32,13 @@ export type CustomFeature = {
   text: string;
   fearCost?: number;
   countdown?: number;
+};
+
+/** Resistance and immunity per damage type (CB p.99; `customAdversaries.resistance`). */
+export type CustomResistance = {
+  physical: "none" | "resistant" | "immune";
+  magic: "none" | "resistant" | "immune";
+  conditional?: string;
 };
 
 /** The editable fields of a custom adversary (the `customAdversaries` row without its campaign, times and origin). */
@@ -43,6 +56,13 @@ export type CustomAdversaryInput = {
   attack: { modifier: number; name: string; range: string; damage: string };
   experiences: { name: string; value: number }[];
   features: CustomFeature[];
+  /** Plan homebrew HB5: resistance and immunity (absent = none). */
+  resistance?: CustomResistance;
+  /**
+   * Plan homebrew HB5: the features' effect data, JSON text of an `AdversaryFeatureEffect[]` (HB2's adversary
+   * vocabulary); absent = none. Checked on the server (`validateEffect`); it runs only on a homebrew row.
+   */
+  effects?: string;
 };
 
 /** Fields an update may change one at a time (CL3); `features` and `experiences` are sent as whole lists. */
@@ -156,6 +176,9 @@ export function validateCustom(draft: CustomAdversaryInput): CustomAdversaryInpu
       ...(f.fearCost !== undefined ? { fearCost: whole(f.fearCost, LIMITS.fearCost, `The Fear cost of ${f.name.trim()}`) } : {}),
       ...(f.countdown !== undefined ? { countdown: whole(f.countdown, LIMITS.countdown, `The countdown of ${f.name.trim()}`) } : {}),
     })),
+    // Plan homebrew HB5: carried as they are; Convex checks the resistance's shape and the server the effects text.
+    ...(draft.resistance !== undefined ? { resistance: draft.resistance } : {}),
+    ...(draft.effects !== undefined ? { effects: draft.effects } : {}),
   };
 }
 
@@ -206,13 +229,23 @@ export function blank(tier: CustomTier, type: AdversaryType): CustomAdversaryInp
 
 const PLAIN_COUNTDOWN = /^Countdown \((\d+)\)$/;
 
+/** The SRD entry's resistance as a custom block stores it (CA2's table), or undefined when it has none. */
+function resistanceOf(id: string): CustomResistance | undefined {
+  const r = ADVERSARY_RESISTANCE[id];
+  if (r === undefined) return undefined;
+  return { physical: r.physical, magic: r.magic, ...(r.conditional !== undefined ? { conditional: r.conditional } : {}) };
+}
+
 /**
  * A copy of an SRD stat block to edit ("Duplicate & edit"). Where the custom row is narrower than the SRD data, nothing
  * is dropped: Stress "None" becomes 0, a dice attack bonus ("+2d4") becomes 0 with the bonus kept in the attack's name,
- * and a countdown other than "Countdown (N)" (Loop, Decreasing, dice) is kept at the start of the feature's text.
+ * and a countdown other than "Countdown (N)" (Loop, Decreasing, dice) is kept at the start of the feature's text. Plan
+ * homebrew HB5: the entry's effect data (JSON text) and resistance come with it.
  */
 export function fromSrd(def: AdversaryDef): CustomAdversaryInput & { basedOn: string } {
   const diceBonus = typeof def.attack.modifier === "string";
+  const effects = adversaryEffects(def.id);
+  const resistance = resistanceOf(def.id);
   return {
     name: def.name,
     tier: def.tier,
@@ -241,6 +274,8 @@ export function fromSrd(def: AdversaryDef): CustomAdversaryInput & { basedOn: st
         ...(plain ? { countdown: Number(plain[1]) } : {}),
       };
     }),
+    ...(resistance !== undefined ? { resistance } : {}),
+    ...(effects.length > 0 ? { effects: JSON.stringify(effects) } : {}),
     basedOn: def.id,
   };
 }

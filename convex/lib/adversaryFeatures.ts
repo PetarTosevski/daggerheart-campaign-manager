@@ -24,8 +24,7 @@ import type { MapCreature } from "../../src/lib/domain/combat-actions/numbers";
 import { turnSpotlights } from "../../src/lib/domain/encounters/spotlight";
 import { appError } from "../../src/lib/errors/app-error";
 import { adversaryTable } from "../../src/lib/srd/adversaries";
-import { srdAdversary } from "../../src/lib/srd/adversary-lookup";
-import { adversaryEffects, allAdversaryEffects } from "../../src/lib/srd/adversary-effects/index";
+import { allAdversaryEffects } from "../../src/lib/srd/adversary-effects/index";
 import { allCardEffects } from "../../src/lib/srd/card-effects/index";
 import { allFeatureEffects } from "../../src/lib/srd/feature-effects/index";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
@@ -33,7 +32,7 @@ import type { AdversaryDef } from "../../src/lib/srd/types";
 import type { CharacterSheet, FeatureUse } from "../../src/lib/validation/characters";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { assertRunning, loadEncounter, loadInstance, MAX_INSTANCES } from "./encounters";
+import { adversaryOverlay, assertRunning, loadEncounter, loadInstance, MAX_INSTANCES } from "./encounters";
 import { campaignFearState } from "./fear";
 import { rules } from "./rolls";
 import { adversaryDefeated } from "./spotlight";
@@ -44,15 +43,26 @@ import type { HitRider } from "./validators/combatRequests";
 import { MAX_INSTANCE_FEATURE_USES, type InstanceEffect, type InstanceFeatureUse } from "./validators/encounters";
 import { adversaryMarkerOf, effectSource, instanceEffectSource, usesLookup } from "./cardRows";
 import { type HomebrewOverlay, NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
+import { homebrewId } from "../../src/lib/homebrew/ids";
+import { resolveAdversary, type ResolvedAdversary } from "../../src/lib/homebrew/resolve/adversary";
+import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
+import { contentOf } from "./homebrew";
 
 
 // ---------------------------------------------------------------- the stat block
 
 export type BlockFeature = { name: string; kind: "passive" | "action" | "reaction" | "evolution"; text: string; fearCost?: number; countdown?: string | number };
 
-/** What the server reads of an instance's stat block: an SRD entry or the campaign's custom block. */
+/**
+ * What the server reads of an instance's stat block: an SRD entry (or the campaign's homebrew copy replacing it, plan
+ * homebrew HB5) or the campaign's custom block.
+ */
 export type Block = {
-  /** The registry key: the SRD slug, or `custom:<id>` (no effect entries). */
+  /**
+   * The registry key: the SRD slug (a replacing copy keeps it), `hb-<key>` for a homebrew custom block (plan homebrew
+   * HB5: its effect keys then match ADVERSARY_SHEET_EFFECT and read back), or `custom:<id>` for a custom block made
+   * before homebrew (no effect entries).
+   */
   adversaryId: string;
   tier: 1 | 2 | 3 | 4;
   attack: StandardAttack;
@@ -73,10 +83,23 @@ const tierOf = (n: number): 1 | 2 | 3 | 4 => (n <= 1 ? 1 : n >= 4 ? 4 : (Math.ro
 /**
  * The instance's stat block, or null when its source is gone. The instance's own resistance wins (CA2, Q8). Lane E7
  * (dcm-gx3): an Evolution on the instance (`evolvedBlock`) replaces its standard attack and drops the features it lost.
+ * Plan homebrew HB5: the campaign's version (`overlay`; read here when the caller passes none): a replacing copy answers
+ * the original's slug, and a homebrew custom block brings its effect data. Its attack and features are read live, so an
+ * edit changes them at once (Q7 a); its numbers are the instance's snapshot (`updateNumbers` refreshes them).
  */
-export async function blockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries">): Promise<Block | null> {
-  const block = await printedBlockOf(ctx, instance);
+export async function blockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries">, overlay?: HomebrewOverlay): Promise<Block | null> {
+  const block = await printedBlockOf(ctx, instance, overlay ?? (await adversaryOverlay(ctx, instance.campaignId)));
   return block === null ? null : evolvedBlock(block, instance);
+}
+
+/**
+ * The resistance a replacing homebrew copy stores (`customAdversaries.resistance`, copied from the SRD by `fromSrd`), as
+ * the engine reads it: absent or conditional = none. The overlay row carries the row's fields as read (convex/lib/homebrew.ts).
+ */
+export function homebrewResistance(overlay: HomebrewOverlay, id: string): Combatant["resistance"] {
+  const row = overlay.adversaries.get(id) as { resistance?: Doc<"customAdversaries">["resistance"] } | undefined;
+  const r = row?.resistance;
+  return r && r.conditional === undefined ? { physical: r.physical, magic: r.magic } : undefined;
 }
 
 const VOCABULARY_RANGES = ["melee", "veryClose", "close", "far", "veryFar"] as const;
@@ -102,13 +125,13 @@ export function evolvedBlock(block: Block, instance: Pick<Doc<"encounterAdversar
   };
 }
 
-async function printedBlockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries">): Promise<Block | null> {
+async function printedBlockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries">, overlay: HomebrewOverlay): Promise<Block | null> {
   const own = instance.resistance;
   const fromInstance = own === undefined ? undefined : own.conditional === undefined || instance.resistanceActive === true ? { physical: own.physical, magic: own.magic } : { physical: "none" as const, magic: "none" as const };
-  // Lane E7 round 3 (dcm-3ag5, Transform): a `form` modifier swaps in that SRD stat block.
-  const form = formOf(instance);
+  // Lane E7 round 3 (dcm-3ag5, Transform): a `form` modifier swaps in that stat block (the campaign's version of it).
+  const form = formOf(instance, overlay);
   if (form !== undefined || instance.source.kind === "srd") {
-    const def = form ?? (instance.source.kind === "srd" ? srdAdversary(instance.source.adversaryId) : undefined);
+    const def = form ?? (instance.source.kind === "srd" ? resolveAdversary(overlay, instance.source.adversaryId) : undefined);
     if (!def) return null;
     return {
       adversaryId: def.id,
@@ -116,24 +139,26 @@ async function printedBlockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries
       attack: def.attack,
       experiences: def.experiences,
       features: def.features,
-      effects: adversaryEffects(def.id),
-      resistance: fromInstance ?? alwaysOnResistance(def.id),
+      effects: resolveAdversaryEffects(overlay, def.id),
+      resistance: fromInstance ?? (def.homebrew !== undefined ? homebrewResistance(overlay, def.id) : alwaysOnResistance(def.id)),
       hordeX: hordeDamage(def),
       relentless: relentlessValue(def),
     };
   }
   const block = await ctx.db.get("customAdversaries", instance.source.customId);
   if (block === null || block.campaignId !== instance.campaignId) return null;
+  // Plan homebrew HB5: a homebrew block is `hb-<key>` and runs its effect data while the campaign's homebrew is on.
+  const homebrewKey = block.key !== undefined && block.mode !== undefined ? homebrewId(block.key) : null;
   const named = (re: RegExp) => block.features.map((f) => re.exec(f.name)?.[1]).find((x) => x !== undefined) ?? null;
   const relentless = named(/^Relentless \((\d+|X)\)$/);
   const custom = block.resistance && block.resistance.conditional === undefined ? { physical: block.resistance.physical, magic: block.resistance.magic } : undefined;
   return {
-    adversaryId: `custom:${block._id}`,
+    adversaryId: homebrewKey ?? `custom:${block._id}`,
     tier: tierOf(block.tier),
     attack: { ...block.attack, range: srdRange(block.attack.range) },
     experiences: block.experiences,
     features: block.features,
-    effects: [],
+    effects: homebrewKey !== null && overlay.adversaries.has(homebrewKey) ? resolveAdversaryEffects(overlay, homebrewKey) : [],
     resistance: fromInstance ?? custom,
     hordeX: named(/^Horde \((.+)\)$/),
     relentless: relentless === null ? null : relentless === "X" ? "X" : Number(relentless),
@@ -369,7 +394,7 @@ export async function loadActor(ctx: QueryCtx, campaign: Doc<"campaigns">, insta
   const encounter = await loadEncounter(ctx, campaign._id, instance.encounterId);
   assertRunning(encounter);
   if (adversaryDefeated(campaign, instance)) throw appError("ADVERSARY_DEFEATED", "A defeated adversary can't act.");
-  const block = await blockOf(ctx, instance);
+  const block = await blockOf(ctx, instance, await contentOf(ctx, campaign));
   if (block === null) throw appError("ADVERSARY_FEATURE_UNAVAILABLE", "Its stat block is gone.");
   const others = await ctx.db
     .query("encounterAdversaries")
@@ -890,32 +915,38 @@ export function adversaryEndRoll(input: { attack: boolean; success: boolean }): 
  * Lane E7 round 3 (dcm-3ag5, Transform, HF p.142-143): the `changeForm` modifier: the instance now uses the SRD stat
  * block `adversaryId` (its marked HP and Stress stay). Replaces an earlier form modifier.
  */
-export function formInstanceEffect(existing: readonly InstanceEffect[], adversaryId: string, feature: string): InstanceEffect[] {
-  const def = srdAdversary(adversaryId);
+export function formInstanceEffect(existing: readonly InstanceEffect[], adversaryId: string, feature: string, overlay: HomebrewOverlay = NO_HOMEBREW): InstanceEffect[] {
+  const def = resolveAdversary(overlay, adversaryId);
   const kept = existing.filter((e) => e.form === undefined);
   const effect: InstanceEffect = { id: nextEffectId(kept, `form:${feature}`.slice(0, 80)), source: feature.slice(0, 80), label: `Form: ${def?.name ?? adversaryId}`.slice(0, 120), until: "permanent", form: adversaryId };
   return [...kept, effect].slice(-INSTANCE_EFFECTS_MAX);
 }
 
-/** The SRD stat block an instance's latest `form` modifier names (Transform), or undefined. */
-export function formOf(instance: Pick<Doc<"encounterAdversaries">, "effects">): AdversaryDef | undefined {
+/**
+ * The stat block an instance's latest `form` modifier names (Transform), or undefined: the campaign's version of it
+ * (plan homebrew HB5, `overlay`; a replacing copy answers the SRD slug).
+ */
+export function formOf(instance: Pick<Doc<"encounterAdversaries">, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): ResolvedAdversary | undefined {
   const form = [...(instance.effects ?? [])].reverse().find((e) => e.form !== undefined)?.form;
-  return form === undefined ? undefined : srdAdversary(form);
+  return form === undefined ? undefined : resolveAdversary(overlay, form);
 }
 
 /**
  * Lane E7 round 3: the instance's numbers as the engine reads them: its stored stats, or under a `form` modifier the
  * form's stat block (Difficulty, thresholds, HP and Stress maximums; marks are kept).
  */
-export function instanceStatsOf(instance: Pick<Doc<"encounterAdversaries">, "effects" | "stats">): Doc<"encounterAdversaries">["stats"] {
-  const def = formOf(instance);
+export function instanceStatsOf(instance: Pick<Doc<"encounterAdversaries">, "effects" | "stats">, overlay: HomebrewOverlay = NO_HOMEBREW): Doc<"encounterAdversaries">["stats"] {
+  const def = formOf(instance, overlay);
   if (def === undefined) return instance.stats;
   return { difficulty: def.difficulty, major: def.thresholds.major, severe: def.thresholds.severe, hpMax: def.hp, stressMax: def.stress ?? 0 };
 }
 
-/** The steps of an adversary feature's uses (`<adversaryId>/<feature>`); shared with ./adversaryHits.ts `pcMods` (dcm-ou8h) and ./cardRunner.ts (dcm-egcv). */
-export function adversaryFeatureSteps(adversaryId: string, feature: string): readonly unknown[] {
-  return (adversaryEffects(adversaryId).find((e) => e.feature === feature)?.uses ?? []).map((u) => u.steps);
+/**
+ * The steps of an adversary feature's uses (`<adversaryId>/<feature>`); shared with ./adversaryHits.ts `pcMods` (dcm-ou8h)
+ * and ./cardRunner.ts (dcm-egcv). Plan homebrew HB5: the campaign's version (`overlay`), so `hb-<key>` reads back.
+ */
+export function adversaryFeatureSteps(adversaryId: string, feature: string, overlay: HomebrewOverlay = NO_HOMEBREW): readonly unknown[] {
+  return (resolveAdversaryEffects(overlay, adversaryId).find((e) => e.feature === feature)?.uses ?? []).map((u) => u.steps);
 }
 
 /**
@@ -923,7 +954,7 @@ export function adversaryFeatureSteps(adversaryId: string, feature: string): rea
  * feature. Shared with ./combatActions.ts (dcm-egcv).
  */
 export function entrySteps(source: { adversaryId: string; feature: string } | { sourceId: string }, overlay: HomebrewOverlay = NO_HOMEBREW): readonly unknown[] {
-  if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature);
+  if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature, overlay);
   // E6 (dcm-i2tv): a lookup can return the whole entry; walk its upgrades' options too.
   const entry = usesLookup(overlay)(source.sourceId);
   if (entry === undefined) return [];
@@ -1070,8 +1101,9 @@ export function mapCreatures(
   instances: readonly Pick<Doc<"encounterAdversaries">, "_id" | "defeated" | "source" | "label">[],
   party: readonly { character: { _id: string } }[],
   map: { tokens: readonly Doc<"combatTokens">[]; self: Doc<"combatTokens">; target?: Doc<"combatTokens"> } | null,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): MapCreature[] {
-  const nameOf = (i: Pick<Doc<"encounterAdversaries">, "source" | "label">) => (i.source.kind === "srd" ? (srdAdversary(i.source.adversaryId)?.name ?? i.label) : i.label);
+  const nameOf = (i: Pick<Doc<"encounterAdversaries">, "source" | "label">) => (i.source.kind === "srd" ? (resolveAdversary(overlay, i.source.adversaryId)?.name ?? i.label) : i.label);
   if (map === null) {
     return [
       ...party.map((m): MapCreature => ({ id: m.character._id, side: "enemy", pc: true })),
@@ -1100,14 +1132,14 @@ export const GM_CONTROLLED = "GM-controlled";
  * effect labelled `GM-controlled`, or one whose entry carries `Mod gmControl`. `asAdversary`: the stat block the PC uses
  * meanwhile (the Weredrake's), when the entry names one. Null when not controlled.
  */
-export function gmControlOf(sheet: Pick<CharacterSheet, "effects">): { asAdversary?: AdversaryDef } | null {
+export function gmControlOf(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): { asAdversary?: AdversaryDef } | null {
   let controlled = sheet.effects.some((e) => (e.text.split("; ")[0] ?? "") === GM_CONTROLLED);
   let asAdversary: AdversaryDef | undefined;
   for (const l of sheetLasting(sheet)) {
     for (const m of l.mods) {
       if (m.kind !== "gmControl") continue;
       controlled = true;
-      const def = m.asAdversary === undefined ? undefined : (srdAdversary(m.asAdversary) ?? adversaryTable().find((a) => a.name === m.asAdversary));
+      const def = m.asAdversary === undefined ? undefined : (resolveAdversary(overlay, m.asAdversary) ?? adversaryTable().find((a) => a.name === m.asAdversary));
       if (def) asAdversary = def;
     }
   }

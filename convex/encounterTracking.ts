@@ -15,8 +15,9 @@ import {
 } from "../src/lib/domain/encounters/damage";
 import { applySpotlight, extraSpotlight, spotlightCostsFear, turnSpotlights } from "../src/lib/domain/encounters/spotlight";
 import { minionValue } from "../src/lib/domain/adversaries/index";
+import { instanceStats, type StatSource } from "../src/lib/domain/encounters/instances";
 import { appError } from "../src/lib/errors/app-error";
-import { srdAdversary } from "../src/lib/srd/adversary-lookup";
+import { resolveAdversary } from "../src/lib/homebrew/resolve/adversary";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { expireParty } from "./campaignTime";
@@ -25,10 +26,11 @@ import { logAction, newGroupId } from "./lib/actionLog";
 import { liveCombatMap, tokensOnMap } from "./lib/combatMaps";
 import { FEAR_SPEND_REASONS, spendFear as spendCampaignFear } from "./lib/fear";
 import { gmQuery, keyedGmMutation } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 import { ruleModesOf, postRuleNote } from "./lib/ruleModes";
 import { adversaryDefeated } from "./lib/spotlight";
 import { seenThisScene } from "./lib/spotlightSeen";
-import { customAdversaryFields, encounterConditionValidator } from "./lib/validators/encounters";
+import { customAdversaryFields, encounterConditionValidator, instanceStatsValidator } from "./lib/validators/encounters";
 
 /**
  * The live encounter tracker (D8 A4): HP and Stress per adversary instance, damage through thresholds, Minion
@@ -58,10 +60,10 @@ async function loadRunning(ctx: MutationCtx, campaignId: Id<"campaigns">, instan
   return { instance, encounter };
 }
 
-/** X of the instance's "Minion (X)" (SRD or custom block); null when unknown. */
-async function minionX(ctx: MutationCtx, instance: Doc<"encounterAdversaries">): Promise<number | null> {
+/** X of the instance's "Minion (X)" (SRD or custom block; plan homebrew HB5: the campaign's replacing copy); null when unknown. */
+async function minionX(ctx: TrackerCtx, instance: Doc<"encounterAdversaries">): Promise<number | null> {
   if (instance.source.kind === "srd") {
-    const def = srdAdversary(instance.source.adversaryId);
+    const def = resolveAdversary(await contentOf(ctx, ctx.campaign), instance.source.adversaryId);
     return def ? minionValue(def) : null;
   }
   const custom = await ctx.db.get("customAdversaries", instance.source.customId);
@@ -245,6 +247,37 @@ export const reviveInstance = keyedGmMutation({
         await logAction(ctx, { ...base, visibility: "public", summary: backOnFeet(instance.label, minions) });
       }
       return { hp, stress, defeated: false };
+    }),
+});
+
+/**
+ * Plan homebrew HB5 (user answer Q7 a, 2026-12-13: "an edit to an adversary in the running encounter changes its attack
+ * and features at once; HP, Stress, Difficulty and thresholds change on the tracker's 'Update numbers'"): copies the
+ * stat block's current numbers into the instance (`instanceStats`: Difficulty, thresholds, HP and Stress maximums), from
+ * the campaign's custom block or its replacing copy of an SRD entry. Marked HP and Stress stay where they are, held
+ * within the new maximums; a Minion group keeps its size as its HP track; the defeated flag is not touched.
+ * ADVERSARY_UNKNOWN when the stat block is gone; ENCOUNTER_NOT_RUNNING unless the encounter runs.
+ */
+export const updateNumbers = keyedGmMutation({
+  args: { instanceId: v.string() },
+  returns: v.object({ stats: instanceStatsValidator, hp: v.number(), stress: v.number() }),
+  handler: async (ctx, { instanceId }) =>
+    ctx.once("encounter_update_numbers", { instanceId }, async () => {
+      const { instance } = await loadRunning(ctx, ctx.campaign._id, instanceId);
+      let block: StatSource | undefined;
+      if (instance.source.kind === "srd") block = resolveAdversary(await contentOf(ctx, ctx.campaign), instance.source.adversaryId);
+      else {
+        const custom = await ctx.db.get("customAdversaries", instance.source.customId);
+        block = custom !== null && custom.campaignId === ctx.campaign._id ? custom : undefined;
+      }
+      if (block === undefined) throw appError("ADVERSARY_UNKNOWN");
+      const minions = instance.minionCount !== undefined;
+      const fresh = instanceStats(block, minions ? instance.minionCount : undefined);
+      const stats = minions ? { ...fresh, hpMax: instance.stats.hpMax } : fresh;
+      const hp = Math.min(instance.hp, stats.hpMax);
+      const stress = Math.min(instance.stress, stats.stressMax);
+      await ctx.db.patch("encounterAdversaries", instance._id, { stats, hp, stress, updatedAt: Date.now() });
+      return { stats, hp, stress };
     }),
 });
 
