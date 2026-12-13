@@ -40,7 +40,7 @@ import type { CharacterSheetInput } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { refundTokenSpends } from "./actionTokens";
-import { assertOneActive, noteLoggedRow, readSheet, revertSessionTally, sheetFingerprint, storedSheet, takeSessionTally, takeWakeNote } from "./characterSheet";
+import { assertOneActive, noteLoggedRow, readSheet, revertSessionTally, sheetFingerprint, storedSheet, takeLastHpNote, takeSessionTally, takeWakeNote } from "./characterSheet";
 import { closeRequest, declineGroupOffers, openRequests } from "./combatRequests";
 import { revertTicks } from "./countdownTicks";
 import { revertFear } from "./fear";
@@ -80,6 +80,29 @@ export async function postWakeNote(
     at: Date.now(),
   });
 }
+
+/**
+ * X1 Manual (dcm-jh6d.69; CB p.106): posts the note a save left when it marked this character's last Hit Point
+ * ("Mira marked their last HP: their death move is made at the table."), once, as `postWakeNote` does: `logAction` calls
+ * it with the row's group, an unlogged write (convex/characters.ts) with none. It never names the character: a note on
+ * them would be their "latest row" for the Slayer choice and the Tag Team checks.
+ */
+export async function postLastHpNote(ctx: MutationCtx, campaignId: Id<"campaigns">, characterId: Id<"characters">, actorId: Id<"users">, groupId?: string): Promise<void> {
+  const summary = takeLastHpNote(ctx, characterId);
+  if (summary === undefined) return;
+  await ctx.db.insert("actionLog", {
+    campaignId,
+    ...(groupId !== undefined ? { groupId } : {}),
+    actorId,
+    kind: "rule",
+    visibility: "gm",
+    summary: summary.slice(0, SUMMARY_MAX),
+    ruleId: "deathMovePrompt",
+    undoable: groupId !== undefined,
+    at: Date.now(),
+  });
+}
+
 /** The most rows one action writes (a party rest: one per PC plus a campaign row). */
 const GROUP_MAX = 50;
 /** How far back undo looks for a character's latest live row. */
@@ -222,6 +245,7 @@ export async function logAction(ctx: MutationCtx, entry: LogEntry): Promise<Id<"
   if (entry.characterId !== undefined) {
     noteLoggedRow(ctx, entry.characterId, id);
     await postWakeNote(ctx, entry.campaignId, entry.characterId, entry.actorId, entry.groupId);
+    await postLastHpNote(ctx, entry.campaignId, entry.characterId, entry.actorId, entry.groupId);
   }
   return id;
 }

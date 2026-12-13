@@ -45,7 +45,7 @@ import { characterSheetSchema, type CharacterSheet, type CharacterSheetInput } f
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { installedAugments, seedMotherboard } from "./characterExtras";
-import { logAction, postWakeNote } from "./lib/actionLog";
+import { logAction, postLastHpNote, postWakeNote } from "./lib/actionLog";
 import { moveCardFor, writeHandHidden } from "./lib/cardHand";
 import { withoutCondition } from "./lib/conditionMarkers";
 import { clearLevelUpDrafts } from "./lib/drafts";
@@ -68,7 +68,6 @@ import {
 import { ikonisValidator } from "./lib/validators/characterExtras";
 import { gainWitherToken } from "./wither";
 import { postRuleNote, ruleMode, ruleModesOf } from "./lib/ruleModes";
-import { canMakeDeathMove, lastHpNote } from "../src/lib/domain/death/index";
 import { witherOnDamage } from "../src/lib/domain/wither/index";
 import { witherGainValidator } from "./lib/validators/wither";
 import { assertCharacterCap, assertOneActive, MAX_CHARACTERS_CREATED_PER_CAMPAIGN, MAX_CHARACTERS_PER_CAMPAIGN, partyOf } from "./lib/characterSheet";
@@ -373,7 +372,7 @@ export const updateSheet = userMutation({
     next.stress = Math.min(next.stress, next.stressMax);
     await saveSheet(ctx, character._id, next);
     // A lowered maximum can leave every Hit Point marked.
-    await lastHpNoteIfManual(ctx, campaign, character, sheet, next);
+    await postLastHpNote(ctx, campaign._id, character._id, ctx.user._id);
     return null;
   },
 });
@@ -383,19 +382,6 @@ function samePortrait(a: CharacterSheet["portrait"], b: CharacterSheet["portrait
   if (a === undefined || b === undefined) return a === b;
   if (a.kind === "asset") return b.kind === "asset" && a.asset === b.asset;
   return b.kind === "upload" && a.storageId === b.storageId;
-}
-
-/**
- * X1 Manual (rule switches RX / DEF, bead dcm-jh6d.69; CB p.106): a sheet write that marks the character's last Hit Point
- * tells the GM "<name> marked their last HP: their death move is made at the table." (the hit path's note,
- * convex/lib/incomingHits.ts). These writes are not logged (no action group), so the note carries no characterId or
- * groupId and is never undoable. Book: nothing (the sheet's death-move prompt asks the player).
- */
-async function lastHpNoteIfManual(ctx: MutationCtx & { user: Doc<"users"> }, campaign: Doc<"campaigns">, character: Doc<"characters">, before: CharacterSheet, after: CharacterSheet): Promise<void> {
-  if (ruleMode(campaign, "deathMovePrompt") !== "manual") return;
-  const due = (sheet: CharacterSheet) => canMakeDeathMove({ status: character.status, hp: sheet.hp, hpMax: sheet.hpMax, conditions: sheet.conditions });
-  if (due(before) || !due(after)) return;
-  await postRuleNote(ctx, campaign, { ruleId: "deathMovePrompt", summary: lastHpNote(after.name), actorId: ctx.user._id });
 }
 
 /** A whole-number change of at most `max` either way. */
@@ -660,7 +646,7 @@ export const setTransformation = userMutation({
  * Rule switches (bead dcm-jh6d.71): the campaign's modes go into `applyResourceDelta`. D4 Manual (CB p.92): Stress past a
  * full track is dropped, no Hit Point, and the GM gets "<name>: Stress full, mark 1 HP?"; D5 Manual: a full track doesn't
  * make the character Vulnerable by itself. X1 Manual: marking the last Hit Point notes it for the GM
- * (`lastHpNoteIfManual`). The writes are unlogged, so the notes carry no group and are never undoable.
+ * (`postLastHpNote`). The writes are unlogged, so the notes carry no group and are never undoable.
  */
 export const adjustResource = userMutation({
   args: {
@@ -688,7 +674,7 @@ export const adjustResource = userMutation({
     if (resource === "stress" && delta > 0 && s.stress + delta > s.stressMax && modes.stressOverflow === "manual") {
       await postRuleNote(ctx, campaign, { ruleId: "stressOverflow", summary: `${s.name}: Stress full, mark 1 HP?`, actorId: ctx.user._id });
     }
-    await lastHpNoteIfManual(ctx, campaign, character, s, next);
+    await postLastHpNote(ctx, campaign._id, character._id, ctx.user._id);
     return { hp: next.hp, stress: next.stress, hope: next.hope, armorMarked: next.armorMarked, scars: next.scars };
   },
 });
@@ -769,7 +755,7 @@ export const applyDamage = keyedUserMutation({
       }
       const next: CharacterSheet = { ...armored, hp: Math.min(s.hpMax, s.hp + result.marks) };
       await saveSheet(ctx, character._id, next);
-      await lastHpNoteIfManual(ctx, campaign, character, s, next);
+      await postLastHpNote(ctx, campaign._id, character._id, ctx.user._id);
       // W1 (rule switch `witherTokens`, CB 261). Book: the Wither row's `before` is the damaged sheet, so undoing it
       // takes back the token, not the damage. Manual: no token and no roll; the GM gets a note. Plain damage is
       // unlogged (no action group), so the note carries no characterId or groupId and is never undoable.

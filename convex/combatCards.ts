@@ -39,6 +39,7 @@ import {
   publicTargets,
   resolvedCardValidator,
   resistanceNotes,
+  riderRuleNotes,
   rollText,
   srdUses,
   targetDamageOf,
@@ -89,7 +90,7 @@ import { closeRequest, encounterRunning, loadOpenRequest, openRiderPick } from "
 import { openRiderAllyPicks, riderHasOwnPicks } from "./lib/allyPicks";
 import { rollDie } from "./lib/dice";
 import { campaignFearState, gainFear, spendFear } from "./lib/fear";
-import { afterPcActionRoll } from "./lib/rollAftermath";
+import { afterPcUseRolls } from "./lib/rollAftermath";
 import { postRuleNote, ruleModesOf } from "./lib/ruleModes";
 import { payHelpers } from "./lib/helpAnAlly";
 import { minionPicker } from "../src/lib/domain/combat-actions/damage";
@@ -624,9 +625,8 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
   // Plan rule-switches RA (S1): the card's action roll failing (no target hit, or under its Difficulty) or rolling with Fear
   // hands the spotlight to the GM, or notes it, in the use's group. R3: the card engine (src/lib/domain/card-effects/run.ts)
   // gains the roll's Hope and Fear itself, following the run context's mode (RA2); the R3 note is posted here.
-  if (plan.roll && plan.roll.record.kind === "action" && plan.roll.record.outcome !== "none") {
-    await afterPcActionRoll(ctx, campaign, { characterId: character._id, name: sheet.name, kind: "action", success: plan.success, withFear: plan.roll.withFear, critical: plan.roll.critical, groupId, actorId });
-  }
+  // A follow-up with its own roll counts as a roll too (dcm-jh6d.69).
+  await afterPcUseRolls(ctx, campaign, plan, { characterId: character._id, name: sheet.name, groupId, actorId });
 
   // AA2b: card damage to another PC opens their incoming hit (armor, ally reactions) instead of a manual prompt.
   const hitTokens = await openCardHits(ctx, { plan, built, campaignId: campaign._id, groupId, actorId, attacker: { characterId: character._id, label: sheet.name, cardId: plan.cardId, feature: pick.name } });
@@ -1001,6 +1001,11 @@ export async function runWithRiders<P extends UsePick>(ctx: MutationCtx, use: Ri
           payload: { schemaVersion: 1, kind: "riderPick", characterId: use.character._id, groupId, entryId, rider: { source: r.source, id: r.id, useId: r.useId, name: r.name }, candidates, hostRoll },
         });
       }
+    }
+    // RFC: the riders' Manual notes (D2, M1, C1, D4) in the use's group, except those the use itself posted.
+    if (groupId !== undefined) {
+      const own = [...resistanceNotes(plan, built.creatures), ...ruleNotesOfUse(built, plan).map((n) => n.summary)];
+      for (const n of riderRuleNotes([...runs, ...postRuns], own)) await postRuleNote(ctx, use.campaign, { ...n, groupId, actorId });
     }
     if (postRuns.length === 0) return postRuns;
     const writes: InstanceWrite[] = [];

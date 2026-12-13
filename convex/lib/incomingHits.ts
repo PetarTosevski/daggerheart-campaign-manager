@@ -132,7 +132,7 @@ import {
 } from "./adversaryHits";
 import type { CardChoice } from "./cardChoices";
 import { actorSheetAfter, cardActor, cardIdOfEffect, pcCombatant } from "./cardRunner";
-import { readSheet, saveSheet } from "./characterSheet";
+import { readSheet, saveSheet, takeLastHpNote } from "./characterSheet";
 import { effectEndsOf, endCasterAreas, endForCasterOnInstances, endForCasterOnSheets, endOnSheet, refusedConditions } from "./cardRows";
 import { tokensOnMap } from "./combatMaps";
 import { closeRequest } from "./combatRequests";
@@ -724,6 +724,8 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     const campaign = deathMove ? await ctx.db.get("campaigns", row.campaignId) : null;
     const promptManual = campaign !== null && ruleMode(campaign, "deathMovePrompt") === "manual";
     const deathWords = !deathMove ? "" : promptManual ? " and marked their last Hit Point" : " and must make a death move";
+    // The hit posts its own note below (naming the character), so the one the save left is dropped.
+    if (promptManual) takeLastHpNote(ctx, target.character._id);
     await logAction(ctx, {
       campaignId: row.campaignId,
       characterId: target.character._id,

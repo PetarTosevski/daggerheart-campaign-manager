@@ -69,7 +69,7 @@ import type { AttackScene } from "./combatActions";
 import { hasServerMove, isMarkOf, isRolledFirst, openAllyRoll, spendTargetCount, withoutRollCosts } from "./featurePrompts";
 import { activeAreasOnMap, areaFactsFor } from "./combatAreas";
 import { campaignFearState, gainFear, spendFear } from "./fear";
-import { afterPcActionRoll } from "./rollAftermath";
+import { afterPcUseRolls } from "./rollAftermath";
 import { changed } from "./rolls";
 import { rollValidator } from "./validators/actionLog";
 
@@ -1009,9 +1009,8 @@ export async function resolveFeatureUse(
   // as `character`) failing or rolling with Fear hands the spotlight to the GM, or notes it, in the use's group. RA2 (R3):
   // the run gained the roll's Hope and Fear by the campaign's mode (`hopeFear`, buildRun); in Manual the GM gets the
   // "gain 1 Fear?" note in the same group (`fearWithheld` unset: one Fear for a with-Fear roll in Manual).
-  if (plan.roll && plan.roll.record.kind === "action" && plan.roll.record.outcome !== "none") {
-    await afterPcActionRoll(ctx, campaign, { characterId: character._id, name: sheet.name, kind: "action", success: plan.success, withFear: plan.roll.withFear, critical: plan.roll.critical, groupId, actorId });
-  }
+  // A follow-up with its own roll counts as a roll too (dcm-jh6d.69).
+  await afterPcUseRolls(ctx, campaign, plan, { characterId: character._id, name: sheet.name, groupId, actorId });
   if (built.creatures.onMap) {
     const hitTokens = await openCardHits(ctx, { plan, built, campaignId: campaign._id, groupId, actorId, attacker: { characterId: character._id, label: sheet.name, cardId: plan.cardId, feature: pick.name } });
     prompts = prompts.filter((p) => !(p.kind === "pcDamage" && p.tokenIds.every((t) => hitTokens.has(t))));

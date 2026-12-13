@@ -34,6 +34,7 @@
  * ```
  */
 import { hpClearedWakeNote, keepUnconscious, unconsciousBlocksActing, withStressVulnerable } from "../../src/lib/domain/characters/index";
+import { canMakeDeathMove, lastHpNote } from "../../src/lib/domain/death/index";
 import { hopePaid } from "../../src/lib/domain/journal/tally";
 import { resolveRuleModes } from "../../src/lib/rules/resolve";
 import { appError } from "../../src/lib/errors/app-error";
@@ -123,6 +124,10 @@ export function sheetFingerprint(raw: unknown): string | undefined {
  * C4 Unconscious on Manual (plan rule-switches WD, Q8 a): a save that clears Hit Points on an unconscious PC would wake
  * them (`applyResourceDelta`, CB p.106); here the condition stays and the GM is asked ("Mira had a Hit Point cleared:
  * wake her?", `postWakeNote`, posted by the character's next `logAction` row in this mutation, in its group).
+ *
+ * X1 Death move prompt on Manual (dcm-jh6d.69): a save that marks the last Hit Point leaves the GM's note
+ * (`noteLastHp`), posted the same way (`postLastHpNote`), so every path that can mark it (a card's cost, Stress overflow,
+ * an adversary's direct marks) tells the GM as a hit does.
  */
 export async function saveSheet(
   ctx: MutationCtx,
@@ -134,6 +139,7 @@ export async function saveSheet(
   const unconsciousKept = previous === null ? sheet : await keptUnconscious(ctx, characterId, previous, sheet);
   const stored = storedSheet(await stressVulnerable(ctx, previous, unconsciousKept));
   await ctx.db.patch("characters", characterId, { sheet: stored, updatedAt: Date.now(), ...(stored.hp < stored.hpMax ? { deathMoveSpent: undefined } : {}) });
+  if (previous !== null) await noteLastHp(ctx, characterId, previous, stored);
   const state = tallyStateOf(ctx);
   // dcm-bxp.31 part 1: a save after the character's row in this mutation moves that row's `sheetAfter` along.
   const loggedRow = state.logged.get(characterId);
@@ -224,6 +230,33 @@ export function takeWakeNote(ctx: MutationCtx, characterId: Id<"characters">): s
   return summary;
 }
 
+/**
+ * X1 Manual (CB p.106): notes that this save made the character's death move due (the last Hit Point marked, or a lowered
+ * maximum; `canMakeDeathMove`), for `postLastHpNote`. A later save in the mutation that clears a Hit Point drops the note.
+ * The campaign is read only when a save fills the track.
+ */
+async function noteLastHp(ctx: MutationCtx, characterId: Id<"characters">, previous: Pick<Doc<"characters">, "campaignId" | "sheet">, stored: ReturnType<typeof storedSheet>): Promise<void> {
+  const notes = tallyStateOf(ctx).lastHpNotes;
+  if (stored.hp < stored.hpMax) {
+    notes.delete(characterId);
+    return;
+  }
+  const before = previous.sheet as { hp?: unknown; hpMax?: unknown } | null;
+  if (typeof before?.hp !== "number" || typeof before.hpMax !== "number" || before.hp >= before.hpMax) return;
+  const campaign = await ctx.db.get("campaigns", previous.campaignId);
+  if (campaign === null || resolveRuleModes(campaign.frameId, campaign.ruleModes).deathMovePrompt !== "manual") return;
+  const status = (await ctx.db.get("characters", characterId))?.status;
+  if (status !== undefined && canMakeDeathMove({ status, hp: stored.hp, hpMax: stored.hpMax, conditions: stored.conditions })) notes.set(characterId, lastHpNote(stored.name));
+}
+
+/** X1 Manual: takes the last-HP note a save left for this character, once. `postLastHpNote` (./actionLog) posts it. */
+export function takeLastHpNote(ctx: MutationCtx, characterId: Id<"characters">): string | undefined {
+  const notes = tallyStateOf(ctx).lastHpNotes;
+  const summary = notes.get(characterId);
+  notes.delete(characterId);
+  return summary;
+}
+
 /** What one action added to a PC's `sessionCharacterStats` row (JD3b counters), as an action-log row records it. */
 export type SessionTallyDelta = { sessionId: Id<"sessions">; hopeSpent: number; hpMarked: number };
 
@@ -236,6 +269,7 @@ type TallyState = {
   declared: Map<string, number>;
   pending: Map<string, SessionTallyDelta>;
   wakeNotes: Map<string, string>;
+  lastHpNotes: Map<string, string>;
   /** The character's latest `actionLog` row written in this mutation (`noteLoggedRow`), whose `sheetAfter` later saves update. */
   logged: Map<string, Id<"actionLog">>;
 };
@@ -244,7 +278,7 @@ const tallyStates = new WeakMap<object, TallyState>();
 function tallyStateOf(ctx: MutationCtx): TallyState {
   let state = tallyStates.get(ctx.db);
   if (state === undefined) {
-    state = { declared: new Map(), pending: new Map(), wakeNotes: new Map(), logged: new Map() };
+    state = { declared: new Map(), pending: new Map(), wakeNotes: new Map(), lastHpNotes: new Map(), logged: new Map() };
     tallyStates.set(ctx.db, state);
   }
   return state;

@@ -32,7 +32,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { activeAreasOnMap, areaSpecOf, endArea } from "./combatAreas";
 import { logAction } from "./actionLog";
-import { cardIdOfEffect, difficultyOf, effectKeyOf, effectOption, endRollOf, featureIdOfEffect, isFeatureUseId, lapsedConditions, tokenIdsOf, type BuiltRun, type Creatures, type EnemyCreature } from "./cardRunner";
+import { cardIdOfEffect, difficultyOf, effectKeyOf, effectOption, endRollOf, featureIdOfEffect, isFeatureUseId, lapsedConditions, ruleNotesOfUse, tokenIdsOf, type BuiltRun, type Creatures, type EnemyCreature } from "./cardRunner";
 import { readSheet, saveSheet } from "./characterSheet";
 import { MAX_INSTANCES } from "./encounters";
 import { bandsOnMap, openIncomingHit, partyMembers } from "./incomingHits";
@@ -365,6 +365,26 @@ export function resistanceNotes(plan: RunPlan, creatures: Creatures): string[] {
     const c = creatures.get(s.result.targetId);
     if (!c || c.kind !== "enemy") continue;
     for (const n of damageRuleNotes(c.instance.label, { resisted: s.result.resisted, incoming: s.result.incoming, resistanceApplied: false })) out.push(n.summary);
+  }
+  return out;
+}
+
+/**
+ * Riders' Manual notes (dcm-jh6d.69): each run's D2, M1, C1 and D4 lines (D8 is `lastHpNotes`, read from the writes), once
+ * each. A rider's two parts and its attack name the same creatures, so the caller also skips what `posted` already says.
+ * Out of range and Defined Ranges are the attack's own notes; the rider's are left out.
+ */
+export function riderRuleNotes(runs: readonly { plan: RunPlan; built: BuiltRun }[], posted: Iterable<string> = []): { ruleId: "resistance" | "lineOfSight" | "conditionDice" | "stressOverflow"; summary: string }[] {
+  const seen = new Set(posted);
+  const out: ReturnType<typeof riderRuleNotes> = [];
+  const add = (ruleId: (typeof out)[number]["ruleId"], summary: string) => {
+    if (seen.has(summary)) return;
+    seen.add(summary);
+    out.push({ ruleId, summary });
+  };
+  for (const { plan, built } of runs) {
+    for (const summary of resistanceNotes(plan, built.creatures)) add("resistance", summary);
+    for (const n of ruleNotesOfUse(built, plan)) if (n.ruleId === "lineOfSight" || n.ruleId === "conditionDice" || n.ruleId === "stressOverflow") add(n.ruleId, n.summary);
   }
   return out;
 }

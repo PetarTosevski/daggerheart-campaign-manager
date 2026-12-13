@@ -52,6 +52,7 @@ import { markStress } from "../../src/lib/domain/characters/index";
 import { breathEnded, breathTicks } from "../../src/lib/domain/combat-map/light";
 import type { CriticalMode, HopeFearMode } from "../../src/lib/domain/dice/index";
 import type { RollOutcome } from "../../src/lib/domain/duality";
+import type { RunPlan } from "../../src/lib/domain/card-effects/run";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { logAction } from "./actionLog";
@@ -109,6 +110,11 @@ export type PcActionRoll = {
   critical?: boolean;
   /** The PCs the roll applied to (a Tag Team: 2), for R2's note ("each gain"). Default 1. */
   pcs?: number;
+  /**
+   * A further roll inside one use (Telekinesis' throw, CB p.329; `afterPcUseRolls`): its R3, R2 and S1 halves only. The
+   * use's main roll already spent the action token and ticked the breath countdown.
+   */
+  followUp?: boolean;
 };
 
 /**
@@ -191,11 +197,11 @@ async function rollersOf(ctx: QueryCtx, campaign: Doc<"campaigns">, rollBy: Id<"
 export async function planPcActionRoll(ctx: QueryCtx, campaign: Doc<"campaigns">, roll: PcActionRoll & { groupId?: string }): Promise<Aftermath> {
   const out: Aftermath = { move: null, rollBy: roll.characterId, notes: [], spenders: [] };
   if (roll.kind !== "action") return out;
-  out.spenders = await rollersOf(ctx, campaign, roll.characterId, roll.groupId);
+  if (roll.followUp !== true) out.spenders = await rollersOf(ctx, campaign, roll.characterId, roll.groupId);
   for (const s of await plannedSpends(ctx, campaign, out.spenders)) {
     out.notes.push({ ruleId: "spotlightTracker", summary: `${roll.name}: an action token spent (${s.left} left)`, tokenOf: s.characterId });
   }
-  const breath = await planBreath(ctx, campaign, out.spenders, roll);
+  const breath = roll.followUp === true ? null : await planBreath(ctx, campaign, out.spenders, roll);
   if (breath !== null) out.notes.push({ ruleId: "underwater", summary: `${roll.name}: breath`, breath });
   const fear = roll.fearWithheld ?? (roll.withFear ? fearWithheldBy(hopeFearModeOf(campaign), roll.kind, "successFear") : 0);
   if (fear > 0) out.notes.push({ ruleId: "hopeFearFromRolls", summary: `${roll.name} rolled with Fear: gain ${fear} Fear?` });
@@ -290,6 +296,32 @@ export async function afterPcActionRoll(
   const aftermath = await planPcActionRoll(ctx, campaign, roll);
   await applyPcActionRoll(ctx, campaign, aftermath, roll);
   return aftermath;
+}
+
+/**
+ * The aftermath of a card or feature use's rolls (dcm-jh6d.69): its main action roll, then each follow-up with a roll of
+ * its own (Telekinesis' "make an additional Spellcast Roll", CB p.329) as a normal roll: R3 Manual notes its Fear, R2
+ * Manual its critical, S1 hands the spotlight over or notes it. S1 Manual asks for the spotlight once per use.
+ */
+export async function afterPcUseRolls(
+  ctx: MutationCtx,
+  campaign: Doc<"campaigns">,
+  plan: Pick<RunPlan, "roll" | "success" | "steps">,
+  row: { characterId: Id<"characters">; name: string; groupId: string; actorId: Id<"users"> },
+): Promise<void> {
+  const rolls = plan.steps.flatMap((s) => (s.kind === "roll" ? [s.roll] : []));
+  const all = [
+    ...(plan.roll ? [{ roll: plan.roll, success: plan.success, followUp: false }] : []),
+    ...rolls.slice(plan.roll ? 1 : 0).map((roll) => ({ roll, success: roll.success, followUp: true })),
+  ];
+  let asked = false;
+  for (const { roll, success, followUp } of all) {
+    if (roll.record.kind !== "action" || roll.record.outcome === "none") continue;
+    const aftermath = await planPcActionRoll(ctx, campaign, { ...row, kind: "action", success, withFear: roll.withFear, critical: roll.critical, followUp });
+    if (asked) aftermath.notes = aftermath.notes.filter((n) => n.ruleId !== "spotlightToGm");
+    asked ||= aftermath.notes.some((n) => n.ruleId === "spotlightToGm");
+    await applyPcActionRoll(ctx, campaign, aftermath, row);
+  }
 }
 
 /** The first row of the roll's group that is not a rule note: the entry a breath tick is recorded on (undo reverts it). */

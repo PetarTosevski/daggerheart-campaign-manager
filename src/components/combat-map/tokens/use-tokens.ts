@@ -100,16 +100,19 @@ export function useTokenActions(campaignId: Id<"campaigns">, map: CombatMapSumma
     patchTokens(store, (t) => t.characterId === characterId, (t) => withStats(t, (s) => applyCondition<string, typeof s>(s, condition))),
   );
   const markTrack = (track: "hp" | "stress") =>
-    (store: OptimisticLocalStore, { instanceId, delta }: { instanceId: string; delta: number }) =>
+    (store: OptimisticLocalStore, { instanceId, delta }: { instanceId: string; delta: number }) => {
+      // D8 Manual (rule switches; CB p.208): the last HP greys no token; the campaign's modes, as the tracker's `rulesIn`.
+      const rules = store.getQuery(api.ruleSettings.get, { campaignId })?.modes ?? {};
       patchTokens(
         store,
         (t) => t.instanceId === instanceId,
         (t) =>
           withStats(t, (s) => {
-            const next = applyMark({ hp: s.hp, stress: s.stress, defeated: s.down, stats: { hpMax: s.hpMax, stressMax: s.stressMax } }, track, delta);
+            const next = applyMark({ hp: s.hp, stress: s.stress, defeated: s.down, stats: { hpMax: s.hpMax, stressMax: s.stressMax } }, track, delta, rules);
             return { ...s, hp: next.hp, stress: next.stress, down: next.defeated };
           }),
       );
+    };
   const markHp = useMutation(api.encounterTracking.markHp).withOptimisticUpdate(markTrack("hp"));
   const markStress = useMutation(api.encounterTracking.markStress).withOptimisticUpdate(markTrack("stress"));
   const toggleCondition = useMutation(api.encounterTracking.toggleCondition).withOptimisticUpdate((store, { instanceId, condition }) =>

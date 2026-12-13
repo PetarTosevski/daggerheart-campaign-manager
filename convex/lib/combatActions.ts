@@ -68,7 +68,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { attachResultPanel, logAction, newGroupId } from "./actionLog";
 import { parseChoices, type CardChoice, type ParsedChoices } from "./cardChoices";
-import { adversaryBefore, cardPromptValidator, endAdversaryConditionsForCaster, endAdversaryConditionsOnRoll, endForCasterOnInstances, endForCasterOnSheets, endOnDefeat, endOnInstance, endOnSheet, gmLines, holdsSource, instanceEffectSource, instanceWrites, lastHpNotes, MARKED_FOR_DEATH_EFFECT, promptsOf, srdUses, withEffectTarget, writeInstances, type CardPrompt, type InstanceWrite, type SourceLookup } from "./cardRows";
+import { adversaryBefore, cardPromptValidator, endAdversaryConditionsForCaster, endAdversaryConditionsOnRoll, endForCasterOnInstances, endForCasterOnSheets, endOnDefeat, endOnInstance, endOnSheet, gmLines, holdsSource, instanceEffectSource, instanceWrites, lastHpNotes, MARKED_FOR_DEATH_EFFECT, promptsOf, riderRuleNotes, srdUses, withEffectTarget, writeInstances, type CardPrompt, type InstanceWrite, type SourceLookup } from "./cardRows";
 import { adversaryState, blockOf as adversaryBlockOf, entrySteps, riderStepsText } from "./adversaryFeatures";
 import { activeAreasOnMap, memberConditionsFor, observerConditions } from "./combatAreas";
 import {
@@ -2373,7 +2373,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   const sheet0 = loaded.sheet;
   // Rule switches RC1: C1, M1, D6 and the damage modes (D2, D8, Massive Damage); Manual rules leave GM notes in the group.
   const modes = ruleModesOf(campaign);
-  const ruleNotes: { ruleId: "conditionDice" | "lineOfSight" | "minions" | "hiddenEnds" | "definedRanges" | "experienceCost" | "criticalDamage" | "outOfRange" | DamageRuleNote["ruleId"]; summary: string }[] = [];
+  const ruleNotes: { ruleId: "conditionDice" | "lineOfSight" | "minions" | "hiddenEnds" | "definedRanges" | "experienceCost" | "criticalDamage" | "outOfRange" | "stressOverflow" | DamageRuleNote["ruleId"]; summary: string }[] = [];
   if (req.outOfRangeNote !== undefined) ruleNotes.push({ ruleId: "outOfRange", summary: req.outOfRangeNote });
   /** ODR3: the riders' Defined Ranges questions (`RiderEnv.rangeNotes`), posted with the other notes. */
   const rangeNotes: string[] = [];
@@ -3019,6 +3019,8 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   });
   // Rule switches RC1: the Manual rules' GM notes (C1, M1, D2, D8; D6 below), in the attack's group (undo takes them back).
   for (const summary of lastHpNotes(riderWrites, modes)) ruleNotes.push({ ruleId: "adversaryDefeated", summary });
+  // RFC: the riders' own D2, M1, C1 and D4 notes (a line the attack already posts is skipped below).
+  ruleNotes.push(...riderRuleNotes([...runs, ...posts, ...allyRuns.map((a) => a.run), ...(afterRun !== null ? [afterRun] : [])]));
   for (const summary of rangeNotes) ruleNotes.push({ ruleId: "definedRanges", summary });
   if (duality.experienceManual !== null) ruleNotes.push({ ruleId: "experienceCost", summary: duality.experienceManual });
   const posted = new Set<string>();
@@ -3234,6 +3236,12 @@ export async function answerRiderPick(ctx: MutationCtx, loaded: Loaded, row: Doc
   const writes = await withoutForcedStress(ctx, instanceWrites(run.plan, run.built.creatures, run.name, srdUses, modes), new Map());
   await writeInstances(ctx, writes);
   for (const summary of lastHpNotes(writes, modes)) await postRuleNote(ctx, campaign, { ruleId: "adversaryDefeated", summary, groupId: p.groupId, actorId });
+  // RFC: the rider's D2, M1, C1 and D4 notes, except a line the attack's group already holds.
+  const group = await ctx.db
+    .query("actionLog")
+    .withIndex("by_campaign_group", (q) => q.eq("campaignId", campaign._id).eq("groupId", p.groupId))
+    .take(60);
+  for (const n of riderRuleNotes([run], group.map((r) => r.summary))) await postRuleNote(ctx, campaign, { ...n, groupId: p.groupId, actorId });
   const lines = gmLines(run.plan, run.built, writes);
   const fearDelta = await changeFear(ctx, campaign._id, run.plan.gmFearDelta);
   const sheetChanged = changed(loaded.sheet, run.sheet);
