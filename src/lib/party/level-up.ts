@@ -1,7 +1,8 @@
 import type { CharacterView } from "../../../convex/characters";
 import { MAX_LEVEL } from "../domain/characters/index";
 import { ACHIEVEMENT_LEVELS, MARK_CLEAR_LEVELS, OPTION_RULES, type MulticlassChoice, type PickChoice } from "../domain/level-up/index";
-import { DOMAIN_CARDS } from "../srd/domain-cards";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../homebrew/overlay";
+import { resolveCard } from "../homebrew/resolve/card";
 import { TRAIT_IDS, type Source, type TraitId } from "../srd/types";
 import { ADVANCEMENT_OPTIONS, characterSheetSchema, type AdvancementOption, type CharacterSheet } from "../validation/characters";
 import * as z from "../zod";
@@ -155,8 +156,8 @@ export function cardsChosen(draft: LevelUpDraft): boolean {
 
 // ---------------------------------------------------------------- the ribbon's words
 
-/** A domain card's name by id (the id itself when unknown). */
-export const cardName = (id: string) => DOMAIN_CARDS.find((c) => c.id === id)?.name ?? id;
+/** A domain card's name by id (the id itself when unknown); with the campaign's overlay, its homebrew version's (HB6). */
+export const cardName = (id: string, overlay: HomebrewOverlay = NO_HOMEBREW) => resolveCard(overlay, id)?.name ?? id;
 
 /** The tier achievements of the new level (CB 109), as the old stepper said them. */
 export function achievementText(level: number): string {
@@ -166,9 +167,9 @@ export function achievementText(level: number): string {
 }
 
 /** A pick's targets in words (": Agility, Finesse"), or "" when it has none. */
-export function targetNames(pick: PickChoice, sheet: CharacterSheet): string {
+export function targetNames(pick: PickChoice, sheet: CharacterSheet, overlay: HomebrewOverlay = NO_HOMEBREW): string {
   const names = (pick.targets ?? []).map((t) =>
-    pick.option === "traits" ? traitLabel(t) : pick.option === "experiences" ? (sheet.experiences.find((x) => x.id === t)?.name ?? t) : cardName(t),
+    pick.option === "traits" ? traitLabel(t) : pick.option === "experiences" ? (sheet.experiences.find((x) => x.id === t)?.name ?? t) : cardName(t, overlay),
   );
   return names.length > 0 ? `: ${names.join(", ")}` : "";
 }

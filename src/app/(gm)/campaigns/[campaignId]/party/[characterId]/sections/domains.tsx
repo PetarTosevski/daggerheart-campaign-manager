@@ -19,6 +19,7 @@ import {
   cardsAllowed,
   cardsWithin,
   cardTakeProblem,
+  deckCards,
   deckDomains,
   DOMAIN_CARD_CAP,
   isAboveLevel,
@@ -30,7 +31,6 @@ import {
 import { loadoutMax } from "@/lib/domain/transformations";
 import { resolveCard, type ResolvedCard } from "@/lib/homebrew/resolve/card";
 import { DOMAIN_CARD_ART, getDomain, type ClassDef, type DomainCard } from "@/lib/srd";
-import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
 import type { AdvancementOption } from "@/lib/validation/characters";
 
 import { api } from "../../../../../../../../convex/_generated/api";
@@ -52,6 +52,9 @@ import { recallBlock, vaultCardIds } from "../sheet-helpers";
 // (G3, dcm-bxp.99.20). Every hand card, and every vault card, has one height whatever its text (G3, dcm-bxp.132): the
 // fan stretches its cards to the tallest, the vault's grid rows are all as tall as the tallest, and each face's footer
 // sits at its bottom.
+// Plan homebrew HB6: the deck lists the campaign's cards (`deckCards`): a replacing card once, as the campaign's version,
+// and every live beside or new card; each is marked Homebrew. Takeable and chosen states read the same overlay the
+// server's takeCard and levelUp.apply read.
 
 const TYPE_LABEL: Record<DomainCard["type"], string> = { ability: "Ability", spell: "Spell", grimoire: "Grimoire" };
 
@@ -345,12 +348,10 @@ export function DomainCardsSection({ cls }: { cls: ClassDef | undefined }) {
 }
 
 /** `above`: L3 Manual, a card of the character's domains above their Book reach (shown face-up, marked "Above level"). */
-type DeckEntry = { card: DomainCard; problem: CardTakeProblem | null; locked: boolean; above: boolean };
+type DeckEntry = { card: ResolvedCard; problem: CardTakeProblem | null; locked: boolean; above: boolean };
 
 /** Where a level-up choice of a card goes: the level's card, an "additional domain card" pick, or the exchange. */
 type Slot = { kind: "card" } | { kind: "pick"; option: AdvancementOption; tier: number } | { kind: "trade"; out: string };
-
-const cardName = (id: string) => DOMAIN_CARDS.find((c) => c.id === id)?.name ?? id;
 
 /** The board's Domain Deck: filter by domain, hide cards above the character's reach, take a card while picks are left. */
 function DomainDeck() {
@@ -362,13 +363,15 @@ function DomainDeck() {
   const [hideLocked, setHideLocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const sources = sourcesFor({ allowExpansion: hopeAndFear });
+  const overlay = useHomebrewOverlay();
+  const cardName = (id: string) => resolveCard(overlay, id)?.name ?? id;
 
   // Level-up mode: reach at the new level, with a multiclass domain picked this level (CB 110).
   const leveling = lu.active && canEdit;
   const { draft, level } = lu;
   const multiclassing = draft.picks.some((p) => p.option === "multiclass");
   const reach = leveling && multiclassing && draft.multiclass ? { ...sheet, multiclass: draft.multiclass } : sheet;
-  const within = (cap: number) => new Set(leveling ? cardsWithin(reach, level, cap, sources, mode).map((c) => c.id) : []);
+  const within = (cap: number) => new Set(leveling ? cardsWithin(reach, level, cap, sources, mode, overlay).map((c) => c.id) : []);
   const reachable = within(MAX_LEVEL);
   /** The draft's cards and where each sits. */
   const chosen = new Map<string, Slot>();
@@ -381,7 +384,7 @@ function DomainDeck() {
     ? draft.picks.filter((p) => p.option === "domainCard" && !p.targets?.[0]).map((p) => ({ tier: p.tier, ids: within(DOMAIN_CARD_CAP[p.tier as Tier] ?? MAX_LEVEL) }))
     : [];
   const openCount = (leveling && !draft.cardId ? 1 : 0) + openPicks.length;
-  const tradeOut = leveling && draft.trade && !draft.trade.in ? DOMAIN_CARDS.find((c) => c.id === draft.trade?.out) : undefined;
+  const tradeOut = leveling && draft.trade && !draft.trade.in ? resolveCard(overlay, draft.trade.out) : undefined;
 
   /** The open slot a card would fill: the level's card first, then an "additional domain card" pick. */
   function slotFor(card: DomainCard): Slot | null {
@@ -403,9 +406,10 @@ function DomainDeck() {
 
   const doms = deckDomains(reach);
   const active = doms.includes(filter) ? filter : "all";
-  const deck: DeckEntry[] = DOMAIN_CARDS.filter((c) => sources.includes(c.source) && doms.includes(c.domain))
+  const deck: DeckEntry[] = deckCards(overlay)
+    .filter((c) => sources.includes(c.source) && doms.includes(c.domain))
     .map((card) => {
-      const problem = cardTakeProblem(sheet, card.id, sources, mode);
+      const problem = cardTakeProblem(sheet, card.id, sources, mode, overlay);
       // In level-up mode a card that comes within reach at the new level shows face-up.
       const above = mode === "manual" && (leveling ? isAboveLevel(reach, card, level) : isAboveLevel(sheet, card, sheet.level));
       return { card, problem, locked: problem?.reason === "locked" && !reachable.has(card.id), above };
@@ -519,7 +523,7 @@ function DeckCard({
   onTake,
   levelUp,
 }: {
-  card: DomainCard;
+  card: ResolvedCard;
   problem: CardTakeProblem | null;
   locked: boolean;
   /** L3 Manual: above the character's Book reach, takeable anyway. */
@@ -554,6 +558,7 @@ function DeckCard({
         className={`dkc${locked ? " locked" : ""}${owned ? " owned" : ""}${chosen ? " lu-chosen" : ""}`}
         style={{ "--dc": domain?.color ?? "#5b2b2b" } as CSSProperties}
         aria-label={card.name}
+        data-homebrew={card.homebrew ? "true" : undefined}
         aria-hidden={faceDown || undefined}
         inert={faceDown}
       >
@@ -567,6 +572,7 @@ function DeckCard({
         {art ? <div className="dkc-art" aria-hidden="true" style={{ backgroundImage: assetBackground(art) }} /> : null}
         <div className="dkc-meta">
           {domainName} {TYPE_LABEL[card.type]} · Recall {card.recallCost}
+          {card.homebrew ? " · Homebrew" : ""}
         </div>
         {/* The fixed-size card shows the start of the text; More opens the whole card in CardDialog (SC1). */}
         <p className="dkc-text">{card.text}</p>

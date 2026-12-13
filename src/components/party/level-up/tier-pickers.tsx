@@ -1,13 +1,15 @@
 "use client";
 
 import { useLevelUpDraft } from "@/app/(gm)/campaigns/[campaignId]/party/[characterId]/level-up-draft";
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { HeroCard } from "@/components/party/hero-card";
 import { Label, paperField, Small } from "@/components/party/sheet-ui";
 import { multiclassSpellcastOption, type MulticlassSpellcastMode } from "@/lib/domain/characters/spellcast";
 import { isMarked, MARK_CLEAR_LEVELS, type MulticlassChoice } from "@/lib/domain/level-up";
 import { getSubclass, PORTRAITS } from "@/lib/srd";
 import { CLASSES } from "@/lib/srd/classes";
-import { DOMAIN_CARDS, DOMAINS } from "@/lib/srd/domain-cards";
+import { resolveCard } from "@/lib/homebrew/resolve/card";
+import { DOMAINS } from "@/lib/srd/domain-cards";
 import { SUBCLASSES } from "@/lib/srd/subclasses";
 import { TRAIT_IDS, type TraitId } from "@/lib/srd/types";
 import type { AdvancementOption, CharacterSheet } from "@/lib/validation/characters";
@@ -100,11 +102,13 @@ function TraitPicker({ tier, index, sheet }: { tier: number; index: number; shee
 /** Options whose targets are chosen elsewhere: a button to the Experiences box or the Domain Deck, and what is chosen. */
 function GoToPicker({ option, tier, sheet }: { option: "experiences" | "domainCard"; tier: number; sheet: CharacterSheet }) {
   const { draft, goTo } = useLevelUpDraft();
+  // Plan homebrew HB6: a chosen homebrew card is named by the campaign's version.
+  const overlay = useHomebrewOverlay();
   const targets = draft.picks.find((p) => p.option === option && p.tier === tier)?.targets ?? [];
   const names =
     option === "experiences"
       ? targets.map((id) => sheet.experiences.find((x) => x.id === id)?.name ?? id)
-      : targets.map((id) => DOMAIN_CARDS.find((c) => c.id === id)?.name ?? id);
+      : targets.map((id) => resolveCard(overlay, id)?.name ?? id);
   const needed = option === "experiences" ? 2 : 1;
   return (
     <div className="lu-panel adv-picker">

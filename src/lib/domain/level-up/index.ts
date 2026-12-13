@@ -30,9 +30,16 @@
 //   level-up and the Domain Deck take any card of the character's domains; the pickers mark the higher ones "Above
 //   level" (`isAboveLevel`) and the server posts the GM's note (`aboveLevelNote`). Character creation keeps level-1
 //   cards in both modes (it doesn't use this module).
+// - Homebrew (plan homebrew HB6): with the campaign's overlay (`LevelUpContext.overlay`, the last argument of the card
+//   helpers), the deck lists a replacing card once, under the original's id and the campaign's version, and adds every
+//   live beside or new card under its own id (`hb-<key>`). An archived card leaves the pickers; a character who holds it
+//   keeps it. The server (characters.takeCard, levelUp.apply) and the sheet's pickers decide with the same functions.
 
 import { CLASSES } from "../../srd/classes";
 import { DOMAIN_CARDS } from "../../srd/domain-cards";
+import { parseHomebrewId } from "../../homebrew/ids";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../homebrew/overlay";
+import { resolveCard, type ResolvedCard } from "../../homebrew/resolve/card";
 import { SUBCLASSES } from "../../srd/subclasses";
 import type { ModeOf } from "../../rules/registry";
 import { TRAIT_IDS, type DomainCard, type Source, type TraitId } from "../../srd/types";
@@ -170,7 +177,37 @@ export function availableOptions(sheet: Pick<CharacterSheet, "level" | "classId"
 
 // ---------------------------------------------------------------- cards
 
-const cardById = (id: string): DomainCard | undefined => DOMAIN_CARDS.find((c) => c.id === id);
+/** Card `id` as the campaign has it, archived rows included (a held card keeps resolving). */
+const cardById = (id: string, overlay: HomebrewOverlay = NO_HOMEBREW): ResolvedCard | undefined => resolveCard(overlay, id);
+
+/**
+ * Card `id` as a picker may offer it, or undefined: an archived homebrew card is out of every picker, and a replacing
+ * card's own id (`hb-<key>`) is not offered (the deck lists it once, under its original's id).
+ */
+function pickableCard(id: string, overlay: HomebrewOverlay = NO_HOMEBREW): ResolvedCard | undefined {
+  const card = resolveCard(overlay, id);
+  if (card?.homebrew === undefined) return card;
+  if (card.homebrew.archived) return undefined;
+  if (card.homebrew.mode === "replace" && parseHomebrewId(id) !== null) return undefined;
+  return card;
+}
+
+/**
+ * Every card a deck may show in this campaign: each SRD card as the campaign has it (a live replacing copy in its
+ * place, under the original's id), then each live beside or new card under its own id. Archived cards are left out.
+ */
+export function deckCards(overlay: HomebrewOverlay = NO_HOMEBREW): ResolvedCard[] {
+  const out: ResolvedCard[] = DOMAIN_CARDS.map((c) => resolveCard(overlay, c.id) ?? c);
+  const seen = new Set<string>();
+  for (const [id, row] of overlay.cards) {
+    if (seen.has(row.key) || parseHomebrewId(id) === null) continue;
+    seen.add(row.key);
+    if (row.mode !== "beside" || row.archivedAt !== undefined) continue;
+    const card = resolveCard(overlay, id);
+    if (card) out.push(card);
+  }
+  return out;
+}
 
 type CardAccess = Pick<CharacterSheet, "classId" | "multiclass">;
 
@@ -212,8 +249,9 @@ export function cardsWithin(
   cap: number,
   sources: readonly Source[],
   mode: DomainCardLevelsMode = "book",
-): DomainCard[] {
-  return DOMAIN_CARDS.filter(
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): ResolvedCard[] {
+  return deckCards(overlay).filter(
     (c) => sources.includes(c.source) && !sheet.domainCards.owned.includes(c.id) && c.level <= cardLimit(sheet, c.domain, level, cap, mode),
   ).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 }
@@ -249,8 +287,9 @@ export function cardTakeProblem(
   id: string,
   sources: readonly Source[],
   mode: DomainCardLevelsMode = "book",
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): CardTakeProblem | null {
-  const card = cardById(id);
+  const card = pickableCard(id, overlay);
   if (!card || !sources.includes(card.source)) return { reason: "unknown", message: "Unknown domain card." };
   if (sheet.domainCards.owned.includes(id)) return { reason: "owned", message: `You already have ${card.name}.` };
   if (card.level > cardLimit(sheet, card.domain, sheet.level, MAX_LEVEL, mode)) return { reason: "locked", message: `${card.name} is out of reach at this level.` };
@@ -265,8 +304,9 @@ function cardProblem(
   cap: number,
   sources: readonly Source[],
   mode: DomainCardLevelsMode = "book",
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): string | null {
-  const card = cardById(id);
+  const card = pickableCard(id, overlay);
   if (!card || !sources.includes(card.source)) return "Unknown domain card.";
   if (sheet.domainCards.owned.includes(id)) return `You already have ${card.name}.`;
   if (card.level > cardLimit(sheet, card.domain, level, cap, mode)) return `${card.name} is out of reach at this level.`;
@@ -299,7 +339,13 @@ export type LevelUpChoice = {
 };
 
 /** `domainCardLevels`: L3's mode (unset = Book). `multiclassSpellcast`: the house rule's mode (unset = Book). */
-export type LevelUpContext = { allowExpansion: boolean; domainCardLevels?: DomainCardLevelsMode; multiclassSpellcast?: MulticlassSpellcastMode };
+export type LevelUpContext = {
+  allowExpansion: boolean;
+  domainCardLevels?: DomainCardLevelsMode;
+  multiclassSpellcast?: MulticlassSpellcastMode;
+  /** Plan homebrew HB6: the campaign's homebrew; its beside and new cards can be taken, a replacing card is its version. */
+  overlay?: HomebrewOverlay;
+};
 
 /** The card sources a campaign uses: the core set, plus Hope & Fear when the campaign enables it. */
 export const sourcesFor = (ctx: LevelUpContext): Source[] => (ctx.allowExpansion ? ["core", "hope-and-fear"] : ["core"]);
@@ -385,7 +431,7 @@ function planPicks(sheet: CharacterSheet, choice: LevelUpChoice, level: number, 
       }
       case "domainCard": {
         const [cardId] = targets;
-        const problem = targets.length === 1 && cardId ? cardProblem(withMulticlass(sheet, choice), cardId, level, DOMAIN_CARD_CAP[p.tier as Tier], sourcesFor(ctx), ctx.domainCardLevels) : "Choose a domain card.";
+        const problem = targets.length === 1 && cardId ? cardProblem(withMulticlass(sheet, choice), cardId, level, DOMAIN_CARD_CAP[p.tier as Tier], sourcesFor(ctx), ctx.domainCardLevels, ctx.overlay) : "Choose a domain card.";
         if (problem) problems.push(problem);
         pick.targets = targets;
         break;
@@ -461,18 +507,18 @@ export function validateLevelUp(sheet: CharacterSheet, choice: LevelUpChoice, ct
   }
 
   const reach = withMulticlass(sheet, choice);
-  const cardProblemText = choice.cardId ? cardProblem(reach, choice.cardId, level, MAX_LEVEL, sources, ctx.domainCardLevels) : "Choose the level's domain card.";
+  const cardProblemText = choice.cardId ? cardProblem(reach, choice.cardId, level, MAX_LEVEL, sources, ctx.domainCardLevels, ctx.overlay) : "Choose the level's domain card.";
   if (cardProblemText) problems.push(cardProblemText);
   const cards = newCards(choice);
   if (new Set(cards).size !== cards.length) problems.push("Choose different domain cards.");
 
   if (choice.trade) {
-    const out = cardById(choice.trade.out);
-    const into = cardById(choice.trade.in);
+    const out = cardById(choice.trade.out, ctx.overlay);
+    const into = pickableCard(choice.trade.in, ctx.overlay);
     if (!out || !sheet.domainCards.owned.includes(out.id)) problems.push("Trade out a card you have.");
     else if (!into) problems.push("Unknown domain card.");
     else {
-      const problem = cardProblem(reach, into.id, level, MAX_LEVEL, sources, ctx.domainCardLevels);
+      const problem = cardProblem(reach, into.id, level, MAX_LEVEL, sources, ctx.domainCardLevels, ctx.overlay);
       if (problem) problems.push(problem);
       if (into.level > out.level) problems.push(`Trade ${out.name} for a card of level ${out.level} or lower.`);
       if (cards.includes(into.id)) problems.push("Choose different domain cards.");
@@ -487,7 +533,7 @@ export function validateLevelUp(sheet: CharacterSheet, choice: LevelUpChoice, ct
  * trade's card) that are above the Book reach at the new level. Empty in Book (validateLevelUp refuses them there); in
  * Manual the server posts one `aboveLevelNote` per card.
  */
-export function cardsAboveLevel(sheet: CharacterSheet, choice: LevelUpChoice): DomainCard[] {
+export function cardsAboveLevel(sheet: CharacterSheet, choice: LevelUpChoice, overlay: HomebrewOverlay = NO_HOMEBREW): DomainCard[] {
   const level = sheet.level + 1;
   const reach = withMulticlass(sheet, choice);
   const slots: { id: string; cap: number }[] = [
@@ -497,8 +543,8 @@ export function cardsAboveLevel(sheet: CharacterSheet, choice: LevelUpChoice): D
   ];
   const out: DomainCard[] = [];
   for (const { id, cap } of slots) {
-    const card = cardById(id);
-    if (card && isAboveLevel(reach, card, level, cap) && !out.includes(card)) out.push(card);
+    const card = cardById(id, overlay);
+    if (card && isAboveLevel(reach, card, level, cap) && !out.some((c) => c.id === card.id)) out.push(card);
   }
   return out;
 }

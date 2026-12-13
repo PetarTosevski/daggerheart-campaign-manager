@@ -2,6 +2,7 @@
 
 import "./level-up-ribbon.css";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { ACHIEVEMENT_LEVELS } from "@/lib/domain/level-up";
 import { OPTION_SHORT, achievementText, cardName, targetNames } from "@/lib/party/level-up";
 import { CLASSES } from "@/lib/srd/classes";
@@ -14,6 +15,7 @@ import { useLevelUpDraft, type LevelUpDraftValue } from "./level-up-draft";
 /** Every choice of the draft in words, for the Finish step. */
 function Summary({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet }) {
   const { draft, choice, level } = lu;
+  const overlay = useHomebrewOverlay();
   const mc = choice.multiclass;
   return (
     <ul className="lu-rb-choices" aria-label="Your choices">
@@ -28,16 +30,16 @@ function Summary({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet }
         // Picks have no id; the same option can be taken twice in a tier, so the position completes the key.
         <li key={`${p.tier}-${p.option}-${i}`}>
           Tier {p.tier}: {OPTION_SHORT[p.option]}
-          {targetNames(p, sheet)}
+          {targetNames(p, sheet, overlay)}
           {p.option === "multiclass" && mc
             ? `: ${CLASSES.find((c) => c.id === mc.classId)?.name ?? mc.classId}, ${DOMAINS.find((d) => d.id === mc.domainId)?.name ?? mc.domainId}, ${SUBCLASSES.find((s) => s.id === mc.subclassId)?.name ?? mc.subclassId}`
             : ""}
         </li>
       ))}
-      <li>{draft.cardId ? `Domain card: ${cardName(draft.cardId)}` : "Domain card: not chosen yet."}</li>
+      <li>{draft.cardId ? `Domain card: ${cardName(draft.cardId, overlay)}` : "Domain card: not chosen yet."}</li>
       {choice.trade ? (
         <li>
-          Exchange {cardName(choice.trade.out)} for {cardName(choice.trade.in)}
+          Exchange {cardName(choice.trade.out, overlay)} for {cardName(choice.trade.in, overlay)}
         </li>
       ) : null}
     </ul>

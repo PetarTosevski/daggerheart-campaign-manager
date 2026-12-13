@@ -4,7 +4,8 @@ import { MAX_LEVEL } from "../src/lib/domain/characters/index";
 import { aboveLevelNote, applyLevelUp, cardsAboveLevel, LevelUpRuleError, revertLevelUp } from "../src/lib/domain/level-up/index";
 import { applyChosenPicks, cardsGained, chosenPicks, revertChosenPicks } from "../src/lib/domain/level-up/on-choose";
 import { onChooseUse, runOnChoose } from "../src/lib/domain/feature-effects/run";
-import { cardEffect } from "../src/lib/srd/card-effects/index";
+import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import { resolveCardEffect } from "../src/lib/homebrew/resolve/card-effect";
 import { cardActor } from "./lib/cardRunner";
 import { rollDie } from "./lib/dice";
 import { appError } from "../src/lib/errors/app-error";
@@ -17,6 +18,7 @@ import { assertCardsUnshared } from "./characters";
 import { logAction } from "./lib/actionLog";
 import { loadCharacter, readSheet, saveSheet } from "./lib/characterSheet";
 import { clearLevelUpDrafts } from "./lib/drafts";
+import { contentOf } from "./lib/homebrew";
 import type { MulticlassSpellcastMode } from "../src/lib/domain/characters/spellcast";
 import { campaignFearState } from "./lib/fear";
 import { keyedGmMutation, keyedUserMutation, userQuery } from "./lib/functions";
@@ -69,7 +71,8 @@ function assertSmall(choice: { picks: unknown[]; experienceName?: string; cardCh
 /**
  * Plan lanes-2 E8.3 (dcm-31hq, dcm-40mj): runs each gained card's `whenYouChooseThisCard` use once and writes its
  * permanent picks (src/lib/domain/level-up/on-choose.ts): Vitality's slots and threshold bonus, and the card to the vault
- * (CB p.330). A pick the use still needs is LEVEL_UP_RULE. Cards without such a use change nothing.
+ * (CB p.330). A pick the use still needs is LEVEL_UP_RULE. Cards without such a use change nothing. Plan homebrew HB6: a
+ * card's effect is the campaign's version (`overlay`).
  */
 function withChosenCards(
   sheet: CharacterSheet,
@@ -77,13 +80,14 @@ function withChosenCards(
   cardIds: readonly string[],
   cardChoices: Record<string, Record<string, string[]>>,
   spellcastMode: MulticlassSpellcastMode,
+  overlay: HomebrewOverlay,
 ): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const cardId of cardIds) {
-    const entry = cardEffect(cardId);
+    const entry = resolveCardEffect(overlay, cardId);
     if (entry === undefined || onChooseUse(entry) === undefined) continue;
-    const actor = cardActor(characterId, next, cardId, undefined, spellcastMode);
+    const actor = cardActor(characterId, next, cardId, undefined, spellcastMode, overlay);
     const out = runOnChoose(entry, { actor, gmFear: 0, rng: rollDie, targets: [], options: cardChoices[cardId] ?? {} });
     if (out === null) continue;
     if (!out.ok) throw appError("LEVEL_UP_RULE", out.detail);
@@ -153,14 +157,16 @@ export const apply = keyedUserMutation({
       // House rule (dcm-jh6d.72): without an original Spellcast trait, the multiclass may pick any trait.
       const multiclassSpellcast = ruleMode(campaign, "multiclassSpellcast");
       const { cardChoices, ...levelChoice } = choice;
+      // Plan homebrew HB6: the campaign's beside and new cards can be chosen; a replacing card is its version.
+      const overlay = await contentOf(ctx, campaign);
       const leveled = applyRule("LEVEL_UP_RULE", LevelUpRuleError, () =>
-        applyLevelUp(sheet, levelChoice, { allowExpansion, domainCardLevels, multiclassSpellcast, newId: () => crypto.randomUUID(), at: Date.now() }),
+        applyLevelUp(sheet, levelChoice, { allowExpansion, domainCardLevels, multiclassSpellcast, overlay, newId: () => crypto.randomUUID(), at: Date.now() }),
       );
       // dcm-31hq: a gained card's "when you choose this card" picks (Vitality) are written with the level.
       const gained = cardsGained({ cardId: levelChoice.cardId, picks: levelChoice.picks, ...(levelChoice.trade ? { tradeIn: levelChoice.trade.in } : {}) });
       // Shared domain cards (CB p.21, plan rule-switches OSC): under Refuse, a card another character holds can't be taken.
-      await assertCardsUnshared(ctx, campaign, gained, "LEVEL_UP_RULE", character._id);
-      const { sheet: next, lines } = withChosenCards(leveled, character._id, gained, cardChoices ?? {}, multiclassSpellcast);
+      await assertCardsUnshared(ctx, campaign, gained, "LEVEL_UP_RULE", character._id, overlay);
+      const { sheet: next, lines } = withChosenCards(leveled, character._id, gained, cardChoices ?? {}, multiclassSpellcast, overlay);
       await saveSheet(ctx, character._id, next);
       // dcm-gv3k: every user's level-up draft for this character is spent, not only the applier's.
       await clearLevelUpDrafts(ctx, character._id);
@@ -175,7 +181,7 @@ export const apply = keyedUserMutation({
       });
       // The level-up row is not undoable (its own undo path), so the notes carry no group and no character.
       if (domainCardLevels === "manual") {
-        for (const card of cardsAboveLevel(sheet, levelChoice)) {
+        for (const card of cardsAboveLevel(sheet, levelChoice, overlay)) {
           await postRuleNote(ctx, campaign, { ruleId: "domainCardLevels", summary: aboveLevelNote(sheet.name, card, next.level), actorId: ctx.user._id });
         }
       }

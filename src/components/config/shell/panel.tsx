@@ -2,8 +2,9 @@
 
 import "../config.css";
 
-import { BookOpen, Check, Clock, Library, ScrollText, Table2, Users, X, type LucideIcon } from "lucide-react";
+import { BookOpen, Check, Clock, FlaskConical, Library, ScrollText, Table2, Users, X, type LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { Suspense, useEffect, useId, useRef, type ComponentType } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
@@ -117,6 +118,11 @@ function Panel({ campaign }: { campaign: CampaignSummary }) {
                   </button>
                 );
               })}
+              {/* Plan homebrew HB6 (Q2 a): Homebrew is its own GM page, opened from here. */}
+              <Link href={`/campaigns/${campaign._id}/homebrew`} className="cfg-sn no-underline">
+                <FlaskConical size={16} strokeWidth={2} aria-hidden="true" />
+                Homebrew
+              </Link>
             </nav>
             <SectionView section={section} campaign={campaign} />
           </div>

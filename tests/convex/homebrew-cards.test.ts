@@ -1,8 +1,8 @@
 // Plan homebrew HB3: the domain card slice. The GM copies an SRD card replacing the original, changes its text and one
 // number of its effect; the player's content and Hand show the new version at once and a use from the Hand rolls the
 // new dice; another campaign keeps the book version; versions, modes, archive and restore; FEATURE_OFF with the switch
-// off; `homebrew.content` never sends an adversary. Role checks: tests/convex/authz/homebrew-cards.entries.ts.
-// docs/tasks/TASK-HB3.md.
+// off; `homebrew.content` never sends an adversary. HB6: every printed field, cards from scratch, earlier versions,
+// holders and the library. Role checks: tests/convex/authz/homebrew-cards.entries.ts. docs/tasks/TASK-HB3.md, TASK-HB6.md.
 import { describe, expect, it } from "vitest";
 
 import { api } from "../../convex/_generated/api";
@@ -210,5 +210,66 @@ describe("homebrewCards: copy, edit, use", () => {
     const content = await player.query(api.homebrew.content, { campaignId });
     expect(Object.keys(content).sort()).toEqual(["cards", "features", "items"]);
     expect(JSON.stringify(content)).not.toContain("Secret Boss");
+  });
+
+  it("HB6: update changes every printed field, one at a time, and refuses values out of range", async () => {
+    const { gm, campaignId, copy, row } = await world();
+    const { entryId } = await copy();
+    const update = (version: number, change: Parameters<typeof gm.mutation<typeof api.homebrewCards.update>>[1]["change"]) =>
+      gm.mutation(api.homebrewCards.update, { campaignId, entryId, version, change });
+    await update(1, { field: "name", value: "  Ember Grip  " });
+    await update(2, { field: "domain", value: "blade" });
+    await update(3, { field: "level", value: 4 });
+    await update(4, { field: "type", value: "ability" });
+    await update(5, { field: "recallCost", value: 3 });
+    expect(await row(entryId)).toMatchObject({ name: "Ember Grip", domain: "blade", level: 4, type: "ability", recallCost: 3, version: 6 });
+    for (const change of [
+      { field: "name", value: " " },
+      { field: "name", value: "x".repeat(61) },
+      { field: "level", value: 0 },
+      { field: "level", value: 11 },
+      { field: "level", value: 2.5 },
+      { field: "recallCost", value: -1 },
+      { field: "recallCost", value: 11 },
+    ] as const) {
+      expect(await fail(update(6, change))).toBe("INVALID");
+    }
+  });
+
+  it("HB6: createNew needs every printed field and makes a beside card with no effects, out of combat", async () => {
+    const { gm, campaignId, row } = await world();
+    const card = { name: "Storm Edge", domain: "blade" as const, level: 2, type: "spell" as const, recallCost: 1, text: "Thunder rolls." };
+    const made = await gm.mutation(api.homebrewCards.createNew, { campaignId, ...card, idempotencyKey: key() });
+    expect(made.key).toBe("storm-edge");
+    const stored = await row(made.entryId);
+    expect(stored).toMatchObject({ ...card, mode: "beside", version: 1 });
+    expect(stored.basedOn).toBeUndefined();
+    expect(stored.effects).toBeUndefined();
+    expect(await fail(gm.mutation(api.homebrewCards.createNew, { campaignId, ...card, name: "", idempotencyKey: key() }))).toBe("INVALID");
+    expect(await fail(gm.mutation(api.homebrewCards.createNew, { campaignId, ...card, text: "", idempotencyKey: key() }))).toBe("INVALID");
+    expect(await fail(gm.mutation(api.homebrewCards.createNew, { campaignId, ...card, level: 0, idempotencyKey: key() }))).toBe("INVALID");
+    // A card from scratch has no original to replace.
+    expect(await fail(gm.mutation(api.homebrewCards.setMode, { campaignId, entryId: made.entryId, version: 1, mode: "replace" }))).toBe("INVALID");
+    const library = await gm.query(api.homebrew.library, { campaignId });
+    expect(library.entries).toEqual([expect.objectContaining({ type: "card", entryId: made.entryId, name: "Storm Edge", detail: "Level 2 Blade spell", mode: "beside", archived: false })]);
+  });
+
+  it("HB6: restoreVersion brings an older version back as a new version; the last 10 are kept", async () => {
+    const { gm, campaignId, copy, row } = await world();
+    const { entryId } = await copy();
+    await gm.mutation(api.homebrewCards.update, { campaignId, entryId, version: 1, change: { field: "effects", value: d4Effects() } });
+    for (let v = 2; v <= 12; v++) await gm.mutation(api.homebrewCards.update, { campaignId, entryId, version: v, change: { field: "text", value: `Text ${v}.` } });
+    const revisions = await gm.query(api.homebrewCards.revisions, { campaignId, entryId });
+    expect(revisions.map((r) => r.version)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+    expect(revisions[0]).toMatchObject({ text: "Text 11.", hasEffects: true });
+
+    expect(await fail(gm.mutation(api.homebrewCards.restoreVersion, { campaignId, entryId, version: 12, revision: 5 }))).toBe("HOMEBREW_CHANGED");
+    expect(await fail(gm.mutation(api.homebrewCards.restoreVersion, { campaignId, entryId, version: 13, revision: 1 }))).toBe("HOMEBREW_UNKNOWN");
+    expect(await gm.mutation(api.homebrewCards.restoreVersion, { campaignId, entryId, version: 13, revision: 5 })).toEqual({ version: 14 });
+    const restored = await row(entryId);
+    expect(restored).toMatchObject({ text: "Text 4.", version: 14, mode: "replace" });
+    expect(restored.effects).toContain('"sides":4');
+    // The version it replaced is kept, so the restore can be taken back.
+    expect((await gm.query(api.homebrewCards.revisions, { campaignId, entryId }))[0]).toMatchObject({ version: 13, text: "Text 12." });
   });
 });

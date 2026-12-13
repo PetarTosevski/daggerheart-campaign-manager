@@ -39,6 +39,8 @@ import {
   getSubclass,
   getWeapon,
 } from "../src/lib/srd/index";
+import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import { resolveCard } from "../src/lib/homebrew/resolve/card";
 import { clampPortraitFrame, PORTRAIT_ZOOM_MAX, PORTRAIT_ZOOM_MIN } from "../src/lib/party/portrait-frame";
 import { characterDraftSchema, sheetPatchSchema, type CharacterDraft } from "../src/lib/validation/character-input";
 import { characterSheetSchema, type CharacterSheet, type CharacterSheetInput } from "../src/lib/validation/characters";
@@ -47,6 +49,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { installedAugments, seedMotherboard } from "./characterExtras";
 import { logAction, postLastHpNote, postWakeNote } from "./lib/actionLog";
 import { moveCardFor, writeHandHidden } from "./lib/cardHand";
+import { contentOf } from "./lib/homebrew";
 import { withoutCondition } from "./lib/conditionMarkers";
 import { clearLevelUpDrafts } from "./lib/drafts";
 import { featureScope } from "./sessionFeatures";
@@ -92,7 +95,8 @@ function invalid(message: string): never {
 /**
  * Shared domain cards (CB p.21, plan rule-switches OSC): under `refuse`, throws `code` when another character of the
  * campaign (every character but `exceptId`, whatever its status) holds one of `cardIds` in its loadout or vault. `allow`
- * and `warn` (the default) never refuse; the pickers show the `warn` note. Reads the party only under `refuse`.
+ * and `warn` (the default) never refuse; the pickers show the `warn` note. Reads the party only under `refuse`. `overlay`
+ * (plan homebrew HB6) names a homebrew card by the campaign's version.
  */
 export async function assertCardsUnshared(
   ctx: QueryCtx,
@@ -100,6 +104,7 @@ export async function assertCardsUnshared(
   cardIds: readonly string[],
   code: "INVALID" | "LEVEL_UP_RULE",
   exceptId?: Id<"characters">,
+  overlay?: HomebrewOverlay,
 ): Promise<void> {
   const mode = ruleMode(campaign, "sharedDomainCards");
   const wanted = cardIds.filter((id) => id !== "");
@@ -114,7 +119,7 @@ export async function assertCardsUnshared(
     }
     party.push({ id: c._id, name: sheet.name, cards: [...sheet.domainCards.owned, ...sheet.domainCards.loadout] });
   }
-  const problem = sharedCardRefusal(mode, cardHolders(party, exceptId), wanted, (id) => getDomainCard(id)?.name ?? id);
+  const problem = sharedCardRefusal(mode, cardHolders(party, exceptId), wanted, (id) => (overlay ? resolveCard(overlay, id) : getDomainCard(id))?.name ?? id);
   if (problem !== null) throw appError(code, problem);
 }
 
@@ -800,6 +805,8 @@ export const moveCard = userMutation({
  * Takes a card from the Domain Deck (owner or GM): a card of the campaign's sources from the character's class or
  * multiclass domains within reach of their level, while they have picks left (level + 1 + "additional domain card"
  * advancements). It goes into the loadout while it has room, else into the vault; no Stress. INVALID otherwise.
+ * Plan homebrew HB6: the campaign's beside and new cards can be taken (`hb-<key>`), a replacing card is its version, an
+ * archived one cannot be taken (cardTakeProblem with the overlay, as the sheet's Domain Deck decides).
  */
 export const takeCard = userMutation({
   args: { characterId: v.id("characters"), cardId: v.string() },
@@ -809,11 +816,12 @@ export const takeCard = userMutation({
     const sources = sourcesFor({ allowExpansion: resolveOptions(campaign.frameId, campaign.options).hopeAndFear });
     // L3 (rule switches WS, CB p.111): Manual takes a card above the character's reach and tells the GM.
     const mode = ruleMode(campaign, "domainCardLevels");
-    const problem = cardTakeProblem(s, cardId, sources, mode);
+    const overlay = await contentOf(ctx, campaign);
+    const problem = cardTakeProblem(s, cardId, sources, mode, overlay);
     if (problem) invalid(problem.message);
-    await assertCardsUnshared(ctx, campaign, [cardId], "INVALID", character._id);
+    await assertCardsUnshared(ctx, campaign, [cardId], "INVALID", character._id, overlay);
     await saveSheet(ctx, character._id, { ...s, domainCards: addCard(s.domainCards, cardId, loadoutMax(s)) });
-    const card = getDomainCard(cardId);
+    const card = resolveCard(overlay, cardId);
     if (mode === "manual" && card && isAboveLevel(s, card, s.level)) {
       // takeCard writes no log row, so the note has no group (never undoable) and no character.
       await postRuleNote(ctx, campaign, { ruleId: "domainCardLevels", summary: aboveLevelNote(s.name, card, s.level), actorId: ctx.user._id });

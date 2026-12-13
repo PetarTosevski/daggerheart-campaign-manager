@@ -32,6 +32,8 @@ import {
   type LevelUpStepId,
   type LevelUpTarget,
 } from "@/lib/party/level-up";
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
+import { resolveCardEffect } from "@/lib/homebrew/resolve/card-effect";
 import { useIntent } from "@/lib/use-intent";
 import type { AdvancementOption, CharacterSheet } from "@/lib/validation/characters";
 import { prefersReducedMotion } from "@/lib/use-reduced-motion";
@@ -173,6 +175,8 @@ export function LevelUpDraftProvider({
   // who may level this character reads it (drafts.get needs edit on the character).
   const account = useAccountDraft({ kind: "levelUp", characterId }, { enabled: canStart });
   const fromAccount = useMemo(() => restoreLevelUp(account.stored, sheetLevel), [account.stored, sheetLevel]);
+  // HB6: the campaign's homebrew cards are known to the client check and the gained cards' choosing picks.
+  const overlay = useHomebrewOverlay();
   // The state since the viewer's first change; until then the account's draft is the state (no copy in an effect).
   const [local, setLocal] = useState<LevelUpState | null>(null);
   // The latest committed state, read by handlers that run before the next render (two changes in one event).
@@ -227,7 +231,7 @@ export function LevelUpDraftProvider({
     const takesMulticlass = draft.picks.some((p) => p.option === "multiclass");
     // dcm-txlu: the gained cards' choosing picks (Vitality's two benefits), asked here and sent as `cardChoices`.
     const gained = cardsGained({ cardId: draft.cardId, picks: draft.picks, ...(draft.trade?.in ? { tradeIn: draft.trade.in } : {}) });
-    const cardAsks = active ? cardChoiceAsks(gained) : [];
+    const cardAsks = active ? cardChoiceAsks(gained, (id) => resolveCardEffect(overlay, id)) : [];
     const cardChoices = cardChoicesFor(cardAsks, draft.cardChoices ?? {});
     const choice: LevelUpChoice = {
       picks: draft.picks.map(({ option, tier, targets }) => (targets ? { option, tier, targets } : { option, tier })),
@@ -237,7 +241,7 @@ export function LevelUpDraftProvider({
       ...(takesMulticlass && draft.multiclass ? { multiclass: draft.multiclass } : {}),
       ...(Object.keys(cardChoices).length > 0 ? { cardChoices } : {}),
     };
-    const ruleProblems = active && sheet ? validateLevelUp(sheet, choice, { allowExpansion: hopeAndFear, domainCardLevels, multiclassSpellcast }) : [];
+    const ruleProblems = active && sheet ? validateLevelUp(sheet, choice, { allowExpansion: hopeAndFear, domainCardLevels, multiclassSpellcast, overlay }) : [];
     const cardProblems = active && sheet ? cardChoiceProblems(cardAsks, cardChoices) : [];
     const problems = [...ruleProblems, ...cardProblems];
     const issues = sheet
@@ -331,7 +335,7 @@ export function LevelUpDraftProvider({
         edit((d) => ({ ...d, cardChoices: { ...d.cardChoices, [cardId]: { ...d.cardChoices?.[cardId], [stepId]: [...new Set(optionIds)].slice(0, 4) } } })),
       goTo,
     };
-  }, [active, apply, canStart, characterId, commit, domainCardLevels, end, goTo, hopeAndFear, ids, level, multiclassSpellcast, navigate, sheet, sheetLevel, state]);
+  }, [active, apply, canStart, characterId, commit, domainCardLevels, end, goTo, hopeAndFear, ids, level, multiclassSpellcast, navigate, overlay, sheet, sheetLevel, state]);
 
   return (
     <LevelUpDraftContext.Provider value={value}>

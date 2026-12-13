@@ -1,10 +1,14 @@
 "use client";
 
-// The Homebrew page's domain cards (plan homebrew HB3, the slice): copy an SRD card into the campaign, replacing the
-// original there or beside it; change its printed text and its effects (JSON text, checked on the server by HB2's
-// validator; the full effect editor is HB11); switch the mode; archive and restore. Each write names the version it was
-// based on, so a stale screen gets HOMEBREW_CHANGED instead of overwriting someone else's edit. The library with every
-// type, search and versions is HB6.
+// The Homebrew page's domain cards (plan homebrew HB3, completed by HB6): copy an SRD card into the campaign, replacing
+// the original there or beside it, or make one from scratch; change every printed field (name, domain, level, type,
+// Recall Cost, text) and its effects (JSON text, checked on the server by HB2's validator; the full effect editor is
+// HB11); switch the mode; archive and restore; bring back one of the last 10 versions; see who holds it. Each write
+// names the version it was based on, so a stale screen gets HOMEBREW_CHANGED instead of overwriting someone else's
+// edit, and sends one field (rule 12): "Save card details" sends each changed field in turn.
+//
+// Unsaved edits are kept as overrides over the live entry (never copied from it), so a restore or another GM's save
+// shows at once wherever nothing is being typed.
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReference } from "convex/server";
@@ -12,8 +16,9 @@ import { useMemo, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { errorMessage } from "@/lib/convex-errors";
-import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
 import type { HomebrewMode } from "@/lib/homebrew/types";
+import { DOMAIN_CARDS, DOMAINS } from "@/lib/srd/domain-cards";
+import type { DomainCardType, DomainId } from "@/lib/srd/types";
 import { useIntent } from "@/lib/use-intent";
 
 import { api } from "../../../../convex/_generated/api";
@@ -21,28 +26,41 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 
 type Entry = Omit<Doc<"homebrewCards">, "campaignId">;
 
-const MODE_LABEL: Record<HomebrewMode, string> = { replace: "Replaces the original", beside: "Beside the original" };
+export const MODE_LABEL: Record<HomebrewMode, string> = { replace: "Replaces the original", beside: "Beside the original" };
 const MATCHES_SHOWN = 8;
+const TYPES: readonly { id: DomainCardType; label: string }[] = [
+  { id: "ability", label: "Ability" },
+  { id: "spell", label: "Spell" },
+  { id: "grimoire", label: "Grimoire" },
+];
 
-const panel = "flex flex-col gap-3 rounded-[14px] border border-white/10 bg-black/35 p-4 backdrop-blur-sm";
-const field = "w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-[15px] text-[#e6ecea]";
+export const panel = "flex flex-col gap-3 rounded-[14px] border border-white/10 bg-black/35 p-4 backdrop-blur-sm";
+export const field = "w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-[15px] text-[#e6ecea]";
+const labelClass = "flex flex-col gap-1 text-[14px] text-[#c9d2cf]";
 
 const nameOf = (id: string | undefined) => (id === undefined ? undefined : DOMAIN_CARDS.find((c) => c.id === id)?.name);
+
+function Alert({ message }: { message: string | null | undefined }) {
+  return message ? (
+    <p role="alert" className="m-0 text-[14px] text-[#f0a8a0]">
+      {message}
+    </p>
+  ) : null;
+}
 
 /** A GM write (not keyed: it names the version it was based on) with its error kept for an alert. */
 function useWrite<M extends FunctionReference<"mutation">>(mutation: M) {
   const run = useMutation(mutation);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  async function fire(args: FunctionArgs<M>): Promise<boolean> {
+  async function fire(args: FunctionArgs<M>): Promise<{ version: number } | null> {
     setError(null);
     setPending(true);
     try {
-      await (run as unknown as (a: FunctionArgs<M>) => Promise<unknown>)(args);
-      return true;
+      return (await (run as unknown as (a: FunctionArgs<M>) => Promise<{ version: number }>)(args)) ?? null;
     } catch (e) {
       setError(errorMessage(e));
-      return false;
+      return null;
     } finally {
       setPending(false);
     }
@@ -50,52 +68,8 @@ function useWrite<M extends FunctionReference<"mutation">>(mutation: M) {
   return { fire, error, pending };
 }
 
-export function HomebrewCards({ campaignId, readOnly }: { campaignId: Id<"campaigns">; readOnly: boolean }) {
-  const data = useQuery(api.homebrewCards.list, { campaignId });
-  const [selected, setSelected] = useState<Id<"homebrewCards"> | null>(null);
-  if (data === undefined) {
-    return (
-      <p role="status" className="m-0 text-[#c9d2cf]">
-        Loading homebrew…
-      </p>
-    );
-  }
-  if (!data.enabled) return <p className="m-0 text-[16px] text-[#c9d2cf]">Homebrew is switched off for this campaign.</p>;
-  const entry = data.cards.find((c) => c._id === selected);
-  return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-      <div className="flex flex-col gap-6">
-        {readOnly ? null : <CopyCard campaignId={campaignId} onCopied={setSelected} />}
-        <section className={panel} aria-labelledby="hb-cards-title">
-          <h2 id="hb-cards-title" className="m-0 text-[18px] font-semibold text-parchment">
-            Domain cards
-          </h2>
-          {data.cards.length === 0 ? (
-            <p className="m-0 text-[#c9d2cf]">No homebrew cards yet. Copy one to start.</p>
-          ) : (
-            <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Homebrew cards">
-              {data.cards.map((c) => (
-                <li key={c._id}>
-                  <BrandButton variant="neutral" size="sm" className="w-full" aria-pressed={c._id === selected} onClick={() => setSelected(c._id)}>
-                    {c.name}
-                    <span className="text-[12px] opacity-80">
-                      {" "}
-                      · {c.archivedAt !== undefined ? "Archived" : MODE_LABEL[c.mode]}
-                    </span>
-                  </BrandButton>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-      {entry ? <CardEditor key={entry._id} campaignId={campaignId} entry={entry} readOnly={readOnly} /> : null}
-    </div>
-  );
-}
-
 /** Find an SRD card by name and copy it, replacing the original in this campaign or beside it. */
-function CopyCard({ campaignId, onCopied }: { campaignId: Id<"campaigns">; onCopied: (id: Id<"homebrewCards">) => void }) {
+export function CopyCard({ campaignId, onCopied }: { campaignId: Id<"campaigns">; onCopied: (id: Id<"homebrewCards">) => void }) {
   const create = useIntent(api.homebrewCards.create);
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<HomebrewMode>("replace");
@@ -117,7 +91,7 @@ function CopyCard({ campaignId, onCopied }: { campaignId: Id<"campaigns">; onCop
       <h2 id="hb-copy-title" className="m-0 text-[18px] font-semibold text-parchment">
         Copy a domain card
       </h2>
-      <label className="flex flex-col gap-1 text-[14px] text-[#c9d2cf]">
+      <label className={labelClass}>
         Find a card
         <input type="search" className={field} value={search} onChange={(e) => setSearch(e.target.value)} />
       </label>
@@ -142,11 +116,108 @@ function CopyCard({ campaignId, onCopied }: { campaignId: Id<"campaigns">; onCop
           ))}
         </ul>
       ) : null}
-      {create.error ? (
-        <p role="alert" className="m-0 text-[14px] text-[#f0a8a0]">
-          {create.error}
-        </p>
-      ) : null}
+      <Alert message={create.error} />
+    </section>
+  );
+}
+
+/** The printed fields of a card, as the forms edit them (numbers as typed text). */
+type Printed = { name: string; domain: DomainId; level: string; type: DomainCardType; recallCost: string };
+const BLANK: Printed = { name: "", domain: "arcana", level: "1", type: "ability", recallCost: "0" };
+
+/** Name, domain, level, type and Recall Cost inputs. */
+function PrintedFields({ value, onChange, readOnly = false }: { value: Printed; onChange: (patch: Partial<Printed>) => void; readOnly?: boolean }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <label className={`${labelClass} sm:col-span-2`}>
+        Name
+        <input className={field} value={value.name} readOnly={readOnly} required onChange={(e) => onChange({ name: e.target.value })} />
+      </label>
+      <label className={labelClass}>
+        Domain
+        <select className={field} value={value.domain} disabled={readOnly} onChange={(e) => onChange({ domain: e.target.value as DomainId })}>
+          {DOMAINS.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={labelClass}>
+        Type
+        <select className={field} value={value.type} disabled={readOnly} onChange={(e) => onChange({ type: e.target.value as DomainCardType })}>
+          {TYPES.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={labelClass}>
+        Level
+        <input className={field} type="number" inputMode="numeric" min={1} max={10} step={1} value={value.level} readOnly={readOnly} required onChange={(e) => onChange({ level: e.target.value })} />
+      </label>
+      <label className={labelClass}>
+        Recall Cost
+        <input className={field} type="number" inputMode="numeric" min={0} max={10} step={1} value={value.recallCost} readOnly={readOnly} required onChange={(e) => onChange({ recallCost: e.target.value })} />
+      </label>
+    </div>
+  );
+}
+
+/** A whole number from typed text, or NaN (the server names the allowed range). */
+const wholeNumber = (text: string) => (text.trim() === "" ? Number.NaN : Number(text));
+
+/**
+ * A card from scratch: name, domain, level, type, Recall Cost and text are all needed. It sits beside the book (there
+ * is no original) and has no effect data: it shows its text and counts as out of combat.
+ */
+export function NewCard({ campaignId, onCreated }: { campaignId: Id<"campaigns">; onCreated: (id: Id<"homebrewCards">) => void }) {
+  const create = useIntent(api.homebrewCards.createNew);
+  const [printed, setPrinted] = useState<Printed>(BLANK);
+  const [text, setText] = useState("");
+  const complete = printed.name.trim() !== "" && text.trim() !== "" && printed.level.trim() !== "" && printed.recallCost.trim() !== "";
+
+  async function make() {
+    const made = await create.fire({
+      campaignId,
+      name: printed.name,
+      domain: printed.domain,
+      level: wholeNumber(printed.level),
+      type: printed.type,
+      recallCost: wholeNumber(printed.recallCost),
+      text,
+    });
+    if (made) {
+      setPrinted(BLANK);
+      setText("");
+      onCreated(made.entryId);
+    }
+  }
+
+  return (
+    <section className={panel} aria-labelledby="hb-new-title">
+      <h2 id="hb-new-title" className="m-0 text-[18px] font-semibold text-parchment">
+        New domain card
+      </h2>
+      <p className="m-0 text-[14px] text-[#c9d2cf]">A new card sits beside the book&apos;s. Without effects it shows its text and is used out of combat.</p>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void make();
+        }}
+      >
+        <PrintedFields value={printed} onChange={(patch) => setPrinted((p) => ({ ...p, ...patch }))} />
+        <label className={labelClass}>
+          Text
+          <textarea className={field} rows={4} value={text} required onChange={(e) => setText(e.target.value)} />
+        </label>
+        <BrandButton type="submit" variant="confirm" size="sm" className="self-start" disabled={!complete || create.pending}>
+          Create card
+        </BrandButton>
+      </form>
+      <Alert message={create.error} />
     </section>
   );
 }
@@ -170,22 +241,71 @@ function compact(text: string): string {
   }
 }
 
+const printedOf = (entry: Entry): Printed => ({ name: entry.name, domain: entry.domain, level: String(entry.level), type: entry.type, recallCost: String(entry.recallCost) });
+
+/** One card's editor: finds the entry in the GM's card list (live) and shows it. */
+export function CardEditor({ campaignId, entryId, readOnly }: { campaignId: Id<"campaigns">; entryId: Id<"homebrewCards">; readOnly: boolean }) {
+  const data = useQuery(api.homebrewCards.list, { campaignId });
+  if (data === undefined) {
+    return (
+      <p role="status" className="m-0 text-[#c9d2cf]">
+        Loading the card…
+      </p>
+    );
+  }
+  const entry = data.cards.find((c) => c._id === entryId);
+  if (entry === undefined) return <p className="m-0 text-[#c9d2cf]">This card is no longer in the campaign.</p>;
+  return <Editor campaignId={campaignId} entry={entry} readOnly={readOnly} />;
+}
+
 /**
- * One card's editor. The drafts start from the entry when it is opened (keyed on the entry's id, never on its content);
- * a save sends one field with the version it was based on.
+ * The editor. Unsaved values are overrides over the live entry (`edits`, `text`, `effects`: null = not edited), cleared
+ * once saved. Keyed by the caller on the entry's id (never on its content).
  */
-function CardEditor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns">; entry: Entry; readOnly: boolean }) {
+function Editor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns">; entry: Entry; readOnly: boolean }) {
   const update = useWrite(api.homebrewCards.update);
   const setMode = useWrite(api.homebrewCards.setMode);
   const archive = useWrite(api.homebrewCards.archive);
   const restore = useWrite(api.homebrewCards.restore);
-  const [text, setText] = useState(entry.text);
-  const [effects, setEffects] = useState(pretty(entry.effects));
+  const [edits, setEdits] = useState<Partial<Printed>>({});
+  const [text, setText] = useState<string | null>(null);
+  const [effects, setEffects] = useState<string | null>(null);
   const archived = entry.archivedAt !== undefined;
   const original = nameOf(entry.basedOn);
   const base = { campaignId, entryId: entry._id, version: entry.version };
   const busy = update.pending || setMode.pending || archive.pending || restore.pending;
   const error = update.error ?? setMode.error ?? archive.error ?? restore.error;
+  const saved = printedOf(entry);
+  const printed = { ...saved, ...edits };
+  const changed = (Object.keys(edits) as (keyof Printed)[]).filter((k) => edits[k] !== saved[k]);
+
+  /** Sends each changed printed field in turn, each based on the version the previous one wrote. */
+  async function saveDetails() {
+    let version = entry.version;
+    for (const key of changed) {
+      const value = printed[key];
+      const change =
+        key === "level" || key === "recallCost"
+          ? { field: key, value: wholeNumber(value) }
+          : key === "domain"
+            ? { field: key, value: value as DomainId }
+            : key === "type"
+              ? { field: key, value: value as DomainCardType }
+              : { field: key, value };
+      const out = await update.fire({ campaignId, entryId: entry._id, version, change });
+      if (out === null) return;
+      version = out.version;
+      setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== key)) as Partial<Printed>);
+    }
+  }
+
+  async function saveText(value: string) {
+    if ((await update.fire({ ...base, change: { field: "text", value } })) !== null) setText(null);
+  }
+
+  async function saveEffects(value: string) {
+    if ((await update.fire({ ...base, change: { field: "effects", value: compact(value) } })) !== null) setEffects(null);
+  }
 
   return (
     <section className={panel} aria-labelledby="hb-edit-title" data-testid="homebrew-card-editor">
@@ -193,16 +313,18 @@ function CardEditor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns
         {entry.name}
       </h2>
       <p className="m-0 text-[14px] text-[#c9d2cf]">
-        {archived ? "Archived: characters who hold it keep it." : MODE_LABEL[entry.mode]}
+        {archived ? "Archived: characters who hold it keep it." : entry.basedOn === undefined ? "New card, beside the book" : MODE_LABEL[entry.mode]}
         {original ? ` (${original})` : ""} · Version {entry.version}
       </p>
       {readOnly ? null : (
         <div className="flex flex-wrap gap-2">
-          {(["replace", "beside"] as const).map((m) => (
-            <BrandButton key={m} variant="neutral" size="sm" aria-pressed={entry.mode === m} disabled={busy || entry.mode === m} onClick={() => void setMode.fire({ ...base, mode: m })}>
-              {m === "replace" ? "Replace the original" : "Sit beside it"}
-            </BrandButton>
-          ))}
+          {entry.basedOn === undefined
+            ? null
+            : (["replace", "beside"] as const).map((m) => (
+                <BrandButton key={m} variant="neutral" size="sm" aria-pressed={entry.mode === m} disabled={busy || entry.mode === m} onClick={() => void setMode.fire({ ...base, mode: m })}>
+                  {m === "replace" ? "Replace the original" : "Sit beside it"}
+                </BrandButton>
+              ))}
           {archived ? (
             <BrandButton variant="neutral" size="sm" disabled={busy} onClick={() => void restore.fire(base)}>
               Restore
@@ -214,29 +336,111 @@ function CardEditor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns
           )}
         </div>
       )}
-      <label className="flex flex-col gap-1 text-[14px] text-[#c9d2cf]">
+      <Alert message={error} />
+      <Holders campaignId={campaignId} entryId={entry._id} />
+      <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
+        <legend className="mb-2 p-0 text-[16px] font-semibold text-parchment">Card details</legend>
+        <PrintedFields value={printed} readOnly={readOnly} onChange={(patch) => setEdits((e) => ({ ...e, ...patch }))} />
+        {readOnly ? null : (
+          <BrandButton variant="confirm" size="sm" className="self-start" disabled={busy || changed.length === 0} onClick={() => void saveDetails()}>
+            Save card details
+          </BrandButton>
+        )}
+      </fieldset>
+      <label className={labelClass}>
         Card text
-        <textarea className={field} rows={6} value={text} readOnly={readOnly} onChange={(e) => setText(e.target.value)} />
+        <textarea className={field} rows={6} value={text ?? entry.text} readOnly={readOnly} onChange={(e) => setText(e.target.value)} />
       </label>
       {readOnly ? null : (
-        <BrandButton variant="confirm" size="sm" className="self-start" disabled={busy || text === entry.text} onClick={() => void update.fire({ ...base, change: { field: "text", value: text } })}>
+        <BrandButton variant="confirm" size="sm" className="self-start" disabled={busy || text === null || text === entry.text} onClick={() => text !== null && void saveText(text)}>
           Save text
         </BrandButton>
       )}
-      <label className="flex flex-col gap-1 text-[14px] text-[#c9d2cf]">
+      <label className={labelClass}>
         Effects (JSON)
-        <textarea className={`${field} font-mono text-[13px]`} rows={16} spellCheck={false} value={effects} readOnly={readOnly} onChange={(e) => setEffects(e.target.value)} />
+        <textarea
+          className={`${field} font-mono text-[13px]`}
+          rows={16}
+          spellCheck={false}
+          value={effects ?? pretty(entry.effects)}
+          readOnly={readOnly}
+          onChange={(e) => setEffects(e.target.value)}
+        />
       </label>
+      {entry.effects === undefined && effects === null ? (
+        <p className="m-0 text-[13px] text-[#9fb0ab]">No effects: the card shows its text and is used out of combat.</p>
+      ) : null}
       {readOnly ? null : (
-        <BrandButton variant="confirm" size="sm" className="self-start" disabled={busy || effects.trim() === ""} onClick={() => void update.fire({ ...base, change: { field: "effects", value: compact(effects) } })}>
+        <BrandButton
+          variant="confirm"
+          size="sm"
+          className="self-start"
+          disabled={busy || effects === null || effects.trim() === ""}
+          onClick={() => effects !== null && void saveEffects(effects)}
+        >
           Save effects
         </BrandButton>
       )}
-      {error ? (
-        <p role="alert" className="m-0 text-[14px] text-[#f0a8a0]">
-          {error}
+      <Versions campaignId={campaignId} entry={entry} readOnly={readOnly} />
+    </section>
+  );
+}
+
+/** Which characters hold the card (under its own id, or its original's while it replaces it). */
+function Holders({ campaignId, entryId }: { campaignId: Id<"campaigns">; entryId: Id<"homebrewCards"> }) {
+  const holders = useQuery(api.homebrewCards.holders, { campaignId, entryId });
+  return (
+    <p className="m-0 text-[14px] text-[#c9d2cf]" data-testid="homebrew-card-holders">
+      {holders === undefined
+        ? "Looking for characters who hold it…"
+        : holders.length === 0
+          ? "No character holds this card."
+          : `Held by ${holders.map((h) => h.name).join(", ")}.`}
+    </p>
+  );
+}
+
+const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** The last 10 versions; Restore brings one back as a new version (the current one is kept too). */
+function Versions({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns">; entry: Entry; readOnly: boolean }) {
+  const revisions = useQuery(api.homebrewCards.revisions, { campaignId, entryId: entry._id });
+  const restore = useWrite(api.homebrewCards.restoreVersion);
+  return (
+    <section className="flex flex-col gap-2" aria-labelledby="hb-versions-title">
+      <h3 id="hb-versions-title" className="m-0 text-[16px] font-semibold text-parchment">
+        Earlier versions
+      </h3>
+      {revisions === undefined ? (
+        <p role="status" className="m-0 text-[14px] text-[#c9d2cf]">
+          Loading versions…
         </p>
-      ) : null}
+      ) : revisions.length === 0 ? (
+        <p className="m-0 text-[14px] text-[#c9d2cf]">No earlier versions yet.</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Earlier versions">
+          {revisions.map((r) => (
+            <li key={r.version} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 px-3 py-2 text-[14px]">
+              <span>
+                Version {r.version} · {when(r.createdAt)} · {r.name}, level {r.level}, Recall {r.recallCost}
+                {r.hasEffects ? "" : ", no effects"}
+              </span>
+              {readOnly ? null : (
+                <BrandButton
+                  variant="neutral"
+                  size="sm"
+                  disabled={restore.pending}
+                  aria-label={`Restore version ${r.version}`}
+                  onClick={() => void restore.fire({ campaignId, entryId: entry._id, version: entry.version, revision: r.version })}
+                >
+                  Restore
+                </BrandButton>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Alert message={restore.error} />
     </section>
   );
 }
