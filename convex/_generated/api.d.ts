@@ -162,6 +162,7 @@ import type * as lib_forcedAttacks from "../lib/forcedAttacks.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_handSharing from "../lib/handSharing.js";
 import type * as lib_helpAnAlly from "../lib/helpAnAlly.js";
+import type * as lib_homebrew from "../lib/homebrew.js";
 import type * as lib_incomingHits from "../lib/incomingHits.js";
 import type * as lib_inviteEmail from "../lib/inviteEmail.js";
 import type * as lib_journalState from "../lib/journalState.js";
@@ -210,6 +211,7 @@ import type * as lib_validators_combatMaps from "../lib/validators/combatMaps.js
 import type * as lib_validators_combatRequests from "../lib/validators/combatRequests.js";
 import type * as lib_validators_combatTokens from "../lib/validators/combatTokens.js";
 import type * as lib_validators_encounters from "../lib/validators/encounters.js";
+import type * as lib_validators_homebrew from "../lib/validators/homebrew.js";
 import type * as lib_validators_lorekeeper from "../lib/validators/lorekeeper.js";
 import type * as lib_validators_maps from "../lib/validators/maps.js";
 import type * as lib_validators_notes from "../lib/validators/notes.js";
@@ -295,6 +297,7 @@ import type * as tables_e2e from "../tables/e2e.js";
 import type * as tables_encounters from "../tables/encounters.js";
 import type * as tables_files from "../tables/files.js";
 import type * as tables_history from "../tables/history.js";
+import type * as tables_homebrew from "../tables/homebrew.js";
 import type * as tables_lorekeeper from "../tables/lorekeeper.js";
 import type * as tables_maps from "../tables/maps.js";
 import type * as tables_notes from "../tables/notes.js";
@@ -477,6 +480,7 @@ declare const fullApi: ApiFromModules<{
   "lib/functions": typeof lib_functions;
   "lib/handSharing": typeof lib_handSharing;
   "lib/helpAnAlly": typeof lib_helpAnAlly;
+  "lib/homebrew": typeof lib_homebrew;
   "lib/incomingHits": typeof lib_incomingHits;
   "lib/inviteEmail": typeof lib_inviteEmail;
   "lib/journalState": typeof lib_journalState;
@@ -525,6 +529,7 @@ declare const fullApi: ApiFromModules<{
   "lib/validators/combatRequests": typeof lib_validators_combatRequests;
   "lib/validators/combatTokens": typeof lib_validators_combatTokens;
   "lib/validators/encounters": typeof lib_validators_encounters;
+  "lib/validators/homebrew": typeof lib_validators_homebrew;
   "lib/validators/lorekeeper": typeof lib_validators_lorekeeper;
   "lib/validators/maps": typeof lib_validators_maps;
   "lib/validators/notes": typeof lib_validators_notes;
@@ -610,6 +615,7 @@ declare const fullApi: ApiFromModules<{
   "tables/encounters": typeof tables_encounters;
   "tables/files": typeof tables_files;
   "tables/history": typeof tables_history;
+  "tables/homebrew": typeof tables_homebrew;
   "tables/lorekeeper": typeof tables_lorekeeper;
   "tables/maps": typeof tables_maps;
   "tables/notes": typeof tables_notes;

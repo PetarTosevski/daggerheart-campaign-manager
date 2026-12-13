@@ -13,6 +13,7 @@ import { configMessages } from "./config";
 import { deathMessages } from "./death";
 import { diceMessages } from "./dice";
 import { encounterMessages } from "./encounters";
+import { homebrewMessages } from "./homebrew";
 import { levelUpMessages } from "./levelUp";
 import { lorekeeperMessages } from "./lorekeeper";
 import { noteMessages } from "./notes";
@@ -56,6 +57,7 @@ export type AppErrorCode =
   | keyof typeof configMessages
   | keyof typeof adminMessages
   | keyof typeof ruleMessages
+  | keyof typeof homebrewMessages
   | "IDEMPOTENCY_MISMATCH"
   | "NAME_TAKEN"
   | "OBJECTIVE_LIMIT"

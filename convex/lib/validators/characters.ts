@@ -69,7 +69,11 @@ export const characterDraftValidator = v.object({
   portrait: v.optional(portraitValidator),
 });
 
-export const inventoryItemValidator = v.object({ id: v.string(), name: v.string() });
+/**
+ * An inventory line. `ref` and `count` (homebrew HB1, widened, optional): the SRD loot id or homebrew item id the line
+ * stands for, and how many (absent = a plain line of text, one).
+ */
+export const inventoryItemValidator = v.object({ id: v.string(), name: v.string(), ref: v.optional(v.string()), count: v.optional(v.number()) });
 
 /** `purposefulDesign` (DA11, optional, widened): the Experience a Clank chose for Purposeful Design (+1, CB p.53). */
 export const experienceValidator = v.object({ id: v.string(), name: v.string(), value: v.number(), purposefulDesign: v.optional(v.literal(true)) });
@@ -200,6 +204,8 @@ const d5SheetFields = {
   creatureTokens: v.optional(v.array(v.object({ name: v.string(), count: v.number() }))),
   /** A lowered maximum loadout (Andaluria's Reanimated, HF p.153; bead dcm-psg9; zod loadoutMax). Absent = 5. */
   loadoutMax: v.optional(v.number()),
+  /** Homebrew features the GM gave this character (homebrew HB1, Q1 a; zod homebrewFeatures): feature ids. Absent = none. */
+  homebrewFeatures: v.optional(v.array(v.string())),
 };
 
 /** The current sheet (`characterSheetSchema`, version 2) as queries return it. Keep in step with the zod schema. */

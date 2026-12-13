@@ -14,6 +14,7 @@ import { normalizeEmail } from "./lib/allowlist";
 import { readAppConfig } from "./lib/appConfig";
 import { liveCounts, syncLiveCounters } from "./lib/campaignCounters";
 import { playersSeeHands } from "./lib/handSharing";
+import { hasPlayerHomebrew } from "./lib/homebrew";
 import { seedCodex } from "./lib/codex";
 import { campaignFearState } from "./lib/fear";
 import {
@@ -109,6 +110,7 @@ async function summarise(ctx: QueryCtx, campaign: Doc<"campaigns">, role: Summar
     isCreator,
     settings: resolveTableSettings(campaign.tableSettings),
     archived: campaign.archivedAt !== undefined,
+    hasHomebrew: hasPlayerHomebrew(campaign),
   };
 }
 

@@ -99,7 +99,8 @@ describe("inert switches (N2 a)", { timeout: 60_000 }, () => {
     const after = await s.player.query(api.features.mine, {});
     expect(after).toEqual(before);
     expect([after.journal, after.shareLinks]).toEqual([true, true]);
-    expect(await s.t.query(api.features.mine, {})).toEqual(Object.fromEntries(FEATURE_KEYS.map((k) => [k, true])));
+    // Homebrew defaults to Only me (plan homebrew HB1), so it is off when signed out.
+    expect(await s.t.query(api.features.mine, {})).toEqual({ ...Object.fromEntries(FEATURE_KEYS.map((k) => [k, true])), homebrew: false });
     expect(await s.webPass(s.ids.player)).toBe(true);
   });
 });

@@ -312,6 +312,23 @@ const PURGE_STEPS: ((ctx: MutationCtx, c: Id<"campaigns">, budget: Budget) => Pr
     const rows = await ctx.db.query("codexCounters").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
     await deleteRows(ctx, budget, "codexCounters", rows);
   },
+  // Homebrew (HB1): revisions before the entries they reference (customAdversaries included), then the entries.
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("homebrewRevisions").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "homebrewRevisions", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("homebrewCards").withIndex("by_campaign_key", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "homebrewCards", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("homebrewFeatures").withIndex("by_campaign_key", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "homebrewFeatures", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("homebrewItems").withIndex("by_campaign_key", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "homebrewItems", rows);
+  },
   // Adversary instances go before the encounters and custom adversaries they reference.
   async (ctx, c, budget) => {
     const rows = await ctx.db.query("encounterAdversaries").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);

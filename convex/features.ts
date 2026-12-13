@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import { DEFAULT_FEATURE_MODE, FEATURES } from "../src/lib/admin/features";
+import { defaultModeOf, FEATURES } from "../src/lib/admin/features";
 import { recordAdminChange } from "./lib/adminAudit";
 import { featureFlagsValidator, featureKeyValidator, featureSwitchRow, featuresFor } from "./lib/features";
 import { appOwnerMutation, appOwnerQuery, maybeUserQuery } from "./lib/functions";
@@ -36,7 +36,7 @@ export const list = appOwnerQuery({
     const rows = [];
     for (const { key } of FEATURES) {
       const row = await featureSwitchRow(ctx, key);
-      rows.push({ key, mode: row?.mode ?? DEFAULT_FEATURE_MODE, changedAt: row?.changedAt ?? null });
+      rows.push({ key, mode: row?.mode ?? defaultModeOf(key), changedAt: row?.changedAt ?? null });
     }
     return rows;
   },
@@ -49,7 +49,7 @@ export const setMode = appOwnerMutation({
   handler: async (ctx, { key, mode }) => {
     const row = await featureSwitchRow(ctx, key);
     if (row !== null && row.mode === mode) return null;
-    const from = row?.mode ?? DEFAULT_FEATURE_MODE;
+    const from = row?.mode ?? defaultModeOf(key);
     const now = Date.now();
     if (row === null) await ctx.db.insert("featureSwitches", { key, mode, changedAt: now, changedBy: ctx.user._id });
     else await ctx.db.patch("featureSwitches", row._id, { mode, changedAt: now, changedBy: ctx.user._id });

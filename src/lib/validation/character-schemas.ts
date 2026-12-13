@@ -26,6 +26,9 @@ import {
   SESSION_POOL_MAX,
 } from "./character-constants";
 
+/** The most homebrew features the GM may give one character (`homebrewFeatures`; plan homebrew HB1). */
+export const HOMEBREW_FEATURES_MAX = 20;
+
 /**
  * The character sheet's zod schemas, built on first use (dcm-uh6r). App code imports them from `./characters` as before;
  * this module exists for the Convex sheet reader (convex/lib/characterSheet.ts).
@@ -62,7 +65,16 @@ function build() {
    */
   const experienceSchema = experienceV1Schema.extend({ id: listId, purposefulDesign: z.literal(true).optional() });
 
-  const inventoryItemSchema = z.object({ id: listId, name: z.string().trim().min(1).max(200) });
+  /**
+   * An inventory line. `ref` and `count` (homebrew HB1; optional, widened, no version bump): the SRD loot id or
+   * homebrew item id (`hb-<key>`) the line stands for, and how many; absent = a plain line of text, one.
+   */
+  const inventoryItemSchema = z.object({
+    id: listId,
+    name: z.string().trim().min(1).max(200),
+    ref: z.string().min(1).max(60).optional(),
+    count: z.number().int().min(1).max(99).optional(),
+  });
 
   const portraitSchema = z.union([
     z.object({ kind: z.literal("asset"), asset: z.string().regex(/^[0-9a-f]{32}$/) }),
@@ -362,6 +374,11 @@ function build() {
      * Set only by `characters.setPortraitFrame`; a new upload or another chosen art clears it.
      */
     portraitFrame: portraitFrameSchema.optional(),
+    /**
+     * Homebrew features the GM gave this character (plan homebrew HB1, Q1 a; optional, widened, no version bump): feature
+     * ids (`<source>:homebrew:<key>`, or a replaced original's id). Absent = none.
+     */
+    homebrewFeatures: z.array(z.string().min(1).max(60)).max(HOMEBREW_FEATURES_MAX).optional(),
   });
   return {
     traitsSchema,

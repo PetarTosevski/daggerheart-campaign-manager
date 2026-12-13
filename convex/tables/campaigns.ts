@@ -9,6 +9,7 @@ import {
   tomeValidator,
 } from "../lib/validators/campaigns";
 import { mapStyleValidator } from "../lib/validators/combatMaps";
+import { homebrewCountsValidator } from "../lib/validators/homebrew";
 import { storedRuleModesValidator } from "../lib/validators/ruleModes";
 import { draftKindValidator, textSizeValidator, uiStateKeyValidator, uiStateValueValidator } from "../lib/validators/preferences";
 
@@ -71,6 +72,13 @@ export const campaignTables = {
      * (convex/lib/ruleModes.ts). Widen only.
      */
     ruleModes: v.optional(storedRuleModesValidator),
+    /**
+     * How many rows each homebrew table holds for this campaign (plan homebrew HB1; archived rows included). Unset = none.
+     * `contentOf` (convex/lib/homebrew.ts) reads no homebrew table while its count is 0, so a campaign without homebrew
+     * costs no extra read; the row caps read it too. Changes only when an entry is created (not on edits, CD10).
+     * Written only by convex/lib/homebrew.ts.
+     */
+    homebrewCounts: v.optional(homebrewCountsValidator),
   })
     .index("by_owner_deletedAt_lastOpened", ["ownerId", "deletedAt", "lastOpenedAt"])
     .index("by_owner_deletedAt_nameKey", ["ownerId", "deletedAt", "nameKey"])

@@ -120,6 +120,12 @@ const CAMPAIGN_SCOPED = [
   "encounters",
   "encounterAdversaries",
   "customAdversaries",
+  // Plan homebrew HB1: a campaign's homebrew entries and their last versions, bounded per campaign (rowsPerTable,
+  // revisionsPerEntry); purged with the campaign.
+  "homebrewCards",
+  "homebrewFeatures",
+  "homebrewItems",
+  "homebrewRevisions",
   "combatMaps",
   "combatTokens",
   "sessions",

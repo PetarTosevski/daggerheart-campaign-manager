@@ -1,6 +1,6 @@
 import type * as z from "../zod";
 
-import { characterSchemas } from "./character-schemas";
+import { characterSchemas, HOMEBREW_FEATURES_MAX } from "./character-schemas";
 import {
   TEXT,
   NAME,
@@ -44,6 +44,7 @@ export {
   MAX_SHEET_CREATURE_TOKEN_KINDS,
   SESSION_POOL_MAX,
   SHEET_VERSION,
+  HOMEBREW_FEATURES_MAX,
 };
 export type { Condition, SubclassRank, PronounsLabel, AdvancementOption } from "./character-constants";
 

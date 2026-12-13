@@ -16,6 +16,7 @@ import { configMessages } from "./errors/config";
 import { deathMessages } from "./errors/death";
 import { diceMessages } from "./errors/dice";
 import { encounterMessages } from "./errors/encounters";
+import { homebrewMessages } from "./errors/homebrew";
 import { levelUpMessages } from "./errors/levelUp";
 import { lorekeeperMessages } from "./errors/lorekeeper";
 import { mapMessages } from "./errors/maps";
@@ -74,6 +75,7 @@ const MESSAGES = mergeMessages(
   configMessages,
   adminMessages,
   ruleMessages,
+  homebrewMessages,
 );
 
 /**

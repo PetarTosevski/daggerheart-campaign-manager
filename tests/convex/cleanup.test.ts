@@ -148,6 +148,12 @@ async function seedCampaign(t: Test, userId: Id<"users">, deletedAt: number | un
       createdAt: now,
       updatedAt: now,
     });
+    // Homebrew (HB1): one row of each table; the revision references the card.
+    const hb = { campaignId: c, mode: "beside" as const, schemaVersion: 1, version: 1, createdAt: now, updatedAt: now };
+    const cardId = await ins("homebrewCards", { ...hb, key: "card", name: "Card", domain: "arcana", level: 1, type: "spell", recallCost: 1, text: "" });
+    await ins("homebrewFeatures", { ...hb, key: "feat", source: "class", name: "Feat", text: "" });
+    await ins("homebrewItems", { ...hb, key: "coin", kind: "loot", name: "Coin", lootKind: "item", text: "" });
+    await ins("homebrewRevisions", { campaignId: c, table: "homebrewCards", entryId: cardId, version: 1, snapshot: "{}", schemaVersion: 1, createdAt: now, createdBy: userId });
     const encounterId = await ins("encounters", { campaignId: c, name: "Ambush", status: "running", pcs: 4, adjustments: ["hard"], gmTurn: 1, createdAt: now, updatedAt: now });
     const instance = { campaignId: c, encounterId, order: 0, summoned: false, hp: 0, stress: 0, defeated: false, conditions: [], tags: [], spotlights: 0, spotlightTurn: 1, updatedAt: now };
     const stats = { difficulty: 12, major: 7, severe: 12, hpMax: 6, stressMax: 3 };

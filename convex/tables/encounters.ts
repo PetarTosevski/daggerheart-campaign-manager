@@ -17,6 +17,13 @@ export const encounterTables = {
     .index("by_encounter_order", ["encounterId", "order"])
     .index("by_campaign", ["campaignId"]),
 
-  /** A campaign's custom stat blocks (open question 6: yes, tracer A5), at most MAX_CUSTOM per campaign. GM-only. */
-  customAdversaries: defineTable(customAdversaryFields).index("by_campaign_name", ["campaignId", "name"]),
+  /**
+   * A campaign's custom stat blocks (open question 6: yes, tracer A5), at most MAX_CUSTOM per campaign. GM-only. Since
+   * homebrew HB1 also its homebrew adversaries (rows with `mode`, at most HOMEBREW_LIMITS.rowsPerTable).
+   */
+  customAdversaries: defineTable(customAdversaryFields)
+    .index("by_campaign_name", ["campaignId", "name"])
+    // Homebrew HB1: a campaign's homebrew adversaries (rows with a `key`), and the copies of one original.
+    .index("by_campaign_key", ["campaignId", "key"])
+    .index("by_campaign_basedOn", ["campaignId", "basedOn"]),
 };

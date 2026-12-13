@@ -1,6 +1,7 @@
 import { v, type Infer } from "convex/values";
 
 import { CONDITION_UNTIL } from "../../../src/lib/validation/character-constants";
+import { homebrewModeValidator } from "./homebrew";
 
 /**
  * Validators of the adversary and encounter tables (D8, `convex/tables/encounters.ts`), defined once (CD19).
@@ -289,4 +290,13 @@ export const customAdversaryFields = {
   resistance: v.optional(resistanceValidator),
   createdAt: v.number(),
   updatedAt: v.number(),
+  // Homebrew (plan homebrew HB1, widened): set together on a homebrew adversary (`mode` present); a row without `mode`
+  // is a custom block as before. Meanings as `homebrewBaseFields` (./homebrew.ts); `effects` holds an
+  // `AdversaryFeatureEffect[]` as JSON text.
+  key: v.optional(v.string()),
+  mode: v.optional(homebrewModeValidator),
+  schemaVersion: v.optional(v.number()),
+  effects: v.optional(v.string()),
+  version: v.optional(v.number()),
+  archivedAt: v.optional(v.number()),
 };

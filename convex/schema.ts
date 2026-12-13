@@ -15,6 +15,7 @@ import { encounterTables } from "./tables/encounters";
 import { countdownTables } from "./tables/countdowns";
 import { fileTables } from "./tables/files";
 import { historyTables } from "./tables/history";
+import { homebrewTables } from "./tables/homebrew";
 import { lorekeeperTables } from "./tables/lorekeeper";
 import { mapTables } from "./tables/maps";
 import { notesTables } from "./tables/notes";
@@ -43,6 +44,7 @@ export default defineSchema({
   ...actionLogTables,
   ...restTables,
   ...encounterTables,
+  ...homebrewTables,
   ...combatMapTables,
   ...combatRequestTables,
   ...combatAreaTables,

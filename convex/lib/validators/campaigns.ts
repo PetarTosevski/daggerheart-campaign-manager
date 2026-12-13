@@ -90,4 +90,9 @@ export const campaignSummaryValidator = v.object({
   settings: tableSettingsValidator,
   /** Archived (`archivedAt` set): read-only for everyone (Q9 a). */
   archived: v.boolean(),
+  /**
+   * The campaign holds homebrew cards, features or items (homebrew HB1, `homebrewCounts`): the client subscribes to the
+   * campaign's homebrew only then. Adversaries do not count (players never receive them).
+   */
+  hasHomebrew: v.boolean(),
 });

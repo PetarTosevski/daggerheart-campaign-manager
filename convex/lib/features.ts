@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 import type { FeatureMode } from "../../src/lib/admin/config";
 import {
-  DEFAULT_FEATURE_MODE,
+  defaultModeOf,
   FEATURE_KEYS,
   featureInfo,
   modeAllows,
@@ -18,7 +18,8 @@ import { isAppOwner } from "./appOwner";
 /**
  * Feature switches (config AD9, Q25 b). `featureOn` is the ONLY server check whether a feature is on for a caller;
  * server code that gates a feature (AF1) calls it (or `requireFeature`, which throws `FEATURE_OFF`), never reads
- * `featureSwitches` itself. A missing switch row means `everyone`. Inert features (Journal, Share links; N2 a) are
+ * `featureSwitches` itself. A missing switch row means the feature's default (`defaultModeOf`: `everyone` but for
+ * a feature still being built, such as `homebrew`). Inert features (Journal, Share links; N2 a) are
  * always on: their switch is saved but does nothing yet.
  */
 
@@ -32,6 +33,7 @@ export const featureFlagsValidator = v.object({
   lorekeeperWeb: v.boolean(),
   spriteTokens: v.boolean(),
   shareLinks: v.boolean(),
+  homebrew: v.boolean(),
 });
 
 /** The saved switch row for a feature, or null (= everyone). */
@@ -42,9 +44,9 @@ export async function featureSwitchRow(ctx: QueryCtx, key: FeatureKey): Promise<
     .unique();
 }
 
-/** The saved mode for a feature, `everyone` when none is saved. */
+/** The saved mode for a feature; with none saved, its default (`everyone`, or the feature's own `defaultMode`). */
 export async function featureMode(ctx: QueryCtx, key: FeatureKey): Promise<FeatureMode> {
-  return (await featureSwitchRow(ctx, key))?.mode ?? DEFAULT_FEATURE_MODE;
+  return (await featureSwitchRow(ctx, key))?.mode ?? defaultModeOf(key);
 }
 
 /** Whether `user` is on the owner's tester list (`appTesters`). False signed out. */

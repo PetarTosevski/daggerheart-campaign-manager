@@ -6,9 +6,10 @@ import type { FeatureMode } from "./config";
  * the admin page (AU4). The order is the board's.
  *
  * A feature with no saved switch is on for everyone (`DEFAULT_FEATURE_MODE`), so nothing that ships today disappears
- * when switches land. Turning a feature off never deletes data.
+ * when switches land; a feature still being built names its own `defaultMode` (`defaultModeOf`). Turning a feature off
+ * never deletes data.
  */
-export const FEATURE_KEYS = ["journal", "dice3d", "phoneLayout", "lorekeeperWeb", "spriteTokens", "shareLinks"] as const;
+export const FEATURE_KEYS = ["journal", "dice3d", "phoneLayout", "lorekeeperWeb", "spriteTokens", "shareLinks", "homebrew"] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 /** No saved switch = everyone (what ships today stays on). */
@@ -27,6 +28,8 @@ export type FeatureInfo = {
   inert: boolean;
   /** Shown under an inert row. */
   note?: string;
+  /** The mode with no saved switch; absent = `DEFAULT_FEATURE_MODE`. */
+  defaultMode?: FeatureMode;
 };
 
 export const FEATURES: readonly FeatureInfo[] = [
@@ -54,6 +57,15 @@ export const FEATURES: readonly FeatureInfo[] = [
     inert: true,
     note: "Not built yet.",
   },
+  {
+    // Plan homebrew (HB1, architecture 7): Only me until HB21, so half-converted paths are never live. Read for the
+    // campaign's GM (convex/lib/homebrew.ts), never for a player.
+    key: "homebrew",
+    name: "Homebrew",
+    description: "GMs copy, edit and make their own cards, features, items and adversaries per campaign.",
+    inert: false,
+    defaultMode: "owner",
+  },
 ];
 
 export function isFeatureKey(value: string): value is FeatureKey {
@@ -62,6 +74,11 @@ export function isFeatureKey(value: string): value is FeatureKey {
 
 export function featureInfo(key: FeatureKey): FeatureInfo {
   return FEATURES.find((f) => f.key === key)!;
+}
+
+/** The mode of a feature with no saved switch. */
+export function defaultModeOf(key: FeatureKey): FeatureMode {
+  return featureInfo(key).defaultMode ?? DEFAULT_FEATURE_MODE;
 }
 
 /** Which features are on for one caller. */
