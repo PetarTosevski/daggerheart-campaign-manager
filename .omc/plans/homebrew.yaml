@@ -393,6 +393,7 @@ waves:
           - "Tests: an edited reaction card reduces a hit by the new amount; a homebrew adversary's on-hit trigger, save and condition run and its condition is read back from the PC's sheet; an area made by a homebrew card ends as its data says"
           - "A hit window opened before an edit resolves with the current version or refuses with HOMEBREW_CHANGED; the hit itself can always be taken"
       - id: HB9
+        # From HB7: pickFeature input gets overlay?: use it in ownedHere(sheet, input.campaign, input.overlay) and featureEffectIn(input.overlay ?? NO_HOMEBREW, id); then pass overlay from runRiderPart (convex/lib/combatActions.ts) and allyPicks dryRun (one-line orchestrator edits if outside owns). From HB8: featureRunner.ts:436 area call takes the overlay.
         # From HB4: when passing an overlay to ownedHere, add v.literal("item") to featureDrawer's features[].source returns union; item Use buttons need parseHeldFeatureId in featureRunner / featurePrompts.
         title: "Engine: feature uses, drawer and prompts"
         size: L
@@ -418,6 +419,7 @@ waves:
           - "Tests (rows seeded in the table): an edited Hope feature costs the new amount; a granted feature has a Use button and keeps its own limit; a prompt for a removed use refuses with HOMEBREW_CHANGED and can be dismissed"
           - "Feature uses and tokens survive replace, beside, edit and restore"
       - id: HB10
+        # From HB7: rolls.ts ~973 / ~1004 getWeapon(id) -> resolveWeapon(scope.overlay ?? NO_HOMEBREW, id); resolveDamage passes featureScope(campaign, await contentOf(ctx, campaign)) (beside weapons are refused at the damage roll until then). From HB8: combatVision.ts:209 areaSightBlocks(await activeAreasOnMap(ctx, map._id, overlay), tokens, overlay).
         title: "Engine: rolls, vision, HUD numbers and party summary"
         size: M
         goal: "Duality and damage rolls, the Combat Map HUD, vision and the party summary show and use numbers from the campaign's version."
@@ -465,6 +467,32 @@ waves:
           - "Each step shows a one-line plain summary; Save is disabled while the validator refuses, and the message says what to fix"
           - "The editor and descriptor load with next/dynamic when an entry opens"
   # ------------------------------------------------------------------ wave 5: features, items, the rest of the editor, the HUD
+      - id: HBW
+        title: "Engine wiring: the callers HB7 and HB8 left on the book"
+        size: M
+        goal: "Every caller HB7 and HB8 listed as still passing no overlay passes the campaign's (read once per function with contentOf): combatRidersReads, combatActionsReads, combatRequests, combatWithdraw, combatCards (weaponIn, autoRiders, pickRiders, riderHasOwnPicks via riderUseOf, defaultOnRiders, damagePrompts, areas), combatAreas / combatAreaEdits / combatTokens, cardRunner (activeAreasOnMap, memberConditionsFor, observerConditions; pcCombatant reads homebrew armor), cardRows (1023, 1110, 1127; endAdversaryConditionsOnRoll), cardRunner endConditionsOnRoll, adversaryFeatures attackedRidersOn / sheetLasting. Lists in docs/tasks/TASK-HB7.md and TASK-HB8.md."
+        depends_on: [HB7, HB8]
+        owns:
+          - convex/combatRidersReads.ts
+          - convex/combatActionsReads.ts
+          - convex/combatRequests.ts
+          - convex/combatWithdraw.ts
+          - convex/combatCards.ts
+          - convex/combatAreas.ts
+          - convex/combatAreaEdits.ts
+          - convex/combatTokens.ts
+          - convex/lib/cardRunner.ts
+          - convex/lib/cardRows.ts
+          - convex/lib/adversaryFeatures.ts
+          - tests/convex/homebrew-wiring.test.ts
+          - docs/tasks/TASK-HBW.md
+        reads:
+          - docs/tasks/TASK-HB7.md
+          - docs/tasks/TASK-HB8.md
+          - convex/lib/homebrew.ts
+        acceptance:
+          - "a convex test per caller group: with a replacing homebrew card / weapon / adversary the read or mutation shows the campaign's version; a second campaign keeps the book"
+          - "pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched and related tests pass"
   - wave: 5
     tracers:
       - id: HB12
@@ -496,6 +524,7 @@ waves:
           - "Upgrades from later subclass cards still apply to a replaced feature when the use they change still exists; the editor says so when it does not"
           - "The 13 features that run on built-in code are named as such in the editor; their steps stay read-only until HB17"
       - id: HB13
+        # From HB7: combatFeatures.ts:247 defaultOnRiders(..., overlay) and :465 riderOptions(..., overlay).
         # From HB6: open the item editor from the library (library/**).
         # From HB4: warn when a homebrew item's printed line and its effects give the same bonus (counted twice).
         title: "Items: weapons, armor, loot and consumables"
