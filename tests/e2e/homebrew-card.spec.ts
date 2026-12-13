@@ -57,10 +57,9 @@ test("the GM copies a card and changes its dice; the player's open sheet changes
     await editor.getByLabel("Card text").fill(NEW_TEXT);
     await editor.getByRole("button", { name: "Save text" }).click();
     await expect(editor).toContainText("Version 2");
-    const effects = editor.getByLabel("Effects (JSON)");
-    const json = await effects.inputValue();
-    expect(json.match(/"sides": 8/g)).toHaveLength(1);
-    await effects.fill(json.replace('"sides": 8', '"sides": 12'));
+    // The effect editor (HB11) replaced the JSON textarea: the first step's die.
+    const step1 = editor.getByTestId("hb-fx-item-uses[0].steps[0]");
+    await step1.getByRole("combobox", { name: "Die" }).selectOption({ label: "d12" });
     await editor.getByRole("button", { name: "Save effects" }).click();
     await expect(editor).toContainText("Version 3");
     await expect(editor.getByRole("alert")).toHaveCount(0);

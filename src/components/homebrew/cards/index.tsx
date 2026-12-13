@@ -2,8 +2,8 @@
 
 // The Homebrew page's domain cards (plan homebrew HB3, completed by HB6): copy an SRD card into the campaign, replacing
 // the original there or beside it, or make one from scratch; change every printed field (name, domain, level, type,
-// Recall Cost, text) and its effects (JSON text, checked on the server by HB2's validator; the full effect editor is
-// HB11); switch the mode; archive and restore; bring back one of the last 10 versions; see who holds it. Each write
+// Recall Cost, text) and its effects (the effect editor, HB11: forms built from the descriptor, loaded with next/dynamic
+// when an entry opens; checked again on the server by HB2's validator); switch the mode; archive and restore; bring back one of the last 10 versions; see who holds it. Each write
 // names the version it was based on, so a stale screen gets HOMEBREW_CHANGED instead of overwriting someone else's
 // edit, and sends one field (rule 12): "Save card details" sends each changed field in turn.
 //
@@ -12,10 +12,12 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReference } from "convex/server";
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { errorMessage } from "@/lib/convex-errors";
+import { homebrewId } from "@/lib/homebrew/ids";
 import type { HomebrewMode } from "@/lib/homebrew/types";
 import { DOMAIN_CARDS, DOMAINS } from "@/lib/srd/domain-cards";
 import type { DomainCardType, DomainId } from "@/lib/srd/types";
@@ -37,6 +39,17 @@ const TYPES: readonly { id: DomainCardType; label: string }[] = [
 export const panel = "flex flex-col gap-3 rounded-[14px] border border-white/10 bg-black/35 p-4 backdrop-blur-sm";
 export const field = "w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-[15px] text-[#e6ecea]";
 const labelClass = "flex flex-col gap-1 text-[14px] text-[#c9d2cf]";
+
+function EffectsLoading() {
+  return (
+    <p role="status" className="m-0 text-[14px] text-[#c9d2cf]">
+      Loading the effect editor…
+    </p>
+  );
+}
+
+// HB11: the effect editor carries the descriptor and zod; it loads when a card opens, never with the page.
+const EffectsPanel = dynamic(() => import("../effect-editor").then((m) => m.EffectsPanel), { loading: EffectsLoading });
 
 const nameOf = (id: string | undefined) => (id === undefined ? undefined : DOMAIN_CARDS.find((c) => c.id === id)?.name);
 
@@ -222,25 +235,6 @@ export function NewCard({ campaignId, onCreated }: { campaignId: Id<"campaigns">
   );
 }
 
-/** The effects text as the editor shows it: indented JSON (the stored text is compact). */
-function pretty(text: string | undefined): string {
-  if (text === undefined) return "";
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
-/** Compact JSON when the text parses (smaller rows); the text as typed otherwise, for the server to name the problem. */
-function compact(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text));
-  } catch {
-    return text;
-  }
-}
-
 const printedOf = (entry: Entry): Printed => ({ name: entry.name, domain: entry.domain, level: String(entry.level), type: entry.type, recallCost: String(entry.recallCost) });
 
 /** One card's editor: finds the entry in the GM's card list (live) and shows it. */
@@ -259,7 +253,8 @@ export function CardEditor({ campaignId, entryId, readOnly }: { campaignId: Id<"
 }
 
 /**
- * The editor. Unsaved values are overrides over the live entry (`edits`, `text`, `effects`: null = not edited), cleared
+ * The editor. Unsaved values are overrides over the live entry (`edits`, `text`: null = not edited; the effect
+ * editor keeps its own draft), cleared
  * once saved. Keyed by the caller on the entry's id (never on its content).
  */
 function Editor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns">; entry: Entry; readOnly: boolean }) {
@@ -269,7 +264,6 @@ function Editor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns">; 
   const restore = useWrite(api.homebrewCards.restore);
   const [edits, setEdits] = useState<Partial<Printed>>({});
   const [text, setText] = useState<string | null>(null);
-  const [effects, setEffects] = useState<string | null>(null);
   const archived = entry.archivedAt !== undefined;
   const original = nameOf(entry.basedOn);
   const base = { campaignId, entryId: entry._id, version: entry.version };
@@ -303,8 +297,8 @@ function Editor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns">; 
     if ((await update.fire({ ...base, change: { field: "text", value } })) !== null) setText(null);
   }
 
-  async function saveEffects(value: string) {
-    if ((await update.fire({ ...base, change: { field: "effects", value: compact(value) } })) !== null) setEffects(null);
+  async function saveEffects(value: string): Promise<boolean> {
+    return (await update.fire({ ...base, change: { field: "effects", value } })) !== null;
   }
 
   return (
@@ -356,31 +350,8 @@ function Editor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns">; 
           Save text
         </BrandButton>
       )}
-      <label className={labelClass}>
-        Effects (JSON)
-        <textarea
-          className={`${field} font-mono text-[13px]`}
-          rows={16}
-          spellCheck={false}
-          value={effects ?? pretty(entry.effects)}
-          readOnly={readOnly}
-          onChange={(e) => setEffects(e.target.value)}
-        />
-      </label>
-      {entry.effects === undefined && effects === null ? (
-        <p className="m-0 text-[13px] text-[#9fb0ab]">No effects: the card shows its text and is used out of combat.</p>
-      ) : null}
-      {readOnly ? null : (
-        <BrandButton
-          variant="confirm"
-          size="sm"
-          className="self-start"
-          disabled={busy || effects === null || effects.trim() === ""}
-          onClick={() => effects !== null && void saveEffects(effects)}
-        >
-          Save effects
-        </BrandButton>
-      )}
+      {entry.effects === undefined ? <p className="m-0 text-[13px] text-[#9fb0ab]">No effects: the card shows its text and is used out of combat.</p> : null}
+      <EffectsPanel text={entry.effects} cardId={entry.basedOn ?? homebrewId(entry.key)} readOnly={readOnly} busy={busy} onSave={saveEffects} />
       <Versions campaignId={campaignId} entry={entry} readOnly={readOnly} />
     </section>
   );
