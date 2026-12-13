@@ -393,6 +393,7 @@ waves:
           - "Tests: an edited reaction card reduces a hit by the new amount; a homebrew adversary's on-hit trigger, save and condition run and its condition is read back from the PC's sheet; an area made by a homebrew card ends as its data says"
           - "A hit window opened before an edit resolves with the current version or refuses with HOMEBREW_CHANGED; the hit itself can always be taken"
       - id: HB9
+        # From HB4: when passing an overlay to ownedHere, add v.literal("item") to featureDrawer's features[].source returns union; item Use buttons need parseHeldFeatureId in featureRunner / featurePrompts.
         title: "Engine: feature uses, drawer and prompts"
         size: L
         goal: "The feature drawer lists and runs the campaign's version of every feature a character holds, with granted and item features, and its prompts survive an edit."
@@ -467,6 +468,7 @@ waves:
   - wave: 5
     tracers:
       - id: HB12
+        # From HB4: refuse a create when featureHashCollision(homebrewFeatureId(source, key)) is non-null; 'takes the place of' a held feature needs a sheet field and an owned() change.
         title: "Features: copy, edit, create, give to characters"
         size: L
         goal: "The GM copies or creates a class, subclass, ancestry or community feature; a replacing one changes every holder's sheet at once, a beside or new one is given to chosen characters (and can take the place of a feature they have) and works from their drawer."
@@ -493,6 +495,7 @@ waves:
           - "Upgrades from later subclass cards still apply to a replaced feature when the use they change still exists; the editor says so when it does not"
           - "The 13 features that run on built-in code are named as such in the editor; their steps stay read-only until HB17"
       - id: HB13
+        # From HB4: warn when a homebrew item's printed line and its effects give the same bonus (counted twice).
         title: "Items: weapons, armor, loot and consumables"
         size: L
         goal: "The GM copies or creates weapons, armor, loot and consumables (loot and consumables from the LT1 list); characters equip gear under the normal rules, and item features with an effect run from the drawer."
