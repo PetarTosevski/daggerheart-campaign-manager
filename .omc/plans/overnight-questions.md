@@ -477,3 +477,11 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 6. RD2 adversary countdowns (dcm-bxp.78), narrowest readings taken: per-PC countdowns are detected from text ('for that/the/each PC' or 'target'; today only the Empress's Accursed Caress); a countdown started on an already-defeated instance asks only on removal; only active/paused countdowns ask and End = Cancel; the Combat Map stat block's action result has no Start (Start comes from the queue card; follow-up could add it to hud/statblock/panel.tsx).
 7. RD1b Shadow Stepper picker: the banner reads "Pick the centre of Shadow Stepper within Far" (generic pick-area wording; teleport wording needs a pick-area change); occupied/blocked squares are not shown amber, only refused by the server. Change either?
 8. RD5 sheet: the four extra downtime moves sit under a new 'Short or long rest' heading (vs listed under both rest blocks)? A pending Tag Team pick auto-opens the now-closed Roll options - keep?
+
+## Config close 2026-12-13 (defaults taken; not blocking)
+
+1. CF1: a follow-up roll (e.g. Telekinesis' throw) posts R2/R3 notes and moves the spotlight, but does not spend a Spotlight Tracker token, tick armed countdowns or the breath countdown (only the use's main roll does). Should follow-up rolls do those too?
+2. CF1: under D8 Manual a Minion group's token isn't greyed optimistically (the token view doesn't know it's a group); it greys when the server answers. Fine?
+3. CF2: every ruling ask uses one of the saving GM's daily Lorekeeper questions, even when nothing matches. OK, or should rule matching be free?
+4. CF2: rulings pinned before this change are only searched once their text is edited (no back-fill). Back-fill them once?
+5. CF2: suggestions show only in Campaign settings > House rules (not on the phone or the Lorekeeper page's Rulings card). Enough?
