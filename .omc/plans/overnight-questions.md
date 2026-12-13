@@ -485,3 +485,4 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 3. CF2: every ruling ask uses one of the saving GM's daily Lorekeeper questions, even when nothing matches. OK, or should rule matching be free?
 4. CF2: rulings pinned before this change are only searched once their text is edited (no back-fill). Back-fill them once?
 5. CF2: suggestions show only in Campaign settings > House rules (not on the phone or the Lorekeeper page's Rulings card). Enough?
+6. LT1 loot list: the books print no rarity per row, only the rolling guide (Common 1d12/2d12 ... Legendary 4d12/5d12), so each row lists every rarity whose dice can roll its number (rows 4-24 carry all four). Keep, or show the dice count instead?
