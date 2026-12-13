@@ -1,0 +1,829 @@
+# Homebrew content per campaign (bead dcm-jh6d.73, config part B), planned 2026-12-12. Format: docs/workflow.md.
+# Extra keys (plan-check ignores them): title, beads, size, after, blocked_on.
+#
+# ===================================================================== USER DECISIONS (2026-12-12)
+#   - Everything in one plan: adversaries, domain cards, class / subclass / ancestry / community features, and items
+#     (weapons, armor, loot / consumables). The GM and the co-GM can copy and edit, and create from scratch.
+#   - A full effect editor: add, remove and reorder steps and conditions; edit dice, amounts, costs, ranges, durations.
+#   - Per copy the GM picks: it replaces the original in that campaign, or it sits beside it as a separate entry.
+#   - Edits reach characters who already hold the content at once (sheets read the campaign's current version).
+#   - Book: the engine uses the campaign version wherever it runs the original.
+# USER ANSWERS (2026-12-13) to the plan's questions:
+#   Q1 a: a beside or new class / subclass / ancestry / community feature is GIVEN by the GM to chosen characters (it can
+#         take the place of one feature they have). No whole new ancestries, communities, subclasses or classes.
+#   Q2 a: Homebrew is its own GM page, opened from Campaign settings and the Adversaries tab, in the glass style; no board.
+#   Q3 a: edits are allowed while a session is live and apply at once; prompts open on changed content can be dismissed.
+#   Q4 a: the 13 built-in features (Rally, Strange Patterns, Evolution, Beastform, Channel Raw Power, Unstoppable, Rogue's
+#         Dodge, Hex, Lunar Phases, Marked for Death, Combo Strikes, Luckbringer, Know the Tide): text is editable; giving one
+#         new steps switches its built-in part off in that campaign.
+#   Q5 (changed): "Can we add a loot list from all default items that currently exist?" The books' loot and consumable
+#         tables (CB p.129-133, HF p.54-59) become SRD data (a generated module, verbatim text + page, like the other srd
+#         modules), so loot and consumables can be copied as well as created, and the inventory can pick from the list.
+#   Q6 (changed): the Homebrew editor on the phone app too (apps/mobile), built after the website editor's model is stable,
+#         reusing the shared pure modules (descriptor, validator, resolver, editor model); nothing duplicated.
+#   Q7 a: an edit to an adversary in the running encounter changes its attack and features at once; HP, Stress,
+#         Difficulty and thresholds change on the tracker's "Update numbers".
+#
+# ===================================================================== ARCHITECTURE
+#   1. Tables: homebrewCards, homebrewFeatures, homebrewItems (weapon | armor | loot) and the existing
+#      customAdversaries, widened. Every row: campaignId, key, mode (replace | beside), basedOn?, typed printed fields,
+#      schemaVersion, effects (JSON text), archivedAt?. homebrewRevisions keeps the last 10 versions of an entry.
+#   2. Effects are data in the existing closed vocabulary, never code. They are stored as JSON text because Convex allows
+#      16 levels of nesting and has no recursive validators; SRD entries reach depth 17 (cards) and 25 (adversaries).
+#   3. scripts/srd/gen-effect-schema.mjs reads the vocabulary's TypeScript types and writes one descriptor. The zod
+#      validator and the editor's form both come from it, so a new step kind appears in both after a regenerate.
+#   4. Ids. Replace: the original id keeps resolving, to the campaign's row, so sheets, use limits and tokens do not move.
+#      Beside: cards, items and adversaries get `hb-<key>`, features `<source>:homebrew:<key>` (fits the 60-character token
+#      key, the CARD_EFFECT pattern and parseFeatureId). A beside id resolves in either mode, so switching the mode is safe.
+#   5. One resolver, src/lib/homebrew/**: a small overlay (Maps of campaign rows, no SRD import) plus one leaf per list
+#      (card, card effect, feature, feature effect, weapon, armor, adversary): overlay first, then the SRD lookup.
+#      Server: contentOf(ctx, campaign), memoized per call. Client: HomebrewProvider. Pure code gets it as `scope.overlay`.
+#   6. The overlay is an optional argument while files are converted; HB21 makes it required, so the compiler finds misses.
+#   7. Feature switch `homebrew` starts at "Only me" and stays there until HB21, so half-converted paths are never live.
+#   Rejected: copying the edited content into each sheet / encounter. No engine lookups would change, but an edit would have
+#   to rewrite every holder, undo would bring old text back, and "at once" would fail for queued prompts.
+#   Rejected: a module-level "current campaign" the lookups read. No signatures change, but Convex isolates are shared
+#   between calls, so one campaign's content could leak into another's.
+#
+# ===================================================================== RISKS
+#   - Size: 26 tracers. About 110 server lookups in 25 files (combatActions.ts 3,372 lines, adversaryActions.ts 2,431) and about 50 web
+#     and phone files. Mitigation: file groups with one owner, the switch, the required argument at the end.
+#   - User-authored effects: valid shape is not enough (loops, 500 dice, a step that reads a choice that does not exist).
+#     HB2 adds limits and reference checks and dry-runs the runner on save. A row that no longer parses shows its text,
+#     runs nothing and warns the GM.
+#   - Undo / action log: the log stores sheet snapshots with ids, not content. Undo restores the sheet and the sheet shows the
+#     current version. Content edits have their own history (homebrewRevisions, Restore), outside the action log.
+#   - Live sessions: a queued prompt can name a use or step the GM just removed (today featurePromptsReads.ts:59 asserts it
+#     exists). Such a prompt refuses with HOMEBREW_CHANGED and can be dismissed; nothing is paid.
+#   - Lowered maximums: marked Armor Slots above a new Armor Score are clamped on read, never written back.
+#   - Caches: module-level Maps of SRD entries (tagRiderEntry, tagEntry, SOURCE_STEPS, featureByHash) must not cache campaign
+#     rows; they stay SRD-only and the overlay is read before them.
+#   - Reads: a campaign with no homebrew must cost no extra read (counts on the campaign row). Caps: 100 rows per table,
+#     24 KB of effects per row (largest SRD: Archmage, 19.7 KB), 400 KB of effects per table and campaign.
+#   - Bundle: the RD4 / RD4b / RD4c cuts stay (docs/performance.md). The provider and overlay import no SRD list; the editor
+#     and the descriptor load on the Homebrew route or with next/dynamic. Checked with scripts/perf/bundle.mjs.
+#   - Leaks: adversaries never go in the overlay a player receives; `homebrew.content` sends cards, features and items only.
+#   - Loot text comes from the books (.reference-private/text, read only, never committed); only the generated module is
+#     committed, as for adversaries.ts. The script is not run in CI.
+#   - Phone editor: React Native has no DOM; the editor's state, summaries and validation must stay in src/lib/homebrew/editor
+#     (pure) or the phone would need a second copy. HB11 and HB14 own that rule.
+#   - Photo import matches by name: a replacing copy stands in for the original under both names; a beside copy with the
+#     same name as the original is ambiguous, so the original wins and the field is marked uncertain.
+#   - The vocabulary: after this ships, a narrowed type in card-effects/types.ts breaks stored rows. Widen, migrate, narrow.
+#
+# ===================================================================== OPEN QUESTIONS
+#   None open (all seven answered 2026-12-13, above).
+#
+# ===================================================================== SCOPE AND RULES FOR EVERY TRACER
+#   - Not in this plan: environments, Beastforms, transformations and martial stances (not in the user's list).
+#   - "Delete" archives: the entry leaves every picker, holders keep it, and the GM can restore it. An archived replacing
+#     copy gives the original back.
+#   - Homebrew is marked as such wherever its name shows on a sheet, hand or stat block (docs/glossary.md, "Homebrew").
+#   - config-close: CF1 is merged (2026-12-13); CF2 (src/lib/lorekeeper/rule-match.ts, convex/lorekeeperRuleMatch.ts) is
+#     merged before wave 1 starts.
+#   - Shared pure code lives in src/lib (framework-free) so the phone imports it; nothing under src/components is reused by
+#     apps/mobile (apps/mobile/test/shared-imports.test.ts).
+#   - Every public function: a wrapper from convex/lib/functions.ts, args + returns validators, entries in its area file
+#     tests/convex/authz/homebrew-<area>.entries.ts (+ .test.ts), ConvexError codes from src/lib/errors/homebrew.ts.
+#   - Writes send one field or one effects text of one entry (rule 12), with the version they were based on; a stale version
+#     refuses with HOMEBREW_CHANGED.
+#   - Every tracer also passes pnpm lint, pnpm typecheck and vitest --maxWorkers=2 on the touched tests, and writes its
+#     docs/tasks/TASK-<id>.md. With no homebrew in the campaign, every existing test passes unchanged.
+title: Homebrew content per campaign
+plan: homebrew
+waves:
+  # ------------------------------------------------------------------ wave 1: foundation
+  - wave: 1
+    tracers:
+      - id: HB1
+        title: "Foundation: tables, ids, overlay, resolver, loader, switch"
+        beads: [dcm-jh6d.73]
+        size: L
+        after: "config-close CF1, CF2"
+        goal: "A campaign can hold homebrew rows of every type, and one resolver shared by server and client answers 'which card / feature / weapon / armor / adversary does this id mean in this campaign' (a seeded replacing row wins over the SRD entry, a beside id resolves to its row, an archived replacing row gives the original back)."
+        depends_on: []
+        owns:
+          - convex/schema.ts
+          - convex/tables/homebrew.ts
+          - convex/tables/encounters.ts
+          - convex/tables/campaigns.ts
+          - convex/lib/homebrew.ts
+          - convex/lib/validators/homebrew.ts
+          - convex/lib/validators/encounters.ts
+          - convex/lib/validators/campaigns.ts
+          - convex/lib/validators/characters.ts
+          - convex/campaigns.ts
+          - convex/cleanup.ts
+          - convex/adminExport.ts
+          - convex/lib/features.ts
+          - src/lib/admin/features.ts
+          - src/lib/homebrew/types.ts
+          - src/lib/homebrew/ids.ts
+          - src/lib/homebrew/limits.ts
+          - src/lib/homebrew/overlay.ts
+          - src/lib/homebrew/resolve/**
+          - src/lib/errors/homebrew.ts
+          - src/lib/errors/app-error.ts
+          - src/lib/convex-errors.ts
+          - src/lib/validation/character-schemas.ts
+          - src/lib/validation/characters.ts
+          - tests/unit/homebrew/resolver*.test.ts
+          - tests/unit/homebrew/ids.test.ts
+          - tests/convex/homebrew-foundation.test.ts
+          - tests/convex/features.test.ts
+          - docs/data-model.md
+          - docs/tasks/TASK-HB1.md
+        reads:
+          - convex/customAdversaries.ts
+          - convex/lib/ruleModes.ts
+          - convex/lib/blobs.ts
+          - src/lib/domain/feature-effects/ids.ts
+          - src/lib/srd/**
+          - docs/performance.md
+        acceptance:
+          - "Tables have by_campaign_* indexes, schemaVersion, mode, basedOn, archivedAt and effects as text; no v.any. One live replacing row per original is enforced by a shared write helper"
+          - "Widen only: existing customAdversaries rows and stored sheets still validate. A custom attack's modifier may also be dice text ('+2d4') and a countdown its printed label, as in the SRD type. The sheet gains optional homebrewFeatures (granted feature ids) and an inventory item an optional `ref` (an SRD loot id or a homebrew item id) and `count`"
+          - "contentOf reads nothing when the campaign's homebrew counts are zero or the switch is off for the campaign's GM; two calls in one function read once (convex test counts reads)"
+          - "Players of an enabled campaign get its homebrew whatever their own switch says"
+          - "The switch `homebrew` defaults to Only me with no saved row; every other switch keeps its default"
+          - "src/lib/homebrew/overlay.ts, ids.ts, limits.ts and types.ts import no SRD list (unit test on the import graph); each resolve/* leaf imports only its own list"
+          - "Purge deletes the new tables and the export lists them; a row of campaign A never resolves in campaign B"
+      - id: HB2
+        title: "Foundation: effect descriptor, validator, limits, dry run"
+        size: L
+        goal: "Any effect text is accepted or refused with a path and a plain message by a validator generated from the vocabulary's own types: every SRD card, feature and adversary effect passes a JSON round trip, and broken or abusive ones are refused."
+        depends_on: []
+        owns:
+          - scripts/srd/gen-effect-schema.mjs
+          - src/lib/homebrew/effect-schema/**
+          - tests/unit/homebrew/effect-schema*.test.ts
+          - docs/tasks/TASK-HB2.md
+        reads:
+          - src/lib/domain/card-effects/types.ts
+          - src/lib/domain/card-effects/run.ts
+          - src/lib/domain/feature-effects/types.ts
+          - src/lib/domain/feature-effects/run.ts
+          - src/lib/domain/adversary-effects/types.ts
+          - src/lib/domain/adversary-effects/run.ts
+          - src/lib/srd/card-effects/**
+          - src/lib/srd/feature-effects/**
+          - src/lib/srd/adversary-effects/**
+          - scripts/srd/gen-adversary-index.mjs
+        acceptance:
+          - "The generated descriptor covers every union member and field of CardUse, Upgrade and AdversaryFeatureUse; a drift test fails when types.ts changes without a regenerate"
+          - "All 196 card, 277 feature and 267 adversary effect entries validate and come back equal (unit test over the three registries)"
+          - "Refused with a path: unknown kinds and fields, missing fields, duplicate use / step / choice ids, a reference to a choice, step or option that does not exist, more than the limits (bytes, depth, uses, steps, dice count, numbers, text length)"
+          - "Unknown schemaVersion is refused on write and reads as text-only, never a throw"
+          - "dryRun(entry) runs the pure runner on a fixture actor and target with fixed dice and returns the plan's steps or the reason it cannot run; it never throws"
+          - "The zod schema is built on first use, not when the module loads (dcm-uh6r)"
+      - id: LT1
+        title: "SRD loot and consumables list"
+        size: M
+        goal: "Every loot item and consumable of the Core Book (CB p.129-133) and Hope & Fear (HF p.54-59) is typed SRD data with its roll number, rarity, verbatim text, source and page, generated from the book text the way adversaries.ts is."
+        depends_on: []
+        owns:
+          - scripts/srd/gen-loot.mjs
+          - src/lib/srd/loot.ts
+          - src/lib/srd/loot-types.ts
+          - tests/unit/srd-loot.test.ts
+          - docs/tasks/TASK-LT1.md
+        reads:
+          - scripts/srd/gen-adversaries.mjs
+          - src/lib/srd/types.ts
+          - .reference-private/text/core.txt
+          - .reference-private/text/hopefear.txt
+        acceptance:
+          - "node scripts/srd/gen-loot.mjs --core <core.txt> --hf <hopefear.txt> writes src/lib/srd/loot.ts; --check prints the cross-checks and writes nothing; the book text is read from the main checkout's .reference-private/text and never committed"
+          - "Each entry: id (slug), name, kind (item | consumable), roll number, rarity band, text, source, page; ids unique; no gaps in each table's roll numbers (unit test)"
+          - "Frame-only gear (Andaluria's monster-hunting equipment, Colossus' Tools of the Trade) is not in this list"
+          - "The module imports no other SRD list and is imported by nothing yet (no route's bundle changes)"
+  # ------------------------------------------------------------------ wave 2: the thin slice
+  - wave: 2
+    tracers:
+      - id: HB3
+        title: "Slice: one domain card copied, one number edited, replacing the original, used"
+        size: L
+        goal: "The GM opens Homebrew, copies a domain card, changes one number of its effect and its text and saves; a player who already has that card sees the new text on their sheet at once, and using it from the hand rolls and pays the new number."
+        depends_on: [HB1, HB2]
+        owns:
+          - convex/homebrew.ts
+          - convex/homebrewCards.ts
+          - convex/combatCards.ts
+          - convex/combatCardsReads.ts
+          - convex/lib/cardRunner.ts
+          - convex/lib/cardHand.ts
+          - convex/lib/cardHandView.ts
+          - convex/lib/cardRows.ts
+          - src/components/homebrew/**
+          - src/app/(gm)/campaigns/[campaignId]/homebrew/**
+          - src/app/(gm)/campaigns/[campaignId]/campaign-shell.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/domains.tsx
+          - tests/convex/homebrew-cards.test.ts
+          - tests/convex/authz/homebrew-cards.entries.ts
+          - tests/convex/authz/homebrew-cards.test.ts
+          - tests/unit/homebrew/provider.test.tsx
+          - tests/e2e/homebrew-card.spec.ts
+          - tests/e2e/unauthenticated.spec.ts
+          - docs/tasks/TASK-HB3.md
+        reads:
+          - convex/lib/homebrew.ts
+          - src/lib/homebrew/**
+          - src/lib/srd/domain-cards.ts
+          - src/lib/srd/card-effects/**
+          - src/components/adversaries/custom/**
+        acceptance:
+          - "e2e: GM copies a damage card, changes its dice, the player's open sheet changes without a reload, and the use posts the new dice"
+          - "Every card and feature lookup in the four convex/lib card files goes through the resolver; their exported helpers (pickCard, cardActor, pcCombatant, entrySteps, srdUses) take the overlay as an optional argument for wave 4"
+          - "create / update / setMode / archive / restore are GM and co-GM only, keyed or version-checked; player FORBIDDEN, outsider NOT_FOUND; FEATURE_OFF when the switch is off"
+          - "homebrew.content returns cards, features and items to every member and never an adversary; the client subscribes only when the campaign has homebrew"
+          - "A second campaign with the same card keeps the book version"
+          - "bundle.mjs: no campaign route except /homebrew grows by more than 5 KB raw"
+  # ------------------------------------------------------------------ wave 3: pure engine, adversaries, cards complete
+  - wave: 3
+    tracers:
+      - id: HB4
+        title: "Pure rules read the overlay: held features, passives, derived stats"
+        size: L
+        goal: "With an overlay in scope, the features a sheet holds, their passive bonuses, Evasion, Armor Score, thresholds, traits and Spellcast come from the campaign's version, including granted features and the features of equipped homebrew items."
+        depends_on: [HB1]
+        owns:
+          - src/lib/domain/feature-effects/types.ts
+          - src/lib/domain/feature-effects/ids.ts
+          - src/lib/domain/feature-effects/owned.ts
+          - src/lib/domain/feature-effects/passives.ts
+          - src/lib/domain/feature-effects/run.ts
+          - src/lib/domain/characters/derived.ts
+          - src/lib/domain/characters/effects.ts
+          - src/lib/domain/characters/spellcast.ts
+          - src/lib/domain/characters/slots.ts
+          - src/lib/domain/class-features/types.ts
+          - src/lib/domain/rest/feature-moves.ts
+          - convex/lib/conditionMarkers.ts
+          - convex/lib/featureScope.ts
+          - convex/lib/featureOwned.ts
+          - tests/unit/homebrew/held-features.test.ts
+          - tests/unit/homebrew/derived.test.ts
+          - docs/tasks/TASK-HB4.md
+        reads:
+          - src/lib/homebrew/**
+          - src/lib/srd/equipment-index.ts
+          - tests/unit/derived.test.ts
+          - tests/unit/feature-passives.test.ts
+        acceptance:
+          - "owned() returns the campaign's name, text and usage for a replaced feature under its original id, adds sheet.homebrewFeatures, and adds equipped homebrew items' features under the new source `item`"
+          - "A renamed feature keeps its id, limits and tokens (the id comes from the original, not from the new name)"
+          - "featureIdOfEffect finds homebrew feature ids; the hash of a homebrew id never collides with an SRD one (refused at create, unit test)"
+          - "Marked Armor Slots above a lowered Armor Score are clamped on read"
+          - "derived.ts still reaches no srd/index barrel (bundle.mjs --why)"
+      - id: HB5
+        title: "Adversaries: replace / beside, effects run on the server"
+        size: L
+        goal: "A copied adversary keeps its working features: in a fight its edited attack and effect data run as the original's did, and a replacing copy is what the campaign gets wherever the original is named (encounters, summons, Transform, Battle Points)."
+        depends_on: [HB2, HB3]
+        owns:
+          - convex/customAdversaries.ts
+          - convex/encounters.ts
+          - convex/encounterTracking.ts
+          - convex/sessionPrep.ts
+          - convex/lib/encounters.ts
+          - convex/lib/adversaryFeatures.ts
+          - convex/lib/combatTokenViews.ts
+          - convex/lib/cardRunner.ts
+          - src/lib/adversaries/custom.ts
+          - tests/convex/homebrew-adversaries.test.ts
+          - tests/convex/custom-adversaries.test.ts
+          - tests/unit/custom-adversaries.test.ts
+          - tests/convex/authz/homebrew-adversaries.entries.ts
+          - tests/convex/authz/homebrew-adversaries.test.ts
+          - docs/tasks/TASK-HB5.md
+        reads:
+          - convex/lib/adversaryActions.ts
+          - src/lib/srd/adversary-lookup.ts
+          - src/lib/srd/adversary-effects/**
+          - src/lib/srd/adversary-resistance.ts
+          - convex/lib/validators/encounters.ts
+        acceptance:
+          - "printedBlockOf returns the row's effects instead of [] for a custom block; fromSrd copies effects and resistance, and no longer loses a dice attack bonus or a non-plain countdown"
+          - "A custom block's id in effect keys is `hb-<key>`: today's `custom:<id>` does not match ADVERSARY_SHEET_EFFECT, so its effects on a PC could not be read back (test)"
+          - "Existing custom adversaries (no mode, no effects) behave as today"
+          - "Every srdAdversary and adversaryEffects lookup in the owned files goes through the resolver"
+          - "Q7 a: an edit changes the attack and features at once and leaves HP, Stress, Difficulty and thresholds; updateNumbers(instance) refreshes them without moving marked pips"
+          - "A player's token views and feed show no new field"
+      - id: HB6
+        title: "Domain cards complete: library page, all fields, from scratch, beside"
+        size: L
+        goal: "The Homebrew page lists the campaign's entries by type with search, and for domain cards the GM can copy or start blank, edit every printed field, switch replace / beside, archive, restore and bring back an older version; a beside or new card can be picked on the sheet and at level-up."
+        depends_on: [HB2, HB3]
+        owns:
+          - convex/homebrewCards.ts
+          - convex/homebrew.ts
+          - convex/characters.ts
+          - convex/levelUp.ts
+          - src/components/homebrew/library/**
+          - src/components/homebrew/cards/**
+          - src/components/config/shell/panel.tsx
+          - src/app/(gm)/campaigns/[campaignId]/homebrew/**
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/domains.tsx
+          - src/components/party/level-up/**
+          - src/lib/party/level-up.ts
+          - src/lib/domain/level-up/**
+          - tests/convex/homebrew-cards.test.ts
+          - tests/convex/homebrew-card-picks.test.ts
+          - tests/convex/authz/homebrew-cards.entries.ts
+          - tests/unit/homebrew/library*.test.tsx
+          - tests/e2e/homebrew-library.spec.ts
+          - docs/tasks/TASK-HB6.md
+        reads:
+          - src/components/homebrew/provider.tsx
+          - src/lib/homebrew/**
+          - src/components/brand/glass-button.ts
+        acceptance:
+          - "A new card needs name, domain, level, type, recall cost and text; with no effect it counts as out of combat and shows its text"
+          - "Level-up and deck pickers list beside cards and show a replacing card once, under the campaign's version; the server accepts and refuses the same cards"
+          - "A card a character already holds stays held when its level or domain changes or it is archived"
+          - "Restore brings back one of the last 10 versions as a new version; the entry shows which characters hold it"
+          - "Empty, loading and error states; zero serious axe findings at 768x1024 and 1024x768"
+  # ------------------------------------------------------------------ wave 4: the server engine, and the editor's core
+  - wave: 4
+    tracers:
+      - id: HB7
+        title: "Engine: attacks, riders and ally picks"
+        size: L
+        goal: "Weapon attacks, the riders a player can add, what a target's conditions add and ally picks use the campaign's cards, features, weapons and adversaries."
+        depends_on: [HB4, HB5]
+        owns:
+          - convex/combatActions.ts
+          - convex/combatRequestsReads.ts
+          - convex/lib/combatActions.ts
+          - convex/lib/allyPicks.ts
+          - convex/lib/withdrawals.ts
+          - tests/convex/homebrew-attacks.test.ts
+          - docs/tasks/TASK-HB7.md
+        reads:
+          - convex/lib/cardRunner.ts
+          - convex/lib/homebrew.ts
+          - src/lib/homebrew/**
+        acceptance:
+          - "No direct cardEffect, featureEffect, getDomainCard, getWeapon or srdAdversary call is left in the owned files"
+          - "Tests: an edited rider's cost and dice, an edited weapon's damage and range, and a homebrew condition with mods (tagRiderEntry) each change an attack in this campaign only"
+          - "A pending rider or ally pick whose use is gone refuses with HOMEBREW_CHANGED, can be dismissed and costs nothing"
+      - id: HB8
+        title: "Engine: hits, reactions, areas and adversary actions"
+        size: L
+        goal: "Incoming hits, the reaction window, areas on the map and adversary actions use the campaign's cards, features and adversaries on both sides."
+        depends_on: [HB4, HB5]
+        owns:
+          - convex/adversaryActions.ts
+          - convex/lib/adversaryActions.ts
+          - convex/lib/adversaryHits.ts
+          - convex/lib/incomingHits.ts
+          - convex/lib/combatAreas.ts
+          - src/lib/domain/adversary-actions/**
+          - tests/convex/homebrew-hits.test.ts
+          - docs/tasks/TASK-HB8.md
+        reads:
+          - convex/lib/adversaryFeatures.ts
+          - convex/lib/cardRunner.ts
+          - convex/lib/homebrew.ts
+        acceptance:
+          - "No direct lookup is left in the owned files"
+          - "Tests: an edited reaction card reduces a hit by the new amount; a homebrew adversary's on-hit trigger, save and condition run and its condition is read back from the PC's sheet; an area made by a homebrew card ends as its data says"
+          - "A hit window opened before an edit resolves with the current version or refuses with HOMEBREW_CHANGED; the hit itself can always be taken"
+      - id: HB9
+        title: "Engine: feature uses, drawer and prompts"
+        size: L
+        goal: "The feature drawer lists and runs the campaign's version of every feature a character holds, with granted and item features, and its prompts survive an edit."
+        depends_on: [HB4]
+        owns:
+          - convex/combatFeatures.ts
+          - convex/combatFeaturesReads.ts
+          - convex/featurePrompts.ts
+          - convex/featurePromptsReads.ts
+          - convex/lib/featureRunner.ts
+          - convex/lib/featureDrawer.ts
+          - convex/lib/featurePrompts.ts
+          - convex/lib/unshakable.ts
+          - tests/convex/homebrew-feature-uses.test.ts
+          - docs/tasks/TASK-HB9.md
+        reads:
+          - convex/lib/featureOwned.ts
+          - convex/lib/cardRunner.ts
+          - src/lib/domain/feature-effects/**
+        acceptance:
+          - "No direct lookup is left in the owned files, and no `featureEffect(...)!`"
+          - "Tests (rows seeded in the table): an edited Hope feature costs the new amount; a granted feature has a Use button and keeps its own limit; a prompt for a removed use refuses with HOMEBREW_CHANGED and can be dismissed"
+          - "Feature uses and tokens survive replace, beside, edit and restore"
+      - id: HB10
+        title: "Engine: rolls, vision, HUD numbers and party summary"
+        size: M
+        goal: "Duality and damage rolls, the Combat Map HUD, vision and the party summary show and use numbers from the campaign's version."
+        depends_on: [HB4]
+        owns:
+          - convex/rolls.ts
+          - convex/combatHud.ts
+          - convex/charactersReads.ts
+          - convex/lib/rolls.ts
+          - convex/lib/combatHud.ts
+          - convex/lib/combatVision.ts
+          - convex/lib/motherboardState.ts
+          - tests/convex/homebrew-rolls.test.ts
+          - docs/tasks/TASK-HB10.md
+        reads:
+          - src/lib/domain/characters/derived.ts
+          - convex/lib/cardRunner.ts
+          - convex/lib/homebrew.ts
+        acceptance:
+          - "No direct lookup is left in the owned files; every derivedDefense, derivedThresholds and withPassiveTraits call passes the scope with the overlay"
+          - "Tests: an edited passive changes the roll's modifier and the HUD's Evasion and thresholds; a homebrew weapon's damage type decides physical or magic"
+          - "The party summary's payload does not grow for a campaign without homebrew"
+      - id: HB11
+        title: "Effect editor, part 1: uses, steps, dice, amounts, costs, ranges, durations"
+        size: L
+        goal: "On a domain card the GM can add, remove, duplicate and reorder uses and steps, and edit dice, amounts, costs, limits, ranges and durations in forms built from the descriptor, with errors next to the field; the result runs at the table."
+        depends_on: [HB2, HB6]
+        owns:
+          - src/components/homebrew/effect-editor/**
+          - src/components/homebrew/cards/**
+          - src/lib/homebrew/editor/**
+          - tests/unit/homebrew/effect-editor*.test.tsx
+          - tests/unit/homebrew/editor-model*.test.ts
+          - tests/e2e/homebrew-effect-editor.spec.ts
+          - docs/tasks/TASK-HB11.md
+        reads:
+          - src/lib/homebrew/effect-schema/**
+          - src/lib/domain/card-effects/types.ts
+          - src/components/adversaries/custom/editor.tsx
+        acceptance:
+          - "Every SRD card effect opens in the editor and saves back equal when nothing is changed (unit test over all 196)"
+          - "Nested steps (choose, save, check, optional) can be edited in place; reorder works with buttons and the keyboard, not only by dragging"
+          - "The editor's state, step summaries and validation messages live in src/lib/homebrew/editor (pure, no React), so the phone reuses them (PH2)"
+          - "Parts without a friendly form yet show as a generic form from the descriptor, never as raw JSON"
+          - "Each step shows a one-line plain summary; Save is disabled while the validator refuses, and the message says what to fix"
+          - "The editor and descriptor load with next/dynamic when an entry opens"
+  # ------------------------------------------------------------------ wave 5: features, items, the rest of the editor, the HUD
+  - wave: 5
+    tracers:
+      - id: HB12
+        title: "Features: copy, edit, create, give to characters"
+        size: L
+        goal: "The GM copies or creates a class, subclass, ancestry or community feature; a replacing one changes every holder's sheet at once, a beside or new one is given to chosen characters (and can take the place of a feature they have) and works from their drawer."
+        depends_on: [HB9, HB10, HB11]
+        owns:
+          - convex/homebrewFeatures.ts
+          - src/components/homebrew/features/**
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/heritage.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/class-features.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sheet-helpers.ts
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sheet-context.tsx
+          - tests/convex/homebrew-features.test.ts
+          - tests/convex/authz/homebrew-features.entries.ts
+          - tests/convex/authz/homebrew-features.test.ts
+          - tests/e2e/homebrew-feature.spec.ts
+          - docs/tasks/TASK-HB12.md
+        reads:
+          - src/components/homebrew/effect-editor/**
+          - src/lib/domain/feature-effects/owned.ts
+          - src/lib/srd/feature-effects/classification.ts
+        acceptance:
+          - "e2e: an edited ancestry feature changes Evasion on an open sheet; a new feature given to one character appears on that sheet and drawer only, and can be taken back"
+          - "Give and take are GM intents with an action-log row and undo"
+          - "Upgrades from later subclass cards still apply to a replaced feature when the use they change still exists; the editor says so when it does not"
+          - "The 13 features that run on built-in code are named as such in the editor; their steps stay read-only until HB17"
+      - id: HB13
+        title: "Items: weapons, armor, loot and consumables"
+        size: L
+        goal: "The GM copies or creates weapons, armor, loot and consumables (loot and consumables from the LT1 list); characters equip gear under the normal rules, and item features with an effect run from the drawer."
+        depends_on: [HB7, HB9, HB10, HB11, LT1]
+        owns:
+          - convex/homebrewItems.ts
+          - convex/characters.ts
+          - convex/combatFeatures.ts
+          - src/lib/equipment-rules.ts
+          - src/lib/domain/characters/derived.ts
+          - src/lib/domain/characters/index.ts
+          - src/components/homebrew/items/**
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/equipment.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/hp-stress.tsx
+          - src/components/combat-map/drawer/list/**
+          - tests/convex/homebrew-items.test.ts
+          - tests/convex/authz/homebrew-items.entries.ts
+          - tests/convex/authz/homebrew-items.test.ts
+          - tests/unit/equipment-rules.test.ts
+          - tests/e2e/homebrew-item.spec.ts
+          - docs/tasks/TASK-HB13.md
+        reads:
+          - src/lib/srd/equipment.ts
+          - src/lib/srd/equipment-index.ts
+          - src/lib/srd/loot.ts
+          - src/components/homebrew/effect-editor/**
+        acceptance:
+          - "Damage text is checked with the engine's own parser; tier, trait, range, burden, thresholds and score follow the SRD types"
+          - "assertEquipment applies to homebrew items; an item already equipped stays equipped after an edit or archive"
+          - "An item whose feature has passive effect data does not also get the bonus parsed from its text (equipmentModifiers), so nothing counts twice"
+          - "Copying an LT1 loot item or consumable prefills its name, text and kind; a replacing copy stands in for it wherever the list is shown"
+          - "Loot and consumables with effect data run from the drawer like other item features"
+      - id: HB14
+        title: "Effect editor, part 2: triggers, conditions, requirements, targets, choices, test run"
+        size: L
+        goal: "The GM can build a whole effect from nothing: when it triggers, who it targets, what it requires, which conditions it gives and how they end, the player's choices and later upgrades, and can try it with sample dice before saving."
+        depends_on: [HB11]
+        owns:
+          - src/components/homebrew/effect-editor/**
+          - src/lib/homebrew/editor/**
+          - tests/unit/homebrew/effect-editor*.test.tsx
+          - tests/unit/homebrew/editor-model*.test.ts
+          - tests/e2e/homebrew-effect-advanced.spec.ts
+          - docs/tasks/TASK-HB14.md
+        reads:
+          - src/lib/homebrew/effect-schema/**
+          - src/lib/domain/card-effects/types.ts
+          - src/lib/domain/feature-effects/types.ts
+        acceptance:
+          - "Triggers, requirements, state checks, gates, target specs, number choices, choose options, conditions with their ends and escapes, areas and upgrades each have a form; conditions can be added, removed and reordered"
+          - "Every SRD feature effect opens and saves back equal (unit test over all 277)"
+          - "Starting points for a new effect: attack, heal, buff, reaction, passive; each validates and dry-runs"
+          - "New model code (forms per kind, starting points, test run) stays in src/lib/homebrew/editor, pure"
+          - "Test run shows what the engine would do, in words, and which parts stay with the GM (manual steps)"
+          - "Usable at 768x1024 with 44 px targets; zero serious axe findings"
+      - id: HB15
+        title: "Combat Map client: hand, riders, prompts, results"
+        size: M
+        goal: "Everything the Combat Map shows about a card or feature (hand faces, spells, targets, choices, riders, prompts, results) comes from the campaign's version."
+        depends_on: [HB7, HB8, HB9, HB10]
+        owns:
+          - src/components/combat-map/hud/**
+          - src/components/combat-map/actions/**
+          - src/components/combat-map/drawer/prompts/**
+          - src/components/combat-map/drawer/use/**
+          - src/components/cards/**
+          - src/lib/combat-map/reactions.ts
+          - tests/unit/homebrew/hud*.test.tsx
+          - tests/e2e/homebrew-combat.spec.ts
+          - docs/tasks/TASK-HB15.md
+        reads:
+          - src/components/homebrew/provider.tsx
+          - src/lib/homebrew/resolve/**
+        acceptance:
+          - "No direct SRD card, feature or weapon lookup is left in the owned files"
+          - "A card with an added choice asks for it in the HUD; a removed use disappears from an open hand without a reload"
+          - "A card without art uses the existing fallback; the Homebrew mark shows on the face"
+          - "bundle.mjs: the Combat Map route stays within 10 KB raw of its number before this plan"
+  # ------------------------------------------------------------------ wave 6: adversary editor, built-in features, the other readers
+  - wave: 6
+    tracers:
+      - id: HB16
+        title: "Adversary editor with effects"
+        size: L
+        goal: "The custom adversary editor gains the effect editor per feature and the replace / beside choice; the catalogue, builder and tracker show the campaign's version."
+        depends_on: [HB5, HB8, HB14, HB15]
+        owns:
+          - src/components/adversaries/**
+          - src/components/homebrew/adversaries/**
+          - src/components/homebrew/effect-editor/**
+          - src/app/(gm)/campaigns/[campaignId]/adversaries/page.tsx
+          - tests/unit/homebrew/adversary-editor*.test.tsx
+          - tests/unit/adversary-catalogue*.test.*
+          - tests/e2e/custom-adversaries.spec.ts
+          - tests/e2e/homebrew-adversary.spec.ts
+          - docs/tasks/TASK-HB16.md
+        reads:
+          - convex/customAdversaries.ts
+          - src/lib/adversaries/custom.ts
+          - src/lib/srd/adversary-index.ts
+          - src/lib/domain/adversary-effects/types.ts
+        acceptance:
+          - "Adversary-only parts have forms: Fear costs, its triggers, Horde / Minion / Relentless modifiers, summon, countdown and spotlight steps; all 267 SRD entries open and save back equal"
+          - "Renaming or removing a feature keeps or removes its effect with it"
+          - "The catalogue lists a replaced adversary once, as the campaign's version, with a way to read the original"
+          - "e2e: a copied adversary with an edited on-hit condition is run in a fight"
+          - "srd/adversaries.ts stays off the Adversaries route's initial JS (RD4c); the route stays within 10 KB raw"
+      - id: HB17
+        title: "Features that run on built-in code"
+        size: M
+        goal: "When the GM gives one of the 13 built-in features its own steps, the built-in behaviour switches off for that campaign and the new steps run instead; a text-only edit keeps the built-in behaviour."
+        depends_on: [HB12, HB14]
+        owns:
+          - src/lib/domain/class-features/**
+          - src/lib/domain/session-features/**
+          - src/components/homebrew/features/**
+          - convex/classFeatures.ts
+          - convex/sessionFeatures.ts
+          - convex/sessions.ts
+          - convex/rests.ts
+          - tests/convex/homebrew-built-in.test.ts
+          - tests/unit/homebrew/built-in*.test.ts
+          - docs/tasks/TASK-HB17.md
+        reads:
+          - src/lib/domain/feature-effects/delegate.ts
+          - src/lib/homebrew/**
+        acceptance:
+          - "For each of the 13: replaced steps give no double effect (no Rally Die handed out by the old code at session start, no old dice-box option, no old rest reset)"
+          - "Dice already held from the built-in version stay on the sheet until their normal end"
+          - "Going back to the original switches the built-in behaviour on again"
+          - "With no homebrew, the class-feature and session-feature tests pass unchanged"
+      - id: HB18
+        title: "Website readers: wizard, roster, dice box, rests"
+        size: M
+        goal: "The character wizard, the rest of the sheet, the roster, the dice box and the rest picker offer and show the campaign's version."
+        depends_on: [HB6, HB12, HB13]
+        owns:
+          - src/lib/party/wizard-logic.ts
+          - src/app/(gm)/campaigns/[campaignId]/party/new/**
+          - src/app/(gm)/campaigns/[campaignId]/party/roster.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/roster-evasion.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/identity.tsx
+          - src/components/party/dice/**
+          - src/components/party/rest/**
+          - src/components/party/party-display.ts
+          - src/lib/domain/dice/index.ts
+          - tests/unit/homebrew/wizard*.test.ts
+          - tests/unit/homebrew/dice-box*.test.tsx
+          - docs/tasks/TASK-HB18.md
+        reads:
+          - src/components/homebrew/provider.tsx
+          - src/lib/homebrew/resolve/**
+        acceptance:
+          - "A new character can start with a level 1 homebrew card and Tier 1 homebrew gear; a replaced entry is offered once"
+          - "The dice box lists a homebrew weapon's damage and a homebrew feature's situations"
+          - "bundle.mjs: Dashboard, Party and sheet routes stay within 5 KB raw of their numbers before this plan"
+      - id: HB19
+        title: "Phone app uses the campaign version"
+        size: L
+        goal: "On the phone the sheet, level-up, wizard, dice, incoming hits and the fight show and use the campaign's version, and the phone's existing adversary editor keeps an adversary's effects and mode (its effect editing is PH3)."
+        depends_on: [HB5, HB6, HB12, HB13]
+        owns:
+          - apps/mobile/src/shell/campaign-provider.tsx
+          - apps/mobile/src/features/sheet/**
+          - apps/mobile/src/features/party/create/steps-1-4.tsx
+          - apps/mobile/src/features/party/create/steps-5-9.tsx
+          - apps/mobile/src/features/party/create/wizard.tsx
+          - apps/mobile/src/features/combat-map/play/**
+          - apps/mobile/src/features/adversaries/**
+          - apps/mobile/test/features/homebrew/**
+          - docs/tasks/TASK-HB19.md
+        reads:
+          - convex/homebrew.ts
+          - src/lib/homebrew/**
+          - apps/mobile/test/shared-imports.test.ts
+        acceptance:
+          - "catalog.ts resolves through the shared resolver; no second copy of the rules in apps/mobile"
+          - "Jest: a replaced card, a homebrew weapon and a granted feature show on the sheet; the hand sends the campaign's use"
+          - "Saving an adversary from the phone does not drop its effects or mode"
+          - "pnpm --filter @dualityheart/mobile run check passes"
+      - id: HB20
+        title: "Photo import and Lorekeeper"
+        size: M
+        goal: "A sheet photo that names homebrew is matched to the campaign's entries, and the Lorekeeper answers with the campaign's version of a card, feature or item and says it is homebrew."
+        depends_on: [HB6, HB12, HB13]
+        owns:
+          - src/lib/import/**
+          - src/components/party/import/**
+          - apps/mobile/src/features/party/create/photo-import/**
+          - convex/photoImport.ts
+          - convex/lorekeeperRun.ts
+          - convex/lib/lorekeeper/context.ts
+          - src/lib/lorekeeper/prompt.ts
+          - tests/unit/homebrew/import*.test.ts
+          - tests/convex/homebrew-import.test.ts
+          - tests/convex/homebrew-lorekeeper.test.ts
+          - tests/convex/lorekeeper-context.test.ts
+          - docs/tasks/TASK-HB20.md
+        reads:
+          - convex/lib/homebrew.ts
+          - convex/lib/lorekeeper/retrieve.ts
+          - convex/lorekeeperRuleMatch.ts
+        acceptance:
+          - "Matching follows the risk note above: a replacing copy under both names, a same-named beside copy marked uncertain; the review screen offers homebrew entries"
+          - "The question's context holds the homebrew entries it names or the asker's characters hold, as their own document within a size cap; the answer cites them as homebrew, beside the book's text"
+          - "Homebrew adversaries never enter the context, for anyone (canary test in lorekeeper-context.test.ts)"
+          - "Homebrew text is passed as quoted data; an entry that contains instructions does not change the prompt's rules (test on the request body)"
+      - id: LT2
+        title: "Inventory picks loot and consumables from the list"
+        size: M
+        goal: "On the sheet (website) the inventory adds loot and consumables from the campaign's list (LT1 entries with the campaign's copies in their place, plus homebrew ones), shows their text, and a consumable is counted and used up; the GM can give one to a character."
+        depends_on: [HB13]
+        owns:
+          - convex/inventory.ts
+          - src/components/party/inventory/**
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/story.tsx
+          - tests/convex/inventory-loot.test.ts
+          - tests/convex/authz/inventory-loot.entries.ts
+          - tests/convex/authz/inventory-loot.test.ts
+          - tests/unit/inventory-loot*.test.tsx
+          - tests/e2e/inventory-loot.spec.ts
+          - docs/tasks/TASK-LT2.md
+        reads:
+          - src/lib/srd/loot.ts
+          - src/lib/homebrew/resolve/**
+          - convex/homebrewItems.ts
+          - src/lib/validation/character-schemas.ts
+        acceptance:
+          - "Search by name and filter by kind and rarity; adding sends one intent (ref, count); plain-text inventory lines work as before"
+          - "A character holds at most five of one consumable (CB p.132); Use removes one, posts its text to the feed, and undo gives it back"
+          - "Owner and GM may change a character's inventory, others FORBIDDEN; GM 'Give' adds to any character of the campaign"
+          - "The list loads with next/dynamic when the picker opens; the sheet route stays within 5 KB raw"
+  # ------------------------------------------------------------------ wave 7: phone editor
+  - wave: 7
+    tracers:
+      - id: PH1
+        title: "Phone: Homebrew library and printed fields"
+        size: L
+        goal: "On the phone the GM opens Homebrew, lists entries by type, copies or creates cards, features, weapons, armor and loot, edits every printed field, switches replace / beside, archives, restores and gives features and loot to characters, with the same server functions as the website."
+        depends_on: [HB12, HB13, HB19, LT2]
+        owns:
+          - apps/mobile/src/features/homebrew/**
+          - apps/mobile/app/campaign/[campaignId]/(gm)/homebrew.tsx
+          - apps/mobile/app/campaign/[campaignId]/(gm)/homebrew/**
+          - apps/mobile/app/campaign/[campaignId]/(gm)/_layout.tsx
+          - apps/mobile/src/features/settings/campaign-settings.tsx
+          - apps/mobile/src/features/sheet/inventory/**
+          - apps/mobile/src/features/sheet/story.tsx
+          - apps/mobile/test/features/homebrew-library/**
+          - docs/tasks/TASK-PH1.md
+        reads:
+          - convex/homebrewCards.ts
+          - convex/homebrewFeatures.ts
+          - convex/homebrewItems.ts
+          - convex/inventory.ts
+          - src/lib/homebrew/**
+          - src/components/homebrew/library/**
+        acceptance:
+          - "Field limits and messages come from src/lib/homebrew (limits.ts, effect-schema); no rule is copied into apps/mobile"
+          - "The phone sheet's inventory picks loot and consumables as LT2 does"
+          - "A player never reaches the Homebrew screens (route guard and server FORBIDDEN); 44 pt targets"
+          - "pnpm --filter @dualityheart/mobile run check passes; shared-imports test passes"
+  # ------------------------------------------------------------------ wave 8: phone effect editor
+  - wave: 8
+    tracers:
+      - id: PH2
+        title: "Phone: effect editor"
+        size: L
+        goal: "On the phone the GM edits a card's, feature's or item's effect as on the website: add, remove and reorder uses, steps and conditions, edit dice, amounts, costs, ranges, durations, triggers, targets and choices, and try it before saving."
+        depends_on: [HB14, PH1]
+        owns:
+          - apps/mobile/src/features/homebrew/effect-editor/**
+          - apps/mobile/test/features/homebrew-effects/**
+          - docs/tasks/TASK-PH2.md
+        reads:
+          - src/lib/homebrew/editor/**
+          - src/lib/homebrew/effect-schema/**
+          - src/components/homebrew/effect-editor/**
+        acceptance:
+          - "The screens render the editor model of src/lib/homebrew/editor; state, summaries, validation and dry run are the shared ones (a test imports them, none is redefined in apps/mobile)"
+          - "Reorder by buttons (no drag needed); nested steps open as their own screen with a back path"
+          - "Jest: an SRD card effect opens and saves back equal; an invalid edit shows the shared message on its field"
+  # ------------------------------------------------------------------ wave 9: phone adversaries
+  - wave: 9
+    tracers:
+      - id: PH3
+        title: "Phone: adversary editor with effects"
+        size: M
+        goal: "The phone's custom adversary editor gains replace / beside and the effect editor per feature, and the phone tracker offers 'Update numbers'."
+        depends_on: [HB16, PH2]
+        owns:
+          - apps/mobile/src/features/adversaries/**
+          - apps/mobile/test/features/adversaries/**
+          - docs/tasks/TASK-PH3.md
+        reads:
+          - apps/mobile/src/features/homebrew/effect-editor/**
+          - src/lib/adversaries/custom.ts
+          - src/components/homebrew/adversaries/**
+        acceptance:
+          - "Adversary-only steps and modifiers edit as on the website; renaming or removing a feature keeps or removes its effect"
+          - "Jest: a copied adversary with an edited on-hit condition saves with mode and effects intact"
+          - "pnpm --filter @dualityheart/mobile run check passes"
+  # ------------------------------------------------------------------ wave 10: close
+  - wave: 10
+    tracers:
+      - id: HB21
+        title: "Close the gaps, switch on"
+        size: L
+        goal: "No code path can skip the campaign's version without the compiler or lint saying so, the whole flow is proven live in two browsers, and the switch can go to Everyone."
+        depends_on: [HB15, HB16, HB17, HB18, HB19, HB20, LT2, PH3]
+        owns:
+          - eslint.config.mjs
+          - src/lib/homebrew/**
+          - src/lib/admin/features.ts
+          - src/lib/domain/**
+          - convex/lib/*.ts
+          - convex/*.ts
+          - tests/unit/homebrew/**
+          - tests/convex/homebrew-sweep.test.ts
+          - tests/e2e/live-homebrew.spec.ts
+          - tests/e2e/a11y-homebrew.spec.ts
+          - docs/performance.md
+          - docs/game-interpretation.md
+          - docs/data-model.md
+          - docs/tasks/TASK-HB21.md
+        reads:
+          - docs/best-practices.md
+          - scripts/perf/**
+        acceptance:
+          - "The overlay argument is required in shared engine helpers; callers without a campaign pass NO_HOMEBREW explicitly"
+          - "ESLint warns on a direct import of an SRD lookup outside src/lib/srd, src/lib/homebrew/resolve and listed exceptions, and the repository has zero warnings"
+          - "Sweep test: for each type, one replaced entry is followed through every public query that shows it, and none returns the original's numbers"
+          - "A phone Jest test follows one replaced card from the phone editor to the phone sheet"
+          - "live-homebrew.spec.ts: the GM edits a card, a feature, an item and an adversary during a session; the player's sheet and hand change without a reload, and an open prompt on a removed use can be dismissed"
+          - "docs/performance.md has bundle.mjs and convex-bundles.mjs before and after; no route except /homebrew grew by more than its tracer allowed"
+          - "docs/game-interpretation.md records replace / beside, item features, built-in features and the encounter-number rule, with CB p.7, p.165 and p.208"
+          - "The default of the switch moves to Everyone only after the user says so"
