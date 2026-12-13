@@ -53,11 +53,12 @@ import type { CardUse, Mod, RollFilter, RollResult, Step } from "../../src/lib/d
 import { runFeature } from "../../src/lib/domain/feature-effects/run";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { appError } from "../../src/lib/errors/app-error";
-import { cardEffect } from "../../src/lib/srd/card-effects/index";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
-import { getWeapon } from "../../src/lib/srd/index";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
+import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
 import { lastingModsOf } from "../../src/lib/domain/adversary-effects/run";
-import { adversaryEffects } from "../../src/lib/srd/adversary-effects/index";
 import type { TraitId } from "../../src/lib/srd/types";
 import { FRAME_OF, TRAIT_LABEL } from "../../src/lib/frames/extras/common";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
@@ -72,6 +73,7 @@ import { helpersField, payHelpers, planHelp } from "./helpAnAlly";
 import { rollDie } from "./dice";
 import { campaignLight } from "./campaignLight";
 import { featureScope } from "./featureScope";
+import { contentOf } from "./homebrew";
 import { postRuleNote, ruleMode, ruleModesOf } from "./ruleModes";
 import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
 import { campaignFearState, gainFear } from "./fear";
@@ -232,9 +234,9 @@ function nestedSteps(steps: readonly Step[]): Step[] {
 }
 
 /** The requirement state of a sheet for a passive use's conditions (situations are the player's: none confirmed). */
-function passiveState(sheet: CharacterSheet) {
+function passiveState(sheet: CharacterSheet, overlay: HomebrewOverlay) {
   // Reads no Spellcast value (armor, domains, effects only), so the house rule's mode doesn't matter here.
-  const actor = cardActor("self", sheet, "", undefined, "book");
+  const actor = cardActor("self", sheet, "", undefined, "book", overlay);
   return { hp: sheet.hp, hpMax: sheet.hpMax, stress: sheet.stress, stressMax: sheet.stressMax, armor: sheet.armorMarked, hope: sheet.hope, armorWorn: actor.armorWorn, loadoutDomains: actor.loadoutDomains, activeCardEffects: actor.activeCardEffects, situations: [] };
 }
 
@@ -244,9 +246,10 @@ function passiveState(sheet: CharacterSheet) {
  * the `effect` steps behind the sheet's effects (found by the effect's owner and its label). Versatile Fighter's
  * `weaponTrait` (dcm-5dg), Parallela's `extraTargets` (dcm-y3e), Patron's Mantle's situational `advantage` (dcm-733).
  */
-export function liveMods(sheet: CharacterSheet, scope: Pick<FeatureScope, "hopeAndFear">): LiveMod[] {
+export function liveMods(sheet: CharacterSheet, scope: Pick<FeatureScope, "hopeAndFear" | "overlay">): LiveMod[] {
   const out: LiveMod[] = [];
-  const state = passiveState(sheet);
+  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const state = passiveState(sheet, overlay);
   const passives = (uses: readonly CardUse[]) => {
     for (const use of uses) {
       if (use.activation.kind !== "passive" || use.mods === undefined) continue;
@@ -254,12 +257,12 @@ export function liveMods(sheet: CharacterSheet, scope: Pick<FeatureScope, "hopeA
       for (const mod of use.mods) out.push({ mod });
     }
   };
-  for (const cardId of sheet.domainCards.loadout) passives(cardEffect(cardId)?.uses ?? []);
-  for (const held of owned(sheet, { hopeAndFear: scope.hopeAndFear })) passives(featureEffect(held.featureId)?.uses ?? []);
+  for (const cardId of sheet.domainCards.loadout) passives(resolveCardEffect(overlay, cardId)?.uses ?? []);
+  for (const held of owned(sheet, { hopeAndFear: scope.hopeAndFear, overlay })) passives(featureEffectIn(overlay, held.featureId)?.uses ?? []);
   for (const effect of sheet.effects ?? []) {
     const cardId = cardIdOfEffect(effect);
-    const featureId = cardId === null ? featureIdOfEffect(effect) : null;
-    const entry = cardId !== null ? cardEffect(cardId) : featureId !== null ? featureEffect(featureId) : undefined;
+    const featureId = cardId === null ? featureIdOfEffect(effect, overlay) : null;
+    const entry = cardId !== null ? resolveCardEffect(overlay, cardId) : featureId !== null ? featureEffectIn(overlay, featureId) : undefined;
     const label = effect.text.split("; ")[0];
     // E1.4b (dcm-hqk1): an upgrade's added options carry effect steps too (Reliable Backup's "backup", CB p.43).
     const stepLists: (readonly Step[])[] = [...(entry?.uses ?? []).map((u) => u.steps), ...upgradeOptionSteps(entry)];
@@ -359,8 +362,9 @@ function selfOnly(use: CardUse): boolean {
  * roll). Success and failure need the Difficulty: without one only the Hope / Fear and critical filters can hold. A use
  * that can't run (its limit, a condition, a situation the player has not confirmed) is skipped quietly.
  */
-export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack">, roll: RollRecord, scope: Pick<FeatureScope, "hopeAndFear">, gmFear: number, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; names: string[]; gmFearDelta: number } {
+export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack">, roll: RollRecord, scope: Pick<FeatureScope, "hopeAndFear" | "overlay">, gmFear: number, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; names: string[]; gmFearDelta: number } {
   const host = hostRollOfRecord(roll);
+  const overlay = scope.overlay ?? NO_HOMEBREW;
   let next = sheet;
   const names: string[] = [];
   let gmFearDelta = 0;
@@ -373,23 +377,23 @@ export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "k
     return rollResultHolds(t.result, t.duality, host) && selfOnly(use);
   };
   for (const cardId of sheet.domainCards.loadout) {
-    const effect = cardEffect(cardId);
+    const effect = resolveCardEffect(overlay, cardId);
     if (effect === undefined) continue;
     for (const use of effect.uses) {
       if (!fires(use)) continue;
-      const result = runCardUse(effect, { actor: cardActor("self", next, cardId, undefined, spellcastMode), gmFear, useId: use.id, targets: [], rng });
+      const result = runCardUse(effect, { actor: cardActor("self", next, cardId, undefined, spellcastMode, overlay), gmFear, useId: use.id, targets: [], rng });
       if (!result.ok) continue;
       next = actorSheetAfter(next, result.plan, "self", use.name, { rng });
       gmFearDelta += result.plan.gmFearDelta;
       names.push(use.name);
     }
   }
-  for (const held of owned(sheet, { hopeAndFear: scope.hopeAndFear })) {
-    const entry = featureEffect(held.featureId);
+  for (const held of owned(sheet, { hopeAndFear: scope.hopeAndFear, overlay })) {
+    const entry = featureEffectIn(overlay, held.featureId);
     if (entry === undefined) continue;
     for (const use of entry.uses) {
       if (!fires(use)) continue;
-      const result = runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined, spellcastMode), gmFear, targets: [], rng });
+      const result = runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined, spellcastMode, overlay), gmFear, targets: [], rng });
       if (!result.ok) continue;
       next = actorSheetAfter(next, result.plan, "self", held.name, { rng });
       gmFearDelta += result.plan.gmFearDelta;
@@ -404,7 +408,7 @@ export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "k
  * as, when its roll filter covers the roll (Patron's Mantle, HF p.14: "advantage on action rolls to intimidate a target").
  * A mod without a situation is not counted here (the passive features already reach the roll another way).
  */
-export function situationalAdvantage(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon" | "situations">, scope: Pick<FeatureScope, "hopeAndFear">): { advantage: number; labels: string[]; effectIds: string[] } {
+export function situationalAdvantage(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon" | "situations">, scope: Pick<FeatureScope, "hopeAndFear" | "overlay">): { advantage: number; labels: string[]; effectIds: string[] } {
   const marked = args.situations ?? [];
   if (marked.length > MAX_SITUATIONS) throw new DiceRuleError("Too many situations.");
   if (marked.length === 0) return { advantage: 0, labels: [], effectIds: [] };
@@ -452,15 +456,19 @@ export function rollEndSituationHolds(effect: Effect, situations: readonly strin
 
 const ADV_SHEET_EFFECT = /^card:([^/:]+)\/(.+):\d+$/;
 
-/** The steps of the entry a sheet effect came from: an adversary feature (`card:<adversaryId>/<feature>:n`) or a card / PC feature. */
-function sheetEffectSteps(effect: Effect): { steps: readonly unknown[]; label: string } | null {
+/**
+ * The steps of the entry a sheet effect came from: an adversary feature (`card:<adversaryId>/<feature>:n`) or a card / PC
+ * feature, in the campaign's version (plan homebrew HB10: a homebrew feature's `feat:` effect is found in the overlay).
+ */
+function sheetEffectSteps(effect: Effect, overlay: HomebrewOverlay): { steps: readonly unknown[]; label: string } | null {
   const label = effect.text.split("; ")[0] ?? "";
   const adv = ADV_SHEET_EFFECT.exec(effect.id);
-  if (adv) return { steps: (adversaryEffects(adv[1]!).find((e) => e.feature === adv[2]!)?.uses ?? []).map((u) => u.steps), label };
+  if (adv) return { steps: (resolveAdversaryEffects(overlay, adv[1]!).find((e) => e.feature === adv[2]!)?.uses ?? []).map((u) => u.steps), label };
   const src = effectSource(effect);
-  if (src === null) return null;
-  const entry = cardEffect(src.sourceId) ?? featureEffect(src.sourceId);
-  return entry === undefined ? null : { steps: entry.uses.map((u) => u.steps), label: src.label };
+  const sourceId = src?.sourceId ?? featureIdOfEffect(effect, overlay);
+  if (sourceId === null) return null;
+  const entry = resolveCardEffect(overlay, sourceId) ?? featureEffectIn(overlay, sourceId);
+  return entry === undefined ? null : { steps: entry.uses.map((u) => u.steps), label: src?.label ?? label };
 }
 
 /**
@@ -469,10 +477,10 @@ function sheetEffectSteps(effect: Effect): { steps: readonly unknown[]; label: s
  * (CB p.211), Envelop's Stress, Ignite's 1d4 (CB p.215-216), Shadow Shackles' Hope (CB p.222) as `bearerRider`s;
  * Taunted / Sandstorm / Light and Shadow as `disadvantage`.
  */
-export function sheetBearerMods(sheet: Pick<CharacterSheet, "effects">): { label: string; mod: Mod }[] {
+export function sheetBearerMods(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; mod: Mod }[] {
   const out: { label: string; mod: Mod }[] = [];
   for (const e of sheet.effects ?? []) {
-    const found = sheetEffectSteps(e);
+    const found = sheetEffectSteps(e, overlay);
     if (found === null) continue;
     for (const mod of lastingModsOf(found.steps, found.label)) if (mod.kind === "bearerRider" || mod.kind === "disadvantage") out.push({ label: found.label, mod });
   }
@@ -480,10 +488,10 @@ export function sheetBearerMods(sheet: Pick<CharacterSheet, "effects">): { label
 }
 
 /** E1.4b (dcm-b41o): every lasting mod of what a PC carries, read back from the entry that gave it (flags included). */
-export function sheetCarriedMods(sheet: Pick<CharacterSheet, "effects">): { label: string; mod: Mod }[] {
+export function sheetCarriedMods(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; mod: Mod }[] {
   const out: { label: string; mod: Mod }[] = [];
   for (const e of sheet.effects ?? []) {
-    const found = sheetEffectSteps(e);
+    const found = sheetEffectSteps(e, overlay);
     if (found === null) continue;
     for (const mod of lastingModsOf(found.steps, found.label)) out.push({ label: found.label, mod });
   }
@@ -496,11 +504,11 @@ export function sheetCarriedMods(sheet: Pick<CharacterSheet, "effects">): { labe
  * disadvantage die each; a `bearerRider` on `actionRoll`, `acts` (an action roll is an action) or `attack` is named in the
  * roll's line as a reminder of its steps (the steps are not run yet: follow-up).
  */
-export function bearerRollMods(sheet: Pick<CharacterSheet, "effects">, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">): { disadvantage: number; labels: string[]; reminders: string[] } {
+export function bearerRollMods(sheet: Pick<CharacterSheet, "effects">, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, overlay: HomebrewOverlay = NO_HOMEBREW): { disadvantage: number; labels: string[]; reminders: string[] } {
   let disadvantage = 0;
   const labels: string[] = [];
   const reminders: string[] = [];
-  for (const { label, mod } of sheetBearerMods(sheet)) {
+  for (const { label, mod } of sheetBearerMods(sheet, overlay)) {
     if (mod.kind === "disadvantage") {
       if (mod.beyond !== undefined || mod.unlessTarget !== undefined || mod.situation !== undefined) continue;
       if (!filterCoversRoll(mod.on, args)) continue;
@@ -541,13 +549,13 @@ function changesText(before: CharacterSheet, after: CharacterSheet): string {
  * the server's (`rng`, as Slayer Dice: a typed-in roll types only its own dice). A cost the bearer can't pay refuses the
  * roll (DICE_RULE); a rider the runner can't run stays a reminder line.
  */
-export function bearerRiderRuns(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; lines: string[] } {
+export function bearerRiderRuns(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
-  for (const { label, mod } of sheetBearerMods(sheet)) {
+  for (const { label, mod } of sheetBearerMods(sheet, overlay)) {
     if (mod.kind !== "bearerRider" || !bearerRiderFires(mod.rider, args)) continue;
     const use: CardUse = { id: "bearer", name: label, activation: { kind: "action" }, ...(mod.rider.costs ? { costs: mod.rider.costs } : {}), steps: mod.rider.steps };
-    const result = runCardUse({ cardId: `bearer-${label}`, uses: [use] } as never, { actor: cardActor("self", next, "", undefined, spellcastMode), gmFear: 0, useId: "bearer", targets: [], rng });
+    const result = runCardUse({ cardId: `bearer-${label}`, uses: [use] } as never, { actor: cardActor("self", next, "", undefined, spellcastMode, overlay), gmFear: 0, useId: "bearer", targets: [], rng });
     if (!result.ok) {
       if (result.reason === "cost") throw new DiceRuleError(`${label}: pay its cost to make this roll (${riderStepsText(mod.rider.steps) || "a cost"}).`);
       lines.push(`${label}: ${riderStepsText(mod.rider.steps)} (not automated)`);
@@ -636,7 +644,7 @@ export function prepareDuality(
 ): { paid: CharacterSheet; input: DualityInput; extras: string[]; experience: { names: string[]; value: number } } {
   if (args.options.length > MAX_OPTIONS) throw new DiceRuleError("Too many options.");
   const situational = situationalAdvantage(sheet, args, scope);
-  const bearer = bearerRollMods(sheet, args);
+  const bearer = bearerRollMods(sheet, args, scope.overlay);
   assertTypedModifier(args.modifier);
   // DA19 (B1, dcm-bxp.99.19.19): the passive features' trait bonuses (a Beastform's statistics, CB p.30) on top of effects.
   const live = withPassiveTraits(withEffects(sheet), scope);
@@ -744,10 +752,12 @@ async function criticalRolled(ctx: QueryCtx, characterId: Id<"characters">): Pro
 export async function resolveDuality(ctx: QueryCtx, loaded: Loaded, args: DualityArgs, rng: Rng, manual: boolean) {
   const { campaign, character, sheet } = loaded;
   assertCanAct(character, sheet, campaign);
-  const scope = featureScope(campaign);
+  // Plan homebrew HB10: the campaign's version of the cards, features and items the roll reads (memoized per call).
+  const overlay = await contentOf(ctx, campaign);
+  const scope = featureScope(campaign, overlay);
   const ikonis = args.ikonis ? await loadIkonis(ctx, campaign, character, sheet) : null;
   // E1.4b (dcm-l1er): the bearer's riders on this roll run first, with the server's dice, on the sheet the roll pays from.
-  const riders = rules(() => bearerRiderRuns(sheet, args, rollDie, ruleMode(campaign, "multiclassSpellcast")));
+  const riders = rules(() => bearerRiderRuns(sheet, args, rollDie, ruleMode(campaign, "multiclassSpellcast"), overlay));
   // Plan rule-switches WR: R6 (the Experiences' Hope) and R2 (the critical's Hope and Stress), read next to R3.
   const experienceCost = ruleMode(campaign, "experienceCost");
   const critical = criticalModeOf(campaign);
@@ -768,7 +778,7 @@ export async function resolveDuality(ctx: QueryCtx, loaded: Loaded, args: Dualit
   const next = placeTideToken(applyDualityEffects(paid, effects), roll.outcome, args.kind).sheet;
   // R6 Manual: the GM's note for the Experiences used without their Hope (null in Book or without one).
   const experienceManual = experienceCost === "manual" ? experienceNote(sheet.name, experience) : null;
-  return { scope, paid, next, extras, trait, rolled, roll, effects, hopeFear, critical, experienceCost, experienceManual };
+  return { scope, overlay, paid, next, extras, trait, rolled, roll, effects, hopeFear, critical, experienceCost, experienceManual };
 }
 
 /**
@@ -776,12 +786,18 @@ export async function resolveDuality(ctx: QueryCtx, loaded: Loaded, args: Dualit
  * on it (`endConditionsOnRoll`), then every other effect whose entry ends on the roll (`endOnSheet`). `labels` name what
  * ended ("X ends") for the roll's summary. A damage or free roll ends nothing.
  */
-export function rollEndsOnSheet(sheet: CharacterSheet, record: RollRecord, extra: Omit<EndRoll, "kind" | "success" | "duality">, situations?: readonly string[]): { sheet: CharacterSheet; labels: string[]; ended: Effect[] } {
+export function rollEndsOnSheet(
+  sheet: CharacterSheet,
+  record: RollRecord,
+  extra: Omit<EndRoll, "kind" | "success" | "duality">,
+  situations?: readonly string[],
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): { sheet: CharacterSheet; labels: string[]; ended: Effect[] } {
   const base = endRollOf(record, extra.attack);
   if (base === null) return { sheet, labels: [], ended: [] };
   const markers = endConditionsOnRoll(sheet, record, extra.attack);
   // E1.4b (dcm-hqk1): an end that names a situation waits for a roll the player marked as it.
-  const own = endOnSheet(markers.sheet, { kind: "roll", roll: { ...base, ...extra } }, { only: (e) => conditionMarkerOf(e) === null && rollEndSituationHolds(e, situations) });
+  const own = endOnSheet(markers.sheet, { kind: "roll", roll: { ...base, ...extra } }, { only: (e) => conditionMarkerOf(e, overlay) === null && rollEndSituationHolds(e, situations) });
   const labels = [...markers.ended.map((e) => `${e.condition} ends`), ...own.ended.map((e) => `${e.text.split("; ")[0] ?? e.source} ends`)];
   return { sheet: own.sheet, labels, ended: own.ended };
 }
@@ -867,7 +883,7 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   const help = await planHelp(ctx, campaign, { characterId: character._id, name: sheet.name }, rawArgs);
   const args = withDarkness({ ...rawArgs, help: help.help }, dark);
   const resolved = await resolveDuality(ctx, loaded, args, rng, manual);
-  const { scope, paid, trait, rolled, hopeFear, critical } = resolved;
+  const { scope, overlay, paid, trait, rolled, hopeFear, critical } = resolved;
   let { roll, effects } = resolved;
   let rolledNext = resolved.next;
   // E1.4b (dcm-m7tm, roll half): the running encounter's adversary uses on this PC's roll (Ill Omen, HF p.95; Backhanded
@@ -888,7 +904,7 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   // "until you make an action roll"; Reliable Backup, CB p.43: "a Presence Roll"; duration nextRoll), in the same row.
   // E1.3b (dcm-6qrn): an attack roll with a named weapon is a weapon attack with that weapon; without one, "other".
   const attackEnd = args.attack ? (args.weapon !== undefined ? { attack: "weapon" as const, weapon: args.weapon } : { attack: "other" as const }) : {};
-  const rolledEnds = rollEndsOnSheet(autos.sheet, roll, { trait, ...attackEnd }, args.situations);
+  const rolledEnds = rollEndsOnSheet(autos.sheet, roll, { trait, ...attackEnd }, args.situations, overlay);
   // E1.4b (dcm-wli0, roll half): adversary-given conditions that end on the bearer's roll (Slowed, Rattled, HF p.69).
   const advEnds = endAdversaryConditionsOnRoll(rolledEnds.sheet, roll, "attack" in attackEnd ? attackEnd.attack : undefined);
   const ends = { ...rolledEnds, sheet: advEnds.sheet, labels: [...rolledEnds.labels, ...advEnds.ended.map((m) => `${m.condition} ends`)] };
@@ -967,10 +983,10 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
  * override by its definition (unset is physical); the Ikonis and custom dice as physical (Motherboard has no
  * Combat Training anyway, CB 295).
  */
-function magicDamage(sheet: CharacterSheet, source: DamageSource, overrides: readonly WeaponOverride[]): boolean {
+function magicDamage(sheet: CharacterSheet, source: DamageSource, overrides: readonly WeaponOverride[], overlay: HomebrewOverlay): boolean {
   if (source.kind === "weapon") {
     const weaponId = source.slot === "primary" ? sheet.primaryWeaponId : sheet.secondaryWeaponId;
-    return (weaponId ? getWeapon(weaponId) : undefined)?.damageType === "magic";
+    return (weaponId ? resolveWeapon(overlay, weaponId) : undefined)?.damageType === "magic";
   }
   if (source.kind === "override") return overrides.find((o) => o.key === source.key)?.damageType === "magic";
   return false;
@@ -990,7 +1006,9 @@ function prepareDamage(sheet: CharacterSheet, args: DamageArgs, scope: FeatureSc
   if (source.kind === "weapon" && source.slot === "primary" && sheet.primaryWeaponId === BRAWLERS_STRIKE && overrides.some((o) => o.key === "brawlersStrike")) {
     source = { kind: "override", key: "brawlersStrike" };
   }
-  const magic = magicDamage(sheet, source, overrides);
+  // Plan homebrew HB10: the campaign's version of the equipped weapon (a replacing copy under the SRD id, a beside one).
+  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const magic = magicDamage(sheet, source, overrides, overlay);
   const available = rollOptions(sheet, "damage", CLASS_FEATURES, scope).filter((o) => !(magic && o.physicalOnly));
   const opts = applyRollOptions(sheet, available, args.options);
   const live = withEffects(sheet);
@@ -1001,7 +1019,7 @@ function prepareDamage(sheet: CharacterSheet, args: DamageArgs, scope: FeatureSc
   let label: string;
   if (source.kind === "weapon") {
     const weaponId = source.slot === "primary" ? sheet.primaryWeaponId : sheet.secondaryWeaponId;
-    const weapon = weaponId ? getWeapon(weaponId) : undefined;
+    const weapon = weaponId ? resolveWeapon(overlay, weaponId) : undefined;
     if (!weapon) throw new DiceRuleError(`No ${source.slot} weapon is equipped.`);
     const { dice, flat } = weaponDice(weapon.damage, sheet.proficiency, weapon.id === BRAWLERS_STRIKE);
     input = { ...base, dice, flat: flat + extra + live.damageBonus };
@@ -1042,7 +1060,8 @@ export async function resolveDamage(ctx: QueryCtx, loaded: Loaded, args: DamageA
   const { campaign, character, sheet } = loaded;
   assertCanAct(character, sheet, campaign);
   const ikonis = args.source.kind === "ikonis" ? await loadIkonis(ctx, campaign, character, sheet) : null;
-  const prepared = rules(() => prepareDamage(sheet, args, featureScope(campaign), ikonis));
+  const scope = featureScope(campaign, await contentOf(ctx, campaign));
+  const prepared = rules(() => prepareDamage(sheet, args, scope, ikonis));
   const { sheet: paid, dice: slayer, labels } = rollSlayerDice(prepared.paid, args.slayerDice ?? 0);
   // Plan rule-switches WR (R10): Manual rolls a critical like a normal hit; `criticalWithheld` is the maximum left out.
   const criticalDamage = ruleMode(campaign, "criticalDamage");

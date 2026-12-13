@@ -93,6 +93,7 @@ import {
 } from "./lib/rolls";
 import { darknessLabels } from "../src/lib/domain/combat-map/light";
 import { featureScope } from "./lib/featureScope";
+import { contentOf } from "./lib/homebrew";
 import { assertMayAct } from "./lib/spotlight";
 import { afterPcActionRoll, criticalModeOf, fearWithheldBy, hopeFearModeOf, outcomeSucceeds, outcomeWithFear } from "./lib/rollAftermath";
 import { postRuleNote, ruleMode } from "./lib/ruleModes";
@@ -212,9 +213,11 @@ export const tagTeam = keyedUserMutation({
       // Plan rule-switches OE2: M3's variant on both action rolls when the Tag Team has a Difficulty, in dim light.
       const dark = await darknessOnRoll(ctx, lead.campaign, { kind: "action", ...(args.difficulty !== undefined ? { difficulty: args.difficulty } : {}) });
       const darkLabels = darknessLabels(dark);
+      // Plan homebrew HB10: the passives' trait bonuses in the campaign's version (read once for both sides).
+      const scope = featureScope(lead.campaign, await contentOf(ctx, lead.campaign));
       for (const { loaded, sheet, side, before } of sides) {
         // DA19 (B1): a Beastform's trait bonus is a passive of the drawer's table, not an effect mod.
-        const live = withPassiveTraits(withEffects(sheet), featureScope(lead.campaign));
+        const live = withPassiveTraits(withEffects(sheet), scope);
         const input = withDarkness(
           { kind: "action" as const, trait: live.traits[side.trait], modifier: side.modifier, ...(args.difficulty !== undefined ? { difficulty: args.difficulty } : {}), advantage: 0, disadvantage: 0, help: 0 },
           dark,

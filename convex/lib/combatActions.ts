@@ -2185,7 +2185,7 @@ export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: re
 
 /** E1.4b (dcm-b41o): the rules flags on a payer's sheet: its live mods and what it carries (adversary-applied effects too). */
 export function payerFlags(sheet: CharacterSheet, campaign: Doc<"campaigns">, overlay: HomebrewOverlay = NO_HOMEBREW): string[] {
-  return flagsOf([...liveMods(sheet, featureScope(campaign, overlay)).map((m) => m.mod), ...sheetCarriedMods(sheet).map((m) => m.mod)]);
+  return flagsOf([...liveMods(sheet, featureScope(campaign, overlay)).map((m) => m.mod), ...sheetCarriedMods(sheet, overlay).map((m) => m.mod)]);
 }
 
 /** One choice an attacker makes before the roll for a target's `attackedRider` (Lead by Example: clear a Stress or gain a Hope). */
@@ -2544,7 +2544,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   // Melee range have disadvantage"); the ones without a range are counted in `prepareDuality`.
   // ODR3: Defined Ranges off, no band is counted (the GM judges "from beyond Melee range" by eye).
   const bands = rangesOn(req.scene) ? [...allTargets.map((t) => t.check.band), ...conflict.flatMap((t) => (t.check ? [t.check.band] : []))] : [];
-  edge.disadvantage += sheetBearerMods(sheet0).filter(({ mod }) => mod.kind === "disadvantage" && mod.beyond !== undefined && mod.unlessTarget === undefined && mod.situation === undefined && hostMatches(mod.on, host) && bands.some((band) => !rangeAtMost(band, mod.beyond!))).length;
+  edge.disadvantage += sheetBearerMods(sheet0, overlay).filter(({ mod }) => mod.kind === "disadvantage" && mod.beyond !== undefined && mod.unlessTarget === undefined && mod.situation === undefined && hostMatches(mod.on, host) && bands.some((band) => !rangeAtMost(band, mod.beyond!))).length;
   // E1.3b (dcm-xbtw): a ticked Spirit Weapon's extra adversary costs a Stress (CB p.44: "You can mark a Stress to target an
   // additional adversary within range with the same attack roll").
   const spirit = spiritWeaponOn(sheet0, campaign, weapon, options, overlay);

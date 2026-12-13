@@ -1,10 +1,16 @@
 import { v, type Infer } from "convex/values";
 
+import { derivedDefense } from "../src/lib/domain/characters/derived";
+import { withEffects } from "../src/lib/domain/characters/effects";
+import { isEmptyOverlay } from "../src/lib/homebrew/overlay";
 import { TRAIT_IDS } from "../src/lib/srd/types";
 import type { CharacterSheet } from "../src/lib/validation/characters";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { findCharacter, loadCharacter, partyOf, readSheet } from "./lib/characterSheet";
+import { featureScope } from "./lib/featureScope";
+import { contentOf } from "./lib/homebrew";
+import { installedAugments } from "./lib/motherboardState";
 import { ownFileUrl } from "./lib/ownFiles";
 import { campaignQuery, userQuery } from "./lib/functions";
 import { atLeast, type Permission } from "./lib/permissions";
@@ -201,15 +207,38 @@ function partyMember(view: CharacterView): PartyMember {
 }
 
 /**
+ * Plan homebrew HB10: a card's marked Armor Slots, at most the Armor Score of the campaign's version of the armor (HB4:
+ * clamped on read, never written). Only with homebrew in the campaign and slots marked, so a campaign without homebrew
+ * reads and sends exactly what it did.
+ */
+async function withHomebrewArmor(ctx: QueryCtx, campaign: Doc<"campaigns">, views: readonly CharacterView[], members: PartyMember[]): Promise<PartyMember[]> {
+  const overlay = await contentOf(ctx, campaign);
+  if (isEmptyOverlay(overlay)) return members;
+  const scope = featureScope(campaign, overlay);
+  return Promise.all(
+    members.map(async (m, i) => {
+      const view = views[i]!;
+      if (view.corrupt || m.sheet.armorMarked <= 0) return m;
+      const armorMarked = derivedDefense(withEffects(view.sheet), await installedAugments(ctx, campaign, view._id), scope).armorMarked;
+      return armorMarked === m.sheet.armorMarked ? m : { ...m, sheet: { ...m.sheet, armorMarked } };
+    }),
+  );
+}
+
+/**
  * The dashboard's party (PF9): `listByCampaign`'s rows cut to what a party card shows. Same access, same reads (the
  * party's characters and their portrait files); everyone in the campaign sees every card, as with `listByCampaign`.
+ * With homebrew, marked Armor Slots follow the campaign's Armor Score (`withHomebrewArmor`).
  */
 export const partySummary = campaignQuery({
   need: "view",
   enough: "edit",
   args: {},
   returns: v.array(partyMemberValidator),
-  handler: async (ctx) => (await partyViews(ctx, ctx.user, ctx.campaign._id, ctx.permission)).map(partyMember),
+  handler: async (ctx) => {
+    const views = await partyViews(ctx, ctx.user, ctx.campaign._id, ctx.permission);
+    return withHomebrewArmor(ctx, ctx.campaign, views, views.map(partyMember));
+  },
 });
 
 /** One character, or null when the id is bad, it is gone, or the caller can't see it. A corrupt sheet throws CHARACTER_CORRUPT. */

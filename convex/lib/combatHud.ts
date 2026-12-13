@@ -11,6 +11,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { readSheet } from "./characterSheet";
 import { featureScope } from "./featureScope";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { actionTokensOf } from "./actionTokens";
 import { ruleMode } from "./ruleModes";
 
@@ -98,6 +99,7 @@ export async function partyMemberOf(
   gm: boolean,
   tokenId: Id<"combatTokens">,
   characterId: Id<"characters">,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): Promise<HudPartyMember | null> {
   const character = await ctx.db.get("characters", characterId);
   if (character === null || character.campaignId !== campaign._id) return null;
@@ -107,7 +109,7 @@ export async function partyMemberOf(
   } catch {
     return null;
   }
-  const defense = derivedDefense(sheet, await installedAugments(ctx, campaign, character._id), featureScope(campaign));
+  const defense = derivedDefense(sheet, await installedAugments(ctx, campaign, character._id), featureScope(campaign, overlay));
   const tokens = await actionTokensOf(ctx, campaign, character._id);
   return {
     characterId: character._id,
@@ -119,7 +121,8 @@ export async function partyMemberOf(
     mine: !gm && character.ownerId === user._id,
     hp: { marked: sheet.hp, max: sheet.hpMax },
     stress: { marked: sheet.stress, max: sheet.stressMax },
-    armor: { marked: sheet.armorMarked, max: defense.armorScore },
+    // Plan homebrew HB10 (HB4): marked slots above a lowered homebrew Armor Score are clamped on read.
+    armor: { marked: defense.armorMarked, max: defense.armorScore },
     hope: { value: sheet.hope, max: hopeMax(sheet.scars, sheet.hopeSlotBonus ?? 0) },
     conditions: hudConditions(sheet.conditions),
     down: character.status === "dead" || (sheet.hpMax > 0 && sheet.hp >= sheet.hpMax),

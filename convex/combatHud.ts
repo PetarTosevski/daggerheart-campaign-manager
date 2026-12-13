@@ -29,6 +29,7 @@ import { liveCombatMap, tokensOnMap } from "./lib/combatMaps";
 import { campaignLight, lightLevelValidator } from "./lib/campaignLight";
 import { drawerOf, drawerUseValidator, type Drawer } from "./lib/featureDrawer";
 import { featureScope } from "./lib/featureScope";
+import { contentOf } from "./lib/homebrew";
 import { campaignFearState } from "./lib/fear";
 import { campaignQuery, gmQuery, userQuery } from "./lib/functions";
 import { atLeast } from "./lib/permissions";
@@ -72,10 +73,12 @@ export const party = campaignQuery({
     const gm = atLeast(ctx.permission, "owner");
     const map = await partyMap(ctx, ctx.campaign._id, gm, mapId);
     if (map === null) return [];
+    // Plan homebrew HB10: the campaign's version of the armor and passives the banners' Armor reads (read once).
+    const overlay = await contentOf(ctx, ctx.campaign);
     const rows: HudPartyMember[] = [];
     for (const token of await tokensOnMap(ctx, map._id)) {
       if (token.ref.kind !== "pc") continue;
-      const row = await partyMemberOf(ctx, ctx.campaign, ctx.user, gm, token._id, token.ref.characterId);
+      const row = await partyMemberOf(ctx, ctx.campaign, ctx.user, gm, token._id, token.ref.characterId, overlay);
       if (row !== null) rows.push(row);
     }
     return rows;
@@ -250,14 +253,16 @@ export const sheet = userQuery({
     const { campaign, character, permission } = await loadCharacter(ctx, ctx.user, characterId, "view", "owner");
     const mode: HudSheet["mode"] = atLeast(permission, "owner") ? "gm" : atLeast(permission, "edit") ? "own" : "view";
     const s = readSheet(character.sheet);
-    const scope = featureScope(campaign);
+    // Plan homebrew HB10: Evasion, Armor Score and thresholds from the campaign's version of the armor, weapons and passives.
+    const overlay = await contentOf(ctx, campaign);
+    const scope = featureScope(campaign, overlay);
     const augments = await installedAugments(ctx, campaign, character._id);
     const defense = derivedDefense(withEffects(s), augments, scope);
     const drawer = drawerOf(character._id, s, campaign, augments);
     const markers = new Map<string, { source: string; until: string }>();
     const markerIds = new Set<string>();
     for (const e of s.effects) {
-      const m = conditionMarkerOf(e);
+      const m = conditionMarkerOf(e, overlay);
       if (m === null) continue;
       markerIds.add(e.id);
       if (!markers.has(m.condition)) markers.set(m.condition, { source: e.source, until: effectUntilLabel(e) });
@@ -290,7 +295,8 @@ export const sheet = userQuery({
         hp: { marked: s.hp, max: s.hpMax },
         stress: { marked: s.stress, max: s.stressMax },
         hope: { value: s.hope, max: hopeMax(s.scars, s.hopeSlotBonus ?? 0) },
-        armor: { marked: s.armorMarked, max: defense.armorScore },
+        // HB4: marked slots above a lowered homebrew Armor Score are clamped on read.
+        armor: { marked: defense.armorMarked, max: defense.armorScore },
       },
       features: drawer.features.map((f) => sheetFeature(f, mode !== "view")),
       // dcm-bxp.99.32.1: a stored provenance (`conditionSources`) wins; else the marker effect; else the core rule's until.

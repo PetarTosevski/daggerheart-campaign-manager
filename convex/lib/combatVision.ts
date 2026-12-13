@@ -36,6 +36,7 @@ import { preparedFor, type AreaSightBlock } from "./areaSight";
 import { readSheet } from "./characterSheet";
 import { hudConditionValidator, hudConditions } from "./combatHud";
 import { featureScope } from "./featureScope";
+import { contentOf } from "./homebrew";
 import { adversaryArtSrc } from "./encounters";
 import { CELL_TILE_ROWS, MAX_MAP_H, objectsOnMap, tokensOnMap } from "./combatMaps";
 import { wallRunsOf, wallsOnMap } from "./combatMapWalls";
@@ -206,7 +207,9 @@ export async function loadScene(ctx: QueryCtx, campaign: Doc<"campaigns">, map: 
   // Plan lanes E4 (SD-A, dcm-bhp): a live sight-blocking area (Dark Cloud, CB p.42: "Anyone in this cloud can't see outside
   // of it, and anyone outside of it can't see in") is a blocking disc for every viewer.
   // Plan lanes-2 E4 (dcm-o44e): a see-through area (Eclipse, Veil of Night) is left out for the viewers it lets through.
-  const areaBlocks = areaSightBlocks(await activeAreasOnMap(ctx, map._id), tokens);
+  // Plan homebrew HB10: the campaign's version of the cards and features behind the areas, and of the viewers' passives.
+  const overlay = await contentOf(ctx, campaign);
+  const areaBlocks = areaSightBlocks(await activeAreasOnMap(ctx, map._id, overlay), tokens, overlay);
   const base = visionObjectsWith(objects, uploaded);
   const vision = [...base, ...areaBlocks.flatMap((b) => b.discs)];
   const glow = sprites ? { glow: spriteGlow(map, tiles, cells.paint, uploaded, await packSettingExtends(ctx, map)) } : {};
@@ -246,7 +249,7 @@ export async function loadScene(ctx: QueryCtx, campaign: Doc<"campaigns">, map: 
     light,
     areaBlocks,
     preparedWithout,
-    scope: featureScope(campaign),
+    scope: featureScope(campaign, overlay),
   };
 }
 
