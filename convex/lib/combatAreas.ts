@@ -30,12 +30,15 @@ import {
 import type { AdversaryFeatureEffect } from "../../src/lib/domain/adversary-effects/types";
 import { tokenDistance } from "../../src/lib/domain/combat-actions/distance";
 import { appError } from "../../src/lib/errors/app-error";
-import { cardEffect } from "../../src/lib/srd/card-effects/index";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { logAction, newGroupId } from "./actionLog";
 import { blockOf } from "./adversaryFeatures";
+import { adversaryOverlay } from "./encounters";
+import { contentOf } from "./homebrew";
 import { parseChoices } from "./cardChoices";
 import { gmLines, instanceWrites, lastHpNotes, resistanceNotes, writeInstances } from "./cardRows";
 import { actorSheetAfter, buildRun, instanceModsOn, runCard, sheetModsOn, tokenIdsOf, ruleNotesOfUse, type UsePick } from "./cardRunner";
@@ -104,9 +107,12 @@ function areaSteps(steps: readonly Step[]): AreaSpec[] {
   return out;
 }
 
-/** The written area spec of a stored row (a card by its id, a feature by its feature id), by its use and label. */
-export function areaSpecOf(sourceId: string, useId: string | undefined, label: string): AreaSpec | undefined {
-  const entry = cardEffect(sourceId) ?? featureEffect(sourceId);
+/**
+ * The written area spec of a stored row (a card by its id, a feature by its feature id), by its use and label. Plan
+ * homebrew HB8: the campaign's version of the card or feature (`overlay`), so an area ends as its current data says.
+ */
+export function areaSpecOf(sourceId: string, useId: string | undefined, label: string, overlay: HomebrewOverlay = NO_HOMEBREW): AreaSpec | undefined {
+  const entry = resolveCardEffect(overlay, sourceId) ?? featureEffectIn(overlay, sourceId);
   if (entry === undefined) return undefined;
   const uses = useId === undefined ? entry.uses : entry.uses.filter((u) => u.id === useId);
   return uses.flatMap((u) => areaSteps(u.steps)).find((a) => a.label === label);
@@ -128,15 +134,15 @@ async function liveAreaRows(ctx: QueryCtx, mapId: Id<"combatMaps">): Promise<Doc
  * sheet). Read, not written: undoing the spend gives the tokens and the area back. `combatCards.afterUse` and
  * `endTokensGone` (cardRows) still end the row when the caster's own use spends the last token.
  */
-export async function activeAreasOnMap(ctx: QueryCtx, mapId: Id<"combatMaps">): Promise<Doc<"combatAreas">[]> {
+export async function activeAreasOnMap(ctx: QueryCtx, mapId: Id<"combatMaps">, overlay: HomebrewOverlay = NO_HOMEBREW): Promise<Doc<"combatAreas">[]> {
   const rows = await liveAreaRows(ctx, mapId);
-  const spent = await spentAreaIds(ctx, rows);
+  const spent = await spentAreaIds(ctx, rows, overlay);
   return spent.size === 0 ? rows : rows.filter((a) => !spent.has(a._id));
 }
 
 /** The `cardTokens` key of an area's source: the card id for a card, `feat:<featureId>` for a feature (featureRunner). */
-export function areaTokenKey(sourceId: string): string {
-  return cardEffect(sourceId) !== undefined ? sourceId : `${FEATURE_KEY_PREFIX}${sourceId}`;
+export function areaTokenKey(sourceId: string, overlay: HomebrewOverlay = NO_HOMEBREW): string {
+  return resolveCardEffect(overlay, sourceId) !== undefined ? sourceId : `${FEATURE_KEY_PREFIX}${sourceId}`;
 }
 
 /** Whether the sheet holds no tokens under `key`. */
@@ -148,11 +154,11 @@ export function tokensGoneOn(sheet: Pick<CharacterSheet, "cardTokens">, key: str
  * The ids of the rows whose spec ends on `tokensGone` and whose caster holds none of those tokens (dcm-ii4). One
  * character read per caster with such an area; an unreadable or foreign sheet leaves its areas live.
  */
-async function spentAreaIds(ctx: QueryCtx, rows: readonly Doc<"combatAreas">[]): Promise<Set<string>> {
+async function spentAreaIds(ctx: QueryCtx, rows: readonly Doc<"combatAreas">[], overlay: HomebrewOverlay): Promise<Set<string>> {
   const out = new Set<string>();
   const sheets = new Map<string, Pick<CharacterSheet, "cardTokens"> | null>();
   for (const area of rows) {
-    if (!(areaSpecOf(area.featureId, area.useId, area.label)?.endsOn ?? []).includes("tokensGone")) continue;
+    if (!(areaSpecOf(area.featureId, area.useId, area.label, overlay)?.endsOn ?? []).includes("tokensGone")) continue;
     // dcm-9z28: a GM-owned area has no caster whose tokens it counts.
     if (area.characterId === undefined) continue;
     if (!sheets.has(area.characterId)) {
@@ -168,7 +174,7 @@ async function spentAreaIds(ctx: QueryCtx, rows: readonly Doc<"combatAreas">[]):
       sheets.set(area.characterId, sheet);
     }
     const sheet = sheets.get(area.characterId);
-    if (sheet && tokensGoneOn(sheet, areaTokenKey(area.featureId))) out.add(area._id);
+    if (sheet && tokensGoneOn(sheet, areaTokenKey(area.featureId, overlay))) out.add(area._id);
   }
   return out;
 }
@@ -329,8 +335,8 @@ export function areaFactsFor(areas: readonly Doc<"combatAreas">[], tokens: reado
 export { viewerSeesThrough, type AreaSightBlock, type SightDisc };
 
 /** The vision engine's blocking discs of the live sight-blocking areas (Dark Cloud), as map objects that block sight. */
-export function sightBlockers(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[]): SightDisc[] {
-  return areaSightBlocks(areas, tokens).flatMap((b) => b.discs);
+export function sightBlockers(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], overlay: HomebrewOverlay = NO_HOMEBREW): SightDisc[] {
+  return areaSightBlocks(areas, tokens, overlay).flatMap((b) => b.discs);
 }
 
 // prepareMap blocks `r * blockRadiusFactor(kind)` (0.55 for an unknown kind): undo it so the disc is the area.
@@ -341,7 +347,7 @@ const disc = (x: number, y: number, r: number): SightDisc => ({ kind: "area", x,
  * discs along its line (Veil of Night, CB p.336: "a temporary curtain of darkness between two points"). `seeThrough` says
  * which viewers the vision engine leaves it out for (convex/lib/combatVision.ts `preparedFor`).
  */
-export function areaSightBlocks(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[]): AreaSightBlock[] {
+export function areaSightBlocks(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], overlay: HomebrewOverlay = NO_HOMEBREW): AreaSightBlock[] {
   const out: AreaSightBlock[] = [];
   for (const area of areas) {
     if (!area.blocksSight) continue;
@@ -357,7 +363,7 @@ export function areaSightBlocks(areas: readonly Doc<"combatAreas">[], tokens: re
       const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 2));
       for (let i = 0; i <= n; i++) discs.push(disc(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, 0.5));
     }
-    const seeThrough = areaSpecOf(area.featureId, area.useId, area.label)?.seeThrough;
+    const seeThrough = areaSpecOf(area.featureId, area.useId, area.label, overlay)?.seeThrough;
     out.push({ areaId: area._id, ...(area.characterId !== undefined ? { characterId: area.characterId } : {}), ...(seeThrough ? { seeThrough } : {}), discs });
   }
   return out;
@@ -372,15 +378,17 @@ export function areaSightBlocks(areas: readonly Doc<"combatAreas">[], tokens: re
  * where the caster's event happens (E6 / E2 for damage and spells; `combatTokens.move` for `moves`). Returns the labels
  * ended. Reads `combatAreas.by_campaign` (at most MAX_MAP_AREAS rows).
  */
-export async function endAreasOnCasterEvent(ctx: MutationCtx, campaignId: Id<"campaigns">, characterId: Id<"characters">, event: EndEvent): Promise<string[]> {
+export async function endAreasOnCasterEvent(ctx: MutationCtx, campaignId: Id<"campaigns">, characterId: Id<"characters">, event: EndEvent, given?: HomebrewOverlay): Promise<string[]> {
   const rows = await ctx.db
     .query("combatAreas")
     .withIndex("by_campaign", (q) => q.eq("campaignId", campaignId))
     .take(MAX_MAP_AREAS);
   const ended: string[] = [];
-  for (const area of rows) {
-    if (area.status !== "active" || area.characterId !== characterId) continue;
-    if (!(areaSpecOf(area.featureId, area.useId, area.label)?.endsOnCaster ?? []).includes(event)) continue;
+  const mine = rows.filter((a) => a.status === "active" && a.characterId === characterId);
+  // Plan homebrew HB8: the campaign's version of the area's card or feature (read only when the caster has an area).
+  const overlay = given ?? (mine.length > 0 ? await adversaryOverlay(ctx, campaignId) : NO_HOMEBREW);
+  for (const area of mine) {
+    if (!(areaSpecOf(area.featureId, area.useId, area.label, overlay)?.endsOnCaster ?? []).includes(event)) continue;
     await endArea(ctx, area);
     ended.push(area.label);
   }
@@ -397,10 +405,10 @@ function isOwnerToken(area: Doc<"combatAreas">, token: Doc<"combatTokens">): boo
  * that aren't Cryptimoths are Vulnerable while inside that area"; dcm-wuu). Members by `side` / `excludeOwner`; the owner
  * is a PC, so its side is the party. Read by the attack paths (follow-up for E1 / E7).
  */
-export function memberConditionsFor(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], token: Doc<"combatTokens">): { label: string; condition: ConditionRef }[] {
+export function memberConditionsFor(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], token: Doc<"combatTokens">, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; condition: ConditionRef }[] {
   const out: { label: string; condition: ConditionRef }[] = [];
   for (const area of areas) {
-    const spec = areaSpecOf(area.featureId, area.useId, area.label);
+    const spec = areaSpecOf(area.featureId, area.useId, area.label, overlay);
     if (spec?.memberCondition === undefined) continue;
     const shape = areaShape(area, tokens);
     if (shape === null || !inArea(token, shape)) continue;
@@ -416,11 +424,11 @@ export function memberConditionsFor(areas: readonly Doc<"combatAreas">[], tokens
  * `ownerPerObserver` (Veil of Night, CB p.336: "Hidden to adversaries on the other side of the veil"; dcm-o44e). A circle
  * blocks when one stands inside and the other outside; a wall when the line between them crosses it.
  */
-export function observerConditions(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], target: Doc<"combatTokens">, observer: Doc<"combatTokens">): { label: string; condition: StandardCondition }[] {
+export function observerConditions(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], target: Doc<"combatTokens">, observer: Doc<"combatTokens">, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; condition: StandardCondition }[] {
   const out: { label: string; condition: StandardCondition }[] = [];
   for (const area of areas) {
     if (!area.blocksSight) continue;
-    const spec = areaSpecOf(area.featureId, area.useId, area.label);
+    const spec = areaSpecOf(area.featureId, area.useId, area.label, overlay);
     if (spec === undefined || (spec.perObserver === undefined && spec.ownerPerObserver === undefined)) continue;
     const shape = areaShape(area, tokens);
     if (shape === null || !(shape.shape === "wall" ? wallBetween(shape, observer, target) : blocksBetween(shape, observer, target))) continue;
@@ -444,11 +452,11 @@ function escapeText(e: Escape): string {
  * Finesse Roll or deal more than 20 damage to the Dryad with an attack to leave the area"; dcm-wuu): label and what it
  * takes. `combatTokens.move` refuses a player's move out (the escape roll is the table's / E7's) and warns the GM.
  */
-export function leaveGate(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], before: Doc<"combatTokens">, after: { x: number; y: number }): { label: string; text: string }[] {
+export function leaveGate(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], before: Doc<"combatTokens">, after: { x: number; y: number }, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; text: string }[] {
   const out: { label: string; text: string }[] = [];
   for (const area of areas) {
     if (area.centre.kind === "token" && area.centre.tokenId === before._id) continue;
-    const spec = areaSpecOf(area.featureId, area.useId, area.label);
+    const spec = areaSpecOf(area.featureId, area.useId, area.label, overlay);
     if (spec?.leave === undefined) continue;
     const shape = areaShape(area, tokens);
     if (shape === null || !inArea(before, shape) || inArea({ ...before, ...after }, shape)) continue;
@@ -504,9 +512,11 @@ export async function areasAfterMove(
   after: Doc<"combatTokens">,
   actorId: Id<"users">,
   nameOf: () => Promise<string>,
-  options: { groupId?: string } = {},
+  options: { groupId?: string; overlay?: HomebrewOverlay } = {},
 ): Promise<AreaMoveNote[]> {
-  const areas = (await activeAreasOnMap(ctx, mapId)).filter((a) => !(a.centre.kind === "token" && a.centre.tokenId === after._id));
+  // Plan homebrew HB8: the campaign's version of each area's card or feature (its `onEnter` / `onCross` steps).
+  const overlay = options.overlay ?? (await adversaryOverlay(ctx, campaignId));
+  const areas = (await activeAreasOnMap(ctx, mapId, overlay)).filter((a) => !(a.centre.kind === "token" && a.centre.tokenId === after._id));
   if (areas.length === 0) return [];
   const tokens = await tokensOnMap(ctx, mapId);
   const moved = tokens.map((t) => (t._id === after._id ? after : t));
@@ -522,7 +532,7 @@ export async function areasAfterMove(
     // dcm-9z28: a GM-owned area has no caster to leave it. RB4 (dcm-r5g7, user answer M3 2026-11-14): its enter / cross
     // steps are no longer skipped; the feed row names them with no caster (the GM's area).
     const caster = area.characterId;
-    const spec = areaSpecOf(area.featureId, area.useId, area.label);
+    const spec = areaSpecOf(area.featureId, area.useId, area.label, overlay);
     const ownerLeft = caster !== undefined && ev.kind === "leave" && after.ref.kind === "pc" && after.ref.characterId === caster && (spec?.endsOn ?? []).includes("ownerLeavesArea");
     if (ownerLeft) {
       await endArea(ctx, area);
@@ -556,8 +566,11 @@ export async function areasAfterMove(
  * caster's token taken off the map (`combatTokens.remove` / `clear`). A wall or a token-centred area that lost its token
  * is left alone. One public feed row per ended area. Returns the ended areas' labels.
  */
-export async function endAreasOwnerLeft(ctx: MutationCtx, input: { campaignId: Id<"campaigns">; mapId: Id<"combatMaps">; actorId: Id<"users"> }): Promise<string[]> {
-  const areas = (await liveAreaRows(ctx, input.mapId)).filter((a) => (areaSpecOf(a.featureId, a.useId, a.label)?.endsOn ?? []).includes("ownerLeavesArea"));
+export async function endAreasOwnerLeft(ctx: MutationCtx, input: { campaignId: Id<"campaigns">; mapId: Id<"combatMaps">; actorId: Id<"users">; overlay?: HomebrewOverlay }): Promise<string[]> {
+  const rows = await liveAreaRows(ctx, input.mapId);
+  // Plan homebrew HB8: the campaign's version of the area's card or feature (read only when the map has a live area).
+  const overlay = input.overlay ?? (rows.length > 0 ? await adversaryOverlay(ctx, input.campaignId) : NO_HOMEBREW);
+  const areas = rows.filter((a) => (areaSpecOf(a.featureId, a.useId, a.label, overlay)?.endsOn ?? []).includes("ownerLeavesArea"));
   if (areas.length === 0) return [];
   const tokens = await tokensOnMap(ctx, input.mapId);
   const out: string[] = [];
@@ -600,6 +613,8 @@ export async function rangeTriggersAfterMove(
   // own; for each PC whose use could apply now (its `effectActive` requirements hold), the GM gets a GM-only note.
   const campaign = await ctx.db.get("campaigns", campaignId);
   const ranges = campaign === null || ruleMode(campaign, "definedRanges");
+  // Plan homebrew HB8: the campaign's version of the loadout's cards.
+  const overlay = campaign === null ? NO_HOMEBREW : await contentOf(ctx, campaign);
   for (const token of await tokensOnMap(ctx, mapId)) {
     if (token.ref.kind !== "pc") continue;
     const character = await ctx.db.get("characters", token.ref.characterId);
@@ -611,7 +626,7 @@ export async function rangeTriggersAfterMove(
       continue;
     }
     for (const cardId of sheet.domainCards.loadout) {
-      const effect = cardEffect(cardId);
+      const effect = resolveCardEffect(overlay, cardId);
       if (!ranges && campaign !== null) {
         const active = new Set(sheet.effects.flatMap((e) => cardIdOfEffect(e) ?? []));
         const asks = effect?.uses.find((u) => (u.activation.kind === "reaction" || u.activation.kind === "auto") && u.activation.trigger.kind === "whenEnemyEntersRange" && (u.requires ?? []).every((q) => q.kind !== "effectActive" || active.has(q.cardId)));
@@ -698,7 +713,7 @@ export async function runTriggeredUse(
     for (const tokenId of tokenIdsOf(built, step.targetIds)) {
       const anchorId = anchorToken !== undefined && anchorToken !== tokenId ? anchorToken : built.creatures.scene.attacker._id;
       if (anchorId === tokenId) continue;
-      const done = await pullIntoMelee(ctx, { campaignId: input.campaignId, map, tokenId, anchorId, label: input.name, actorId: input.actorId });
+      const done = await pullIntoMelee(ctx, { campaignId: input.campaignId, map, tokenId, anchorId, label: input.name, actorId: input.actorId, ...(built.overlay ? { overlay: built.overlay } : {}) });
       if (done !== null) moved.push(done);
     }
   }
@@ -738,21 +753,23 @@ const reduceSteps = (mods: readonly Mod[]) => mods.reduce((n, m) => n + (m.kind 
  * How many ranges a forced move of `token` loses (dcm-1yo): an adversary's stat block passives (`forcedMoveReduce` on
  * itself) and the lasting mods on its instance; a PC's lasting mods.
  */
-export async function forcedMoveReduceOf(ctx: QueryCtx, campaignId: Id<"campaigns">, token: Doc<"combatTokens">): Promise<number> {
+export async function forcedMoveReduceOf(ctx: QueryCtx, campaignId: Id<"campaigns">, token: Doc<"combatTokens">, given?: HomebrewOverlay): Promise<number> {
+  // Plan homebrew HB8: the lasting mods and the stat block of the campaign's version.
+  const overlay = given ?? (await adversaryOverlay(ctx, campaignId));
   if (token.ref.kind === "pc") {
     const character = await ctx.db.get("characters", token.ref.characterId);
     if (character === null || character.campaignId !== campaignId) return 0;
     try {
-      return reduceSteps(sheetModsOn(readSheet(character.sheet)));
+      return reduceSteps(sheetModsOn(readSheet(character.sheet), overlay));
     } catch {
       return 0;
     }
   }
   const instance = await liveInstance(ctx, campaignId, token);
   if (instance === null) return 0;
-  const block = await blockOf(ctx, instance);
+  const block = await blockOf(ctx, instance, overlay);
   const passive = (block?.effects ?? []).flatMap((e) => e.uses.flatMap((u) => (u.activation.kind === "passive" ? (u.modifiers ?? []).flatMap((m) => (m.kind === "mod" && (m.to === undefined || m.to === "self") ? [m.mod] : [])) : [])));
-  return reduceSteps(passive) + reduceSteps(instanceModsOn(instance));
+  return reduceSteps(passive) + reduceSteps(instanceModsOn(instance, overlay));
 }
 
 /**
@@ -764,18 +781,18 @@ export async function forcedMoveReduceOf(ctx: QueryCtx, campaignId: Id<"campaign
  */
 export async function forcedMove(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; map: Doc<"combatMaps">; tokenId: Id<"combatTokens">; to: { x: number; y: number }; label: string; actorId: Id<"users">; fromAttack?: boolean },
+  input: { campaignId: Id<"campaigns">; map: Doc<"combatMaps">; tokenId: Id<"combatTokens">; to: { x: number; y: number }; label: string; actorId: Id<"users">; fromAttack?: boolean; overlay?: HomebrewOverlay },
 ): Promise<{ x: number; y: number; reducedBy: number; moved: boolean } | null> {
   const token = await ctx.db.get("combatTokens", input.tokenId);
   if (token === null || token.mapId !== input.map._id) return null;
-  const reducedBy = input.fromAttack === true ? await forcedMoveReduceOf(ctx, input.campaignId, token) : 0;
+  const reducedBy = input.fromAttack === true ? await forcedMoveReduceOf(ctx, input.campaignId, token, input.overlay) : 0;
   const target = { x: input.to.x, y: input.to.y, size: token.size };
   const range = forcedRange(token, target, reducedBy);
   const at = range === null ? { x: token.x, y: token.y } : reducedBy > 0 ? alongTo(token, target, range) : { x: input.to.x, y: input.to.y };
   const moved = at.x !== token.x || at.y !== token.y;
   if (moved) await ctx.db.patch("combatTokens", token._id, at);
   // dcm-ii4: a caster forced out of their own Circle of Power has exited it.
-  if (moved && token.ref.kind === "pc") await endAreasOwnerLeft(ctx, { campaignId: input.campaignId, mapId: input.map._id, actorId: input.actorId });
+  if (moved && token.ref.kind === "pc") await endAreasOwnerLeft(ctx, { campaignId: input.campaignId, mapId: input.map._id, actorId: input.actorId, ...(input.overlay ? { overlay: input.overlay } : {}) });
   if (reducedBy > 0) await logAction(ctx, { campaignId: input.campaignId, actorId: input.actorId, kind: "combat", visibility: "gm", summary: `${input.label}: the move is ${reducedBy} range${reducedBy === 1 ? "" : "s"} shorter${moved ? "" : "; it stays"}`, undoable: false });
   return { ...at, reducedBy, moved };
 }
@@ -788,7 +805,7 @@ export async function forcedMove(
  */
 export async function pullIntoMelee(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; map: Doc<"combatMaps">; tokenId: Id<"combatTokens">; anchorId: Id<"combatTokens">; label: string; actorId: Id<"users"> },
+  input: { campaignId: Id<"campaigns">; map: Doc<"combatMaps">; tokenId: Id<"combatTokens">; anchorId: Id<"combatTokens">; label: string; actorId: Id<"users">; overlay?: HomebrewOverlay },
 ): Promise<string | null> {
   const tokens = await tokensOnMap(ctx, input.map._id);
   const token = tokens.find((t) => t._id === input.tokenId);
@@ -844,10 +861,10 @@ function lastingMoveLimits(mods: readonly Mod[], label: string): MoveLimit[] {
  * The `moveLimit` mods of the areas a token stands in (members by `side`). A `direction` read from a use's choice is not
  * stored on an area row, so only `maxRange` applies here; Hurricane's wind sits on a condition (E7's instance effects).
  */
-function areaMoveLimits(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], token: Doc<"combatTokens">): MoveLimit[] {
+function areaMoveLimits(areas: readonly Doc<"combatAreas">[], tokens: readonly Doc<"combatTokens">[], token: Doc<"combatTokens">, overlay: HomebrewOverlay = NO_HOMEBREW): MoveLimit[] {
   const out: MoveLimit[] = [];
   for (const area of areas) {
-    const spec = areaSpecOf(area.featureId, area.useId, area.label);
+    const spec = areaSpecOf(area.featureId, area.useId, area.label, overlay);
     const limits = (spec?.mods ?? []).flatMap((m) => (m.kind === "moveLimit" ? [m] : []));
     if (spec === undefined || limits.length === 0) continue;
     const shape = areaShape(area, tokens);
@@ -881,21 +898,23 @@ export async function moveRules(
   // sets off no range trigger on its own; the GM gets one GM-only note naming what the move might touch.
   const campaign = await ctx.db.get("campaigns", input.campaignId);
   const ranges = campaign === null || ruleMode(campaign, "definedRanges");
+  // Plan homebrew HB8: the campaign's version of the areas' sources, the stat blocks and the lasting mods' entries.
+  const overlay = campaign === null ? NO_HOMEBREW : await contentOf(ctx, campaign);
   const asks: string[] = [];
-  const areas = await activeAreasOnMap(ctx, input.map._id);
+  const areas = await activeAreasOnMap(ctx, input.map._id, overlay);
   const tokens = await tokensOnMap(ctx, input.map._id);
-  const problems = leaveGate(areas, tokens, before, input.after).map((g) => `${g.label}: needs ${g.text}`);
-  const limits = areaMoveLimits(areas, tokens, before);
+  const problems = leaveGate(areas, tokens, before, input.after, overlay).map((g) => `${g.label}: needs ${g.text}`);
+  const limits = areaMoveLimits(areas, tokens, before, overlay);
   const instance = await liveInstance(ctx, input.campaignId, before);
   if (instance !== null) {
-    const block = await blockOf(ctx, instance);
+    const block = await blockOf(ctx, instance, overlay);
     if (block !== null) limits.push(...passiveMoveLimits(block.effects));
     // Plan lanes-2 E4.3 (dcm-3oe, dcm-wuu): the movement limits on what the instance carries (a card's condition, an
     // adversary's modifier), read from their entries.
-    limits.push(...lastingMoveLimits(instanceModsOn(instance), instance.label));
+    limits.push(...lastingMoveLimits(instanceModsOn(instance, overlay), instance.label));
   } else if (before.ref.kind === "pc") {
     const character = await ctx.db.get("characters", before.ref.characterId);
-    if (character !== null && character.campaignId === input.campaignId) limits.push(...lastingMoveLimits(sheetModsOn(readSheet(character.sheet)), "a lasting effect"));
+    if (character !== null && character.campaignId === input.campaignId) limits.push(...lastingMoveLimits(sheetModsOn(readSheet(character.sheet), overlay), "a lasting effect"));
   }
   for (const limit of limits) {
     if (!ranges && limit.maxRange !== undefined) {
@@ -908,9 +927,9 @@ export async function moveRules(
     if (broken !== null) problems.push(broken);
   }
   if (problems.length > 0 && !byGm) throw appError("MOVE_BLOCKED", problems[0]);
-  if (!ranges && before.ref.kind === "pc" && input.map.live) asks.push(...(await pcMoveAsks(ctx, input.campaignId, tokens, before)));
+  if (!ranges && before.ref.kind === "pc" && input.map.live) asks.push(...(await pcMoveAsks(ctx, input.campaignId, tokens, before, overlay)));
   if (asks.length > 0 && campaign !== null) await postRuleNote(ctx, campaign, { ruleId: "definedRanges", summary: `${await input.nameOf()} moves: ${asks.join("; ")}?`, actorId: input.actorId });
-  const triggers = ranges && before.ref.kind === "pc" && input.map.live ? await pcMoveTriggers(ctx, input.campaignId, tokens, before, moved) : [];
+  const triggers = ranges && before.ref.kind === "pc" && input.map.live ? await pcMoveTriggers(ctx, input.campaignId, tokens, before, moved, overlay) : [];
   if (triggers.length > 0) {
     const words = triggers.map((t) => `${t.feature} (${t.stage === "would" ? "before the move" : "after the move"})`);
     await logAction(ctx, { campaignId: input.campaignId, actorId: input.actorId, kind: "adversary", visibility: "gm", summary: `${await input.nameOf()} moves: ${words.join(", ")}`, undoable: false });
@@ -922,13 +941,13 @@ export async function moveRules(
  * Rule switches ODR2 (Defined Ranges off): the `pcMoves` features with a range of the enemies on the map, as the GM's
  * questions ("within Very Close range of Bladed Guard (Shield Wall)"); nothing is measured.
  */
-async function pcMoveAsks(ctx: QueryCtx, campaignId: Id<"campaigns">, tokens: readonly Doc<"combatTokens">[], before: Doc<"combatTokens">): Promise<string[]> {
+async function pcMoveAsks(ctx: QueryCtx, campaignId: Id<"campaigns">, tokens: readonly Doc<"combatTokens">[], before: Doc<"combatTokens">, overlay: HomebrewOverlay): Promise<string[]> {
   const out: string[] = [];
   for (const enemy of tokens) {
     if (enemy._id === before._id || enemy.side !== "enemy" || enemy.ref.kind !== "adversary") continue;
     const instance = await liveInstance(ctx, campaignId, enemy);
     if (instance === null) continue;
-    const block = await blockOf(ctx, instance);
+    const block = await blockOf(ctx, instance, overlay);
     for (const effect of block?.effects ?? []) {
       for (const use of effect.uses) {
         const a = use.activation;
@@ -944,7 +963,7 @@ async function pcMoveAsks(ctx: QueryCtx, campaignId: Id<"campaigns">, tokens: re
 }
 
 /** The `pcMoves` features of the enemies on the map that a PC's move sets off (into / out of their ranges). */
-async function pcMoveTriggers(ctx: QueryCtx, campaignId: Id<"campaigns">, tokens: readonly Doc<"combatTokens">[], before: Doc<"combatTokens">, after: Doc<"combatTokens">): Promise<MoveTrigger[]> {
+async function pcMoveTriggers(ctx: QueryCtx, campaignId: Id<"campaigns">, tokens: readonly Doc<"combatTokens">[], before: Doc<"combatTokens">, after: Doc<"combatTokens">, overlay: HomebrewOverlay): Promise<MoveTrigger[]> {
   const out: MoveTrigger[] = [];
   for (const enemy of tokens) {
     if (enemy._id === before._id || enemy.side !== "enemy" || enemy.ref.kind !== "adversary") continue;
@@ -952,7 +971,7 @@ async function pcMoveTriggers(ctx: QueryCtx, campaignId: Id<"campaigns">, tokens
     if (crossed.into.length === 0 && crossed.outOf.length === 0) continue;
     const instance = await liveInstance(ctx, campaignId, enemy);
     if (instance === null) continue;
-    const block = await blockOf(ctx, instance);
+    const block = await blockOf(ctx, instance, overlay);
     for (const effect of block?.effects ?? []) {
       for (const use of effect.uses) {
         const a = use.activation;

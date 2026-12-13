@@ -68,13 +68,15 @@ import {
 import type { PlanStep, RunPlan, RunRefusal } from "../../src/lib/domain/card-effects/run";
 import { expire, payMaintain, takenSeverity, type EndOccurrence } from "../../src/lib/domain/characters/expiry";
 import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/spellcast";
+import { overlayFeatureIds } from "../../src/lib/domain/feature-effects/ids";
 import { activeBeastform, owned } from "../../src/lib/domain/feature-effects/owned";
 import { beastformEndsOn } from "../../src/lib/srd/feature-effects/beastforms";
 import { runFeature } from "../../src/lib/domain/feature-effects/run";
 import type { FeatureEffect } from "../../src/lib/domain/feature-effects/types";
 import { appError } from "../../src/lib/errors/app-error";
-import { cardEffect } from "../../src/lib/srd/card-effects/index";
-import { getDomainCard } from "../../src/lib/srd/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -133,14 +135,15 @@ import {
 import type { CardChoice } from "./cardChoices";
 import { actorSheetAfter, cardActor, cardIdOfEffect, pcCombatant } from "./cardRunner";
 import { readSheet, saveSheet, takeLastHpNote } from "./characterSheet";
-import { effectEndsOf, endCasterAreas, endForCasterOnInstances, endForCasterOnSheets, endOnSheet, refusedConditions } from "./cardRows";
+import { effectEndsOf, endCasterAreas, endForCasterOnInstances, endForCasterOnSheets, endOnSheet, refusedConditions, usesLookup } from "./cardRows";
+import { adversaryOverlay } from "./encounters";
 import { tokensOnMap } from "./combatMaps";
 import { closeRequest } from "./combatRequests";
 import { dropStance } from "./stanceDrop";
 import { logUnshakable, UNSHAKABLE_ID, unshake, unshakableText, unshakePlan, type UnshakableRoll } from "./unshakable";
 import type { AdversaryBefore } from "./validators/actionLog";
 import { MAX_RIDERS, type AfterHit, type HitResponder, type HitRider, type KeywordAnswer, type KeywordAsk } from "./validators/combatRequests";
-import type { DamageKeyword } from "../../src/lib/domain/card-effects/types";
+import type { CardEffect, DamageKeyword } from "../../src/lib/domain/card-effects/types";
 
 // The building blocks moved to ./adversaryHits.ts (AA2c, CH9); callers keep importing them from here.
 export {
@@ -193,9 +196,9 @@ export function beastformEnds(sheet: CharacterSheet, hit: { lastHp: boolean; sev
  * (`draft`), an ask already answered by it (no `answeredBy`: the data's, not the GM's); otherwise an open ask the GM
  * answers. Null when nothing needs asking.
  */
-export function openingKeywordAsk(info: KeywordInfo, draft: DamageKeyword | undefined, target: PartyMember | undefined, hopeAndFear: boolean): KeywordAsk | null {
+export function openingKeywordAsk(info: KeywordInfo, draft: DamageKeyword | undefined, target: PartyMember | undefined, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): KeywordAsk | null {
   if (info.known || target === undefined) return null;
-  const guard = keywordGuards(target.sheet, hopeAndFear)[0];
+  const guard = keywordGuards(target.sheet, hopeAndFear, overlay)[0];
   if (!guard) return null;
   const ask: KeywordAsk = { keyword: draft ?? guard.keyword, characterId: target.character._id, feature: guard.feature };
   return draft !== undefined ? { ...ask, answer: true } : ask;
@@ -248,18 +251,20 @@ export async function openIncomingHit(ctx: MutationCtx, input: OpenHitInput): Pr
   const hopeAndFear = await hopeAndFearOf(ctx, input.campaignId);
   const spellcastMode = await spellcastModeOf(ctx, input.campaignId);
   const toAttacker = await attackerBandsOnMap(ctx, input.mapId, input.attacker);
+  // Plan homebrew HB8: the campaign's homebrew (cards, features, the attacker's stat block), read once for the hit.
+  const overlay = await adversaryOverlay(ctx, input.campaignId);
   // Plan lanes-2, E2: the hit's keyword (dcm-dv6) and the areas the attacker stands in (dcm-nt4), as `rebuildWindow`.
   // E2.4 (dcm-sk4r): the step's own keyword wins; a guarded target on a hit the data can't settle gets the GM's ask.
-  const info = await hitKeywordInfoOf(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } });
-  const keywordAsk = openingKeywordAsk(info, input.hit.keyword, input.party.find((m) => m.character._id === input.targetCharacterId), hopeAndFear);
+  const info = await hitKeywordInfoOf(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } }, overlay);
+  const keywordAsk = openingKeywordAsk(info, input.hit.keyword, input.party.find((m) => m.character._id === input.targetCharacterId), hopeAndFear, overlay);
   const keyword = effectiveKeyword(input.hit.keyword !== undefined ? { keyword: input.hit.keyword, known: true } : info, keywordAsk ? { keywordAsk } : {});
-  const attackerAreas = await attackerAreasOnMap(ctx, input.mapId, input.attacker);
-  const party = windowParty(respondingParty(input.party, input.attacker), input.targetCharacterId, input.bands, { hopeAndFear, spellcastMode, toAttacker, ...(keyword ? { keyword } : {}), ...(attackerAreas ? { attackerAreas } : {}) });
-  const attacker = await openingAttacker(ctx, input);
+  const attackerAreas = await attackerAreasOnMap(ctx, input.mapId, input.attacker, overlay);
+  const party = windowParty(respondingParty(input.party, input.attacker), input.targetCharacterId, input.bands, { hopeAndFear, spellcastMode, toAttacker, ...(keyword ? { keyword } : {}), ...(attackerAreas ? { attackerAreas } : {}), overlay });
+  const attacker = await openingAttacker(ctx, input, overlay);
   // E2 (dcm-s77): the attacker's dearer Armor Slots, re-read from its stat block (as `rebuildWindow`).
-  const armorCost = await armorCostOf(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } });
+  const armorCost = await armorCostOf(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } }, overlay);
   // Plan lanes-2, E2.3 (dcm-5cn5): the attacker's gold-instead-of-HP grant (Money Talks), re-read like the armor cost.
-  const gold = await goldForHpOf(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } });
+  const gold = await goldForHpOf(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } }, overlay);
   // Rule switches RC2: A1 (no Armor Slot offer in Manual), D2, D4, D5 and Massive Damage, as `rebuildWindow`.
   const rules = await hitRulesOf(ctx, input.campaignId);
   const state = openWindow({ hit: windowHitOf(input.attacker, input.hit, riders, armorCost, keyword, gold), targetId: input.targetCharacterId, party, rules, ...(attacker ? { attacker } : {}) });
@@ -323,8 +328,8 @@ async function ownAttack(ctx: QueryCtx, input: OpenHitInput): Promise<{ total?: 
 }
 
 /** The attacker as a creature when the hit opens (the feature triggers' `source`); null when it is gone. */
-async function openingAttacker(ctx: QueryCtx, input: OpenHitInput): Promise<Combatant | null> {
-  return (await attackerCombatant(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } }, input.party))?.combatant ?? null;
+async function openingAttacker(ctx: QueryCtx, input: OpenHitInput, overlay: HomebrewOverlay): Promise<Combatant | null> {
+  return (await attackerCombatant(ctx, { campaignId: input.campaignId, payload: { attacker: input.attacker } }, input.party, overlay))?.combatant ?? null;
 }
 
 // ---------------------------------------------------------------- answering
@@ -348,6 +353,34 @@ export function featureRefusal(r: RunRefusal) {
     default:
       return appError("INVALID", r.detail);
   }
+}
+
+/** Plan homebrew HB8: whether the campaign's homebrew answers for this feature id (a copy, a beside row, an item's). */
+function isHomebrewFeature(overlay: HomebrewOverlay, featureId: string): boolean {
+  return overlay.features.size + overlay.weapons.size + overlay.armor.size > 0 && overlayFeatureIds(overlay).includes(featureId);
+}
+
+/**
+ * Plan homebrew HB8: a card answer the window offered this responder (its stored `cardIds`) whose campaign version was
+ * edited since: the card no longer has an entry, or lost the use asked for. HOMEBREW_CHANGED (nothing is paid); an SRD
+ * card is never in the overlay, so its answers refuse as before.
+ */
+function assertCardUnchanged(overlay: HomebrewOverlay, state: Rebuilt["state"], characterId: string, cardId: string, card: CardEffect | undefined, useId: string | undefined): void {
+  if (!overlay.cards.has(cardId)) return;
+  const offered = state.responders.some((r) => r.characterId === characterId && r.cardIds.includes(cardId));
+  if (offered && (card === undefined || (useId !== undefined && !card.uses.some((u) => u.id === useId)))) throw appError("HOMEBREW_CHANGED");
+}
+
+/** Plan homebrew HB8: a homebrew feature the window listed for this responder whose entry or asked use is gone. */
+function homebrewFeatureChanged(overlay: HomebrewOverlay, state: Rebuilt["state"], characterId: string, featureId: string, effect: FeatureEffect | undefined, useId: string | undefined): boolean {
+  if (!isHomebrewFeature(overlay, featureId)) return false;
+  const listed = state.responders.some((r) => r.characterId === characterId && (r.featureIds ?? []).includes(featureId));
+  return listed && (effect === undefined || (useId !== undefined && !effect.uses.some((u) => u.id === useId)));
+}
+
+/** Plan homebrew HB8: an after-hit card offer whose homebrew card no longer has the use (the runner's `noUse`). */
+function offerGone(overlay: HomebrewOverlay, cardId: string, refusal: RunRefusal): boolean {
+  return overlay.cards.has(cardId) && refusal.reason === "noUse";
 }
 
 /** A `choose` step the answer left unpicked (Not This Time: the attack or the damage) refuses: INVALID. */
@@ -404,7 +437,7 @@ type FeaturePaid = { sheet: CharacterSheet; name: string; choice: AnswerChoice; 
 export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promise<{ complete: boolean }> {
   const { row, characterId, choice } = input;
   const rebuilt = await rebuildWindow(ctx, row);
-  const { state, members, attacker } = rebuilt;
+  const { state, members, attacker, overlay } = rebuilt;
   const member = members.find((m) => m.character._id === characterId);
   if (!member) throw appError("NOT_A_RESPONDER");
   let folds;
@@ -420,15 +453,18 @@ export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promi
     if (slots % slotsPerStep(state.hit) !== 0) throw appError("INVALID", `Mark Armor Slots in steps of ${slotsPerStep(state.hit)} on this hit.`);
   }
   if (choice.kind === "card") {
-    const card = cardEffect(choice.cardId);
+    const card = resolveCardEffect(overlay, choice.cardId);
     const target = members.find((m) => m.character._id === state.targetId);
+    // Plan homebrew HB8: a card the window offered whose campaign version is gone, or lost the use asked for, was edited
+    // since the window opened: HOMEBREW_CHANGED (the hit itself can still be taken: armor, pass or the GM's resolve).
+    assertCardUnchanged(overlay, state, characterId, choice.cardId, card, choice.useId);
     if (!card || !target) throw appError("NOT_A_RESPONDER", choice.cardId);
-    const actor = cardActor(characterId, member.sheet, card.cardId, undefined, rebuilt.spellcastMode);
-    const creatures = { target: pcCombatant(target.character._id, target.sheet), ...(attacker ? { attacker: attacker.combatant } : {}) };
+    const actor = cardActor(characterId, member.sheet, card.cardId, undefined, rebuilt.spellcastMode, overlay);
+    const creatures = { target: pcCombatant(target.character._id, target.sheet, overlay), ...(attacker ? { attacker: attacker.combatant } : {}) };
     const run = runReactionCard(card, actor, state, creatures, seededRng(`${row._id}:${row.responses.length}`), choice.useId);
     if (!run.result.ok) throw cardRefusal(run.result);
     folds = run.folds;
-    const cardName = getDomainCard(card.cardId)?.name ?? card.cardId;
+    const cardName = resolveCard(overlay, card.cardId)?.name ?? card.cardId;
     // DA10: Unshakable (CB p.59) on the card's Stress cost.
     const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, run.result.plan, characterId, cardName), run.result.plan, characterId, true);
     if (u.roll) unshaken.push(u.roll);
@@ -442,13 +478,16 @@ export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promi
     const target = members.find((m) => m.character._id === state.targetId);
     const defense = rebuilt.party.find((p) => p.id === state.targetId);
     const now = featureAnswers(state, characterId).find((f) => f.featureId === choice.featureId && (choice.useId === undefined || f.useId === choice.useId));
+    // Plan homebrew HB8: a homebrew feature the window listed for this responder that no longer answers (its entry or
+    // the use asked for is gone since the window opened): HOMEBREW_CHANGED; the hit itself can still be taken.
+    if (!now && homebrewFeatureChanged(overlay, state, characterId, choice.featureId, effect, choice.useId)) throw appError("HOMEBREW_CHANGED");
     if (!effect || !target || !defense || !now) throw appError("NOT_A_RESPONDER", choice.featureId);
-    const creatures = { target: pcCombatant(target.character._id, target.sheet), ...(attacker ? { attacker: attacker.combatant } : {}) };
+    const creatures = { target: pcCombatant(target.character._id, target.sheet, overlay), ...(attacker ? { attacker: attacker.combatant } : {}) };
     const index = row.responses.length;
-    const ran = runReactionFeature(effect, featureActor(characterId, member.sheet, rebuilt.spellcastMode), state, creatures, seededRng(`${row._id}:${index}`), { useId: now.useId, amount: progressAmount(state, defense), ...featureChoices(choice.choices) });
+    const ran = runReactionFeature(effect, featureActor(characterId, member.sheet, rebuilt.spellcastMode, overlay), state, creatures, seededRng(`${row._id}:${index}`), { useId: now.useId, amount: progressAmount(state, defense), ...featureChoices(choice.choices) });
     if (!ran.result.ok) throw featureRefusal(ran.result);
     assertPicked(ran.result.plan);
-    const damage = ran.folds.some((f) => f.kind === "rerollDamage") ? await standardDamageOf(ctx, row, attacker) : null;
+    const damage = ran.folds.some((f) => f.kind === "rerollDamage") ? await standardDamageOf(ctx, row, attacker, overlay) : null;
     folds = resolveRerolls(ran.folds, `${row._id}:${index}:reroll`, isAdversaryAttacker(row.payload.attacker) ? await attackRollOf(ctx, row) : null, damage, { disadvantage: row.payload.attackDisadvantage ?? 0 });
     const plan = ran.result.plan;
     const spent = spentDiceChoice(plan);
@@ -613,12 +652,12 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     // Plan lanes-2, E2.4 (dcm-sk4r): a hit carrying a guarded keyword was ignored by the guard (Fireproof, HF p.22).
     const hopeAndFear = await hopeAndFearOf(ctx, row.campaignId);
     const hitKeyword = rebuilt.state.hit.keyword;
-    const hitGuard = hitKeyword !== undefined && !res.missed ? markHpGuard(sheet, hopeAndFear, hitKeyword) : null;
+    const hitGuard = hitKeyword !== undefined && !res.missed ? markHpGuard(sheet, hopeAndFear, hitKeyword, rebuilt.overlay) : null;
     if (hitGuard) gm.push(`${targetName}: ${hitGuard.feature} (immune to ${hitKeyword} damage)`);
     // E2.4 (dcm-n7kt): the attacking feature's outright HP marks carry its `markHp` keyword (Fire Beam, HF p.96); a guard
     // of that keyword stops them (Fireproof: "immune to damage from magical or mundane flame").
-    const hpKeyword = !res.missed && (p.riders ?? []).some((r) => r.kind === "hp") ? await markHpKeywordOf(ctx, row) : undefined;
-    const hpGuard = markHpGuard(sheet, hopeAndFear, hpKeyword);
+    const hpKeyword = !res.missed && (p.riders ?? []).some((r) => r.kind === "hp") ? await markHpKeywordOf(ctx, row, rebuilt.overlay) : undefined;
+    const hpGuard = markHpGuard(sheet, hopeAndFear, hpKeyword, rebuilt.overlay);
     if (hpGuard) gm.push(`${targetName}: ${hpGuard.feature} (immune to ${hpKeyword}): no Hit Points marked from ${p.attacker.feature ?? p.attacker.label}`);
     const riders = hpGuard ? (p.riders ?? []).filter((r) => r.kind !== "hp") : (p.riders ?? []);
     if (!res.missed && riders.length > 0) {
@@ -626,7 +665,7 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
       // Plan lanes-2, E2 (dcm-t8c): conditions the PC's effects forbid stay off (Unstoppable, CB p.36, dcm-v17).
       // Plan lanes-2, E2.3 (dcm-nnbl, HF p.75): the Hope the target chose to spend comes off the riders' forced HP.
       const defense = rebuilt.party.find((x) => x.id === target.character._id);
-      const landed = applyRiders(next, riders, res.conditionNegated, res.hpRidersIgnored, refusedConditions(next), { amount: grants.hope, factor: defense ? marksFactor(defense, "hope") : 1 }, hitRules);
+      const landed = applyRiders(next, riders, res.conditionNegated, res.hpRidersIgnored, refusedConditions(next, usesLookup(rebuilt.overlay)), { amount: grants.hope, factor: defense ? marksFactor(defense, "hope") : 1 }, hitRules);
       next = landed.sheet;
       riderOverflowDropped = landed.overflowDropped === true;
       ridersApplied = landed.applied;
@@ -651,20 +690,20 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     // until they take damage"; replaces round-1 E6 Q1's reading), so its severity counts as none here and no `takeDamage`
     // / `majorDamage` end fires; what ends on `reducedToNoHp` is the window's `endedOnNoHp` (dcm-sim).
     const occ: EndOccurrence = { kind: "damageTaken", severity: hpMarked > 0 ? result.severity : "none", hpMarked, lastHp: deathMove };
-    const hitEnds = hitEndEvents(next, occ, target.character._id, await partyMembers(ctx, row.campaignId));
+    const hitEnds = hitEndEvents(next, occ, target.character._id, await partyMembers(ctx, row.campaignId), rebuilt.overlay);
     next = hitEnds.sheet;
     gm.push(...hitEnds.lines);
     // Plan lanes-2, E2.3 (dcm-8f51): what the hit PC made on the adversaries and their live areas end on the caster's
     // damage too (Hush, CB p.336: "or you take Major damage"): the instances in the GM row's `adversaryBefore` (undo).
-    const casterEnds = await hitCasterEnds(ctx, row, target.character._id, occ);
+    const casterEnds = await hitCasterEnds(ctx, row, target.character._id, occ, rebuilt.overlay);
     gm.push(...casterEnds.lines);
     adversaryBefore.push(...casterEnds.before);
     // After-hit card uses (CE-valor): autos run now; reactions are offered with the row kept open.
     const facts: MarkFacts = { hpMarked, deathMove, armorSlots: result.armorSlots, fromAttack: true, severity: result.severity, stressMarked: Math.max(0, next.stress - sheet.stress), damageType: p.damageType };
-    const uses = afterHitUses(windowPcOf({ character: target.character, sheet: next }), facts);
+    const uses = afterHitUses(windowPcOf({ character: target.character, sheet: next }, undefined, undefined, rebuilt.overlay), facts);
     const laterRolls: UnshakableRoll[] = [];
     for (const [i, u] of uses.auto.entries()) {
-      const ran = runAfterHitCard(target, next, u.cardId, u.useId, { amount: result.taken, ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}) }, `${row._id}:after:${i}`, rebuilt.spellcastMode);
+      const ran = runAfterHitCard(target, next, u.cardId, u.useId, { amount: result.taken, ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}) }, `${row._id}:after:${i}`, rebuilt.spellcastMode, rebuilt.overlay);
       if ("ok" in ran) continue;
       const shook = unshakePlan(next, sheetAfterCard(next, ran.plan, target.character._id, ran.cardName), ran.plan, target.character._id, true);
       if (shook.roll) laterRolls.push(shook.roll);
@@ -674,14 +713,14 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     // SD4: after-hit feature uses: autos run now (Unshakable, Elemental Incarnation's Fire); reactions are offered.
     const scope = { hopeAndFear: await hopeAndFearOf(ctx, row.campaignId), toAttacker: await attackerBandsOnMap(ctx, row.mapId, p.attacker) };
     const toAttacker = scope.toAttacker(target.character._id);
-    const pcNow = windowPcOf({ character: target.character, sheet: next }, undefined, { hopeAndFear: scope.hopeAndFear, spellcastMode: rebuilt.spellcastMode, ...(toAttacker !== undefined ? { bandToAttacker: toAttacker } : {}) });
+    const pcNow = windowPcOf({ character: target.character, sheet: next }, undefined, { hopeAndFear: scope.hopeAndFear, spellcastMode: rebuilt.spellcastMode, ...(toAttacker !== undefined ? { bandToAttacker: toAttacker } : {}), overlay: rebuilt.overlay });
     const featureUses = afterHitFeatures(pcNow, facts, { ...(pcNow.actor ? { subject: pcNow.actor } : {}), ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}), taken: result.taken });
     for (const [i, u] of featureUses.auto.entries()) {
       // DA10: Unshakable already rolled on each Stress above (`unshake`).
       if (u.featureId === UNSHAKABLE_ID) continue;
       const effect = pcNow.features?.find((f) => f.featureId === u.featureId);
       if (!effect) continue;
-      const ran = runAfterHitFeature(effect, u.useId, { character: target.character, sheet: next }, facts, result.taken, rebuilt.attacker?.combatant, `${row._id}:afterFeature:${i}`, [], rebuilt.spellcastMode, laterRolls);
+      const ran = runAfterHitFeature(effect, u.useId, { character: target.character, sheet: next }, facts, result.taken, rebuilt.attacker?.combatant, `${row._id}:afterFeature:${i}`, [], rebuilt.spellcastMode, laterRolls, rebuilt.overlay);
       if (!ran.ok) continue;
       next = ran.sheet;
       autos.push(ran.plan.name);
@@ -773,7 +812,7 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     gm.push(`${targetName}: ${res.missed ? "the hit became a miss" : "no damage"}`);
     await logAction(ctx, { campaignId: row.campaignId, actorId: row.createdBy, kind, visibility: "public", summary: `${targetName} ${hitWords(p.attacker).avoided}`, groupId: p.groupId, undoable: true });
   }
-  if (afterHit) gm.push(`${targetName} may answer ${afterHit.cardIds.map((id) => answerName(id)).join(", ")}`);
+  if (afterHit) gm.push(`${targetName} may answer ${afterHit.cardIds.map((id) => answerName(id, rebuilt.overlay)).join(", ")}`);
   if (res.targetId !== res.originalTargetId) gm.push(`(redirected from ${rebuilt.members.find((m) => m.character._id === res.originalTargetId)?.sheet.name ?? "the first target"})`);
   if (input.early) gm.push("(resolved by the GM)");
 
@@ -785,7 +824,7 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     const reflector = reflectorOf(rebuilt.state);
     const by = rebuilt.members.find((m) => m.character._id === reflector?.characterId);
     if (reflector && by) {
-      reflectedHit = { attacker: { kind: "pc", characterId: by.character._id, label: by.sheet.name, cardId: reflector.cardId, feature: getDomainCard(reflector.cardId)?.name ?? reflector.cardId }, targetCharacterId: p.attacker.characterId };
+      reflectedHit = { attacker: { kind: "pc", characterId: by.character._id, label: by.sheet.name, cardId: reflector.cardId, feature: resolveCard(rebuilt.overlay, reflector.cardId)?.name ?? reflector.cardId }, targetCharacterId: p.attacker.characterId };
       gm.push(`Reflected ${reflectedToAttacker} damage to ${p.attacker.label}: an incoming hit`);
     } else gm.push(`Reflected ${reflectedToAttacker} damage to ${p.attacker.label}: mark it on their sheet`);
   } else if (reflectedToAttacker > 0 && rebuilt.attacker && rebuilt.attacker.instance !== null) {
@@ -877,21 +916,23 @@ export type HitEnds = {
  * with two holders of the card it is left to the GM, E6 Q3). A hit reduced to no Hit Points is skipped (the window's
  * `endedOnNoHp` decides `reducedToNoHp`, dcm-sim).
  */
-export function hitEndEvents(sheet: CharacterSheet, occ: Extract<EndOccurrence, { kind: "damageTaken" }>, targetId: Id<"characters">, party: readonly PartyMember[]): HitEnds {
+export function hitEndEvents(sheet: CharacterSheet, occ: Extract<EndOccurrence, { kind: "damageTaken" }>, targetId: Id<"characters">, party: readonly PartyMember[], overlay: HomebrewOverlay = NO_HOMEBREW): HitEnds {
   const none: HitEnds = { sheet, names: [], lines: [], maintain: [], others: [] };
   if (occ.severity === "none" && occ.hpMarked === 0) return none;
-  const own = endOnSheet(sheet, occ);
+  // Plan homebrew HB8: the ends of the campaign's version of each effect's card or feature.
+  const lookup = usesLookup(overlay);
+  const own = endOnSheet(sheet, occ, { lookup });
   let next = own.sheet;
   const names = own.ended.map((e) => e.text.split("; ")[0] ?? e.source);
   const lines = [...own.lines];
   const maintain = own.maintainable.flatMap((e) => {
-    const m = effectEndsOf(e)?.maintain;
+    const m = effectEndsOf(e, lookup)?.maintain;
     return m && payMaintain(next, m) !== null ? [e.id] : [];
   });
   if (maintain.length > 0) lines.push(`${sheet.name} may pay to keep ${own.maintainable.filter((e) => maintain.includes(e.id)).map((e) => e.text.split("; ")[0]).join(", ")}`);
   const others: HitEnds["others"] = [];
   const members = party.filter((m) => m.character._id !== targetId);
-  const caster = endForCasterOnSheets(next, [{ key: null as Id<"characters"> | null, sheet: next }, ...members.map((m) => ({ key: m.character._id as Id<"characters"> | null, sheet: m.sheet }))], occ, undefined, targetId);
+  const caster = endForCasterOnSheets(next, [{ key: null as Id<"characters"> | null, sheet: next }, ...members.map((m) => ({ key: m.character._id as Id<"characters"> | null, sheet: m.sheet }))], occ, lookup, targetId);
   for (const c of caster) {
     lines.push(...c.lines);
     const ended = c.ended.map((e) => e.text.split("; ")[0] ?? e.source);
@@ -918,10 +959,11 @@ export async function hitCasterEnds(
   row: HitRow,
   characterId: Id<"characters">,
   occ: Extract<EndOccurrence, { kind: "damageTaken" }>,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): Promise<{ before: AdversaryBefore[]; lines: string[]; areas: string[] }> {
   if (occ.severity === "none" && occ.hpMarked === 0) return { before: [], lines: [], areas: [] };
   const tokenId = await pcTokenOf(ctx, row, characterId);
-  const inst = tokenId !== null ? await endForCasterOnInstances(ctx, row.campaignId, tokenId, occ) : { before: [], lines: [] };
+  const inst = tokenId !== null ? await endForCasterOnInstances(ctx, row.campaignId, tokenId, occ, usesLookup(overlay)) : { before: [], lines: [] };
   const areas = await endCasterAreas(ctx, row.campaignId, characterId, occ);
   return { before: inst.before, lines: [...inst.lines, ...areas.map((a) => `${a} ends (its caster took ${SEVERITY_WORD[occ.severity]} damage)`)], areas };
 }
@@ -1000,9 +1042,9 @@ function reflectorOf(state: Rebuilt["state"]): { characterId: string; cardId: st
   return null;
 }
 
-/** A card's or (SD4) a feature's printed name, for the GM's lines. */
-function answerName(id: string): string {
-  if (!isFeatureId(id)) return getDomainCard(id)?.name ?? id;
+/** A card's or (SD4) a feature's printed name, for the GM's lines (plan homebrew HB8: the campaign's card name). */
+function answerName(id: string, overlay: HomebrewOverlay): string {
+  if (!isFeatureId(id)) return resolveCard(overlay, id)?.name ?? id;
   return id.split(":").pop()?.replace(/-/g, " ") ?? id;
 }
 
@@ -1023,12 +1065,13 @@ export function runAfterHitFeature(
   choices: readonly CardChoice[],
   spellcastMode: MulticlassSpellcastMode,
   unshaken?: UnshakableRoll[],
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): ({ ok: true; plan: RunPlan; sheet: CharacterSheet }) | RunRefusal {
   const use = featureUse(effect, useId);
   if (!use) return { ok: false, reason: "noUse", detail: effect.featureId };
   const sheet = member.sheet;
-  const subject = pcCombatant(member.character._id, sheet);
-  const actor = featureActor(member.character._id, sheet, spellcastMode);
+  const subject = pcCombatant(member.character._id, sheet, overlay);
+  const actor = featureActor(member.character._id, sheet, spellcastMode, overlay);
   const parsed = featureChoices(choices);
   const result = runFeature(effect, use.id, {
     actor: { ...actor, facts: { ...(actor.facts ?? {}), subject: { conditions: subject.conditions, ...(subject.tags ? { tags: subject.tags } : {}), hp: subject.hp, hpMax: subject.hpMax } } },
@@ -1088,19 +1131,23 @@ export async function respondAfterHit(ctx: MutationCtx, input: RespondInput & { 
   let name: string;
   let stored: AnswerChoice = choice;
   const spellcastMode = await spellcastModeOf(ctx, row.campaignId);
+  // Plan homebrew HB8: the campaign's version of the offered card or feature now (an edit since the offer counts).
+  const overlay = await adversaryOverlay(ctx, row.campaignId);
   if (choice.kind === "card") {
-    const ran = runAfterHitCard(member, member.sheet, choice.cardId, choice.useId, { amount: offer.hpMarked }, `${row._id}:afterHit`, spellcastMode);
-    if ("ok" in ran) throw cardRefusal(ran);
+    const ran = runAfterHitCard(member, member.sheet, choice.cardId, choice.useId, { amount: offer.hpMarked }, `${row._id}:afterHit`, spellcastMode, overlay);
+    if ("ok" in ran) throw offerGone(overlay, choice.cardId, ran) ? appError("HOMEBREW_CHANGED") : cardRefusal(ran);
     const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, ran.plan, characterId, ran.cardName), ran.plan, characterId, true);
     if (u.roll) unshaken.push(u.roll);
     next = u.sheet;
     name = ran.cardName;
   } else {
-    const effect = answeringFeatures(member.sheet, await hopeAndFearOf(ctx, row.campaignId)).find((f) => f.featureId === choice.featureId);
+    const effect = answeringFeatures(member.sheet, await hopeAndFearOf(ctx, row.campaignId), overlay).find((f) => f.featureId === choice.featureId);
     const use = effect ? featureUse(effect, choice.useId) : undefined;
+    // Plan homebrew HB8: an offered homebrew feature whose entry or use is gone since the offer: HOMEBREW_CHANGED.
+    if ((!effect || !use) && isHomebrewFeature(overlay, choice.featureId)) throw appError("HOMEBREW_CHANGED");
     if (!effect || !use) throw appError("NOT_A_RESPONDER", choice.featureId);
-    const attacker = await attackerCombatant(ctx, row, members);
-    const ran = runAfterHitFeature(effect, use.id, member, { hpMarked: offer.hpMarked }, offer.hpMarked, attacker?.combatant, `${row._id}:afterHit`, choice.choices, spellcastMode, unshaken);
+    const attacker = await attackerCombatant(ctx, row, members, overlay);
+    const ran = runAfterHitFeature(effect, use.id, member, { hpMarked: offer.hpMarked }, offer.hpMarked, attacker?.combatant, `${row._id}:afterHit`, choice.choices, spellcastMode, unshaken, overlay);
     if (!ran.ok) throw featureRefusal(ran);
     assertPicked(ran.plan);
     next = ran.sheet;
@@ -1151,7 +1198,7 @@ async function payToMaintain(
 ): Promise<"resolved" | "declined"> {
   const { row, member, characterId } = input;
   const effect = await endedEffect(ctx, row, characterId, input.effectId);
-  const maintain = effect ? effectEndsOf(effect)?.maintain : undefined;
+  const maintain = effect ? effectEndsOf(effect, usesLookup(await adversaryOverlay(ctx, row.campaignId)))?.maintain : undefined;
   if (!effect || !maintain || member.sheet.effects.some((e) => e.id === effect.id)) {
     await closeRequest(ctx, row._id, "declined", input.by);
     return "declined";
@@ -1174,12 +1221,12 @@ async function payToMaintain(
  * Plan lanes-2, E2 (dcm-4qv): the after-hit prompt's view of a maintain offer (as a feature answer: Use or OK), from the
  * effect the hit ended (the sheet before the hit).
  */
-async function maintainViews(ctx: QueryCtx, row: HitRow, characterId: Id<"characters">, ids: readonly string[]): Promise<FeatureView[]> {
+async function maintainViews(ctx: QueryCtx, row: HitRow, characterId: Id<"characters">, ids: readonly string[], overlay: HomebrewOverlay): Promise<FeatureView[]> {
   const out: FeatureView[] = [];
   for (const id of ids) {
     if (!isMaintainId(id)) continue;
     const effect = await endedEffect(ctx, row, characterId, id.slice(MAINTAIN.length));
-    const maintain = effect ? effectEndsOf(effect)?.maintain : undefined;
+    const maintain = effect ? effectEndsOf(effect, usesLookup(overlay))?.maintain : undefined;
     if (!effect || !maintain) continue;
     const label = effect.text.split("; ")[0] ?? effect.source;
     // The book's maintain costs are fixed Hope or Stress (`payMaintain`); anything else reads as one of its kind.
@@ -1223,9 +1270,9 @@ export type FeatureView = {
 };
 
 /** The prompt's view of one feature use (SD4). */
-export function featureView(effect: FeatureEffect, useId: string, sheet: CharacterSheet, hopeAndFear: boolean): FeatureView {
+export function featureView(effect: FeatureEffect, useId: string, sheet: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): FeatureView {
   const use = featureUse(effect, useId);
-  const held = owned(sheet, { hopeAndFear }).find((f) => f.featureId === effect.featureId);
+  const held = owned(sheet, { hopeAndFear, overlay }).find((f) => f.featureId === effect.featureId);
   return {
     featureId: effect.featureId,
     useId,
@@ -1288,16 +1335,17 @@ export async function hitView(ctx: QueryCtx, row: HitRow, characterId: Id<"chara
     if (offer.characterId !== characterId) return null;
     const member = (await partyMembers(ctx, row.campaignId)).find((m) => m.character._id === characterId);
     const hopeAndFear = await hopeAndFearOf(ctx, row.campaignId);
-    const effects = member ? answeringFeatures(member.sheet, hopeAndFear) : [];
+    const overlay = await adversaryOverlay(ctx, row.campaignId);
+    const effects = member ? answeringFeatures(member.sheet, hopeAndFear, overlay) : [];
     const features = member
       ? offer.cardIds.filter(isFeatureId).flatMap((id) => {
           const effect = effects.find((f) => f.featureId === id);
           const use = effect?.uses.find((u) => u.activation.kind === "reaction");
-          return effect && use ? [featureView(effect, use.id, member.sheet, hopeAndFear)] : [];
+          return effect && use ? [featureView(effect, use.id, member.sheet, hopeAndFear, overlay)] : [];
         })
       : [];
     // Plan lanes-2, E2 (dcm-4qv): a maintain offer (Night's Glamour's Stress) shows as a feature answer.
-    features.push(...(await maintainViews(ctx, row, characterId, offer.cardIds)));
+    features.push(...(await maintainViews(ctx, row, characterId, offer.cardIds, overlay)));
     return {
       requestId: row._id,
       attackerLabel: row.payload.attacker.label,
@@ -1312,7 +1360,7 @@ export async function hitView(ctx: QueryCtx, row: HitRow, characterId: Id<"chara
       ...(features.length > 0 ? { features } : {}),
     };
   }
-  const { state, party, members } = await rebuildWindow(ctx, row);
+  const { state, party, members, overlay } = await rebuildWindow(ctx, row);
   const responder = state.responders.find((r) => r.characterId === characterId);
   const isTarget = state.targetId === characterId;
   if (!responder && !isTarget && row.payload.targetCharacterId !== characterId) return null;
@@ -1332,7 +1380,7 @@ export async function hitView(ctx: QueryCtx, row: HitRow, characterId: Id<"chara
     awaiting && me && pc
       ? featureAnswers(state, characterId).flatMap((f) => {
           const effect = pc.features?.find((e) => e.featureId === f.featureId);
-          return effect ? [featureView(effect, f.useId, me.sheet, hopeAndFear)] : [];
+          return effect ? [featureView(effect, f.useId, me.sheet, hopeAndFear, overlay)] : [];
         })
       : [];
   // Plan lanes-2, E2.3: the grants the target may still take, while they owe an answer.

@@ -12,8 +12,6 @@ import { rollD20, run as runCardUse, type ActorState, type HeldDieState, type Pl
 import type { CardEffect, DamageKeyword, Mod, Range, Step } from "../../src/lib/domain/card-effects/types";
 import type { AdversaryFeatureEffect } from "../../src/lib/domain/adversary-effects/types";
 import { lastingModsOf } from "../../src/lib/domain/adversary-effects/run";
-import { adversaryTable } from "../../src/lib/srd/adversaries";
-import type { AdversaryDef } from "../../src/lib/srd/types";
 import { derivedThresholds } from "../../src/lib/domain/characters/derived";
 import { hopeMax } from "../../src/lib/domain/characters/index";
 import {
@@ -39,13 +37,17 @@ import type { FeatureEffect } from "../../src/lib/domain/feature-effects/types";
 import { applyUpgrades } from "../../src/lib/domain/feature-effects/upgrades";
 import { appError } from "../../src/lib/errors/app-error";
 import { resolveOptions } from "../../src/lib/frames/options";
-import { cardEffect } from "../../src/lib/srd/card-effects/index";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
-import { getDomainCard } from "../../src/lib/srd/index";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
+import type { FeatureScope as SheetScope } from "../../src/lib/domain/class-features/types";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveAdversary } from "../../src/lib/homebrew/resolve/adversary";
+import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { ADVERSARY_SHEET_EFFECT, adversaryFeatureSteps, blockOf } from "./adversaryFeatures";
+import { adversaryOverlay } from "./encounters";
 import { parseChoices, type CardChoice } from "./cardChoices";
 import { cardActor, cardIdOfEffect, effectOption, endConditionsOnRoll, endedConditionLine, featureIdOfEffect, pcCombatant, writeSheetChanges, type EndedCondition } from "./cardRunner";
 import { partyOf, readSheet } from "./characterSheet";
@@ -138,25 +140,31 @@ const FLYING_EFFECT_ID = "flying";
  * What a PC's feature answers need besides the sheet (SD4): the campaign's Hope & Fear option, the band to the attacker.
  * Plan lanes-2, E2: the hit's keyword (dcm-dv6) and the areas the attacker stands in (dcm-nt4), for the PC's resistance.
  */
-export type FeatureScope = { hopeAndFear: boolean; spellcastMode: MulticlassSpellcastMode; bandToAttacker?: Range; keyword?: DamageKeyword; attackerAreas?: readonly string[] };
+export type FeatureScope = { hopeAndFear: boolean; spellcastMode: MulticlassSpellcastMode; bandToAttacker?: Range; keyword?: DamageKeyword; attackerAreas?: readonly string[]; overlay?: HomebrewOverlay };
+
+/**
+ * Plan homebrew HB8: the scope the sheet's derived numbers read with the campaign's homebrew (`overlay`): as no scope
+ * (Hope & Fear content on, no Ikonis), so a campaign without homebrew reads the same numbers as before.
+ */
+export const numbersScope = (overlay: HomebrewOverlay): SheetScope => ({ hopeAndFear: true, ikonis: false, overlay });
 
 /**
  * SD4: the PC as the card runner's actor for a feature answer: the card actor (resources, traits), SD1's Favor, Focus and
  * held dice, and the facts NV7 requirements read (conditions, tags, Flying (Q16), feature effects such as Channeling).
  */
-export function featureActor(id: string, sheet: CharacterSheet, spellcastMode: MulticlassSpellcastMode): ActorState {
+export function featureActor(id: string, sheet: CharacterSheet, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): ActorState {
   return {
-    ...cardActor(id, sheet, "", undefined, spellcastMode),
+    ...cardActor(id, sheet, "", undefined, spellcastMode, overlay),
     ...actorExtras(sheet),
     // Plan lanes-2, E2.4 (dcm-i9c1): the sheet's derived stats (`stat` numbers: Armored Shell's Armor Score, CB p.33),
     // with the active effects (a Beastform's armor) counted, as the feature path's `actorFill` binds them.
-    stats: { ...sheetNumbers(sheet).stats },
+    stats: { ...sheetNumbers(sheet, numbersScope(overlay)).stats },
     facts: {
       conditions: sheet.conditions,
       tags: sheet.effects.map((e) => e.text.split("; ")[0] ?? ""),
       flying: sheet.effects.some((e) => e.id === FLYING_EFFECT_ID),
       featureEffects: sheet.effects.flatMap((e) => {
-        const featureId = featureIdOfEffect(e);
+        const featureId = featureIdOfEffect(e, overlay);
         const option = effectOption(e);
         return featureId === null ? [] : [{ featureId, ...(option !== undefined ? { option } : {}) }];
       }),
@@ -175,12 +183,12 @@ export function featureActor(id: string, sheet: CharacterSheet, spellcastMode: M
  * SD4: the features a sheet holds (`owned()`, Hope & Fear content by the campaign's option) whose effect entry has a
  * reaction or automatic use, with the upgrades that hold applied (NV3).
  */
-export function answeringFeatures(sheet: CharacterSheet, hopeAndFear: boolean): FeatureEffect[] {
-  const held = owned(sheet, { hopeAndFear });
+export function answeringFeatures(sheet: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): FeatureEffect[] {
+  const held = owned(sheet, { hopeAndFear, overlay });
   const out: FeatureEffect[] = [];
   for (const f of held) {
     if (f.usage !== "combat") continue;
-    const entry = featureEffect(f.featureId);
+    const entry = featureEffectIn(overlay, f.featureId);
     if (!entry || !entry.uses.some((u) => u.activation.kind === "reaction" || u.activation.kind === "auto")) continue;
     out.push(applyUpgrades(entry, holdingsFor(sheet, held, entry.owner)));
   }
@@ -220,16 +228,16 @@ export async function hitRulesOf(ctx: QueryCtx, campaignId: Id<"campaigns">): Pr
  * A PC as the window reads them: thresholds (armor + level, CB p.91), tracks, Evasion, loadout cards with effects; with
  * `scope` (SD4) also the actor and the features they may answer with, and the band to the attacker.
  */
-export function windowPcOf(member: PartyMember, bandToTarget?: Range, scope?: FeatureScope): WindowPc {
+export function windowPcOf(member: PartyMember, bandToTarget?: Range, scope?: FeatureScope, overlay: HomebrewOverlay = scope?.overlay ?? NO_HOMEBREW): WindowPc {
   const { character, sheet } = member;
-  const c = pcCombatant(character._id, sheet);
+  const c = pcCombatant(character._id, sheet, overlay);
   const cards = sheet.domainCards.loadout.flatMap((id) => {
-    const effect = cardEffect(id);
+    const effect = resolveCardEffect(overlay, id);
     return effect ? [effect] : [];
   });
   return {
     id: character._id,
-    thresholds: derivedThresholds(sheet),
+    thresholds: derivedThresholds(sheet, numbersScope(overlay)),
     hp: sheet.hp,
     hpMax: sheet.hpMax,
     stress: sheet.stress,
@@ -244,18 +252,19 @@ export function windowPcOf(member: PartyMember, bandToTarget?: Range, scope?: Fe
         ...(scope?.bandToAttacker !== undefined ? { attackerBand: scope.bandToAttacker } : {}),
         ...(scope?.keyword !== undefined ? { keyword: scope.keyword } : {}),
         ...(scope?.attackerAreas !== undefined ? { attackerAreas: scope.attackerAreas } : {}),
+        overlay,
       }),
     ),
-    ...pcDamageMods(sheet, scope?.hopeAndFear ?? true),
+    ...pcDamageMods(sheet, scope?.hopeAndFear ?? true, overlay),
     // Plan lanes-2, E2.3 (dcm-hgvx, dcm-5cn5): the PC's spending flags (Ravenous) and gold handfuls (Money Talks).
-    ...pcFlags(sheet, scope?.hopeAndFear ?? true),
+    ...pcFlags(sheet, scope?.hopeAndFear ?? true, overlay),
     ...(sheet.gold.handfuls > 0 ? { gold: sheet.gold.handfuls } : {}),
     featureUses: sheet.featureUses,
     cards,
     ...(bandToTarget !== undefined ? { bandToTarget } : {}),
     // Plan lanes-2, E2.4 (dcm-sk4r): keyword guards (Fireproof) aren't answers: a hit carrying the keyword applies them as
     // immunity (`pcResistance`), and on a hit whose keyword is unknown the GM decides (`keywordAsk`).
-    ...(scope ? { actor: featureActor(character._id, sheet, scope.spellcastMode), features: answeringFeatures(sheet, scope.hopeAndFear).filter((f) => !isKeywordGuardFeature(f)) } : {}),
+    ...(scope ? { actor: featureActor(character._id, sheet, scope.spellcastMode, overlay), features: answeringFeatures(sheet, scope.hopeAndFear, overlay).filter((f) => !isKeywordGuardFeature(f)) } : {}),
     ...(scope?.bandToAttacker !== undefined ? { bandToAttacker: scope.bandToAttacker } : {}),
   };
 }
@@ -317,7 +326,7 @@ export function resistanceHolds(mod: Extract<Mod, { kind: "resistance" }>, attac
  * tag `condition` step of that label) and the passive uses of the features they hold without a requirement (Armored
  * Shell). Plan lanes-2, E2: shared by resistance (dcm-nt4) and the damage-taken / marks mods (dcm-kvx4, dcm-fbsr).
  */
-export function pcMods(sheet: CharacterSheet, hopeAndFear: boolean): { mod: Mod; sourceId: string }[] {
+export function pcMods(sheet: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): { mod: Mod; sourceId: string }[] {
   const out: { mod: Mod; sourceId: string }[] = [];
   for (const e of sheet.effects) {
     const label = e.text.split("; ")[0] ?? "";
@@ -325,16 +334,16 @@ export function pcMods(sheet: CharacterSheet, hopeAndFear: boolean): { mod: Mod;
     // lane E7): Unstuck's marks multiplier (CB p.237), Leechpoles' damage taken (HF p.90), Ravenous' flag (HF p.94).
     const adv = ADVERSARY_SHEET_EFFECT.exec(e.id);
     if (adv) {
-      for (const mod of lastingModsOf(adversaryFeatureSteps(adv[1]!, adv[2]!), label)) out.push({ mod, sourceId: `${adv[1]!}/${adv[2]!}` });
+      for (const mod of lastingModsOf(adversaryFeatureSteps(adv[1]!, adv[2]!, overlay), label)) out.push({ mod, sourceId: `${adv[1]!}/${adv[2]!}` });
       continue;
     }
     const cardId = cardIdOfEffect(e);
-    if (cardId !== null) for (const mod of effectMods(cardEffect(cardId), label)) out.push({ mod, sourceId: cardId });
-    const featureId = featureIdOfEffect(e);
-    if (featureId !== null) for (const mod of effectMods(featureEffect(featureId), label)) out.push({ mod, sourceId: featureId });
+    if (cardId !== null) for (const mod of effectMods(resolveCardEffect(overlay, cardId), label)) out.push({ mod, sourceId: cardId });
+    const featureId = featureIdOfEffect(e, overlay);
+    if (featureId !== null) for (const mod of effectMods(featureEffectIn(overlay, featureId), label)) out.push({ mod, sourceId: featureId });
   }
-  for (const f of owned(sheet, { hopeAndFear })) {
-    for (const u of featureEffect(f.featureId)?.uses ?? []) {
+  for (const f of owned(sheet, { hopeAndFear, overlay })) {
+    for (const u of featureEffectIn(overlay, f.featureId)?.uses ?? []) {
       if (u.activation.kind === "passive" && (u.requires ?? []).length === 0) for (const mod of u.mods ?? []) out.push({ mod, sourceId: f.featureId });
     }
   }
@@ -346,10 +355,11 @@ export function pcMods(sheet: CharacterSheet, hopeAndFear: boolean): { mod: Mod;
  * (`pcMods`: Rejuvenation Barrier, Retract, Book of Yarrow's immunity, Armored Shell). Each damage type takes its
  * strongest level. Undefined when nothing applies.
  */
-export function pcResistance(sheet: CharacterSheet, scope: { hopeAndFear: boolean } & ResistanceScope): PcDefense["resistance"] {
+export function pcResistance(sheet: CharacterSheet, scope: { hopeAndFear: boolean; overlay?: HomebrewOverlay } & ResistanceScope): PcDefense["resistance"] {
   let physical: Level = "none";
   let magic: Level = "none";
-  for (const { mod: m, sourceId } of pcMods(sheet, scope.hopeAndFear)) {
+  const overlay = scope.overlay ?? NO_HOMEBREW;
+  for (const { mod: m, sourceId } of pcMods(sheet, scope.hopeAndFear, overlay)) {
     if (m.kind !== "resistance" || !resistanceHolds(m, scope.attackerBand, { ...(scope.keyword !== undefined ? { keyword: scope.keyword } : {}), ...(scope.attackerAreas !== undefined ? { attackerAreas: scope.attackerAreas } : {}), sourceId })) continue;
     if (m.type === "physical" || m.type === "both") physical = stronger(physical, m.level);
     if (m.type === "magic" || m.type === "both") magic = stronger(magic, m.level);
@@ -357,7 +367,7 @@ export function pcResistance(sheet: CharacterSheet, scope: { hopeAndFear: boolea
   // Plan lanes-2, E2.4 (dcm-sk4r, user answer 2026-10-31): a hit carrying a guarded keyword applies the guard directly
   // (Fireproof, HF p.22: "You are immune to damage from magical or mundane flame"; CB p.99: "If a target is immune to a
   // damage type, they ignore incoming damage of that type").
-  if (scope.keyword !== undefined && keywordGuards(sheet, scope.hopeAndFear).some((g) => g.immune && g.keyword === scope.keyword)) {
+  if (scope.keyword !== undefined && keywordGuards(sheet, scope.hopeAndFear, overlay).some((g) => g.immune && g.keyword === scope.keyword)) {
     physical = "immune";
     magic = "immune";
   }
@@ -394,20 +404,20 @@ export function isKeywordGuardFeature(effect: Pick<FeatureEffect, "uses">): bool
  * keyword damage (Fireproof), and the keyword resistances their sheet holds (`pcMods`, a `resistance` mod with a
  * `keyword`; `immune` when its level is). One per keyword and entry.
  */
-export function keywordGuards(sheet: CharacterSheet, hopeAndFear: boolean): KeywordGuard[] {
+export function keywordGuards(sheet: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): KeywordGuard[] {
   const out: KeywordGuard[] = [];
   const add = (g: KeywordGuard) => {
     if (!out.some((x) => x.keyword === g.keyword && x.featureId === g.featureId)) out.push(g);
   };
-  for (const f of owned(sheet, { hopeAndFear })) {
-    for (const u of featureEffect(f.featureId)?.uses ?? []) {
+  for (const f of owned(sheet, { hopeAndFear, overlay })) {
+    for (const u of featureEffectIn(overlay, f.featureId)?.uses ?? []) {
       const keyword = guardKeyword(u);
       if (keyword) add({ keyword, featureId: f.featureId, feature: u.name ?? f.featureId, immune: true });
     }
   }
-  for (const { mod, sourceId } of pcMods(sheet, hopeAndFear)) {
+  for (const { mod, sourceId } of pcMods(sheet, hopeAndFear, overlay)) {
     if (mod.kind !== "resistance" || mod.keyword === undefined) continue;
-    const name = featureEffect(sourceId)?.uses[0]?.name ?? getDomainCard(sourceId)?.name ?? sourceId;
+    const name = featureEffectIn(overlay, sourceId)?.uses[0]?.name ?? resolveCard(overlay, sourceId)?.name ?? sourceId;
     add({ keyword: mod.keyword, featureId: sourceId, feature: name, immune: mod.level === "immune" && mod.type === "both" });
   }
   return out;
@@ -418,11 +428,11 @@ export function keywordGuards(sheet: CharacterSheet, hopeAndFear: boolean): Keyw
  * Leechpoles, HF p.90) and marks multiplier (`marksMultiplier`, the largest factor per track; Unstuck, CB p.237) from the
  * mods the sheet holds. A `creatureTokens` amount reads 0 until a PC's named tokens are stored (dcm-0n1u).
  */
-export function pcDamageMods(sheet: CharacterSheet, hopeAndFear: boolean): Pick<PcDefense, "damageTakenBonus" | "marksMultiplier"> {
+export function pcDamageMods(sheet: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): Pick<PcDefense, "damageTakenBonus" | "marksMultiplier"> {
   let bonus = 0;
   let factor = 1;
   const of = new Set<"hope" | "hp" | "stress" | "armor">();
-  for (const { mod } of pcMods(sheet, hopeAndFear)) {
+  for (const { mod } of pcMods(sheet, hopeAndFear, overlay)) {
     if (mod.kind === "damageTaken" && mod.change.kind === "add" && mod.change.amount.kind === "fixed") bonus += mod.change.amount.value;
     // Plan lanes-2, E2.4 (dcm-12kx): "+1 damage for each leechpole under their skin" (HF p.90): the bearer's named tokens
     // on the sheet (`creatureTokens`, plan lanes-2 V4, dcm-wiwi).
@@ -442,8 +452,8 @@ const withResistance = (r: PcDefense["resistance"]) => (r ? { resistance: r } : 
  * Plan lanes-2, E2.3 (dcm-hgvx): the rule flags of the mods the sheet holds (`pcMods`; `cannotSpendHope`, Ravenous, HF
  * p.94), for the window's `PayerState.flags`. Absent when none.
  */
-export function pcFlags(sheet: CharacterSheet, hopeAndFear: boolean): { flags?: string[] } {
-  const flags = [...new Set(pcMods(sheet, hopeAndFear).flatMap(({ mod }) => (mod.kind === "flag" ? [mod.flag] : [])))];
+export function pcFlags(sheet: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): { flags?: string[] } {
+  const flags = [...new Set(pcMods(sheet, hopeAndFear, overlay).flatMap(({ mod }) => (mod.kind === "flag" ? [mod.flag] : [])))];
   return flags.length > 0 ? { flags } : {};
 }
 
@@ -465,12 +475,12 @@ export function goldForHp(effects: readonly AdversaryFeatureEffect[], feature: s
 }
 
 /** E2.3 (dcm-5cn5): `goldForHp` from the attacking instance's stat block; never for a PC attacker. */
-export async function goldForHpOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }): Promise<boolean> {
+export async function goldForHpOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }, overlay?: HomebrewOverlay): Promise<boolean> {
   const attacker = row.payload.attacker;
   if (!isAdversaryAttacker(attacker)) return false;
   const instance = await ctx.db.get("encounterAdversaries", attacker.instanceId);
   if (instance === null || instance.campaignId !== row.campaignId) return false;
-  const block = await blockOf(ctx, instance);
+  const block = await blockOf(ctx, instance, overlay);
   return block ? goldForHp(block.effects, attacker.feature) : false;
 }
 
@@ -514,12 +524,12 @@ export function hitArmorCost(effects: readonly AdversaryFeatureEffect[], feature
 }
 
 /** E2 (dcm-s77): the hit's dearer Armor Slots from its attacking instance's stat block; none for a PC attacker. */
-export async function armorCostOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }): Promise<ArmorCost | undefined> {
+export async function armorCostOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }, overlay?: HomebrewOverlay): Promise<ArmorCost | undefined> {
   const attacker = row.payload.attacker;
   if (!isAdversaryAttacker(attacker)) return undefined;
   const instance = await ctx.db.get("encounterAdversaries", attacker.instanceId);
   if (instance === null || instance.campaignId !== row.campaignId) return undefined;
-  const block = await blockOf(ctx, instance);
+  const block = await blockOf(ctx, instance, overlay);
   return block ? hitArmorCost(block.effects, attacker.feature) : undefined;
 }
 
@@ -570,27 +580,26 @@ export function hitKeywordInfo(effects: readonly AdversaryFeatureEffect[], featu
 }
 
 /** E2.4: `hitKeywordInfo` from the attacking instance's stat block (a custom block: not known), or a PC's card's damage steps. */
-export async function hitKeywordInfoOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }): Promise<KeywordInfo> {
+export async function hitKeywordInfoOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }, given?: HomebrewOverlay): Promise<KeywordInfo> {
   const attacker = row.payload.attacker;
-  if (isPcAttacker(attacker)) return stepsKeyword(cardEffect(attacker.cardId)?.uses.flatMap((u) => [...u.steps]) ?? [], "damage") ?? { known: false };
+  const overlay = given ?? (await adversaryOverlay(ctx, row.campaignId));
+  if (isPcAttacker(attacker)) return stepsKeyword(resolveCardEffect(overlay, attacker.cardId)?.uses.flatMap((u) => [...u.steps]) ?? [], "damage") ?? { known: false };
   // Plan rule-switches OFA: a fall or a collision carries no keyword (no GM ask).
   if (!isAdversaryAttacker(attacker)) return { known: true };
   const instance = await ctx.db.get("encounterAdversaries", attacker.instanceId);
   if (instance === null || instance.campaignId !== row.campaignId) return { known: false };
-  const block = await blockOf(ctx, instance);
+  const block = await blockOf(ctx, instance, overlay);
   if (!block) return { known: false };
-  return hitKeywordInfo(block.effects, attacker.feature, srdAttack(block));
+  return hitKeywordInfo(block.effects, attacker.feature, srdAttack(block, overlay));
 }
-
-let srdById: Map<string, AdversaryDef> | null = null;
 
 /**
  * The SRD stat block's standard attack with its keyword (dcm-dztv), when the block's attack is still the printed one; an
- * Evolution's new standard attack (`evolvedBlock`, a different name) carries none. Undefined for a custom block.
+ * Evolution's new standard attack (`evolvedBlock`, a different name) carries none. Undefined for a custom block. Plan
+ * homebrew HB8: the campaign's version of the block (a replacing copy, or a homebrew block under `hb-<key>`).
  */
-function srdAttack(block: { adversaryId: string; attack: { name: string } }): { keyword?: DamageKeyword } | undefined {
-  srdById ??= new Map(adversaryTable().map((a) => [a.id, a]));
-  const def = srdById.get(block.adversaryId);
+function srdAttack(block: { adversaryId: string; attack: { name: string } }, overlay: HomebrewOverlay): { keyword?: DamageKeyword } | undefined {
+  const def = resolveAdversary(overlay, block.adversaryId);
   if (!def) return undefined;
   return def.attack.name === block.attack.name ? def.attack : {};
 }
@@ -606,8 +615,8 @@ export function effectiveKeyword(info: KeywordInfo, payload: Pick<IncomingHitPay
 }
 
 /** E2 (dcm-dv6): the hit's keyword from its data and its GM answer (`effectiveKeyword`). */
-export async function hitKeywordOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker" | "keywordAsk"> }): Promise<DamageKeyword | undefined> {
-  return effectiveKeyword(await hitKeywordInfoOf(ctx, row), row.payload);
+export async function hitKeywordOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker" | "keywordAsk"> }, overlay?: HomebrewOverlay): Promise<DamageKeyword | undefined> {
+  return effectiveKeyword(await hitKeywordInfoOf(ctx, row, overlay), row.payload);
 }
 
 /**
@@ -619,12 +628,12 @@ export function markHpKeyword(effects: readonly AdversaryFeatureEffect[], featur
 }
 
 /** E2.4 (dcm-n7kt): `markHpKeyword` from the attacking instance's stat block. */
-export async function markHpKeywordOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }): Promise<DamageKeyword | undefined> {
+export async function markHpKeywordOf(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }, overlay?: HomebrewOverlay): Promise<DamageKeyword | undefined> {
   const attacker = row.payload.attacker;
   if (!isAdversaryAttacker(attacker)) return undefined;
   const instance = await ctx.db.get("encounterAdversaries", attacker.instanceId);
   if (instance === null || instance.campaignId !== row.campaignId) return undefined;
-  const block = await blockOf(ctx, instance);
+  const block = await blockOf(ctx, instance, overlay);
   return block ? markHpKeyword(block.effects, attacker.feature) : undefined;
 }
 
@@ -632,23 +641,23 @@ export async function markHpKeywordOf(ctx: QueryCtx, row: { campaignId: Id<"camp
  * Plan lanes-2, E2.4 (dcm-n7kt): the guard that stops a PC's outright HP marks of this keyword (Fireproof vs Fire Beam),
  * or null. For the direct path (`convex/lib/adversaryActions.ts`, a `markHp` with no hit) and the hit's `hp` riders.
  */
-export function markHpGuard(sheet: CharacterSheet, hopeAndFear: boolean, keyword: DamageKeyword | undefined): KeywordGuard | null {
+export function markHpGuard(sheet: CharacterSheet, hopeAndFear: boolean, keyword: DamageKeyword | undefined, overlay: HomebrewOverlay = NO_HOMEBREW): KeywordGuard | null {
   if (keyword === undefined) return null;
-  return keywordGuards(sheet, hopeAndFear).find((g) => g.immune && g.keyword === keyword) ?? null;
+  return keywordGuards(sheet, hopeAndFear, overlay).find((g) => g.immune && g.keyword === keyword) ?? null;
 }
 
 /**
  * Plan lanes-2, E2 (dcm-nt4): the sources (card / feature ids) of the live areas the attacker's token stands in on the
  * live map; undefined when not known (no live map, no token).
  */
-export async function attackerAreasOnMap(ctx: QueryCtx, mapId: Id<"combatMaps"> | undefined, attacker: HitAttacker): Promise<string[] | undefined> {
+export async function attackerAreasOnMap(ctx: QueryCtx, mapId: Id<"combatMaps"> | undefined, attacker: HitAttacker, overlay: HomebrewOverlay = NO_HOMEBREW): Promise<string[] | undefined> {
   if (mapId === undefined) return undefined;
   const map = await ctx.db.get("combatMaps", mapId);
   if (map === null || !map.live) return undefined;
   const tokens = await tokensOnMap(ctx, mapId);
   const token = attackerToken(tokens, attacker);
   if (!token) return undefined;
-  const areas = await activeAreasOnMap(ctx, mapId);
+  const areas = await activeAreasOnMap(ctx, mapId, overlay);
   return areaFactsFor(areas, tokens, token, null).map((a) => a.featureId);
 }
 
@@ -671,7 +680,7 @@ export function windowParty(
   party: readonly PartyMember[],
   targetId: Id<"characters">,
   bands: BandBetween,
-  features?: { hopeAndFear: boolean; spellcastMode: MulticlassSpellcastMode; toAttacker: BandToAttacker; keyword?: DamageKeyword; attackerAreas?: readonly string[] },
+  features?: { hopeAndFear: boolean; spellcastMode: MulticlassSpellcastMode; toAttacker: BandToAttacker; keyword?: DamageKeyword; attackerAreas?: readonly string[]; overlay?: HomebrewOverlay },
 ): WindowPc[] {
   return party.map((m) => {
     const toAttacker = features?.toAttacker(m.character._id);
@@ -682,6 +691,7 @@ export function windowParty(
           ...(toAttacker !== undefined ? { bandToAttacker: toAttacker } : {}),
           ...(features.keyword !== undefined ? { keyword: features.keyword } : {}),
           ...(features.attackerAreas !== undefined ? { attackerAreas: features.attackerAreas } : {}),
+          ...(features.overlay !== undefined ? { overlay: features.overlay } : {}),
         }
       : undefined;
     return windowPcOf(m, m.character._id === targetId ? undefined : bands(m.character._id, targetId), scope);
@@ -775,11 +785,16 @@ export function isHitRow(row: Doc<"combatRequests">): row is HitRow {
  * The attacker as a creature (the card runner's trigger `source`): the instance, or a PC attacker's character (AA2b,
  * `instance` null); null when it is gone.
  */
-export async function attackerCombatant(ctx: QueryCtx, row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> }, members: readonly PartyMember[]): Promise<{ instance: Doc<"encounterAdversaries"> | null; combatant: Combatant } | null> {
+export async function attackerCombatant(
+  ctx: QueryCtx,
+  row: { campaignId: Id<"campaigns">; payload: Pick<IncomingHitPayload, "attacker"> },
+  members: readonly PartyMember[],
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): Promise<{ instance: Doc<"encounterAdversaries"> | null; combatant: Combatant } | null> {
   const attacker = row.payload.attacker;
   if (isPcAttacker(attacker)) {
     const member = members.find((m) => m.character._id === attacker.characterId);
-    return member ? { instance: null, combatant: pcCombatant(member.character._id, member.sheet) } : null;
+    return member ? { instance: null, combatant: pcCombatant(member.character._id, member.sheet, overlay) } : null;
   }
   if (!isAdversaryAttacker(attacker)) return null;
   const instance = await ctx.db.get("encounterAdversaries", attacker.instanceId);
@@ -804,7 +819,7 @@ export async function attackerCombatant(ctx: QueryCtx, row: { campaignId: Id<"ca
 }
 
 /** The responder's sheet with its card's resources topped up, so re-running a paid card for its folds can't refuse. */
-function replayActor(member: PartyMember, cardId: string, spellcastMode: MulticlassSpellcastMode) {
+function replayActor(member: PartyMember, cardId: string, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay) {
   const s = member.sheet;
   const sheet: CharacterSheet = {
     ...s,
@@ -814,7 +829,7 @@ function replayActor(member: PartyMember, cardId: string, spellcastMode: Multicl
     armorMarked: 0,
     featureUses: s.featureUses.filter((u) => !u.key.startsWith(`card:${cardId}`)),
   };
-  return cardActor(member.character._id, sheet, cardId, undefined, spellcastMode);
+  return cardActor(member.character._id, sheet, cardId, undefined, spellcastMode, overlay);
 }
 
 /** Feature ids carry their source (`<source>:<owner>:<slug>`); card ids are plain slugs. */
@@ -828,7 +843,7 @@ export const SPENT_DICE = "spentDice";
  * Favor and Focus full, tracks clear, the feature's own limit entries gone, and the held dice it spent (their values, kept
  * in the stored answer) back in hand, so Prayer Dice reduce by the same amount every time.
  */
-export function featureReplayActor(member: PartyMember, featureId: string, choices: readonly CardChoice[], spellcastMode: MulticlassSpellcastMode): ActorState {
+export function featureReplayActor(member: PartyMember, featureId: string, choices: readonly CardChoice[], spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): ActorState {
   const s = member.sheet;
   const sheet: CharacterSheet = { ...s, hope: hopeMax(s.scars, s.hopeSlotBonus), stress: 0, hp: 0, armorMarked: 0, featureUses: s.featureUses.filter((u) => !u.key.startsWith(`feat:${featureId}`)) };
   const spent = choices.find((c) => c.id === SPENT_DICE);
@@ -838,7 +853,7 @@ export function featureReplayActor(member: PartyMember, featureId: string, choic
         return kind && sides && value ? [{ id: `replay-${i}`, kind: kind as HeldDieState["kind"], sides: Number(sides), value: Number(value) }] : [];
       })
     : [];
-  const actor = featureActor(member.character._id, sheet, spellcastMode);
+  const actor = featureActor(member.character._id, sheet, spellcastMode, overlay);
   return { ...actor, favor: 99, focus: 6, heldDice: [...held, ...(actor.heldDice ?? [])] };
 }
 
@@ -916,16 +931,19 @@ export function resolveRerolls(folds: readonly Fold[], seed: string, attack: Rol
   });
 }
 
-/** `spellcastMode`: the campaign's `multiclassSpellcast` house rule (dcm-jh6d.72), for running the PCs' answers. */
-export type Rebuilt = { state: WindowState; party: WindowPc[]; members: PartyMember[]; attacker: Awaited<ReturnType<typeof attackerCombatant>>; spellcastMode: MulticlassSpellcastMode };
+/**
+ * `spellcastMode`: the campaign's `multiclassSpellcast` house rule (dcm-jh6d.72), for running the PCs' answers. `overlay`
+ * (plan homebrew HB8): the campaign's homebrew the window was rebuilt with, read once for the mutation.
+ */
+export type Rebuilt = { state: WindowState; party: WindowPc[]; members: PartyMember[]; attacker: Awaited<ReturnType<typeof attackerCombatant>>; spellcastMode: MulticlassSpellcastMode; overlay: HomebrewOverlay };
 
 /**
  * The standard attack's damage text of an adversary hit (Not This Time's damage reroll); null for a feature or a PC. Plan
  * rule-switches WR (R10 Manual): the reroll keeps the hit's critical only while critical damage is Book.
  */
-export async function standardDamageOf(ctx: QueryCtx, row: HitRow, attacker: Rebuilt["attacker"]): Promise<{ text: string; critical: boolean } | null> {
+export async function standardDamageOf(ctx: QueryCtx, row: HitRow, attacker: Rebuilt["attacker"], overlay?: HomebrewOverlay): Promise<{ text: string; critical: boolean } | null> {
   if (isPcAttacker(row.payload.attacker) || row.payload.attacker.feature !== undefined || !attacker?.instance) return null;
-  const block = await blockOf(ctx, attacker.instance);
+  const block = await blockOf(ctx, attacker.instance, overlay);
   const campaign = row.payload.critical ? await ctx.db.get("campaigns", row.campaignId) : null;
   const critical = row.payload.critical && (campaign === null || ruleModesOf(campaign).criticalDamage === "book");
   return block ? { text: block.attack.damage, critical } : null;
@@ -945,11 +963,13 @@ export async function rebuildWindow(ctx: QueryCtx, row: HitRow, attackTotal?: nu
   const hopeAndFear = await hopeAndFearOf(ctx, row.campaignId);
   const spellcastMode = await spellcastModeOf(ctx, row.campaignId);
   const toAttacker = await attackerBandsOnMap(ctx, row.mapId, p.attacker);
+  // Plan homebrew HB8: the campaign's homebrew now (an edit since the hit opened counts), read once for the window.
+  const overlay = await adversaryOverlay(ctx, row.campaignId);
   // Plan lanes-2, E2: the hit's keyword (dcm-dv6) and the attacker's areas (dcm-nt4), re-read like the armor cost.
-  const keyword = await hitKeywordOf(ctx, row);
-  const attackerAreas = await attackerAreasOnMap(ctx, row.mapId, p.attacker);
-  const party = windowParty(members, p.targetCharacterId, bands, { hopeAndFear, spellcastMode, toAttacker, ...(keyword ? { keyword } : {}), ...(attackerAreas ? { attackerAreas } : {}) });
-  const attacker = await attackerCombatant(ctx, row, everyone);
+  const keyword = await hitKeywordOf(ctx, row, overlay);
+  const attackerAreas = await attackerAreasOnMap(ctx, row.mapId, p.attacker, overlay);
+  const party = windowParty(members, p.targetCharacterId, bands, { hopeAndFear, spellcastMode, toAttacker, ...(keyword ? { keyword } : {}), ...(attackerAreas ? { attackerAreas } : {}), overlay });
+  const attacker = await attackerCombatant(ctx, row, everyone, overlay);
   const attackRoll = isAdversaryAttacker(p.attacker) ? await attackRollOf(ctx, row) : null;
   // DA8 (DA1 follow-up 2): the target's own total, stored with the hit, before the whole roll's.
   const total = attackTotal ?? p.attackTotal ?? attackRoll?.total;
@@ -957,9 +977,9 @@ export async function rebuildWindow(ctx: QueryCtx, row: HitRow, attackTotal?: nu
     p.attacker,
     { amount: p.damage, type: p.damageType, direct: p.direct, forcedArmor: p.forcedArmor ?? 0, critical: p.critical, ...(total !== undefined ? { attackTotal: total } : {}) },
     p.riders ?? [],
-    await armorCostOf(ctx, row),
+    await armorCostOf(ctx, row, overlay),
     keyword,
-    await goldForHpOf(ctx, row),
+    await goldForHpOf(ctx, row, overlay),
   );
   const responders = p.responders.map((r) => {
     const featureIds = r.cardIds.filter(isFeatureId);
@@ -975,11 +995,12 @@ export async function rebuildWindow(ctx: QueryCtx, row: HitRow, attackTotal?: nu
     let folds: Fold[] | undefined;
     const member = members.find((m) => m.character._id === answer.characterId);
     const target = members.find((m) => m.character._id === state.targetId);
-    const creatures = target ? { target: pcCombatant(target.character._id, target.sheet), ...(attacker ? { attacker: attacker.combatant } : {}) } : null;
+    const creatures = target ? { target: pcCombatant(target.character._id, target.sheet, overlay), ...(attacker ? { attacker: attacker.combatant } : {}) } : null;
     if (answer.choice.kind === "card") {
-      const card = cardEffect(answer.choice.cardId);
+      // Plan homebrew HB8: a stored answer replays the card's current version; one whose card or use is gone folds nothing.
+      const card = resolveCardEffect(overlay, answer.choice.cardId);
       if (card && member && creatures) {
-        const actor = replayActor(member, card.cardId, spellcastMode);
+        const actor = replayActor(member, card.cardId, spellcastMode, overlay);
         folds = runReactionCard(card, actor, state, creatures, seededRng(`${row._id}:${i}`), answer.choice.useId).folds;
       }
     } else if (answer.choice.kind === "feature") {
@@ -987,17 +1008,17 @@ export async function rebuildWindow(ctx: QueryCtx, row: HitRow, attackTotal?: nu
       const effect = party.find((x) => x.id === answer.characterId)?.features?.find((f) => f.featureId === choice.featureId);
       const defense = party.find((x) => x.id === state.targetId);
       if (effect && member && creatures && defense) {
-        const actor = featureReplayActor(member, effect.featureId, choice.choices, spellcastMode);
+        const actor = featureReplayActor(member, effect.featureId, choice.choices, spellcastMode, overlay);
         const amount = progressAmount(state, defense);
         const ran = runReactionFeature(effect, actor, state, creatures, seededRng(`${row._id}:${i}`), { ...(choice.useId ? { useId: choice.useId } : {}), amount, ...featureChoices(choice.choices) });
-        if (ran.folds.some((f) => f.kind === "rerollDamage") && damage === undefined) damage = await standardDamageOf(ctx, row, attacker);
+        if (ran.folds.some((f) => f.kind === "rerollDamage") && damage === undefined) damage = await standardDamageOf(ctx, row, attacker, overlay);
         folds = resolveRerolls(ran.folds, `${row._id}:${i}:reroll`, attackRoll, damage ?? null, { disadvantage: p.attackDisadvantage ?? 0 });
       }
     }
     const next = windowRespond(state, { characterId: answer.characterId, choice: answer.choice, ...(folds ? { folds } : {}) }, { replay: true });
     if (next.ok) state = next.state;
   }
-  return { state, party, members, attacker, spellcastMode };
+  return { state, party, members, attacker, spellcastMode, overlay };
 }
 
 /** The damage the window's answers so far left (the trigger amount of the next feature answer). */
@@ -1138,12 +1159,13 @@ export function runAfterHitCard(
   trigger: { amount: number; source?: Combatant },
   seed: string,
   spellcastMode: MulticlassSpellcastMode,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): { plan: RunPlan; cardName: string } | RunRefusal {
-  const card = cardEffect(cardId);
+  const card = resolveCardEffect(overlay, cardId);
   if (!card) return { ok: false, reason: "noUse", detail: cardId };
-  const actor = cardActor(member.character._id, sheet, cardId, undefined, spellcastMode);
+  const actor = cardActor(member.character._id, sheet, cardId, undefined, spellcastMode, overlay);
   const reactionUse = useId ?? card.uses.find((u) => u.activation.kind === "reaction")?.id;
-  const result = runCardUse(card, { actor, gmFear: 0, ...(reactionUse ? { useId: reactionUse } : {}), trigger: { amount: trigger.amount, subject: pcCombatant(member.character._id, sheet), ...(trigger.source ? { source: trigger.source } : {}) }, rng: seededRng(seed) });
+  const result = runCardUse(card, { actor, gmFear: 0, ...(reactionUse ? { useId: reactionUse } : {}), trigger: { amount: trigger.amount, subject: pcCombatant(member.character._id, sheet, overlay), ...(trigger.source ? { source: trigger.source } : {}) }, rng: seededRng(seed) });
   if (!result.ok) return result;
-  return { plan: result.plan, cardName: getDomainCard(cardId)?.name ?? cardId };
+  return { plan: result.plan, cardName: resolveCard(overlay, cardId)?.name ?? cardId };
 }

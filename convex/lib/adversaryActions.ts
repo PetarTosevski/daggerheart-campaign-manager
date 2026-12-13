@@ -23,7 +23,8 @@ import { pickAdversaryUse, rangeGate, standardAttackEffect, STANDARD_ATTACK_USE,
 import type { AdversaryFeatureEffect } from "../../src/lib/domain/adversary-effects/types";
 import { adversaryAttack, adversaryDamage, criticalBonus, gmControlledWeaponAttack } from "../../src/lib/domain/adversary-actions/attack";
 import { underwaterDisadvantage } from "../../src/lib/domain/combat-map/light";
-import { getWeapon } from "../../src/lib/srd/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
 import type { TraitId } from "../../src/lib/srd/types";
 import {
   actorWithSubject,
@@ -95,7 +96,9 @@ import {
   type Prompt,
 } from "./adversaryFeatures";
 import { answeringFeatures, featureActor, featureChoices, featureReplayActor, seededRng, SPENT_DICE } from "./adversaryHits";
+import { overlayFeatureIds } from "../../src/lib/domain/feature-effects/ids";
 import { actorSheetAfter, handfulsOf, pcCombatant, writeSheetChanges } from "./cardRunner";
+import { contentOf } from "./homebrew";
 import { endAdversaryConditions, withAdversaryConditionMarkers } from "./cardRows";
 import { openForcedAttacks } from "./forcedAttacks";
 import type { EndOccurrence, EndRoll } from "../../src/lib/domain/characters/expiry";
@@ -156,15 +159,17 @@ const ENCOUNTER_SET = new Set<string>(ENCOUNTER_CONDITIONS);
 /** The live map around the adversary, when it has a token there; else none (Q18: party list, no range, no sight). */
 type MapScene = { scene: Scene; selfToken: Doc<"combatTokens"> };
 
-type ActionScene = { map: MapScene | null; party: PartyMember[]; bands: BandBetween };
+/** `overlay` (plan homebrew HB8): the campaign's homebrew (`contentOf`, memoized per call), for the whole action. */
+type ActionScene = { map: MapScene | null; party: PartyMember[]; bands: BandBetween; overlay: HomebrewOverlay };
 
 async function actionScene(ctx: QueryCtx, campaign: Doc<"campaigns">, instance: Doc<"encounterAdversaries">): Promise<ActionScene> {
   const party = await partyMembers(ctx, campaign._id);
+  const overlay = await contentOf(ctx, campaign);
   const live = await liveCombatMap(ctx, campaign._id);
-  if (live === null) return { map: null, party, bands: () => undefined };
+  if (live === null) return { map: null, party, bands: () => undefined, overlay };
   const scene = await loadScene(ctx, campaign, live);
   const selfToken = scene.tokens.find((t) => t.ref.kind === "adversary" && t.ref.adversaryId === instance._id);
-  return { map: selfToken ? { scene, selfToken } : null, party, bands: await bandsOnMap(ctx, live._id) };
+  return { map: selfToken ? { scene, selfToken } : null, party, bands: await bandsOnMap(ctx, live._id), overlay };
 }
 
 /** The feed words of an area event (`areasAfterMove`). */
@@ -192,6 +197,8 @@ async function pathMove(
   }
   const after = { ...before, ...to };
   const nameOf = async () => label;
+  // Plan homebrew HB8: the move rules, the areas and the range triggers read the campaign's version.
+  const overlay = await contentOf(ctx, campaign);
   const rules = await moveRules(ctx, { campaignId: campaign._id, map, before, after: to, byGm: true, actorId, nameOf });
   await ctx.db.patch("combatTokens", before._id, to);
   await openServerMove(ctx, {
@@ -203,7 +210,7 @@ async function pathMove(
   });
   const joined = { groupId: input.groupId };
   await unhideAfterEnemyMove(ctx, campaign, map, after, actorId, joined);
-  const areas = await areasAfterMove(ctx, campaign._id, map._id, before, after, actorId, nameOf, joined);
+  const areas = await areasAfterMove(ctx, campaign._id, map._id, before, after, actorId, nameOf, { ...joined, overlay });
   if (map.live) await rangeTriggersAfterMove(ctx, campaign._id, map._id, before, after, actorId, nameOf, joined);
   return [...rules.warnings.map((w) => `${label}'s move broke ${w}`), ...areas.map((a) => `${label} ${AREA_EVENT_WORDS[a.event]} ${a.label}${a.ended ? " (it ends)" : ""}`)];
 }
@@ -341,7 +348,7 @@ async function resolveCreatures(
       const instance = instanceId === base.self._id ? base.self : await ctx.db.get("encounterAdversaries", instanceId);
       if (instance === null || instance.encounterId !== base.encounter._id || instance.defeated) throw appError("COMBAT_TARGET_INVALID");
       if (!picks.some((p) => p.kind === "adversary" && p.instance._id === instance._id)) {
-        const block = instance._id === base.self._id ? base.block : await blockOf(ctx, instance);
+        const block = instance._id === base.self._id ? base.block : await blockOf(ctx, instance, base.scene.overlay);
         if (block === null) throw appError("COMBAT_TARGET_INVALID");
         picks.push({ kind: "adversary", instance, combatant: selfCombatant(instance, block) });
       }
@@ -361,7 +368,7 @@ async function resolveCreatures(
         cover ||= seen.cover;
       }
     }
-    picks.push({ kind: "pc", member, token, combatant: pcCombatant(member.character._id, member.sheet), ...(band ? { band } : {}) });
+    picks.push({ kind: "pc", member, token, combatant: pcCombatant(member.character._id, member.sheet, base.scene.overlay), ...(band ? { band } : {}) });
   }
   return { picks, cover };
 }
@@ -416,6 +423,8 @@ class Work {
     readonly encounter: Doc<"encounters">,
     /** AA2c: the live session (`campaignState.sessionStartedAt`); session-limited uses of it still count. */
     readonly session?: number,
+    /** Plan homebrew HB8: the campaign's homebrew (a Transform's form, the stat block maximums it brings). */
+    readonly overlay: HomebrewOverlay = NO_HOMEBREW,
   ) {
     this.selfAfter = selfCombatant(instance, block);
     this.tokensAfter = instance.tokens ?? 0;
@@ -592,7 +601,7 @@ class Work {
         // dcm-3ag5 (Transform, HF p.142-143): the instance takes the other stat block; its marks stay.
         const owner = ownerOf(s.targetId);
         if (owner === undefined) continue;
-        this.instanceEffects.set(owner._id, formInstanceEffect(this.instanceEffects.get(owner._id) ?? owner.effects ?? [], s.adversaryId, plan.feature));
+        this.instanceEffects.set(owner._id, formInstanceEffect(this.instanceEffects.get(owner._id) ?? owner.effects ?? [], s.adversaryId, plan.feature, this.overlay));
         this.gm.push(`${owner.label} changes form`);
       } else if (s.kind === "condition") {
         // dcm-iedr / dcm-b77: a condition on an instance keeps its entry's mods and ends as a modifier tied to it.
@@ -789,7 +798,7 @@ async function commit(ctx: MutationCtx, w: Work, log: { campaignId: Id<"campaign
   const selfEffects = settledEffects(w.instance, w.instanceEffects.get(w.instance._id), selfConditions, selfTags);
   const before: AdversaryBefore[] = [{ ...beforeOf(w.instance), ...(w.addedUses.length > 0 ? { featureUses: w.instance.featureUses ?? [] } : {}), ...(selfEffects ? { effects: w.instance.effects ?? [] } : {}) }];
   // A Transform's form brings its own maximums (instanceStatsOf); the stored stats otherwise.
-  const selfStats = instanceStatsOf({ stats: w.instance.stats, effects: selfEffects ?? w.instance.effects });
+  const selfStats = instanceStatsOf({ stats: w.instance.stats, effects: selfEffects ?? w.instance.effects }, w.overlay);
   const hp = Math.max(0, Math.min(selfStats.hpMax, s.hp));
   const selfTokens = w.creatureTokens.get(w.instance._id);
   await ctx.db.patch("encounterAdversaries", w.instance._id, {
@@ -810,7 +819,7 @@ async function commit(ctx: MutationCtx, w: Work, log: { campaignId: Id<"campaign
     const tags = [...new Set(after.tags ?? [])].slice(0, 20);
     const effects = settledEffects(instance, w.instanceEffects.get(instance._id), conditions, tags);
     before.push({ ...beforeOf(instance), ...(effects ? { effects: instance.effects ?? [] } : {}) });
-    const stats = instanceStatsOf({ stats: instance.stats, effects: effects ?? instance.effects });
+    const stats = instanceStatsOf({ stats: instance.stats, effects: effects ?? instance.effects }, w.overlay);
     const tokens = w.creatureTokens.get(instance._id);
     const ahp = Math.max(0, Math.min(stats.hpMax, after.hp));
     await ctx.db.patch("encounterAdversaries", instance._id, {
@@ -1074,9 +1083,9 @@ function preRollDefences(member: PartyMember, picks: readonly PcPick[], scene: A
   const token = scene.map?.scene.tokens.find((t) => t.ref.kind === "pc" && t.ref.characterId === id);
   const toAttacker = scene.map && token ? rangeCheck(token, scene.map.selfToken, "melee").band : undefined;
   const targets = picks.map((p) => ({ id: p.member.character._id, ...(p.member.character._id !== id ? optionalBand(scene.bands(id, p.member.character._id)) : {}) }));
-  const actor = featureActor(id, member.sheet, spellcastMode);
+  const actor = featureActor(id, member.sheet, spellcastMode, scene.overlay);
   const out: string[] = [];
-  for (const effect of answeringFeatures(member.sheet, hopeAndFear)) {
+  for (const effect of answeringFeatures(member.sheet, hopeAndFear, scene.overlay)) {
     const fits = effect.uses.find((u) => {
       if (u.activation.kind !== "reaction") return false;
       const subjects = preRollFits(u.activation.trigger, id, targets, toAttacker);
@@ -1228,7 +1237,7 @@ export async function adversaryAction(
   let scene = await actionScene(ctx, campaign, instance);
   let base = { encounter, self: instance, block, scene };
   const groupId = replay?.groupId ?? opts?.picks?.groupId ?? newGroupId();
-  let w = new Work(instance, block, scene.party, others, encounter, fearState.sessionStartedAt);
+  let w = new Work(instance, block, scene.party, others, encounter, fearState.sessionStartedAt, scene.overlay);
   const label = instance.label;
   const featureName = args.feature ?? block.attack.name;
 
@@ -1308,7 +1317,7 @@ export async function adversaryAction(
     scene = await actionScene(ctx, campaign, instance);
     base = { encounter, self: instance, block, scene };
     const prompts = w.prompts;
-    w = new Work(instance, block, scene.party, others, encounter, fearState.sessionStartedAt);
+    w = new Work(instance, block, scene.party, others, encounter, fearState.sessionStartedAt, scene.overlay);
     w.prompts.push(...prompts);
     targets = { picks: (await resolveCreatures(ctx, base, named, false)).picks, cover: targets.cover };
   }
@@ -1367,6 +1376,7 @@ export async function adversaryAction(
     [instance, ...others.filter((a) => a._id !== instance._id)],
     scene.party,
     scene.map ? { tokens: scene.map.scene.tokens, self: scene.map.selfToken, ...(firstPcTarget?.token ? { target: firstPcTarget.token } : {}) } : null,
+    scene.overlay,
   );
   // dcm-xyw / dcm-yd5h: riders on attacks against what each PC target carries (Mark Target, Chokehold's Vulnerable).
   const attackedRiders: Record<string, ReturnType<typeof attackedRidersOn>> = {};
@@ -1832,10 +1842,12 @@ export async function afterHitTriggers(ctx: MutationCtx, res: HitResolution, act
   if (instance === null || instance.defeated) return;
   const encounter = await ctx.db.get("encounters", instance.encounterId);
   if (encounter === null || encounter.status !== "running") return;
-  const block = await blockOf(ctx, instance);
-  if (block === null || block.effects.length === 0) return;
   const campaign = await ctx.db.get("campaigns", instance.campaignId);
   if (campaign === null) return;
+  // Plan homebrew HB8: the attacker's stat block and the target's numbers in the campaign's version.
+  const overlay = await contentOf(ctx, campaign);
+  const block = await blockOf(ctx, instance, overlay);
+  if (block === null || block.effects.length === 0) return;
   const attack = res.attacker.feature === undefined ? ("standard" as const) : ("feature" as const);
   const events: AdversaryEvent[] = [];
   if (res.hpMarked > 0) events.push({ kind: "onTargetMarksHp", attack });
@@ -1848,7 +1860,7 @@ export async function afterHitTriggers(ctx: MutationCtx, res: HitResolution, act
     .take(MAX_INSTANCES + 1);
   const party = await partyMembers(ctx, instance.campaignId);
   const fearState = await campaignFearState(ctx, instance.campaignId);
-  const w = new Work(instance, block, party, others, encounter, fearState.sessionStartedAt);
+  const w = new Work(instance, block, party, others, encounter, fearState.sessionStartedAt, overlay);
   const target = party.find((m) => m.character._id === res.targetId);
   const fear = fearState.fear;
   const lines: string[] = [];
@@ -1873,8 +1885,8 @@ export async function afterHitTriggers(ctx: MutationCtx, res: HitResolution, act
       spotlit: true,
       fearConfirmed: true,
       useId: t.use.id,
-      ...(target ? { targets: [pcCombatant(target.character._id, target.sheet)] } : {}),
-      trigger: { amount: res.taken, source: selfCombatant(instance, block), ...(target ? { subject: pcCombatant(target.character._id, target.sheet) } : {}) },
+      ...(target ? { targets: [pcCombatant(target.character._id, target.sheet, overlay)] } : {}),
+      trigger: { amount: res.taken, source: selfCombatant(instance, block), ...(target ? { subject: pcCombatant(target.character._id, target.sheet, overlay) } : {}) },
       situations: [],
       attackDiceOnAttacks: true,
       ...rangesFlag(campaign),
@@ -1915,10 +1927,10 @@ export function isPreRollRow(row: Doc<"combatRequests">): row is PreRollRow {
 }
 
 /** The attacking instance of a held attack as a creature (the before-roll feature's trigger source); null when gone. */
-async function heldAttacker(ctx: QueryCtx, row: PreRollRow): Promise<{ instance: Doc<"encounterAdversaries">; combatant: Combatant } | null> {
+async function heldAttacker(ctx: QueryCtx, row: PreRollRow, overlay: HomebrewOverlay): Promise<{ instance: Doc<"encounterAdversaries">; combatant: Combatant } | null> {
   const instance = await ctx.db.get("encounterAdversaries", row.payload.attacker.instanceId);
   if (instance === null || instance.campaignId !== row.campaignId) return null;
-  const block = await blockOf(ctx, instance);
+  const block = await blockOf(ctx, instance, overlay);
   return block ? { instance, combatant: selfCombatant(instance, block) } : null;
 }
 
@@ -1956,18 +1968,22 @@ export async function respondPreRoll(ctx: MutationCtx, input: { row: PreRollRow;
     if (!responder.featureIds.includes(choice.featureId)) throw appError("NOT_A_RESPONDER", choice.featureId);
     const member = (await partyMembers(ctx, row.campaignId)).find((m) => m.character._id === characterId);
     const campaign = await ctx.db.get("campaigns", row.campaignId);
-    const attacker = await heldAttacker(ctx, row);
+    // Plan homebrew HB8: the campaign's version now (an edit since the prompt opened counts).
+    const overlay = campaign === null ? NO_HOMEBREW : await contentOf(ctx, campaign);
+    const attacker = await heldAttacker(ctx, row, overlay);
     if (!member || !campaign || !attacker) throw appError("NOT_A_RESPONDER", choice.featureId);
-    const effect = answeringFeatures(member.sheet, resolveOptions(campaign.frameId, campaign.options).hopeAndFear).find((f) => f.featureId === choice.featureId);
+    const effect = answeringFeatures(member.sheet, resolveOptions(campaign.frameId, campaign.options).hopeAndFear, overlay).find((f) => f.featureId === choice.featureId);
     const use = effect?.uses.find((u) => u.activation.kind === "reaction" && (choice.useId === undefined || u.id === choice.useId));
+    // A homebrew feature the prompt offered whose entry or before-roll use is gone since: HOMEBREW_CHANGED (Pass still works).
+    if ((!effect || !use) && overlayFeatureIds(overlay).includes(choice.featureId)) throw appError("HOMEBREW_CHANGED");
     if (!effect || !use) throw appError("NOT_A_RESPONDER", choice.featureId);
     const subjects = await preRollSubjects(ctx, row, characterId, effect, use.id);
     const party = await partyMembers(ctx, row.campaignId);
     const subject = party.find((m) => subjects.includes(m.character._id));
     if (!subject) throw appError("NOT_A_RESPONDER", choice.featureId);
-    const subjectCombatant = pcCombatant(subject.character._id, subject.sheet);
+    const subjectCombatant = pcCombatant(subject.character._id, subject.sheet, overlay);
     const result = runFeature(effect, use.id, {
-      actor: actorWithSubject(featureActor(characterId, member.sheet, ruleMode(campaign, "multiclassSpellcast")), subjectCombatant),
+      actor: actorWithSubject(featureActor(characterId, member.sheet, ruleMode(campaign, "multiclassSpellcast"), overlay), subjectCombatant),
       gmFear: 0,
       ...featureChoices(choice.choices),
       trigger: { amount: 0, subject: subjectCombatant, source: attacker.combatant },
@@ -2012,7 +2028,9 @@ export async function replayHeld(ctx: MutationCtx, row: PreRollRow, by: Id<"user
   const p = row.payload;
   const campaign = await ctx.db.get("campaigns", row.campaignId);
   const user = await ctx.db.get("users", row.createdBy);
-  const attacker = await heldAttacker(ctx, row);
+  // Plan homebrew HB8: the answers replay with the campaign's version now; an answer whose use is gone does nothing.
+  const overlay = campaign === null ? NO_HOMEBREW : await contentOf(ctx, campaign);
+  const attacker = await heldAttacker(ctx, row, overlay);
   if (campaign === null || user === null || attacker === null) {
     await closeRequest(ctx, row._id, "declined", by);
     return null;
@@ -2024,14 +2042,14 @@ export async function replayHeld(ctx: MutationCtx, row: PreRollRow, by: Id<"user
     if (answer.choice.kind !== "feature") continue;
     const choice = answer.choice;
     const member = party.find((m) => m.character._id === answer.characterId);
-    const effect = member ? answeringFeatures(member.sheet, hopeAndFear).find((f) => f.featureId === choice.featureId) : undefined;
+    const effect = member ? answeringFeatures(member.sheet, hopeAndFear, overlay).find((f) => f.featureId === choice.featureId) : undefined;
     const use = effect?.uses.find((u) => u.id === choice.useId) ?? effect?.uses.find((u) => u.activation.kind === "reaction");
     if (!member || !effect || !use) continue;
     const subjects = await preRollSubjects(ctx, row, answer.characterId, effect, use.id);
     const subject = party.find((m) => subjects.includes(m.character._id));
-    const subjectCombatant = subject ? pcCombatant(subject.character._id, subject.sheet) : undefined;
+    const subjectCombatant = subject ? pcCombatant(subject.character._id, subject.sheet, overlay) : undefined;
     const result = runFeature(effect, use.id, {
-      actor: actorWithSubject(featureReplayActor(member, effect.featureId, choice.choices, ruleMode(campaign, "multiclassSpellcast")), subjectCombatant),
+      actor: actorWithSubject(featureReplayActor(member, effect.featureId, choice.choices, ruleMode(campaign, "multiclassSpellcast"), overlay), subjectCombatant),
       gmFear: 0,
       ...featureChoices(choice.choices),
       trigger: { amount: 0, ...(subjectCombatant ? { subject: subjectCombatant } : {}), source: attacker.combatant },
@@ -2104,7 +2122,9 @@ export async function gmControlledAttack(ctx: MutationCtx, campaign: Doc<"campai
   const party = await partyMembers(ctx, campaign._id);
   const member = party.find((m) => m.character._id === args.characterId);
   if (!member) throw appError("NOT_FOUND");
-  const control = gmControlOf(member.sheet);
+  // Plan homebrew HB8: the stat block a GM-controlled PC takes, its weapons and the targets' numbers, campaign version.
+  const overlay = await contentOf(ctx, campaign);
+  const control = gmControlOf(member.sheet, overlay);
   if (control === null) throw appError("INVALID", "That character is not under the GM's control.");
   if (args.targets.length === 0 || args.targets.length > MAX_ACTION_TARGETS) throw appError("COMBAT_TARGET_INVALID");
 
@@ -2117,7 +2137,7 @@ export async function gmControlledAttack(ctx: MutationCtx, campaign: Doc<"campai
     if (characterId) {
       const pc = party.find((m) => m.character._id === characterId);
       if (!pc || pc.character._id === member.character._id) throw appError("COMBAT_TARGET_INVALID");
-      if (!targets.some((t) => t.id === pc.character._id)) targets.push({ id: pc.character._id, evasion: pcCombatant(pc.character._id, pc.sheet).evasion ?? 0, pc });
+      if (!targets.some((t) => t.id === pc.character._id)) targets.push({ id: pc.character._id, evasion: pcCombatant(pc.character._id, pc.sheet, overlay).evasion ?? 0, pc });
     } else if (instanceId) {
       const instance = await ctx.db.get("encounterAdversaries", instanceId);
       if (instance === null || instance.campaignId !== campaign._id || instance.defeated) throw appError("COMBAT_TARGET_INVALID");
@@ -2137,7 +2157,7 @@ export async function gmControlledAttack(ctx: MutationCtx, campaign: Doc<"campai
     rolled = { attack: adversaryAttack(def.attack.modifier, {}, 0, targets, rollDie), damage: def.attack.damage };
     weaponName = `${def.name}: ${def.attack.name}`;
   } else {
-    const weapon = getWeapon((args.weapon === "secondary" ? sheet.secondaryWeaponId : sheet.primaryWeaponId) ?? "");
+    const weapon = resolveWeapon(overlay, (args.weapon === "secondary" ? sheet.secondaryWeaponId : sheet.primaryWeaponId) ?? "");
     if (!weapon) throw appError("INVALID", "That character has no such weapon.");
     // Lanes-3 (dcm-grqt; user answer 2026-10-31): a "choice" weapon takes the trait the GM picks for this attack.
     const traitId = weapon.trait === "choice" ? args.trait : weapon.trait;
@@ -2255,7 +2275,9 @@ export async function pcRollAdversaryUses(
   const party = await partyMembers(ctx, campaign._id);
   const member = party.find((m) => m.character._id === input.characterId);
   if (!member) return out;
-  const subject = pcCombatant(member.character._id, member.sheet);
+  // Plan homebrew HB8: the stat blocks and the PC's numbers in the campaign's version.
+  const overlay = await contentOf(ctx, campaign);
+  const subject = pcCombatant(member.character._id, member.sheet, overlay);
   const instances = await ctx.db
     .query("encounterAdversaries")
     .withIndex("by_encounter_order", (q) => q.eq("encounterId", encounter._id))
@@ -2270,7 +2292,7 @@ export async function pcRollAdversaryUses(
   const noteActor = input.actorId ?? (ctx as MutationCtx & { user?: Doc<"users"> }).user?._id;
   for (const instance of instances) {
     if (instance.defeated) continue;
-    const block = await blockOf(ctx, instance);
+    const block = await blockOf(ctx, instance, overlay);
     if (block === null) continue;
     const selfToken = tokens.find((t) => t.ref.kind === "adversary" && t.ref.adversaryId === instance._id);
     const band = selfToken && pcToken ? rangeCheck(selfToken, pcToken, "melee").band : undefined;
@@ -2366,9 +2388,11 @@ export async function pcEscape(ctx: MutationCtx, campaign: Doc<"campaigns">, use
   const mapTokens = map ? await tokensOnMap(ctx, map._id) : [];
   const pcToken = mapTokens.find((t) => t.ref.kind === "pc" && t.ref.characterId === args.characterId);
   const sessionStartedAt = (await campaignFearState(ctx, campaign._id)).sessionStartedAt;
+  // Plan homebrew HB8: the stat blocks and the PC's numbers in the campaign's version.
+  const overlay = await contentOf(ctx, campaign);
   for (const instance of instances) {
     if (instance.defeated) continue;
-    const block = await blockOf(ctx, instance);
+    const block = await blockOf(ctx, instance, overlay);
     if (block === null || block.effects.length === 0) continue;
     const selfToken = mapTokens.find((t) => t.ref.kind === "adversary" && t.ref.adversaryId === instance._id);
     const band = selfToken && pcToken ? rangeCheck(selfToken, pcToken, "melee").band : undefined;
@@ -2378,8 +2402,8 @@ export async function pcEscape(ctx: MutationCtx, campaign: Doc<"campaigns">, use
     for (const summary of gated.asks) await postRuleNote(ctx, campaign, { ruleId: "definedRanges", summary, groupId, actorId: user._id });
     const fired = gated.uses;
     if (fired.length === 0) continue;
-    const w = new Work(instance, block, await partyMembers(ctx, campaign._id), instances, encounter, sessionStartedAt);
-    const subject = pcCombatant(member.character._id, cleared);
+    const w = new Work(instance, block, await partyMembers(ctx, campaign._id), instances, encounter, sessionStartedAt, overlay);
+    const subject = pcCombatant(member.character._id, cleared, overlay);
     const fear = (await campaignFearState(ctx, campaign._id)).fear;
     const lines: string[] = [];
     for (const t of fired) {

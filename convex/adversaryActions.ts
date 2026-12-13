@@ -12,6 +12,7 @@ import { adversaryAction, afterHitTriggers, darkHeartedActive, forcedStandardAtt
 import { blockOf, countdownTickOn, featureAsk as featureAskOf } from "./lib/adversaryFeatures";
 import { rollDice } from "./lib/dice";
 import { loadInstance } from "./lib/encounters";
+import { contentOf } from "./lib/homebrew";
 import { recordHistory } from "./tables/history";
 import { assertCanAct, loadCharacter, readSheet } from "./lib/characterSheet";
 import { closeRequest, encounterRunning, loadOpenRequest } from "./lib/combatRequests";
@@ -449,7 +450,8 @@ export const startCountdown = keyedGmMutation({
   handler: async (ctx, args) => {
     const campaignId = ctx.campaign._id;
     const instance = await loadInstance(ctx, campaignId, args.instanceId);
-    const block = await blockOf(ctx, instance);
+    // Plan homebrew HB8: the campaign's version of the stat block (read once for the call, `contentOf`).
+    const block = await blockOf(ctx, instance, await contentOf(ctx, ctx.campaign));
     const feature = block?.features.find((f) => f.name === args.feature);
     if (!block || !feature) throw appError("NOT_FOUND");
     // A custom block stores its countdown as a number ("Countdown (N)").
