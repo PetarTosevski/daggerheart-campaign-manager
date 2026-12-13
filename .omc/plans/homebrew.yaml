@@ -468,6 +468,7 @@ waves:
   - wave: 5
     tracers:
       - id: HB12
+        # From HB6: open the feature editor from the library (library/**, page.tsx). Character creation still offers only book cards (wizard: HB18).
         # From HB4: refuse a create when featureHashCollision(homebrewFeatureId(source, key)) is non-null; 'takes the place of' a held feature needs a sheet field and an owned() change.
         title: "Features: copy, edit, create, give to characters"
         size: L
@@ -495,6 +496,7 @@ waves:
           - "Upgrades from later subclass cards still apply to a replaced feature when the use they change still exists; the editor says so when it does not"
           - "The 13 features that run on built-in code are named as such in the editor; their steps stay read-only until HB17"
       - id: HB13
+        # From HB6: open the item editor from the library (library/**).
         # From HB4: warn when a homebrew item's printed line and its effects give the same bonus (counted twice).
         title: "Items: weapons, armor, loot and consumables"
         size: L
@@ -578,6 +580,7 @@ waves:
   - wave: 6
     tracers:
       - id: HB16
+        # From HB5: widen the custom attack modifier to v.union(number, string) and the countdown to number|string in convex/lib/validators/encounters.ts + src/lib/adversaries/custom.ts (fromSrd keeps dice and label), and make the editor's NumberFields read typeof x === 'number' (editor.tsx ~271, ~333) - HELD: waiting for the user's OK (an agent's edit of these was blocked). Also: blocks made before homebrew refuse effects/mode/archive (INVALID) - convert them here. HB6: add the adversary entry to the library (library/**).
         title: "Adversary editor with effects"
         size: L
         goal: "The custom adversary editor gains the effect editor per feature and the replace / beside choice; the catalogue, builder and tracker show the campaign's version."
@@ -653,6 +656,7 @@ waves:
           - "The dice box lists a homebrew weapon's damage and a homebrew feature's situations"
           - "bundle.mjs: Dashboard, Party and sheet routes stay within 5 KB raw of their numbers before this plan"
       - id: HB19
+        # From HB6: phone level-up deck.tsx / draft.tsx pass the overlay (cardName, targetNames, validateLevelUp). From HB5: phone adversary editor attack modifier NumberField (apps/mobile/src/features/adversaries/editor.tsx ~149) once the widening lands.
         title: "Phone app uses the campaign version"
         size: L
         goal: "On the phone the sheet, level-up, wizard, dice, incoming hits and the fight show and use the campaign's version, and the phone's existing adversary editor keeps an adversary's effects and mode (its effect editing is PH3)."
