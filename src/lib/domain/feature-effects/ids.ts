@@ -11,7 +11,8 @@
  *   `feat:<featureId>` fits in 60 (tests/unit/feature-classification.test.ts checks the longest).
  */
 
-import { FEATURE_SOURCES, type FeatureSource } from "./types";
+import type { HomebrewOverlay } from "../../homebrew/overlay";
+import { FEATURE_SOURCES, ITEM_FEATURE_SOURCE, type FeatureSource, type HeldFeatureSource } from "./types";
 
 /** The most characters of a `cardTokens` id (`cardTokensSchema`); every `feat:<featureId>` key fits in it. */
 export const FEATURE_TOKEN_KEY_MAX = 60;
@@ -42,6 +43,24 @@ export function beastformAttackId(formId: string): string {
   return `beastform:${formId}:attack`;
 }
 
+/**
+ * The feature id of an equipped homebrew weapon's or armor's feature (plan homebrew, HB4): `item:<item id>:feature`. An
+ * item prints at most one feature (CB p.124), so the slug is fixed: renaming the feature keeps its id, limits and tokens.
+ * The longest item id (an SRD id of 33 characters, or `hb-` + a 32-character key) keeps `feat:<id>` within 60.
+ */
+export function itemFeatureId(itemId: string): string {
+  return `${ITEM_FEATURE_SOURCE}:${itemId}:feature`;
+}
+
+/**
+ * Every feature id a campaign's homebrew answers to (plan homebrew, HB4): its feature rows' ids (own and replaced) and
+ * the feature ids of its weapons and armor. For reading a `feat:<hash>` effect key back (the SRD's ids are hashed once
+ * per module; these are hashed per call, never cached: an overlay belongs to one campaign).
+ */
+export function overlayFeatureIds(overlay: HomebrewOverlay): string[] {
+  return [...overlay.features.keys(), ...[...overlay.weapons.keys(), ...overlay.armor.keys()].map(itemFeatureId)];
+}
+
 const isSource = (s: string | undefined): s is FeatureSource => s !== undefined && (FEATURE_SOURCES as readonly string[]).includes(s);
 
 /** The parts of a feature id, or null for a string that is not one. */
@@ -50,6 +69,13 @@ export function parseFeatureId(id: string): { source: FeatureSource; owner: stri
   if (rest.length > 0 || !owner || !isSource(source)) return null;
   if (source === "hope") return slug === undefined ? { source, owner, slug: null } : null;
   return slug ? { source, owner, slug } : null;
+}
+
+/** Plan homebrew, HB4: `parseFeatureId`, and an equipped item's feature id (`itemFeatureId`) as source `item`. */
+export function parseHeldFeatureId(id: string): { source: HeldFeatureSource; owner: string; slug: string | null } | null {
+  const [source, owner, slug, ...rest] = id.split(":");
+  if (source === ITEM_FEATURE_SOURCE) return rest.length === 0 && owner && slug ? { source, owner, slug } : null;
+  return parseFeatureId(id);
 }
 
 /**

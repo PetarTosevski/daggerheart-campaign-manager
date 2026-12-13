@@ -5,9 +5,12 @@
 // `sheet.slotBonuses` so it is never applied twice (creation, multiclass level-up, the
 // `migrations/slotBonuses:applySlotBonuses` backfill); undoing the multiclass takes it back.
 
-import { getAncestry } from "../../srd/index";
+// The heritage leaf, not the srd/index barrel: derived.ts reaches this module through passives.ts (plan homebrew HB4).
+import { ANCESTRIES } from "../../srd/heritage";
 import type { CharacterSheet } from "../../validation/characters";
 import type { Mod } from "../card-effects/types";
+
+const getAncestry = (id: string) => ANCESTRIES.find((a) => a.id === id);
 
 export type SlotBonus = { hp: 1 } | { stress: 1 };
 

@@ -1,4 +1,9 @@
-import { getArmor, getWeapon } from "../../srd/equipment-index";
+// Plan homebrew, HB4: `scope.overlay` (FeatureScope) is the campaign's homebrew: the equipped weapons and armor resolve
+// through it (a replacing or beside row's numbers and feature line), and so do the held features and their passives.
+// Absent: the SRD's. Marked Armor Slots above a lowered Armor Score are clamped on read (`armorMarked`), never written.
+import { resolveArmor } from "../../homebrew/resolve/armor";
+import { resolveWeapon } from "../../homebrew/resolve/weapon";
+import { NO_HOMEBREW } from "../../homebrew/overlay";
 import { augmentDefense } from "../../frames/extras/motherboard-defense";
 import { overrideEvasion } from "../class-features/hooks";
 import type { FeatureScope } from "../class-features/types";
@@ -32,7 +37,8 @@ export function subclassBonuses(sheet: SubclassFields, scope?: FeatureScope): Re
   return { thresholds: m.majorThreshold, severe: m.severeThreshold - m.majorThreshold, evasion: m.evasion };
 }
 
-const ownedScope = (scope: FeatureScope | undefined) => (scope === undefined ? {} : { hopeAndFear: scope.hopeAndFear });
+const ownedScope = (scope: FeatureScope | undefined) =>
+  scope === undefined ? {} : { hopeAndFear: scope.hopeAndFear, ...(scope.overlay === undefined ? {} : { overlay: scope.overlay }) };
 
 /**
  * Evasion and Armor Score after equipped items' modifiers, subclass bonuses,
@@ -41,6 +47,7 @@ const ownedScope = (scope: FeatureScope | undefined) => (scope === undefined ? {
  * Guard, Deny, Block, CB 301-303) and a Waning moon die (+1, Lunar Phases,
  * HF 17; `scope` as in `holdsLunarPhases`, default: allowed); `evasion` on the sheet is the base. A Beastform's
  * Evasion bonus is a passive of the drawer's table (DA9, B1: CB p.30 "add their Evasion bonus to your Evasion").
+ * `armorMarked`: the sheet's marked Armor Slots, at most the Armor Score (HB4: a lowered homebrew Armor Score).
  */
 export function derivedDefense(
   sheet: Pick<CharacterSheet, "evasion" | "primaryWeaponId" | "secondaryWeaponId" | "armorId"> & SubclassFields & MoonFields & Partial<Pick<CharacterSheet, "classId" | "proficiency">>,
@@ -48,8 +55,9 @@ export function derivedDefense(
   scope?: FeatureScope,
   state: PassiveState = {},
 ) {
-  const items = [getWeapon(sheet.primaryWeaponId), sheet.secondaryWeaponId ? getWeapon(sheet.secondaryWeaponId) : undefined];
-  const armor = sheet.armorId ? getArmor(sheet.armorId) : undefined;
+  const overlay = scope?.overlay ?? NO_HOMEBREW;
+  const items = [resolveWeapon(overlay, sheet.primaryWeaponId), sheet.secondaryWeaponId ? resolveWeapon(overlay, sheet.secondaryWeaponId) : undefined];
+  const armor = sheet.armorId ? resolveArmor(overlay, sheet.armorId) : undefined;
   const mods = equipmentModifiers([...items.map((w) => w?.feature?.text), armor?.feature?.text]);
   const subclassEvasion = subclassBonuses(sheet, scope).evasion;
   const passives = passiveMods(sheet, state, ownedScope(scope));
@@ -59,11 +67,13 @@ export function derivedDefense(
     classId !== undefined && proficiency !== undefined
       ? overrideEvasion({ classId, proficiency, primaryWeaponId: sheet.primaryWeaponId, secondaryWeaponId: sheet.secondaryWeaponId, multiclass: sheet.multiclass })
       : 0;
+  const armorScore = Math.max(0, (armor?.baseScore ?? 0) + mods.armorScore + augments.armorScore + passives.armorScore);
   return {
     evasion: sheet.evasion + mods.evasion + passives.evasion + weaponEvasion + augments.evasion + moon(sheet, scope).evasion,
     evasionModifier: mods.evasion + augments.evasion,
     subclassEvasion,
-    armorScore: Math.max(0, (armor?.baseScore ?? 0) + mods.armorScore + augments.armorScore + passives.armorScore),
+    armorScore,
+    armorMarked: Math.min(sheet.armorMarked ?? 0, armorScore),
   };
 }
 
@@ -101,7 +111,7 @@ export function derivedThresholds(
   scope?: FeatureScope,
   state: PassiveState = {},
 ): Thresholds {
-  const armor = sheet.armorId ? getArmor(sheet.armorId) : undefined;
+  const armor = sheet.armorId ? resolveArmor(scope?.overlay ?? NO_HOMEBREW, sheet.armorId) : undefined;
   const passives = passiveMods(sheet, state, ownedScope(scope));
   const chosen = permanentThresholds(sheet);
   const t = damageThresholds(sheet.level, armor?.baseThresholds ?? null, passives.majorThreshold + moon(sheet, scope).thresholds + chosen.major);

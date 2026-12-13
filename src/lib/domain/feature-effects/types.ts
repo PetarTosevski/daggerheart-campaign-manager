@@ -18,6 +18,15 @@ import type { CardUse, Upgrade } from "../card-effects/types";
 export const FEATURE_SOURCES = ["hope", "class", "subclass", "ancestry", "community", "beastform", "transformation", "stance"] as const;
 export type FeatureSource = (typeof FEATURE_SOURCES)[number];
 
+/**
+ * Plan homebrew, HB4: the source of an equipped homebrew weapon's or armor's feature (`item:<item id>:feature`, ./ids.ts
+ * `itemFeatureId`). A held feature can come from it (`owned()`), an effect entry is never written for it in the SRD
+ * tables, so `FeatureEffect.source` (and the effect descriptor generated from it) keeps the eight sources above.
+ */
+export const ITEM_FEATURE_SOURCE = "item" as const;
+/** Every source a held feature can have: the effect entries' eight and `item`. */
+export type HeldFeatureSource = FeatureSource | typeof ITEM_FEATURE_SOURCE;
+
 /** The three subclass cards (CB p.110: foundation, then specialization and mastery as upgrades). */
 export type SubclassCard = "foundation" | "specialization" | "mastery";
 

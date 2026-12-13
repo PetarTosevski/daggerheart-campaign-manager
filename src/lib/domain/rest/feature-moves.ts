@@ -29,7 +29,8 @@ import { RuleError } from "../../errors/app-error";
 import type { CharacterSheet } from "../../validation/characters";
 import { applyResourceDelta, tierForLevel } from "../characters/index";
 import type { MulticlassSpellcastMode } from "../characters/spellcast";
-import { featureEffect } from "../../srd/feature-effects/index";
+import { NO_HOMEBREW } from "../../homebrew/overlay";
+import { featureEffectIn } from "../feature-effects/passives";
 import type { Step, Trigger } from "../card-effects/types";
 import { owned, type OwnedScope, type OwnedSheet } from "../feature-effects/owned";
 import type { FeatureEffect } from "../feature-effects/types";
@@ -62,12 +63,13 @@ export const NO_REST_FEATURES: RestFeatures = { hardy: false, efficient: false, 
 
 /**
  * Which rest-time features the sheet holds: the four ids above, or any held feature whose entry says so in the rest
- * vocabulary (`restFeaturesOfEntry`, dcm-2a1). `entryOf` looks a feature's entry up (default the SRD registry).
+ * vocabulary (`restFeaturesOfEntry`, dcm-2a1). `entryOf` looks a feature's entry up (default: the campaign's version
+ * through `scope.overlay`, plan homebrew HB4; without one the SRD registry).
  */
 export function restFeaturesOf(
   sheet: OwnedSheet,
   scope: OwnedScope = {},
-  entryOf: (featureId: string) => FeatureEffect | undefined = featureEffect,
+  entryOf: (featureId: string) => FeatureEffect | undefined = (id) => featureEffectIn(scope.overlay ?? NO_HOMEBREW, id),
 ): RestFeatures {
   const ids = owned(sheet, scope).map((f) => f.featureId);
   const held = new Set(ids);

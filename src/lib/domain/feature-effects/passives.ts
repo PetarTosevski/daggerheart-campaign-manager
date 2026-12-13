@@ -32,13 +32,19 @@
 //   feature whose "While there are no tokens on this card, you make action and reaction rolls with disadvantage" is a
 //   passive use). Before-roll toggles (`rollOptions`) stay with passive features.
 //
+// Plan homebrew, HB4: with `scope.overlay`, the held features come from the campaign's version (`owned`) and so do their
+// entries (`featureEffectIn`: a homebrew row's effects, an equipped homebrew item's effects under `item:<id>:feature`).
+// The `feat:<hash>` effect keys of homebrew ids are read back from the overlay per call, never cached.
+//
 // ```ts
 // passiveMods(galapaGuardian).majorThreshold;                    // Shell: + Proficiency
 // versusMods(sheet, "attacksByThem", { tags: ["Marked for Death"] }).evasion;   // Scorpion's Poise: 2
 // ```
 
 import { activeBeastformId, holdingsFor, isStatLine, owned, type OwnedFeature, type OwnedScope, type OwnedSheet } from "./owned";
-import { featureEffect } from "../../srd/feature-effects/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../homebrew/overlay";
+import { entryEffectsOf } from "../../homebrew/resolve/effects";
+import { resolveFeatureEffect } from "../../homebrew/resolve/feature-effect";
 import { FEATURE_CLASSIFICATION } from "../../srd/feature-effects/classification";
 import { requirementMet, type RequirementState, type StateFacts } from "../card-effects/availability";
 import type { CardUse, Cost, CreatureKey, Mod, NumberSource, RollFilter, Versus } from "../card-effects/types";
@@ -46,7 +52,8 @@ import { RANGE_SQUARES } from "../combat-map/ranges";
 import type { CharacterSheet } from "../../validation/characters";
 import { TRAIT_IDS, type TraitId } from "../../srd/types";
 import { applyUpgrades } from "./upgrades";
-import { FEATURE_KEY_PREFIX } from "./ids";
+import { FEATURE_KEY_PREFIX, overlayFeatureIds, parseHeldFeatureId } from "./ids";
+import type { FeatureEffect } from "./types";
 import { slotsFromMods, type SlotCounts } from "../characters/slots";
 
 /** The sheet fields passives read. Every one is optional: a partial sheet holds what it names (derived-stat tests pass `{ level, subclassId }`). */
@@ -161,16 +168,42 @@ export function effectHash(text: string): string {
 
 let featureByHash: ReadonlyMap<string, string> | undefined;
 
-/** Feature id by its effect-id prefix (`feat:<hash>`), built on first use (dcm-uh6r: not hashed at every module load). */
-function featureOfHash(key: string): string | undefined {
+/** SRD feature ids by their effect-id prefix (`feat:<hash>`), built on first use (dcm-uh6r: not hashed at every module load). */
+function srdFeatureByHash(): ReadonlyMap<string, string> {
   featureByHash ??= new Map(Object.keys(FEATURE_CLASSIFICATION).map((id) => [`feat:${effectHash(id)}`, id]));
-  return featureByHash.get(key);
+  return featureByHash;
+}
+
+/** Feature id by its effect-id prefix (`feat:<hash>`): the SRD's, else the overlay's (HB4; hashed per call, never cached). */
+function featureOfHash(key: string, overlay: HomebrewOverlay): string | undefined {
+  return srdFeatureByHash().get(key) ?? overlayFeatureIds(overlay).find((id) => `feat:${effectHash(id)}` === key);
+}
+
+/**
+ * Plan homebrew, HB4: the SRD feature id whose effect key (`feat:<hash>`) a homebrew feature id would share, or null.
+ * A homebrew feature whose id collides is refused at create, so a sheet effect's key always names one feature.
+ */
+export function featureHashCollision(id: string): string | null {
+  const other = srdFeatureByHash().get(`feat:${effectHash(id)}`);
+  return other !== undefined && other !== id ? other : null;
+}
+
+/**
+ * Plan homebrew, HB4: the effect entry of a held feature in this campaign: an equipped homebrew item's effects under
+ * `item:<item id>:feature` (none when its text does not read), else the resolver's (a homebrew row's, else the SRD's).
+ */
+export function featureEffectIn(overlay: HomebrewOverlay, id: string): FeatureEffect | undefined {
+  const parts = parseHeldFeatureId(id);
+  if (parts?.source !== "item") return resolveFeatureEffect(overlay, id);
+  const row = overlay.weapons.get(parts.owner) ?? overlay.armor.get(parts.owner);
+  const entry = row === undefined ? null : entryEffectsOf(row);
+  return entry === null ? undefined : ({ ...entry, featureId: id, source: parts.source, owner: parts.owner } as unknown as FeatureEffect);
 }
 const OPTION_PREFIX = "option: ";
 const FLYING_EFFECT_ID = "flying";
 
 /** The facts the sheet itself holds (as `factsOf` in convex/lib/featureRunner.ts reads them): conditions, tags, flying, feature effects, Beastform, stance. */
-export function sheetFacts(sheet: PassiveSheet): StateFacts {
+export function sheetFacts(sheet: PassiveSheet, overlay: HomebrewOverlay = NO_HOMEBREW): StateFacts {
   const effects = sheet.effects ?? [];
   return {
     conditions: sheet.conditions ?? [],
@@ -178,7 +211,7 @@ export function sheetFacts(sheet: PassiveSheet): StateFacts {
     flying: effects.some((e) => e.id === FLYING_EFFECT_ID),
     featureEffects: effects.flatMap((e) => {
       const m = /^(feat:[a-z0-9]+):\d+$/.exec(e.id);
-      const featureId = m ? featureOfHash(m[1]!) : undefined;
+      const featureId = m ? featureOfHash(m[1]!, overlay) : undefined;
       const option = e.text.split("; ").find((part) => part.startsWith(OPTION_PREFIX))?.slice(OPTION_PREFIX.length);
       return featureId === undefined ? [] : [{ featureId, ...(option !== undefined ? { option } : {}) }];
     }),
@@ -187,7 +220,7 @@ export function sheetFacts(sheet: PassiveSheet): StateFacts {
   };
 }
 
-function requirementState(sheet: PassiveSheet, state: PassiveState): RequirementState {
+function requirementState(sheet: PassiveSheet, state: PassiveState, overlay: HomebrewOverlay): RequirementState {
   const hp = state.hp ?? sheet.hp ?? 0;
   const stress = state.stress ?? sheet.stress ?? 0;
   return {
@@ -201,7 +234,7 @@ function requirementState(sheet: PassiveSheet, state: PassiveState): Requirement
     loadoutDomains: [],
     activeCardEffects: [],
     situations: [],
-    facts: { ...sheetFacts(sheet), ...state.facts },
+    facts: { ...sheetFacts(sheet, overlay), ...state.facts },
   };
 }
 
@@ -259,7 +292,8 @@ export function activePassives(
     subclassRank: sheet.subclassRank ?? "foundation",
   } as unknown as OwnedSheet & { level: number };
   const held = owned(full, scope);
-  const req = requirementState(sheet, state);
+  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const req = requirementState(sheet, state, overlay);
   const out: { feature: OwnedFeature; use: CardUse }[] = [];
   for (const feature of held) {
     // DA9 (B1): a Beastform's attack and statistics line is a combat entry whose passive `form` use is the form's
@@ -268,7 +302,7 @@ export function activePassives(
     // Plan lanes-2, E5 (dcm-cqwm): a passive use counts on any feature (the use's activation decides; Feed is a combat
     // feature with a passive use); before-roll toggles stay with passive features.
     if (kind === "rider" && feature.usage !== "passive") continue;
-    const entry = featureEffect(feature.featureId);
+    const entry = featureEffectIn(overlay, feature.featureId);
     if (entry === undefined) continue;
     const upgraded = applyUpgrades(entry, holdingsFor({ subclassId: full.subclassId ?? "", subclassRank: full.subclassRank, level: full.level }, held, entry.owner));
     for (const use of upgraded.uses) {

@@ -21,6 +21,7 @@
 // };
 // ```
 
+import type { HomebrewOverlay } from "../../homebrew/overlay";
 import type { MulticlassSpellcastMode } from "../characters/spellcast";
 import type { RollKind, RollRecord } from "../duality";
 import type { CharacterSheet, HeldDie } from "../../validation/characters";
@@ -48,7 +49,15 @@ export type FeatureCost = {
  * `hopeAndFear` option (`classFeaturesAvailable`), and in Motherboard (`ikonis`) the Warrior's Combat
  * Training is replaced by Ikonis Training (CB 295). Callers without a campaign pass nothing: everything is offered.
  */
-export type FeatureScope = { hopeAndFear: boolean; ikonis: boolean };
+export type FeatureScope = {
+  hopeAndFear: boolean;
+  ikonis: boolean;
+  /**
+   * Plan homebrew, HB4: the campaign's homebrew, read by the held features (`owned`), their passives and the derived
+   * stats (characters/derived.ts). Absent: none (the SRD's features and equipment).
+   */
+  overlay?: HomebrewOverlay;
+};
 
 /** What choosing a roll option adds to the roll. */
 export type RollOptionEffect =

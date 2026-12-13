@@ -26,12 +26,21 @@
 // - Martial stances (Q5, HF p.12): the stances in `classState.martial.known`.
 // - Hope & Fear content (classes, subclasses, ancestries, communities, transformations, stances) only with the campaign's
 //   `hopeAndFear` option, as D5's `classFeaturesAvailable`.
+// - Homebrew (plan homebrew, HB4; `scope.overlay`): a replaced feature keeps its original's id (so its limits and tokens
+//   do not move) with the campaign's name and text; the features the GM gave the sheet (`homebrewFeatures`, Q1 a) and
+//   the feature of an equipped homebrew weapon or armor (`item:<item id>:feature`) follow the drawer's list. A homebrew
+//   feature's usage: a replaced one keeps its original's; any other reads its effect entry (every use passive:
+//   `passive`; any other use: `combat`; none: `outOfCombat`, as a feature without a classification).
 //
 // ```ts
 // owned(sheet, { hopeAndFear: campaign.options.hopeAndFear }).map((f) => f.featureId);
 // // ["hope:guardian", "class:guardian:unstoppable", "subclass:stalwart:unwavering", …, "community:orderborne:dedicated"]
 // ```
 
+import { NO_HOMEBREW, markOf, type HomebrewOverlay } from "../../homebrew/overlay";
+import { resolveFeature } from "../../homebrew/resolve/feature";
+import { entryEffectsOf } from "../../homebrew/resolve/effects";
+import type { HomebrewBase, HomebrewMark } from "../../homebrew/types";
 import { BEASTFORMS } from "../../srd/beastforms";
 import { BEASTFORM_STATS, EVOLVED_FORMS, HYBRID_EXTRA_STRESS } from "../../srd/feature-effects/beastforms";
 import { CLASSES } from "../../srd/classes";
@@ -41,15 +50,16 @@ import { STANCES } from "../../srd/stances";
 import { SUBCLASSES } from "../../srd/subclasses";
 import type { Feature, Source } from "../../srd/types";
 import type { CharacterSheet } from "../../validation/characters";
-import { beastformAttackId, featureId, featureSlug } from "./ids";
-import type { FeatureSource, FeatureUsage, SubclassCard } from "./types";
+import { beastformAttackId, featureId, featureSlug, itemFeatureId, parseFeatureId } from "./ids";
+import { ITEM_FEATURE_SOURCE, type FeatureSource, type FeatureUsage, type HeldFeatureSource, type SubclassCard } from "./types";
 import type { Holdings } from "./upgrades";
 
 /** The sheet fields `owned` reads. */
 export type OwnedSheet = Pick<
   CharacterSheet,
   "classId" | "subclassId" | "subclassRank" | "multiclass" | "ancestry" | "communityId" | "transformationId" | "effects" | "classState" | "level"
->;
+> &
+  Partial<Pick<CharacterSheet, "homebrewFeatures" | "primaryWeaponId" | "secondaryWeaponId" | "armorId">>;
 
 export interface OwnedScope {
   /** The campaign's Hope & Fear option (default: on, as D5's callers without a campaign). */
@@ -59,12 +69,14 @@ export interface OwnedScope {
    * sheet's holds that form without an upgraded form or Hybrid picks.
    */
   beastformId?: string | null;
+  /** Plan homebrew, HB4: the campaign's homebrew (default none: the SRD's features). */
+  overlay?: HomebrewOverlay;
 }
 
 /** One feature the sheet holds. */
 export interface OwnedFeature {
   featureId: string;
-  source: FeatureSource;
+  source: HeldFeatureSource;
   /** The class, subclass, ancestry, community, Beastform or transformation id; `martial-artist` for a stance. */
   owner: string;
   name: string;
@@ -79,15 +91,52 @@ export interface OwnedFeature {
    * statistics under an Evolved form, without its own attack). Absent: every use.
    */
   uses?: readonly string[];
+  /** Plan homebrew, HB4: set when the campaign's homebrew answers for the feature (the Homebrew mark). */
+  homebrew?: HomebrewMark;
 }
 
 const RANKS: readonly SubclassCard[] = ["foundation", "specialization", "mastery"];
 
 const allowed = (source: Source, scope: OwnedScope) => source !== "hope-and-fear" || scope.hopeAndFear !== false;
 
-function make(source: FeatureSource, owner: string, f: Feature, extra: Partial<Pick<OwnedFeature, "card" | "multiclass">> = {}): OwnedFeature {
+function makeIn(source: FeatureSource, owner: string, f: Feature, extra: Partial<Pick<OwnedFeature, "card" | "multiclass">> = {}, overlay: HomebrewOverlay = NO_HOMEBREW): OwnedFeature {
   const id = source === "hope" ? featureId("hope", owner) : featureId(source, owner, f.name);
-  return { featureId: id, source, owner, name: f.name, text: f.text, ...extra, usage: featureUsage(id) };
+  // HB4: a replaced feature answers under its original id with the campaign's name and text (usage: the original's).
+  const hb = overlay.features.has(id) ? resolveFeature(overlay, id) : undefined;
+  const printed = hb ? { name: hb.name, text: hb.text, homebrew: hb.homebrew } : { name: f.name, text: f.text };
+  return { featureId: id, source, owner, ...printed, ...extra, usage: featureUsage(id) };
+}
+
+/** HB4: the usage of a homebrew feature without a classification, from its effect entry (header). */
+function homebrewUsage(row: HomebrewBase): FeatureUsage {
+  const uses = (entryEffectsOf(row)?.uses ?? []) as readonly { activation?: { kind?: unknown } }[];
+  if (uses.length === 0) return "outOfCombat";
+  return uses.every((u) => u.activation?.kind === "passive") ? "passive" : "combat";
+}
+
+/** HB4: a feature the GM gave the sheet (`homebrewFeatures`): a homebrew row's id, or an SRD feature id. */
+function granted(id: string, overlay: HomebrewOverlay): OwnedFeature | null {
+  const parts = parseFeatureId(id);
+  const resolved = resolveFeature(overlay, id);
+  if (parts === null || resolved === undefined) return null;
+  const row = overlay.features.get(id);
+  const usage = row !== undefined && row.basedOn !== id ? homebrewUsage(row) : featureUsage(id);
+  return { featureId: id, source: parts.source, owner: parts.owner, name: resolved.name, text: resolved.text, usage, ...(resolved.homebrew ? { homebrew: resolved.homebrew } : {}) };
+}
+
+/** HB4: the feature of an equipped homebrew weapon or armor (its printed feature line, or its effects alone). */
+function itemFeature(itemId: string, overlay: HomebrewOverlay): OwnedFeature | null {
+  const row = overlay.weapons.get(itemId) ?? overlay.armor.get(itemId);
+  if (row === undefined || (row.feature === null && entryEffectsOf(row) === null)) return null;
+  return {
+    featureId: itemFeatureId(itemId),
+    source: ITEM_FEATURE_SOURCE,
+    owner: itemId,
+    name: row.feature?.name ?? row.name,
+    text: row.feature?.text ?? "",
+    usage: homebrewUsage(row),
+    homebrew: markOf(row),
+  };
 }
 
 // ---------------------------------------------------------------- the Beastform the sheet is in
@@ -207,19 +256,19 @@ function beastformHeld(holding: BeastformHolding): OwnedFeature[] {
     const base = holding.baseFormId ? formById(holding.baseFormId) : undefined;
     const keyed = base ? [base.id] : [];
     push(statLine(form.id, keyed));
-    for (const f of form.features) out.push({ ...make("beastform", form.id, f), uses: keyed });
+    for (const f of form.features) out.push({ ...makeIn("beastform", form.id, f), uses: keyed });
     if (base) {
       push(statLine(base.id, ["form", "advantage"]));
-      for (const f of base.features) out.push(make("beastform", base.id, f));
+      for (const f of base.features) out.push(makeIn("beastform", base.id, f));
     }
     return out;
   }
   push(statLine(form.id));
-  for (const f of form.features) out.push(make("beastform", form.id, f));
+  for (const f of form.features) out.push(makeIn("beastform", form.id, f));
   if (isHybridForm(form.id)) {
     for (const pick of holding.hybridFeatures ?? []) {
       const p = hybridPick(pick);
-      if (p) out.push(make("beastform", p.form.id, p.feature));
+      if (p) out.push(makeIn("beastform", p.form.id, p.feature));
     }
   }
   return out;
@@ -228,6 +277,8 @@ function beastformHeld(holding: BeastformHolding): OwnedFeature[] {
 /** Every feature the sheet holds, in drawer order: Hope, class, subclass, ancestry, community, transformation, Beastform, stances. */
 export function owned(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[] {
   const out: OwnedFeature[] = [];
+  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const make = (source: FeatureSource, owner: string, f: Feature, extra: Partial<Pick<OwnedFeature, "card" | "multiclass">> = {}) => makeIn(source, owner, f, extra, overlay);
 
   // Class: the primary Hope feature, then the class features of the class and the multiclass.
   const primary = CLASSES.find((c) => c.id === sheet.classId);
@@ -287,6 +338,16 @@ export function owned(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[]
       const stance = STANCES.find((s) => s.id === slug);
       if (stance) out.push(make("stance", "martial-artist", { name: stance.name, text: stance.text }));
     }
+  }
+
+  // HB4: the features the GM gave (Q1 a), then the features of equipped homebrew weapons and armor.
+  for (const id of sheet.homebrewFeatures ?? []) {
+    const f = granted(id, overlay);
+    if (f) out.push(f);
+  }
+  for (const itemId of [sheet.primaryWeaponId, sheet.secondaryWeaponId, sheet.armorId]) {
+    const f = itemId ? itemFeature(itemId, overlay) : null;
+    if (f) out.push(f);
   }
 
   return out.filter((f, i, all) => all.findIndex((g) => g.featureId === f.featureId) === i);
