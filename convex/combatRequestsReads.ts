@@ -6,8 +6,9 @@ import { findCharacter, readSheet } from "./lib/characterSheet";
 import { atLeast } from "./lib/permissions";
 import { encounterRunning, openRequests } from "./lib/combatRequests";
 import { campaignQuery, gmQuery } from "./lib/functions";
-import { featureEffect } from "../src/lib/srd/feature-effects/index";
-import { cardEffect } from "../src/lib/srd/card-effects/index";
+import { featureEffectIn } from "../src/lib/domain/feature-effects/passives";
+import { contentOf } from "./lib/homebrew";
+import { riderUseOf } from "./lib/allyPicks";
 import { costText } from "./lib/badges";
 import { rangeBandValidator } from "./lib/validators/combatRequests";
 import { rollValidator } from "./lib/validators/actionLog";
@@ -109,6 +110,8 @@ export const mine = campaignQuery({
   handler: async (ctx) => {
     const gm = ctx.permission === "owner";
     const views = [];
+    // Plan homebrew HB7: names and costs as the campaign has its features and cards now (one read for the whole list).
+    const overlay = await contentOf(ctx, ctx.campaign);
     for (const row of await openRequests(ctx, ctx.campaign._id)) {
       if (!gm && row.createdBy !== ctx.user._id) continue;
       if (!(await encounterRunning(ctx, row))) continue;
@@ -130,7 +133,7 @@ export const mine = campaignQuery({
         const targets = [];
         for (const h of p.hits) targets.push({ tokenId: h.tokenId, name: await tokenName(ctx, row, h.tokenId), hit: h.hit });
         const options = p.options.flatMap((o) => {
-          const use = featureEffect(o.featureId)?.uses.find((u) => u.id === o.useId);
+          const use = featureEffectIn(overlay, o.featureId)?.uses.find((u) => u.id === o.useId);
           return use ? [{ ...o, name: use.name, costs: (use.costs ?? []).map(costText) }] : [];
         });
         views.push({
@@ -146,8 +149,7 @@ export const mine = campaignQuery({
       } else if (p.kind === "riderPick") {
         const candidates = [];
         for (const tokenId of p.candidates) candidates.push({ tokenId, name: await tokenName(ctx, row, tokenId) });
-        const uses = p.rider.source === "card" ? cardEffect(p.rider.id)?.uses : featureEffect(p.rider.id)?.uses;
-        const use = uses?.find((u) => u.id === p.rider.useId);
+        const use = riderUseOf(p.rider, overlay);
         views.push({
           kind: "riderPick" as const,
           requestId: row._id,
@@ -304,6 +306,7 @@ export const withdrawn = gmQuery({
       .order("desc")
       .take(WITHDRAWN_TAKE);
     const views = [];
+    const overlay = await contentOf(ctx, ctx.campaign);
     for (const row of rows) {
       const use = withdrawable(row.payload);
       if (use === null) continue;
@@ -316,7 +319,7 @@ export const withdrawn = gmQuery({
           sheet = null;
         }
       }
-      views.push({ requestId: row._id, characterId: use.characterId, characterName: sheet?.name ?? "A character", useName: withdrawalUseName(use.action, sheet, ctx.campaign), withdrawnAt: row.resolvedAt ?? row.createdAt });
+      views.push({ requestId: row._id, characterId: use.characterId, characterName: sheet?.name ?? "A character", useName: withdrawalUseName(use.action, sheet, ctx.campaign, overlay), withdrawnAt: row.resolvedAt ?? row.createdAt });
     }
     return views.sort((a, b) => b.withdrawnAt - a.withdrawnAt);
   },

@@ -15,14 +15,19 @@
  * - Undoing the use's group declines the row (`declineGroupHits` in ./actionLog.ts); ending the encounter declines it
  *   with every other open request of the encounter (`closeEncounterRequests`), as reaction windows end today. A row whose
  *   group was undone or whose encounter ended is declined when someone answers it.
+ * - Plan homebrew HB7 (docs/tasks/TASK-HB7.md): a rider runs as the campaign has its card or feature now (`contentOf`). A
+ *   pick whose rider use an edit removed refuses with HOMEBREW_CHANGED (`answerAllyPick`); the actor or the GM dismisses it
+ *   with `send` (`sendAllyPicks` declines it whatever its review state); nothing is paid.
  */
 import { ConvexError } from "convex/values";
 
 import type { CardUse } from "../../src/lib/domain/card-effects/types";
 import { rangeCheck } from "../../src/lib/domain/combat-actions/index";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { appError } from "../../src/lib/errors/app-error";
-import { cardEffect } from "../../src/lib/srd/card-effects/index";
-import { featureEffect } from "../../src/lib/srd/feature-effects/index";
+import { homebrewMessages } from "../../src/lib/errors/homebrew";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -37,6 +42,7 @@ import { closeRequest, encounterRunning } from "./combatRequests";
 import { rollDie } from "./dice";
 import { pickFeature } from "./featureRunner";
 import { campaignFearState } from "./fear";
+import { contentOf } from "./homebrew";
 import { groupUndone } from "./incomingHits";
 import { changed } from "./rolls";
 import { postRuleNote, ruleMode } from "./ruleModes";
@@ -72,12 +78,16 @@ export function hasOwnPicks(steps: readonly unknown[]): boolean {
   return byChooseOf(steps) !== undefined;
 }
 
-function riderUseOf(r: Pick<PickedRider, "source" | "id" | "useId">): CardUse | undefined {
-  const uses = r.source === "card" ? cardEffect(r.id)?.uses : featureEffect(r.id)?.uses;
+/** The rider's use as the campaign has it (plan homebrew HB7: `overlay`), or undefined when it has none of that id. */
+export function riderUseOf(r: Pick<PickedRider, "source" | "id" | "useId">, overlay: HomebrewOverlay = NO_HOMEBREW): CardUse | undefined {
+  const uses = r.source === "card" ? resolveCardEffect(overlay, r.id)?.uses : featureEffectIn(overlay, r.id)?.uses;
   return uses?.find((u) => u.id === r.useId) as CardUse | undefined;
 }
 
-/** A rider whose choosers pick their own option: it never runs inline with the attack, it waits for the picks. */
+/**
+ * A rider whose choosers pick their own option: it never runs inline with the attack, it waits for the picks. The book's
+ * entry; a caller holding the campaign's overlay asks `hasOwnPicks(riderUseOf(r, overlay)?.steps ?? [])`.
+ */
 export function riderHasOwnPicks(r: Pick<PickedRider, "source" | "id" | "useId">): boolean {
   const use = riderUseOf(r);
   return use !== undefined && hasOwnPicks(use.steps);
@@ -109,13 +119,13 @@ function riderChoices(stored: readonly CardChoice[], allies: readonly string[], 
 // ---------------------------------------------------------------- a PC's rider (Rousing Strike, Critical Inspiration)
 
 /** Runs the rider whole on the attack's roll without writing; a chooser without a pick comes back as a choose ask. */
-async function dryRun(env: RiderEnv, rider: PickedRider, sheet: CharacterSheet, hostRoll: HostRoll, allies: readonly string[]) {
+async function dryRun(env: RiderEnv, rider: PickedRider, sheet: CharacterSheet, hostRoll: HostRoll, allies: readonly string[], overlay: HomebrewOverlay) {
   const transform = (use: CardUse): CardUse => ({ ...use, steps: bindGates(use.steps, hostRoll) });
   let pick: UsePick;
   if (rider.source === "feature") {
     pick = pickFeature({ sheet, campaign: env.campaign, featureId: rider.id, useId: rider.useId, times: 1, rollUsedExperience: env.rollUsedExperience, party: [], transform, extraFacts: await riderFacts(env, undefined, undefined) });
   } else {
-    const base = pickCard(sheet, rider.id, rider.useId);
+    const base = pickCard(sheet, rider.id, rider.useId, overlay);
     const use = transform(base.use);
     pick = { ...base, use, effect: { ...base.effect, uses: base.effect.uses.map((u) => (u.id === use.id ? use : u)) } };
   }
@@ -146,8 +156,9 @@ export async function openRiderAllyPicks(
 ): Promise<{ requestId: Id<"combatRequests">; name: string }[]> {
   const out: { requestId: Id<"combatRequests">; name: string }[] = [];
   const { env } = input;
+  const overlay = env.overlay ?? (await contentOf(ctx, env.campaign));
   for (const rider of input.riders) {
-    const use = riderUseOf(rider);
+    const use = riderUseOf(rider, overlay);
     if (use === undefined) continue;
     const character = await ctx.db.get("characters", env.character._id);
     if (character === null) continue;
@@ -155,7 +166,7 @@ export async function openRiderAllyPicks(
     const allies = alliesFor(env.campaign, env.scene, use);
     let outcome;
     try {
-      outcome = await dryRun(env, rider, sheet, input.hostRoll, allies);
+      outcome = await dryRun(env, rider, sheet, input.hostRoll, allies, overlay);
     } catch (e) {
       // Spent or unaffordable by now: the rider just doesn't happen (as an automatic use that can't run).
       if (e instanceof ConvexError) continue;
@@ -210,8 +221,10 @@ async function completeRider(ctx: MutationCtx, row: AllyPickRow, by: Id<"users">
   const entry = await ctx.db.get("actionLog", s.entryId);
   const campaign = await ctx.db.get("campaigns", row.campaignId);
   const character = await ctx.db.get("characters", s.characterId);
-  const use = riderUseOf({ source: s.rider.source, id: s.rider.id, useId: s.rider.useId });
-  if (entry === null || entry.undoneAt !== undefined || row.mapId === undefined || campaign === null || character === null || use === undefined) return decline(ctx, row, by);
+  if (entry === null || entry.undoneAt !== undefined || row.mapId === undefined || campaign === null || character === null) return decline(ctx, row, by);
+  const overlay = await contentOf(ctx, campaign);
+  const use = riderUseOf(s.rider, overlay);
+  if (use === undefined) return decline(ctx, row, by);
   if (use.activation.kind !== "rider" && use.activation.kind !== "auto") return decline(ctx, row, by);
   const scene = await attackScene(ctx, campaign, character, row.mapId);
   const sheet = readSheet(character.sheet);
@@ -224,6 +237,7 @@ async function completeRider(ctx: MutationCtx, row: AllyPickRow, by: Id<"users">
     gmFear: (await campaignFearState(ctx, campaign._id)).fear,
     rng: rollDie,
     rollUsedExperience: false,
+    overlay,
   };
   const allies = p.choosers.filter((c) => c.chooserId !== scene.attacker._id).map((c) => c.chooserId);
   const rider: PickedRider = { source: s.rider.source, id: s.rider.id, useId: s.rider.useId, name: s.rider.name, trigger: use.activation.trigger, phase: "after", choices: riderChoices(s.choices, allies, p.answers), auto: false };
@@ -310,6 +324,19 @@ async function decline(ctx: MutationCtx, row: AllyPickRow, by: Id<"users">, gmLi
 // ---------------------------------------------------------------- the answer
 
 /**
+ * Plan homebrew HB7: whether a rider pick's use is gone from the campaign's version of its card or feature (an edit removed
+ * it or made it no longer a rider). An adversary's pick: never (its run refuses on its own).
+ */
+async function riderGone(ctx: MutationCtx, row: AllyPickRow): Promise<boolean> {
+  const source = row.payload.source;
+  if (source.kind !== "rider") return false;
+  const campaign = await ctx.db.get("campaigns", row.campaignId);
+  if (campaign === null) return false;
+  const use = riderUseOf(source.rider, await contentOf(ctx, campaign));
+  return use === undefined || (use.activation.kind !== "rider" && use.activation.kind !== "auto");
+}
+
+/**
  * One chooser's pick (`allyPicks.answer`): the caller is already checked (the chooser's player or the GM). INVALID for an
  * option the chooser wasn't offered (or not exactly one); NOT_A_RESPONDER for a chooser the row doesn't list or one that
  * already picked. A row whose use was undone or whose encounter ended is declined. The last pick runs the use.
@@ -321,6 +348,7 @@ export async function answerAllyPick(ctx: MutationCtx, row: AllyPickRow, pick: {
   if (chooser === undefined || p.answers.some((a) => a.stepId === pick.stepId && a.chooserId === pick.chooserId)) throw appError("NOT_A_RESPONDER");
   if (pick.options.length !== 1 || !chooser.options.some((o) => o.id === pick.options[0])) throw appError("INVALID", "Pick one of the options.");
   if (!(await encounterRunning(ctx, row)) || (await groupUndone(ctx, row))) return decline(ctx, row, by);
+  if (await riderGone(ctx, row)) throw appError("HOMEBREW_CHANGED", homebrewMessages.HOMEBREW_CHANGED);
   const answers = [...p.answers, { stepId: pick.stepId, chooserId: pick.chooserId, options: [...pick.options], by, at: Date.now() }];
   const payload: AllyPickPayload = { ...p, answers };
   await ctx.db.patch("combatRequests", row._id, { payload });
@@ -342,6 +370,8 @@ export async function answerAllyPick(ctx: MutationCtx, row: AllyPickRow, pick: {
  */
 export async function sendAllyPicks(ctx: MutationCtx, row: AllyPickRow, drop: readonly string[], by: Id<"users">): Promise<"open" | "declined"> {
   const p = row.payload;
+  // Plan homebrew HB7: a rider an edit removed is dismissed here, before or after the picks went out (nothing paid).
+  if (await riderGone(ctx, row)) return decline(ctx, row, by, `${p.actorName}'s ${p.name} changed in this campaign's homebrew: nothing applied`);
   if (p.review !== true || p.source.kind !== "rider") throw appError("NOT_A_RESPONDER", "The picks already went out.");
   const actorId = p.source.characterId;
   const dropped = new Set(drop);

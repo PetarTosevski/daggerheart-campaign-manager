@@ -24,6 +24,11 @@
  * p.8) is a Use / Pass prompt on ONE creature the player picks (`riderPick` requests); a rider's extra target out of range
  * waits for the GM (Q1); First Strike doubles the whole damage after a critical (`foldedDamage`); Rise to the Challenge's
  * d20 Hope Die is on by default while it applies (`defaultOnRiders`, `hopeDieSwitch`); Surrounded may add allies.
+ *
+ * Plan homebrew HB7 (docs/tasks/TASK-HB7.md): every card, feature, weapon and adversary lookup goes through the campaign's
+ * overlay (`contentOf`, read once per call and passed down; `RiderEnv.overlay`), so riders, weapons, a target's tags and
+ * conditions and ally uses are the campaign's version. Exported helpers take it as an optional last argument (default
+ * `NO_HOMEBREW`, the SRD) while their other callers are converted.
  */
 import { ConvexError, v, type Infer } from "convex/values";
 
@@ -35,6 +40,12 @@ import { adversaryNumberEnv, passiveSummary, type PassiveSummary } from "../../s
 import { conditionName, conditionStepsOf, lastingModsOf } from "../../src/lib/domain/adversary-effects/run";
 import { resolveNumber } from "../../src/lib/domain/combat-actions/numbers";
 import { allAdversaryEffects } from "../../src/lib/srd/adversary-effects/index";
+import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveAdversary } from "../../src/lib/homebrew/resolve/adversary";
+import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
+import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
+import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
 import { lineOfSight, RANGE_ORDER, rangeCheck, rangeFromWeapon, resolveHits, applyDamageTo, tokenDistance, type Combatant, type DamageResult, type RangeCheck, type SightResult } from "../../src/lib/domain/combat-actions/index";
 import { damageRuleNotes, minionNote, minionPicker, type DamageRuleNote } from "../../src/lib/domain/combat-actions/damage";
 import { sightRule } from "../../src/lib/domain/combat-actions/sight";
@@ -49,17 +60,17 @@ import { actionOutcome, type RollRecord } from "../../src/lib/domain/duality";
 import { holdingsFor, owned, type OwnedFeature } from "../../src/lib/domain/feature-effects/owned";
 import { actorExtras, featureAvailability, featureCostShort, flagsOf } from "../../src/lib/domain/feature-effects/run";
 import type { FeatureEffect } from "../../src/lib/domain/feature-effects/types";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { applyUpgrades } from "../../src/lib/domain/feature-effects/upgrades";
 import { SEVERITY_LABEL } from "../../src/lib/domain/encounters/damage";
 import { minionValue } from "../../src/lib/domain/adversaries/index";
 import { placeTideToken, rollGaveHope, WITH_HOPE } from "../../src/lib/domain/session-features/index";
 import { appError } from "../../src/lib/errors/app-error";
+import { homebrewMessages } from "../../src/lib/errors/homebrew";
 import { TRAIT_LABEL } from "../../src/lib/frames/extras/common";
-import { srdAdversary } from "../../src/lib/srd/adversary-lookup";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
-import { allCardEffects, cardEffect, cardUsage } from "../../src/lib/srd/card-effects/index";
-import { allFeatureEffects, featureEffect } from "../../src/lib/srd/feature-effects/index";
-import { getDomainCard, getWeapon } from "../../src/lib/srd/index";
+import { allCardEffects } from "../../src/lib/srd/card-effects/index";
+import { allFeatureEffects } from "../../src/lib/srd/feature-effects/index";
 import type { DomainId, TraitId, Weapon } from "../../src/lib/srd/types";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import type { EndRoll, EndSeverity } from "../../src/lib/domain/characters/expiry";
@@ -68,8 +79,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { attachResultPanel, logAction, newGroupId } from "./actionLog";
 import { parseChoices, type CardChoice, type ParsedChoices } from "./cardChoices";
-import { adversaryBefore, cardPromptValidator, endAdversaryConditionsForCaster, endAdversaryConditionsOnRoll, endForCasterOnInstances, endForCasterOnSheets, endOnDefeat, endOnInstance, endOnSheet, gmLines, holdsSource, instanceEffectSource, instanceWrites, lastHpNotes, MARKED_FOR_DEATH_EFFECT, promptsOf, riderRuleNotes, srdUses, withEffectTarget, writeInstances, type CardPrompt, type InstanceWrite, type SourceLookup } from "./cardRows";
-import { adversaryState, blockOf as adversaryBlockOf, entrySteps, riderStepsText } from "./adversaryFeatures";
+import { adversaryBefore, cardPromptValidator, endAdversaryConditionsForCaster, endAdversaryConditionsOnRoll, endForCasterOnInstances, endForCasterOnSheets, endOnDefeat, endOnInstance, endOnSheet, gmLines, holdsSource, instanceEffectSource, instanceWrites, lastHpNotes, MARKED_FOR_DEATH_EFFECT, promptsOf, riderRuleNotes, usesLookup, withEffectTarget, writeInstances, type CardPrompt, type InstanceWrite, type SourceLookup } from "./cardRows";
+import { adversaryState, blockOf as adversaryBlockOf, entrySteps, homebrewResistance, riderStepsText } from "./adversaryFeatures";
+import { usageOf } from "./cardHandView";
+import { contentOf } from "./homebrew";
 import { activeAreasOnMap, memberConditionsFor, observerConditions } from "./combatAreas";
 import {
   actorSheetAfter,
@@ -112,7 +125,7 @@ import { closeRequest, openAfterRoll, openMinionOffer, openRiderPick } from "./c
 import { bandsOnMap, partyMembers } from "./adversaryHits";
 import { pcRollAdversaryUses } from "./adversaryActions";
 import { openIncomingHit } from "./incomingHits";
-import { openRiderAllyPicks, riderHasOwnPicks } from "./allyPicks";
+import { hasOwnPicks, openRiderAllyPicks, riderUseOf } from "./allyPicks";
 import { readSheet } from "./characterSheet";
 import { changed, hopeDieSwitch, liveMods, sheetCarriedMods, prepareDuality, resolveDamage, resolveDuality, retotal, rollResultHolds, rules, sheetBearerMods, withDieBonus, withDieBonuses, withHopeSides, type DualityArgs, type LiveMod, type Loaded } from "./rolls";
 
@@ -325,9 +338,10 @@ function sightTo(s: AttackScene, token: Doc<"combatTokens">): SightResult {
   return lineOfSight(s.scene.prepared, s.attacker, token, s.scene.visionObjects);
 }
 
-export function weaponIn(sheet: CharacterSheet, slot: WeaponSlot): Weapon | undefined {
+/** The weapon in the slot as the campaign has it (plan homebrew HB7: `overlay`, a replacing or beside copy). */
+export function weaponIn(sheet: CharacterSheet, slot: WeaponSlot, overlay: HomebrewOverlay = NO_HOMEBREW): Weapon | undefined {
   const id = slot === "primary" ? sheet.primaryWeaponId : sheet.secondaryWeaponId;
-  return id ? getWeapon(id) : undefined;
+  return id ? resolveWeapon(overlay, id) : undefined;
 }
 
 /** `combatActionsReads.targets`: every enemy token the character sees that can be attacked, with its band and hints. */
@@ -335,6 +349,7 @@ export async function targetHints(ctx: QueryCtx, campaign: Doc<"campaigns">, s: 
   const hints: Infer<typeof targetHintValidator>[] = [];
   // Rule switches ODR: Defined Ranges off marks every target in range (the GM judges by eye).
   const ranges = ruleModesOf(campaign).definedRanges;
+  const overlay = attacker ? await contentOf(ctx, campaign) : NO_HOMEBREW;
   for (const [i, token] of s.scene.tokens.entries()) {
     if (i === s.viewer.index || token.side !== "enemy" || !seenBy(s, i)) continue;
     const linked = await enemyInstance(ctx, campaign._id, token);
@@ -342,7 +357,7 @@ export async function targetHints(ctx: QueryCtx, campaign: Doc<"campaigns">, s: 
     const check = rangeCheck(s.attacker, token, weapon ? rangeFromWeapon(weapon.range) : "melee", ranges);
     const sight = sightTo(s, token);
     // E1.4b (dcm-kso9): the rider benefits the attacker would get on this target.
-    const benefits = attacker ? riderBenefits(instanceAttackedRiders(linked.instance, attacker.sheet, { tokenId: s.attacker._id, characterId: attacker.characterId })) : [];
+    const benefits = attacker ? riderBenefits(instanceAttackedRiders(linked.instance, attacker.sheet, { tokenId: s.attacker._id, characterId: attacker.characterId }, overlay)) : [];
     hints.push({ tokenId: token._id, band: check.band, inRange: weapon !== undefined && check.inRange, lineOfSight: sight.lineOfSight, cover: sight.cover, ...(benefits.length > 0 ? { benefits } : {}) });
   }
   // Plan rule-switches OP (optional rule "Conflict between PCs", CB p.168): with the rule on, the other PCs' tokens the
@@ -437,9 +452,10 @@ async function checkAll(
   reach: number,
   pcsAllowed: boolean,
 ): Promise<{ adversaries: CheckedTarget[]; pcs: PcTarget[] }> {
+  const overlay = await contentOf(ctx, campaign);
   // E1.3b (dcm-xbtw): a ticked Spirit Weapon reaches Close and may take one more target (its Stress is paid in the attack).
-  const spirit = roll.spiritWeapon === true && (await spiritWeaponFor(ctx, campaign, s, weapon, roll));
-  const most = Math.min(MAX_TARGETS, WEAPON_ATTACK_TARGETS + (spirit ? 1 : 0) + (await extraAttackTargets(ctx, campaign, s)));
+  const spirit = roll.spiritWeapon === true && (await spiritWeaponFor(ctx, campaign, s, weapon, roll, overlay));
+  const most = Math.min(MAX_TARGETS, WEAPON_ATTACK_TARGETS + (spirit ? 1 : 0) + (await extraAttackTargets(ctx, campaign, s, overlay)));
   if (tokenIds.length === 0 || tokenIds.length > most || new Set(tokenIds).size !== tokenIds.length) throw appError("COMBAT_TARGET_INVALID");
   // E1.4b (dcm-lbai): a reach picked with the attack widens its own range check (`setupReach`).
   const range = widenRange(spirit ? "close" : rangeFromWeapon(weapon.range), reach);
@@ -461,7 +477,7 @@ async function checkAll(
       const character = await ctx.db.get("characters", token.ref.characterId);
       if (character === null || character.campaignId !== campaign._id) throw appError("COMBAT_TARGET_INVALID");
       const sheet = readSheet(character.sheet);
-      pcs.push({ token, character, sheet, evasion: pcCombatant(token._id, sheet).evasion ?? 0, sight, half: false, check: rangeCheck(s.attacker, token, range, ruleModesOf(campaign).definedRanges) });
+      pcs.push({ token, character, sheet, evasion: pcCombatant(token._id, sheet, overlay).evasion ?? 0, sight, half: false, check: rangeCheck(s.attacker, token, range, ruleModesOf(campaign).definedRanges) });
       continue;
     }
     const linked = await enemyInstance(ctx, campaign._id, token);
@@ -478,10 +494,10 @@ async function checkAll(
  * attack's target range"): the range steps the riders taken with the attack add (`modifyRoll` `reach`; Manipulate Magic,
  * CB p.47: "Extend the spell or attack's reach by one range"), counting a `choose` step's options the player picked.
  */
-export function setupReach(picked: readonly PickedRider[]): number {
+export function setupReach(picked: readonly PickedRider[], overlay: HomebrewOverlay = NO_HOMEBREW): number {
   let reach = 0;
   for (const r of picked) {
-    const uses: readonly CardUse[] = r.source === "card" ? (cardEffect(r.id)?.uses ?? []) : (featureEffect(r.id)?.uses ?? []);
+    const uses: readonly CardUse[] = r.source === "card" ? (resolveCardEffect(overlay, r.id)?.uses ?? []) : (featureEffectIn(overlay, r.id)?.uses ?? []);
     const use = uses.find((u) => u.id === r.useId);
     if (use === undefined) continue;
     const options = parseChoices(r.choices).options;
@@ -511,19 +527,19 @@ export function extraTargetsOf(mods: readonly LiveMod[]): number {
 }
 
 /** The attacker's extra weapon-attack targets (their sheet's live mods); 0 for a token that is not a PC of the campaign. */
-async function extraAttackTargets(ctx: QueryCtx, campaign: Doc<"campaigns">, s: AttackScene): Promise<number> {
+async function extraAttackTargets(ctx: QueryCtx, campaign: Doc<"campaigns">, s: AttackScene, overlay: HomebrewOverlay): Promise<number> {
   if (s.attacker.ref.kind !== "pc") return 0;
   const character = await ctx.db.get("characters", s.attacker.ref.characterId);
   if (character === null || character.campaignId !== campaign._id) return 0;
-  return extraTargetsOf(liveMods(readSheet(character.sheet), featureScope(campaign)));
+  return extraTargetsOf(liveMods(readSheet(character.sheet), featureScope(campaign, overlay)));
 }
 
 /** E1.3b (dcm-xbtw): whether the attacker's ticked Spirit Weapon applies (`spiritWeaponOn` on their sheet). */
-async function spiritWeaponFor(ctx: QueryCtx, campaign: Doc<"campaigns">, s: AttackScene, weapon: Weapon, roll: Pick<AttackRoll, "spiritWeapon">): Promise<boolean> {
+async function spiritWeaponFor(ctx: QueryCtx, campaign: Doc<"campaigns">, s: AttackScene, weapon: Weapon, roll: Pick<AttackRoll, "spiritWeapon">, overlay: HomebrewOverlay): Promise<boolean> {
   if (s.attacker.ref.kind !== "pc") return false;
   const character = await ctx.db.get("characters", s.attacker.ref.characterId);
   if (character === null || character.campaignId !== campaign._id) return false;
-  return spiritWeaponOn(readSheet(character.sheet), campaign, weapon, roll);
+  return spiritWeaponOn(readSheet(character.sheet), campaign, weapon, roll, overlay);
 }
 
 /**
@@ -540,9 +556,9 @@ export function weaponTraitFor(mods: readonly LiveMod[], slot: WeaponSlot, chose
   return undefined;
 }
 
-/** The weapon in the slot, or DICE_RULE (as `damageRoll`) when none is equipped. */
-export function equippedWeapon(sheet: CharacterSheet, slot: WeaponSlot): Weapon {
-  const weapon = weaponIn(sheet, slot);
+/** The weapon in the slot (as the campaign has it, `overlay`), or DICE_RULE (as `damageRoll`) when none is equipped. */
+export function equippedWeapon(sheet: CharacterSheet, slot: WeaponSlot, overlay: HomebrewOverlay = NO_HOMEBREW): Weapon {
+  const weapon = weaponIn(sheet, slot, overlay);
   if (!weapon) throw appError("DICE_RULE", `No ${slot} weapon is equipped.`);
   return weapon;
 }
@@ -574,14 +590,19 @@ export function attackDuality(weapon: Weapon, roll: AttackRoll, cover: boolean, 
 
 type Block = { minion: boolean; minionX: number | null; resistance: Combatant["resistance"] };
 
-/** Minion type and X, and the resistance that applies now (the instance's own, a conditional one only while the GM has it on). */
-async function blockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries">): Promise<Block> {
+/**
+ * Minion type and X, and the resistance that applies now (the instance's own, a conditional one only while the GM has it on).
+ * Plan homebrew HB7: an SRD slug reads the campaign's replacing copy (`overlay`; its stored resistance, as cardRunner's).
+ */
+async function blockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries">, overlay: HomebrewOverlay): Promise<Block> {
   const own = instance.resistance;
   const fromInstance = own === undefined ? undefined : own.conditional === undefined || instance.resistanceActive === true ? { physical: own.physical, magic: own.magic } : { physical: "none" as const, magic: "none" as const };
   if (instance.source.kind === "srd") {
-    const def = srdAdversary(instance.source.adversaryId);
+    const id = instance.source.adversaryId;
+    const def = resolveAdversary(overlay, id);
     const minionX = def ? minionValue(def) : null;
-    return { minion: def?.type === "Minion" || minionX !== null, minionX, resistance: fromInstance ?? alwaysOnResistance(instance.source.adversaryId) };
+    const printed = def?.homebrew !== undefined ? homebrewResistance(overlay, id) : alwaysOnResistance(id);
+    return { minion: def?.type === "Minion" || minionX !== null, minionX, resistance: fromInstance ?? printed };
   }
   const block = await ctx.db.get("customAdversaries", instance.source.customId);
   let minionX: number | null = null;
@@ -908,15 +929,19 @@ function riderUses(uses: readonly CardUse[], host: Host, kinds: readonly ("rider
   return out;
 }
 
-/** The features a sheet holds with their upgraded entries. */
-function heldEntries(sheet: CharacterSheet, campaign: Doc<"campaigns">): { feature: OwnedFeature; entry: FeatureEffect }[] {
-  const held = ownedHere(sheet, campaign);
-  const out: { feature: OwnedFeature; entry: FeatureEffect }[] = [];
+/**
+ * The features a sheet holds with their upgraded entries, as the campaign has them (plan homebrew HB7: `overlay`; `raw`, the
+ * entry before its upgrades, for availability).
+ */
+function heldEntries(sheet: CharacterSheet, campaign: Doc<"campaigns">, overlay: HomebrewOverlay): { feature: OwnedFeature; entry: FeatureEffect; raw: FeatureEffect; holdings: ReturnType<typeof holdingsFor> }[] {
+  const held = ownedHere(sheet, campaign, overlay);
+  const out: { feature: OwnedFeature; entry: FeatureEffect; raw: FeatureEffect; holdings: ReturnType<typeof holdingsFor> }[] = [];
   for (const feature of held) {
     if (feature.usage === "outOfCombat" || feature.usage === "narrative") continue;
-    const entry = featureEffect(feature.featureId);
-    if (entry === undefined) continue;
-    out.push({ feature, entry: applyUpgrades(entry, holdingsFor(sheet, held, entry.owner)) });
+    const raw = featureEffectIn(overlay, feature.featureId);
+    if (raw === undefined) continue;
+    const holdings = holdingsFor(sheet, held, raw.owner);
+    out.push({ feature, entry: applyUpgrades(raw, holdings), raw, holdings });
   }
   return out;
 }
@@ -926,20 +951,20 @@ function heldEntries(sheet: CharacterSheet, campaign: Doc<"campaigns">): { featu
  * FEATURE_NOT_OWNED), a use with activation `rider` whose trigger rides on this attack (INVALID otherwise), each once
  * (CB p.107: "you can't spend Hope or mark Stress multiple times on the same feature … on the same roll").
  */
-export function pickRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, riders: readonly Rider[]): PickedRider[] {
+export function pickRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, riders: readonly Rider[], overlay: HomebrewOverlay = NO_HOMEBREW): PickedRider[] {
   if (riders.length > MAX_RIDERS_PER_ATTACK) throw appError("INVALID", `At most ${MAX_RIDERS_PER_ATTACK} riders.`);
   const seen = new Set<string>();
   const out: PickedRider[] = [];
-  const held = riders.some((r) => r.source === "feature") ? heldEntries(sheet, campaign) : [];
+  const held = riders.some((r) => r.source === "feature") ? heldEntries(sheet, campaign, overlay) : [];
   for (const r of riders) {
     let uses: readonly CardUse[];
     let name: string;
     if (r.source === "card") {
       if (!sheet.domainCards.loadout.includes(r.id)) throw appError("CARD_NOT_IN_LOADOUT");
-      const effect = cardEffect(r.id);
+      const effect = resolveCardEffect(overlay, r.id);
       if (effect === undefined) throw appError("CARD_NOT_COMBAT");
       uses = effect.uses;
-      name = getDomainCard(r.id)?.name ?? r.id;
+      name = resolveCard(overlay, r.id)?.name ?? r.id;
     } else {
       const found = held.find((h) => h.feature.featureId === r.id);
       if (found === undefined) throw appError("FEATURE_NOT_OWNED");
@@ -948,7 +973,12 @@ export function pickRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, ho
     }
     const candidates = riderUses(uses, host, ["rider"]);
     const hit = r.useId === undefined ? candidates[0] : candidates.find((c) => c.use.id === r.useId);
-    if (hit === undefined) throw appError("INVALID", `${name} doesn't ride on this attack.`);
+    if (hit === undefined) {
+      // Plan homebrew HB7: a rider the campaign's version no longer has (an edit since the player picked it).
+      const edited = r.useId !== undefined && (r.source === "card" ? overlay.cards : overlay.features).has(r.id) && !uses.some((u) => u.id === r.useId);
+      if (edited) throw appError("HOMEBREW_CHANGED", homebrewMessages.HOMEBREW_CHANGED);
+      throw appError("INVALID", `${name} doesn't ride on this attack.`);
+    }
     const key = `${r.source}:${r.id}:${hit.use.id}`;
     if (seen.has(key)) throw appError("INVALID", `${name} applies once per attack (CB p.107).`);
     seen.add(key);
@@ -989,16 +1019,16 @@ export function postOrder<R extends Pick<PickedRider, "source" | "id" | "auto">>
  * Plan lanes, E1: a loadout card's automatic use too (Eclipse's "succeeds with Hope", CB p.337; Fane of the Wilds' token
  * on a critical Spellcast Roll for a Sage spell, CB p.339, dcm-z1a); it is skipped quietly when it can't run.
  */
-export function autoRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host): PickedRider[] {
+export function autoRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay = NO_HOMEBREW): PickedRider[] {
   const out: PickedRider[] = [];
   for (const cardId of sheet.domainCards.loadout) {
-    const effect = cardEffect(cardId);
-    if (effect === undefined || cardUsage(cardId) === "outOfCombat") continue;
+    const effect = resolveCardEffect(overlay, cardId);
+    if (effect === undefined || usageOf(overlay, cardId) === "outOfCombat") continue;
     for (const { use, trigger, phase } of riderUses(effect.uses, host, ["auto"])) {
       out.push({ source: "card", id: cardId, useId: use.id, name: use.name, trigger, phase, choices: [], auto: true });
     }
   }
-  for (const { feature, entry } of heldEntries(sheet, campaign)) {
+  for (const { feature, entry } of heldEntries(sheet, campaign, overlay)) {
     if (AUTO_ELSEWHERE.has(feature.featureId)) continue;
     for (const { use, trigger, phase } of riderUses(entry.uses, host, ["auto"])) {
       out.push({ source: "feature", id: feature.featureId, useId: use.id, name: use.name, trigger, phase, choices: [], auto: true });
@@ -1015,9 +1045,9 @@ export function autoRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, ho
 export const DEFAULT_ON_RIDERS: ReadonlySet<string> = new Set(["subclass:call-of-the-brave:rise-to-the-challenge"]);
 
 /** The requirement state of a sheet (Hit Points, Stress, Hope, Armor) for a default-on rider's condition. */
-function sheetState(sheet: CharacterSheet) {
+function sheetState(sheet: CharacterSheet, overlay: HomebrewOverlay) {
   // Reads no Spellcast value (armor, domains, effects only), so the house rule's mode doesn't matter here.
-  const actor = { ...cardActor("self", sheet, "", undefined, "book"), ...actorExtras(sheet) };
+  const actor = { ...cardActor("self", sheet, "", undefined, "book", overlay), ...actorExtras(sheet) };
   return { hp: sheet.hp, hpMax: sheet.hpMax, stress: sheet.stress, stressMax: sheet.stressMax, armor: sheet.armorMarked, hope: sheet.hope, armorWorn: actor.armorWorn, loadoutDomains: actor.loadoutDomains, activeCardEffects: actor.activeCardEffects, situations: [] };
 }
 
@@ -1025,11 +1055,11 @@ function sheetState(sheet: CharacterSheet) {
  * The default-on riders that apply to this roll now (their requirements met), unless the player turned them off
  * (`off`) or already sent them. Run as automatic uses: one that can't run just doesn't happen.
  */
-export function defaultOnRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, off: boolean, already: readonly PickedRider[]): PickedRider[] {
+export function defaultOnRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, off: boolean, already: readonly PickedRider[], overlay: HomebrewOverlay = NO_HOMEBREW): PickedRider[] {
   if (off) return [];
   const out: PickedRider[] = [];
-  const state = sheetState(sheet);
-  for (const { feature, entry } of heldEntries(sheet, campaign)) {
+  const state = sheetState(sheet, overlay);
+  for (const { feature, entry } of heldEntries(sheet, campaign, overlay)) {
     if (!DEFAULT_ON_RIDERS.has(feature.featureId)) continue;
     for (const { use, trigger, phase } of riderUses(entry.uses, host, ["rider"])) {
       if (already.some((p) => p.source === "feature" && p.id === feature.featureId && p.useId === use.id)) continue;
@@ -1132,22 +1162,19 @@ function optionOf(source: "card" | "feature", id: string, name: string, use: Car
  * The riders the Attack bar lists for an attack (`host`): the rider uses of the loadout's cards (Rage Up) and of the
  * features the sheet holds (Hold Them Off, Kick, Elementalist...), whose trigger rides on this attack.
  */
-export function riderOptions(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host): RiderOption[] {
+export function riderOptions(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay = NO_HOMEBREW): RiderOption[] {
   const out: RiderOption[] = [];
   for (const cardId of sheet.domainCards.loadout) {
-    const effect = cardEffect(cardId);
-    if (effect === undefined || cardUsage(cardId) === "outOfCombat") continue;
-    const name = getDomainCard(cardId)?.name ?? cardId;
+    const effect = resolveCardEffect(overlay, cardId);
+    if (effect === undefined || usageOf(overlay, cardId) === "outOfCombat") continue;
+    const name = resolveCard(overlay, cardId)?.name ?? cardId;
     for (const { use, trigger, phase } of riderUses(effect.uses, host, ["rider"])) {
       if (phase === "damage") continue;
       out.push(optionOf("card", cardId, name, use, trigger, phase, keyAvailability(sheet, featureUseKey(cardId, use.id), use.limit)));
     }
   }
-  const held = ownedHere(sheet, campaign);
-  const state = sheetState(sheet);
-  for (const { feature, entry } of heldEntries(sheet, campaign)) {
-    const raw = featureEffect(feature.featureId)!;
-    const holdings = holdingsFor(sheet, held, raw.owner);
+  const state = sheetState(sheet, overlay);
+  for (const { feature, entry, raw, holdings } of heldEntries(sheet, campaign, overlay)) {
     for (const { use, trigger, phase } of riderUses(entry.uses, host, ["rider"])) {
       // DA2: a damage-phase rider (Death Strike) is a prompt after the damage, never a toggle before the attack.
       if (phase === "damage") continue;
@@ -1246,7 +1273,17 @@ export type RiderEnv = {
    * would have picked by range with Defined Ranges off; the caller posts them as `definedRanges` notes in its group.
    */
   rangeNotes?: string[];
+  /**
+   * Plan homebrew HB7: the campaign's homebrew (`contentOf`, read once by the caller), whose cards and features the rider
+   * runs. Absent: read here (memoized per call).
+   */
+  overlay?: HomebrewOverlay;
 };
+
+/** The rider environment's overlay: the one the caller passed, else the campaign's (`contentOf`, memoized per call). */
+async function overlayOf(env: Pick<RiderEnv, "ctx" | "campaign" | "overlay">): Promise<HomebrewOverlay> {
+  return env.overlay ?? (await contentOf(env.ctx, env.campaign));
+}
 
 export type RiderRun = { rider: PickedRider; plan: RunPlan; built: BuiltRun; name: string; sheet: CharacterSheet };
 
@@ -1351,7 +1388,7 @@ export async function runRiderPart(env: RiderEnv, rider: PickedRider, sheet: Cha
     if (rider.source === "feature") {
       pick = pickFeature({ sheet, campaign: env.campaign, featureId: rider.id, useId: rider.useId, times: 1, rollUsedExperience: env.rollUsedExperience, party: [], transform, extraFacts: await riderFacts(env, target, subject), ...(roll !== null && env.hostRecord !== undefined ? { delegateRoll: env.hostRecord } : {}) });
     } else {
-      const base = pickCard(sheet, rider.id, rider.useId);
+      const base = pickCard(sheet, rider.id, rider.useId, await overlayOf(env));
       const use = transform(base.use);
       pick = { ...base, use, effect: { ...base.effect, uses: base.effect.uses.map((u) => (u.id === use.id ? use : u)) } };
     }
@@ -1567,7 +1604,8 @@ async function addedTargets(
   /** The attack's encounter; undefined when it named only PCs (plan rule-switches OP): any running encounter's adversary. */
   encounterId: Id<"encounters"> | undefined,
   waived: ReadonlySet<string>,
-  reach = 0,
+  reach: number,
+  overlay: HomebrewOverlay,
 ): Promise<{ adversaries: CheckedTarget[]; pcs: PcTarget[] }> {
   const ids = parseChoices(add.rider.choices).picked;
   if (ids.length > add.count || new Set(ids).size !== ids.length) throw appError("COMBAT_TARGET_INVALID", `${add.rider.name}: at most ${add.count} more target(s).`);
@@ -1589,7 +1627,7 @@ async function addedTargets(
       const character = await ctx.db.get("characters", token.ref.characterId);
       if (character === null || character.campaignId !== campaign._id) throw appError("COMBAT_TARGET_INVALID");
       const sheet = readSheet(character.sheet);
-      pcs.push({ token, character, sheet, evasion: pcCombatant(token._id, sheet).evasion ?? 0, sight, rider: add.rider, half: add.damage === "half" });
+      pcs.push({ token, character, sheet, evasion: pcCombatant(token._id, sheet, overlay).evasion ?? 0, sight, rider: add.rider, half: add.damage === "half" });
       continue;
     }
     const linked = anyCreature(add.spec) ? await adversaryInstance(ctx, campaign._id, token) : await enemyInstance(ctx, campaign._id, token);
@@ -1613,8 +1651,9 @@ export type AllyRun = { character: Doc<"characters">; before: CharacterSheet; ru
  * costs; `triggerSubject` = the roller) against the targets the roll hit. One that can't run is skipped. A `reaction`
  * (Adjust Reality, Tactician, Forest Sprites) asks another player and is not run here (follow-up).
  */
-export async function allyAutoRuns(ctx: MutationCtx, campaign: Doc<"campaigns">, s: AttackScene, roller: Id<"characters">, host: Host, roll: HostRoll, subject: RollSubject | undefined, hitIds: readonly string[], rng: Rng, rangeNotes?: string[]): Promise<AllyRun[]> {
+export async function allyAutoRuns(ctx: MutationCtx, campaign: Doc<"campaigns">, s: AttackScene, roller: Id<"characters">, host: Host, roll: HostRoll, subject: RollSubject | undefined, hitIds: readonly string[], rng: Rng, rangeNotes?: string[], overlay?: HomebrewOverlay): Promise<AllyRun[]> {
   const out: AllyRun[] = [];
+  const content = overlay ?? (await contentOf(ctx, campaign));
   // ODR3 (user 2026-11-06): Defined Ranges off, a use whose trigger needs the roller within its range doesn't run on its
   // own; the GM is asked ("Eclipse (Mira): who is within Close range?").
   const ranges = rangesOn(s);
@@ -1644,12 +1683,12 @@ export async function allyAutoRuns(ctx: MutationCtx, campaign: Doc<"campaigns">,
     };
     const candidates: PickedRider[] = [];
     for (const cardId of sheet.domainCards.loadout) {
-      for (const use of cardEffect(cardId)?.uses ?? []) {
+      for (const use of resolveCardEffect(content, cardId)?.uses ?? []) {
         const t = fits(use);
         if (t) candidates.push({ source: "card", id: cardId, useId: use.id, name: use.name, trigger: t, phase: "after", choices: [], auto: true });
       }
     }
-    for (const { feature, entry } of heldEntries(sheet, campaign)) {
+    for (const { feature, entry } of heldEntries(sheet, campaign, content)) {
       for (const use of entry.uses) {
         const t = fits(use);
         if (t) candidates.push({ source: "feature", id: feature.featureId, useId: use.id, name: use.name, trigger: t, phase: "after", choices: [], auto: true });
@@ -1662,7 +1701,7 @@ export async function allyAutoRuns(ctx: MutationCtx, campaign: Doc<"campaigns">,
     } catch {
       continue;
     }
-    const env: RiderEnv = { ctx, campaign, character, scene, host, gmFear, rng, rollUsedExperience: false, ...(rangeNotes ? { rangeNotes } : {}) };
+    const env: RiderEnv = { ctx, campaign, character, scene, host, gmFear, rng, rollUsedExperience: false, ...(rangeNotes ? { rangeNotes } : {}), overlay: content };
     let now = sheet;
     for (const r of candidates) {
       const run = await runRiderPart(env, r, now, "whole", roll, hitIds, undefined, s.attacker._id);
@@ -1700,8 +1739,8 @@ export function sneakAttackAsk(attacker: string, targets: readonly string[]): st
  * The damage roll's D5 options with Sneak Attack decided by the map (only where the sheet's class offers it). `sneak`
  * null (ODR3, Defined Ranges off and not Cloaked): the player's tick stands, and `ask` says the GM should be asked.
  */
-function damageOptionsFor(sheet: CharacterSheet, campaign: Doc<"campaigns">, chosen: readonly string[], sneak: boolean | null): { options: string[]; ask: boolean } {
-  const offered = rollOptions(sheet, "damage", CLASS_FEATURES, featureScope(campaign)).some((o) => o.key === SNEAK_ATTACK);
+function damageOptionsFor(sheet: CharacterSheet, campaign: Doc<"campaigns">, chosen: readonly string[], sneak: boolean | null, overlay: HomebrewOverlay): { options: string[]; ask: boolean } {
+  const offered = rollOptions(sheet, "damage", CLASS_FEATURES, featureScope(campaign, overlay)).some((o) => o.key === SNEAK_ATTACK);
   if (sneak === null) return { options: offered ? [...chosen] : chosen.filter((k) => k !== SNEAK_ATTACK), ask: offered && !chosen.includes(SNEAK_ATTACK) };
   const rest = chosen.filter((k) => k !== SNEAK_ATTACK);
   return { options: offered && sneak ? [...rest, SNEAK_ATTACK] : rest, ask: false };
@@ -1722,12 +1761,12 @@ export function endedByAttack(sheet: CharacterSheet, mods: readonly LiveMod[]): 
  * does not end Vanishing Act's Cloaked (a sourced Cloaked, `conditionSources`); that one ends on a roll with Fear or the
  * next rest (CB p.42: "You remain Cloaked in this way until you roll with Fear or until your next rest").
  */
-export function uncloakedByAttack(sheet: CharacterSheet): CharacterSheet {
+export function uncloakedByAttack(sheet: CharacterSheet, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
   // C2 Book (plan rule-switches RFA, user 2026-11-06; CB p.102 "or you make an attack, you are no longer Hidden"): an
   // ordinary Hidden (no source of its own) ends too.
   let out = sheet;
   for (const c of ["cloaked", "hidden"] as const) {
-    if (out.conditions.includes(c) && conditionSources(out, c).length === 0) out = withoutCondition(out, c);
+    if (out.conditions.includes(c) && conditionSources(out, c, overlay).length === 0) out = withoutCondition(out, c, overlay);
   }
   return out;
 }
@@ -1785,18 +1824,18 @@ function ownRollTrigger(trigger: Trigger, host: Host): boolean {
  * on a 1 on the Hope Die, Luckbender, Prayer Dice, Adaptability when an Experience was used, Ranger's Focus against the
  * Focus). `sheet` is the sheet after the roll's gains: the Hope this roll gave can pay a Hope feature (CB p.90).
  */
-export function afterRollOffers(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, roll: RollRecord, hostRoll: HostRoll, target: CheckedTarget | undefined, rollUsedExperience: boolean, from?: Doc<"combatTokens">, scene?: AttackScene): AfterRollOffer[] {
+export function afterRollOffers(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, roll: RollRecord, hostRoll: HostRoll, target: CheckedTarget | undefined, rollUsedExperience: boolean, from?: Doc<"combatTokens">, scene?: AttackScene, overlay: HomebrewOverlay = NO_HOMEBREW): AfterRollOffer[] {
   const offers: AfterRollOffer[] = [];
   const hopeDie = roll.dice.find((d) => d.role === "hope")?.value ?? 0;
-  const actor = { ...cardActor("self", sheet, "", undefined, ruleMode(campaign, "multiclassSpellcast")), ...actorExtras(sheet) };
+  const actor = { ...cardActor("self", sheet, "", undefined, ruleMode(campaign, "multiclassSpellcast"), overlay), ...actorExtras(sheet) };
   // Plan lanes-2, E1 (dcm-aeg): the attacking weapon's range (Surrounded, HF p.10: "an attack with a Melee weapon").
   const own = factsOf(sheet, rollUsedExperience);
   const weapons = host.weaponRange !== null ? { weapons: { ...(own.weapons ?? {}), attacking: host.weaponRange } } : {};
   const facts = { ...own, ...weapons, ...(target ? { target: creatureFacts(target.instance, scene, target.token) } : {}) };
   const state = { hp: sheet.hp, hpMax: sheet.hpMax, stress: sheet.stress, stressMax: sheet.stressMax, armor: sheet.armorMarked, hope: sheet.hope, armorWorn: actor.armorWorn, loadoutDomains: actor.loadoutDomains, activeCardEffects: actor.activeCardEffects, situations: [], facts };
-  const held = ownedHere(sheet, campaign);
+  const held = ownedHere(sheet, campaign, overlay);
   for (const feature of held) {
-    const entry = featureEffect(feature.featureId);
+    const entry = featureEffectIn(overlay, feature.featureId);
     if (entry === undefined) continue;
     const holdings = holdingsFor(sheet, held, entry.owner);
     const upgraded = applyUpgrades(entry, holdings);
@@ -1810,7 +1849,7 @@ export function afterRollOffers(sheet: CharacterSheet, campaign: Doc<"campaigns"
       if (change.kind === "outcome" && hostRoll.success) continue;
       if (featureAvailability(sheet, entry, use.id, { holdings }).state !== "ready") continue;
       // E1.4b (dcm-b41o): the payer's flags (Ravenous's cannotSpendHope, HF p.94) keep a cost it can't pay out.
-      if (featureCostShort(actor, use, Object.fromEntries((use.choices ?? []).map((c) => [c.id, c.min])), payerFlags(sheet, campaign)).length > 0) continue;
+      if (featureCostShort(actor, use, Object.fromEntries((use.choices ?? []).map((c) => [c.id, c.min])), payerFlags(sheet, campaign, overlay)).length > 0) continue;
       const pools = (use.costs ?? []).flatMap((c) => (c.kind === "tokens" && c.pool !== undefined && c.pool !== "card" && c.pool !== "favor" && c.pool !== "focus" ? [c.pool] : []));
       if (pools.some((p) => !(actor.heldDice ?? []).some((d) => d.kind === p))) continue;
       // A condition the engine knows to be false leaves the feature out; one it can't read is the player's to confirm.
@@ -1934,21 +1973,24 @@ export async function endsFromAttack(
   sheet0: CharacterSheet,
   record: RollRecord,
   at: { slot: WeaponSlot; trait: TraitId | undefined; results: readonly TargetResult[]; alreadyDefeated: ReadonlySet<string> },
+  /** Plan homebrew HB7: the campaign's homebrew, whose entries say how their effects end. */
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): Promise<{ sheet: CharacterSheet; lines: string[]; gmLines: string[]; touched: string[]; casterBefore: AdversaryBefore[]; endRoll: EndRoll | null; worst: EndSeverity }> {
   let sheet = sheet0;
   const lines: string[] = [];
   const gm: string[] = [];
   const touched: string[] = [];
-  const notMarker = (e: Effect) => conditionMarkerOf(e) === null;
+  const lookup = usesLookup(overlay);
+  const notMarker = (e: Effect) => conditionMarkerOf(e, overlay) === null;
   const endRoll = endRollFor(record, { attack: "weapon", weapon: at.slot, ...(at.trait !== undefined ? { trait: at.trait } : {}), targetsCreature: at.results.length > 0 });
   if (endRoll !== null) {
-    const own = endOnSheet(sheet, { kind: "roll", roll: endRoll }, { only: notMarker });
+    const own = endOnSheet(sheet, { kind: "roll", roll: endRoll }, { only: notMarker, lookup });
     sheet = own.sheet;
     lines.push(...own.lines);
   }
   const casterBefore: AdversaryBefore[] = [];
   if (endRoll !== null && endRoll.kind === "action") {
-    const caster = await endForCasterOnInstances(ctx, campaignId, attackerTokenId, { kind: "roll", roll: endRoll });
+    const caster = await endForCasterOnInstances(ctx, campaignId, attackerTokenId, { kind: "roll", roll: endRoll }, lookup);
     casterBefore.push(...caster.before);
     touched.push(...caster.before.map((b) => b.instanceId));
     gm.push(...caster.lines);
@@ -1961,17 +2003,17 @@ export async function endsFromAttack(
     const severity: EndSeverity = r.severity === "defeat" ? "minor" : r.severity;
     if (SEVERITY_RANK[severity] > SEVERITY_RANK[worst]) worst = severity;
     const lastHp = r.defeated && !at.alreadyDefeated.has(instance._id);
-    const out = await endOnInstance(ctx, instance, { kind: "damageTaken", severity, hpMarked: Math.max(0, r.hpMarked), lastHp });
+    const out = await endOnInstance(ctx, instance, { kind: "damageTaken", severity, hpMarked: Math.max(0, r.hpMarked), lastHp }, lookup);
     if (out.before !== null) touched.push(instance._id);
     gm.push(...out.lines);
     if (lastHp) {
-      const defeat = endOnDefeat(sheet, instance);
+      const defeat = endOnDefeat(sheet, instance, lookup);
       sheet = defeat.sheet;
       lines.push(...defeat.lines);
     }
   }
   if (worst !== "none") {
-    const dealt = endOnSheet(sheet, { kind: "damageDealt", severity: worst }, { only: notMarker });
+    const dealt = endOnSheet(sheet, { kind: "damageDealt", severity: worst }, { only: notMarker, lookup });
     sheet = dealt.sheet;
     lines.push(...dealt.lines);
   }
@@ -2017,23 +2059,56 @@ export function conditionNotes(label: string, conditions: Iterable<string>, mode
 const ADV_INSTANCE_EFFECT = /^adv:([^/:]+)\/(.+):\d+$/;
 
 type TagRiderSource = { kind: "pc"; sourceId: string } | { kind: "adversary" };
-let TAG_RIDERS: Map<string, { source: TagRiderSource; mods: readonly Mod[] }> | null = null;
+type TagRider = { source: TagRiderSource; mods: readonly Mod[] };
+/** Which overlay list would replace an SRD entry (plan homebrew HB7), and the entry's id there. */
+type TagRiderFrom = TagRider & { list: "cards" | "features" | "adversaries"; id: string };
+/** SRD entries only (plan homebrew: a module-level map never holds campaign rows): every entry per tag, in SRD order. */
+let TAG_RIDERS: Map<string, TagRiderFrom[]> | null = null;
 
-/** The first SRD entry (card, PC feature, adversary feature) giving a tag or condition of this name with mods, cached. */
-function tagRiderEntry(tag: string): { source: TagRiderSource; mods: readonly Mod[] } | undefined {
+/** Adds each tag or condition with mods the uses give, once per tag (the first one wins). */
+function addTagRiders<T extends TagRider>(map: Map<string, T>, uses: readonly { steps: readonly unknown[] }[], make: (mods: readonly Mod[]) => T): void {
+  for (const [name, step] of conditionStepsOf(uses.map((u) => u.steps))) {
+    if (step.mods && step.mods.length > 0 && !map.has(name)) map.set(name, make(step.mods));
+  }
+}
+
+function srdTagRiders(): Map<string, TagRiderFrom[]> {
   if (TAG_RIDERS === null) {
-    const map = new Map<string, { source: TagRiderSource; mods: readonly Mod[] }>();
-    const add = (source: TagRiderSource, uses: readonly { steps: readonly unknown[] }[]) => {
-      for (const [name, step] of conditionStepsOf(uses.map((u) => u.steps))) {
-        if (step.mods && step.mods.length > 0 && !map.has(name)) map.set(name, { source, mods: step.mods });
-      }
+    const map = new Map<string, TagRiderFrom[]>();
+    const add = (list: TagRiderFrom["list"], id: string, source: TagRiderSource, uses: readonly { steps: readonly unknown[] }[]) => {
+      const own = new Map<string, TagRiderFrom>();
+      addTagRiders(own, uses, (mods) => ({ source, mods, list, id }));
+      for (const [name, entry] of own) map.set(name, [...(map.get(name) ?? []), entry]);
     };
-    for (const e of allCardEffects().values()) add({ kind: "pc", sourceId: e.cardId }, e.uses);
-    for (const e of allFeatureEffects().values()) add({ kind: "pc", sourceId: e.featureId }, e.uses);
-    for (const list of allAdversaryEffects().values()) for (const e of list) add({ kind: "adversary" }, e.uses);
+    for (const e of allCardEffects().values()) add("cards", e.cardId, { kind: "pc", sourceId: e.cardId }, e.uses);
+    for (const e of allFeatureEffects().values()) add("features", e.featureId, { kind: "pc", sourceId: e.featureId }, e.uses);
+    for (const [id, list] of allAdversaryEffects()) for (const e of list) add("adversaries", id, { kind: "adversary" }, e.uses);
     TAG_RIDERS = map;
   }
-  return TAG_RIDERS.get(tag);
+  return TAG_RIDERS;
+}
+
+/**
+ * Plan homebrew HB7: the tags and conditions with mods the campaign's own cards, features and adversaries give (read per
+ * call, never cached). A live replacing row counts under its original's id (the id its holders hold).
+ */
+function overlayTagRiders(overlay: HomebrewOverlay): Map<string, TagRider> {
+  const map = new Map<string, TagRider>();
+  const own = (id: string, row: { mode: string; archivedAt?: number; basedOn?: string }) => !(row.mode === "replace" && row.archivedAt === undefined && row.basedOn !== undefined && row.basedOn !== id);
+  for (const [id, row] of overlay.cards) if (own(id, row)) addTagRiders(map, resolveCardEffect(overlay, id)?.uses ?? [], (mods) => ({ source: { kind: "pc", sourceId: id }, mods }));
+  for (const [id, row] of overlay.features) if (own(id, row)) addTagRiders(map, featureEffectIn(overlay, id)?.uses ?? [], (mods) => ({ source: { kind: "pc", sourceId: id }, mods }));
+  for (const id of overlay.adversaries.keys()) for (const e of resolveAdversaryEffects(overlay, id)) addTagRiders(map, e.uses, (mods) => ({ source: { kind: "adversary" }, mods }));
+  return map;
+}
+
+/**
+ * The first entry (card, PC feature, adversary feature) giving a tag or condition of this name with mods. Plan homebrew
+ * HB7: the campaign's own entries first (`own`, `overlayTagRiders`), then the SRD's, skipping one the campaign replaces.
+ */
+function tagRiderEntry(tag: string, overlay: HomebrewOverlay, own: ReadonlyMap<string, TagRider> | null): TagRider | undefined {
+  const mine = own?.get(tag);
+  if (mine !== undefined) return mine;
+  return srdTagRiders().get(tag)?.find((e) => !overlay[e.list].has(e.id));
 }
 
 /**
@@ -2057,7 +2132,7 @@ export type AttackerIds = { tokenId: string; characterId: string };
  * what it carries (E7's `adv:` instance modifiers, a card's or feature's `card:` / `feat:` modifier, and a bare tag or
  * condition a card left: Breaking Blow, CB p.331; Chokehold, CB p.336).
  */
-export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries">, "effects" | "tags" | "conditions">, attacker: CharacterSheet, me?: AttackerIds): { label: string; rider: AttackedRider }[] {
+export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries">, "effects" | "tags" | "conditions">, attacker: CharacterSheet, me?: AttackerIds, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; rider: AttackedRider }[] {
   const out: { label: string; rider: AttackedRider }[] = [];
   const seen = new Set<string>();
   // E1.4b (dcm-j5aw): the caster a marker of this label records (a tag's caster lives on its marker).
@@ -2076,14 +2151,16 @@ export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries"
     const src = adv ? null : instanceEffectSource(e);
     if (adv === null && src === null) continue;
     seen.add(e.label);
-    const steps = adv ? entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }) : entrySteps({ sourceId: src!.sourceId });
+    const steps = adv ? entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }, overlay) : entrySteps({ sourceId: src!.sourceId }, overlay);
     const source: TagRiderSource = adv ? { kind: "adversary" } : { kind: "pc", sourceId: src!.sourceId };
     for (const m of lastingModsOf(steps, e.label)) if (m.kind === "attackedRider" && attackedByHolds(m.rider, source, attacker, src === null ? undefined : casterIn(e, src), me)) out.push({ label: e.label, rider: m.rider });
   }
+  let own: ReadonlyMap<string, TagRider> | null | undefined;
   for (const tag of [...(instance.tags ?? []), ...instance.conditions]) {
     if (seen.has(tag)) continue;
     seen.add(tag);
-    const found = tagRiderEntry(tag);
+    own ??= isEmptyOverlay(overlay) ? null : overlayTagRiders(overlay);
+    const found = tagRiderEntry(tag, overlay, own);
     if (found) for (const m of found.mods) if (m.kind === "attackedRider" && attackedByHolds(m.rider, found.source, attacker, casterOf(tag), me)) out.push({ label: tag, rider: m.rider });
   }
   return out;
@@ -2093,9 +2170,9 @@ export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries"
  * E1.4b (dcm-kso9): runs a rider benefit's steps on the attacker (`self`), as a card use would, with the attack's dice.
  * `line` names what changed ("Lead by Example: clears 1 Stress").
  */
-export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: readonly Step[], rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; line: string } {
+export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: readonly Step[], rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: CharacterSheet; line: string } {
   const use: CardUse = { id: "benefit", name: label, activation: { kind: "action" }, steps };
-  const result = runCardUse({ cardId: `benefit-${label}`, uses: [use] } as never, { actor: cardActor("self", sheet, "", undefined, spellcastMode), gmFear: 0, useId: "benefit", targets: [], rng });
+  const result = runCardUse({ cardId: `benefit-${label}`, uses: [use] } as never, { actor: cardActor("self", sheet, "", undefined, spellcastMode, overlay), gmFear: 0, useId: "benefit", targets: [], rng });
   if (!result.ok) return { sheet, line: `${label}: ${riderStepsText(steps)} (not automated)` };
   const after = actorSheetAfter(sheet, result.plan, "self", label, { rng });
   const parts: string[] = [];
@@ -2107,8 +2184,8 @@ export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: re
 }
 
 /** E1.4b (dcm-b41o): the rules flags on a payer's sheet: its live mods and what it carries (adversary-applied effects too). */
-export function payerFlags(sheet: CharacterSheet, campaign: Doc<"campaigns">): string[] {
-  return flagsOf([...liveMods(sheet, featureScope(campaign)).map((m) => m.mod), ...sheetCarriedMods(sheet).map((m) => m.mod)]);
+export function payerFlags(sheet: CharacterSheet, campaign: Doc<"campaigns">, overlay: HomebrewOverlay = NO_HOMEBREW): string[] {
+  return flagsOf([...liveMods(sheet, featureScope(campaign, overlay)).map((m) => m.mod), ...sheetCarriedMods(sheet).map((m) => m.mod)]);
 }
 
 /** One choice an attacker makes before the roll for a target's `attackedRider` (Lead by Example: clear a Stress or gain a Hope). */
@@ -2150,14 +2227,14 @@ export type TargetFacts = {
  * inside the area; `memberConditionsFor`), dcm-bhp (a sight-blocking area between the two: `observerConditions`),
  * dcm-yd5h (instance riders): the target as the attack reads it.
  */
-export async function targetFacts(ctx: QueryCtx, s: AttackScene, areas: readonly Doc<"combatAreas">[], target: Pick<CheckedTarget, "instance" | "token">, attacker: CharacterSheet, me?: AttackerIds): Promise<TargetFacts> {
-  const block = await adversaryBlockOf(ctx, target.instance);
+export async function targetFacts(ctx: QueryCtx, s: AttackScene, areas: readonly Doc<"combatAreas">[], target: Pick<CheckedTarget, "instance" | "token">, attacker: CharacterSheet, me?: AttackerIds, overlay?: HomebrewOverlay): Promise<TargetFacts> {
+  const block = await adversaryBlockOf(ctx, target.instance, overlay);
   const passives = block === null ? null : passiveSummary(block.effects, { ...adversaryState(target.instance), situations: [] }, block.tier);
   const conditions = new Set<string>([...target.instance.conditions, ...(target.instance.tags ?? [])]);
   for (const c of passives?.selfConditions ?? []) conditions.add(conditionName(c));
   for (const m of memberConditionsFor(areas, s.scene.tokens, target.token)) conditions.add(conditionName(m.condition));
   for (const o of observerConditions(areas, s.scene.tokens, target.token, s.attacker)) conditions.add(o.condition);
-  return { passives, conditions: [...conditions], riders: instanceAttackedRiders(target.instance, attacker, me) };
+  return { passives, conditions: [...conditions], riders: instanceAttackedRiders(target.instance, attacker, me, overlay) };
 }
 
 /**
@@ -2273,7 +2350,7 @@ export function attackedRiderDamage(riders: readonly { label: string; rider: Att
  * dcm-c09o (Tireless, HF p.68: "can't be forced to mark Stress"): a rider's write that marks Stress on an instance whose
  * passives say `noForcedStress` keeps its Stress.
  */
-export async function withoutForcedStress(ctx: QueryCtx, writes: readonly InstanceWrite[], known: ReadonlyMap<string, PassiveSummary | null>): Promise<InstanceWrite[]> {
+export async function withoutForcedStress(ctx: QueryCtx, writes: readonly InstanceWrite[], known: ReadonlyMap<string, PassiveSummary | null>, overlay?: HomebrewOverlay): Promise<InstanceWrite[]> {
   const out: InstanceWrite[] = [];
   for (const w of writes) {
     const inst = w.creature.instance;
@@ -2283,7 +2360,7 @@ export async function withoutForcedStress(ctx: QueryCtx, writes: readonly Instan
     }
     let passives = known.get(inst._id);
     if (passives === undefined) {
-      const block = await adversaryBlockOf(ctx, inst);
+      const block = await adversaryBlockOf(ctx, inst, overlay);
       passives = block === null ? null : passiveSummary(block.effects, { ...adversaryState(inst), situations: [] }, block.tier);
     }
     out.push(passives?.flags.includes("noForcedStress") ? { ...w, patch: { ...w.patch, stress: inst.stress } } : w);
@@ -2302,11 +2379,11 @@ export const SACRED_RESONANCE = "subclass:divine-wielder:sacred-resonance";
  * adversary within range with the same attack roll." User answer (dcm-xbtw): a per-attack check box; ticked, with such a
  * weapon and the feature held, the attack reaches Close and may take one more target for a Stress.
  */
-export function spiritWeaponOn(sheet: CharacterSheet, campaign: Doc<"campaigns">, weapon: Weapon, roll: Pick<AttackRoll, "spiritWeapon">): boolean {
+export function spiritWeaponOn(sheet: CharacterSheet, campaign: Doc<"campaigns">, weapon: Weapon, roll: Pick<AttackRoll, "spiritWeapon">, overlay: HomebrewOverlay = NO_HOMEBREW): boolean {
   if (roll.spiritWeapon !== true) return false;
   const range = rangeFromWeapon(weapon.range);
   if (range !== "melee" && range !== "veryClose") return false;
-  return owned(sheet, featureScope(campaign)).some((f) => f.featureId === SPIRIT_WEAPON);
+  return owned(sheet, featureScope(campaign, overlay)).some((f) => f.featureId === SPIRIT_WEAPON);
 }
 
 /**
@@ -2373,6 +2450,9 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   const sheet0 = loaded.sheet;
   // Rule switches RC1: C1, M1, D6 and the damage modes (D2, D8, Massive Damage); Manual rules leave GM notes in the group.
   const modes = ruleModesOf(campaign);
+  // Plan homebrew HB7: the campaign's cards, features, weapons and adversaries, read once and passed down.
+  const overlay = await contentOf(ctx, campaign);
+  const lookup = usesLookup(overlay);
   const ruleNotes: { ruleId: "conditionDice" | "lineOfSight" | "minions" | "hiddenEnds" | "definedRanges" | "experienceCost" | "criticalDamage" | "outOfRange" | "stressOverflow" | DamageRuleNote["ruleId"]; summary: string }[] = [];
   if (req.outOfRangeNote !== undefined) ruleNotes.push({ ruleId: "outOfRange", summary: req.outOfRangeNote });
   /** ODR3: the riders' Defined Ranges questions (`RiderEnv.rangeNotes`), posted with the other notes. */
@@ -2381,7 +2461,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   // DA2: the Hope Die switch sits outside the recorder, so a held attack replays a d20 Hope Die as drawn.
   const hope = hopeDieSwitch(rec.rng);
   // Plan lanes, E1: the attacker's live card-effect mods (Versatile Fighter's trait, Parallela's extra target).
-  const mods = liveMods(sheet0, featureScope(campaign));
+  const mods = liveMods(sheet0, featureScope(campaign, overlay));
   const traitOverride = weaponTraitFor(mods, slot, options.trait);
   const host: Host = { ...hostOf(weapon, slot, options.trait), ...(traitOverride !== undefined ? { trait: traitOverride } : {}) };
   const env: RiderEnv = {
@@ -2394,14 +2474,15 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     rng: hope.rng,
     rollUsedExperience: options.experienceIds.length > 0,
     rangeNotes,
+    overlay,
   };
   // DA2: damage-phase riders (Death Strike) are prompts after the damage (`damagePrompts`), never run from a toggle.
-  const pickedAll = pickRiders(sheet0, campaign, host, req.riders ?? []).filter((r) => r.phase !== "damage");
+  const pickedAll = pickRiders(sheet0, campaign, host, req.riders ?? [], overlay).filter((r) => r.phase !== "damage");
   // FH-AP (user 2026-11-05): a rider whose choosers each pick their own option (Rousing Strike) never runs inline; it
   // waits for the picks after the attack (`openRiderAllyPicks` below).
-  const ownPicks = pickedAll.filter(riderHasOwnPicks);
+  const ownPicks = pickedAll.filter((r) => hasOwnPicks(riderUseOf(r, overlay)?.steps ?? []));
   const picked = pickedAll.filter((r) => !ownPicks.includes(r));
-  const autos = [...autoRiders(sheet0, campaign, host), ...defaultOnRiders(sheet0, campaign, host, options.riseToTheChallenge === false, pickedAll)];
+  const autos = [...autoRiders(sheet0, campaign, host, overlay), ...defaultOnRiders(sheet0, campaign, host, options.riseToTheChallenge === false, pickedAll, overlay)];
   const folds = emptyFolds();
   const runs: RiderRun[] = [];
   const allTargets: CheckedTarget[] = [...req.targets];
@@ -2432,7 +2513,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   }
   const taken = () => new Set<string>([...allTargets.map((t) => t.token._id), ...pcTargets.map((t) => t.token._id)]);
   for (const add of folds.addTargets.splice(0)) {
-    const more = await addedTargets(ctx, campaign, req.scene, weapon, add, taken(), encounterId, waived, folds.reach);
+    const more = await addedTargets(ctx, campaign, req.scene, weapon, add, taken(), encounterId, waived, folds.reach, overlay);
     allTargets.push(...more.adversaries);
     pcTargets.push(...more.pcs);
     for (const t of more.adversaries) halfDamage.set(t.token._id, add.damage === "half");
@@ -2444,7 +2525,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   const factsOf = async (t: CheckedTarget) => {
     const known = facts.get(t.token._id);
     if (known !== undefined) return known;
-    const read = await targetFacts(ctx, req.scene, areas, t, sheet0, { tokenId: req.scene.attacker._id, characterId: character._id });
+    const read = await targetFacts(ctx, req.scene, areas, t, sheet0, { tokenId: req.scene.attacker._id, characterId: character._id }, overlay);
     facts.set(t.token._id, read);
     return read;
   };
@@ -2466,7 +2547,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   edge.disadvantage += sheetBearerMods(sheet0).filter(({ mod }) => mod.kind === "disadvantage" && mod.beyond !== undefined && mod.unlessTarget === undefined && mod.situation === undefined && hostMatches(mod.on, host) && bands.some((band) => !rangeAtMost(band, mod.beyond!))).length;
   // E1.3b (dcm-xbtw): a ticked Spirit Weapon's extra adversary costs a Stress (CB p.44: "You can mark a Stress to target an
   // additional adversary within range with the same attack roll").
-  const spirit = spiritWeaponOn(sheet0, campaign, weapon, options);
+  const spirit = spiritWeaponOn(sheet0, campaign, weapon, options, overlay);
   if (spirit && req.targets.length > WEAPON_ATTACK_TARGETS + extraTargetsOf(mods)) {
     if (sheet.stress >= sheet.stressMax) throw appError("INVALID", "No Stress left to mark for Spirit Weapon's extra target.");
     sheet = { ...sheet, stress: sheet.stress + 1 };
@@ -2516,7 +2597,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   let rolled = { ...duality.rolled, roll };
   let forced = false;
   // E1.4b (dcm-svux): per-target totals when the targets' edges differ (one shared d6, `perTargetDeltas`).
-  const ownDice = uniformEdge ? null : rules(() => prepareDuality(sheetBeforeRoll, args, featureScope(campaign), null, duality.experienceCost)).input;
+  const ownDice = uniformEdge ? null : rules(() => prepareDuality(sheetBeforeRoll, args, featureScope(campaign, overlay), null, duality.experienceCost)).input;
   const deltas = new Map<string, number>();
   let edgeDie: number | null = null;
   const readDeltas = (r: RollRecord, list: readonly CheckedTarget[]) => {
@@ -2538,7 +2619,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   // ---- the after-roll step (Q1): hold the attack when an after-roll feature is ready and affordable
   let afterRun: RiderRun | null = null;
   if (req.held === undefined) {
-    const offers = afterRollOffers(duality.next, campaign, host, roll, hostRollOf(roll, hits), main, env.rollUsedExperience, req.scene.attacker, req.scene);
+    const offers = afterRollOffers(duality.next, campaign, host, roll, hostRollOf(roll, hits), main, env.rollUsedExperience, req.scene.attacker, req.scene, overlay);
     if (offers.length > 0) {
       // Plan rule-switches OP: the named PCs are held with the adversaries (the replay checks them again).
       const conflictHits = pcHitsOf(roll, conflict);
@@ -2573,9 +2654,11 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     const payer = applyDualityEffects(duality.paid, { hope: effects.hope, clearStress: 0, fear: 0 });
     const gave = payer.hope - duality.paid.hope;
     const rider: PickedRider = { source: "feature", id: answer.featureId, useId: answer.useId ?? "main", name: answer.featureId, trigger: { kind: "afterYouRoll", roll: "any" }, phase: "after", choices: answer.choices, auto: false };
-    const entry = featureEffect(answer.featureId);
+    // Plan homebrew HB7: the offered use as the campaign has it now; one an edit removed refuses (HOMEBREW_CHANGED), and the
+    // held attack can still be passed (nothing paid).
+    const entry = featureEffectIn(overlay, answer.featureId);
     const use = entry?.uses.find((u) => u.id === rider.useId);
-    if (entry === undefined || use === undefined) throw appError("INVALID");
+    if (entry === undefined || use === undefined) throw appError("HOMEBREW_CHANGED", homebrewMessages.HOMEBREW_CHANGED);
     const spec = use.targets && use.targets.side !== "trigger" ? use.targets : undefined;
     const ownChoices = (use.choices ?? []).filter((c) => !answer.choices.some((x) => x.id === `n:${c.id}`)).map((c) => ({ id: `n:${c.id}`, value: c.min }));
     rider.choices = [...answer.choices, ...ownChoices];
@@ -2652,7 +2735,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     runs.push(run);
   }
   for (const add of folds.addTargets.splice(0)) {
-    const more = await addedTargets(ctx, campaign, req.scene, weapon, add, taken(), encounterId, waived, folds.reach);
+    const more = await addedTargets(ctx, campaign, req.scene, weapon, add, taken(), encounterId, waived, folds.reach, overlay);
     for (const t of more.adversaries) await factsOf(t);
     readDeltas(roll, more.adversaries);
     const moreHits = hitsOf(roll, more.adversaries).map((h) => ({ ...h, hit: h.hit || critical || forced }));
@@ -2669,14 +2752,14 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   // ---- R2: one damage roll after the attack's costs and gains; a critical adds the dice's maximum
   const hitTargets = allTargets.filter((_, i) => hits[i]!.hit);
   const sneak = sneakAttackApplies(sheet0, req.scene, hitTargets);
-  const { options: damageOptions, ask: askSneak } = damageOptionsFor(sheet0, campaign, options.damageOptions ?? [], sneak);
+  const { options: damageOptions, ask: askSneak } = damageOptionsFor(sheet0, campaign, options.damageOptions ?? [], sneak, overlay);
   // ODR3: Defined Ranges off, Sneak Attack's "an ally is within Melee range of your target" is the GM's call (CB p.42).
   if (askSneak && hitTargets.length > 0) ruleNotes.push({ ruleId: "definedRanges", summary: sneakAttackAsk(sheet0.name, hitTargets.map((t) => t.instance.label)) });
   let damageRecord: RollRecord | null = null;
   /** E1.3b (dcm-c09o): the same damage without the critical's added maximum, for a target with `noCritDamage` (No Vital Organs, HF p.69). */
   let noCritRecord: RollRecord | null = null;
   let damageLabel = "";
-  const resonance = spirit && owned(sheet0, featureScope(campaign)).some((f) => f.featureId === SACRED_RESONANCE);
+  const resonance = spirit && owned(sheet0, featureScope(campaign, overlay)).some((f) => f.featureId === SACRED_RESONANCE);
   for (const t of allTargets) await factsOf(t);
   if (anyHit) {
     const proficiency = sheet.proficiency;
@@ -2715,7 +2798,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   let extra = 0;
   for (const [i, t] of allTargets.entries()) {
     const hit = hits[i]!.hit;
-    const block = await blockOf(ctx, t.instance);
+    const block = await blockOf(ctx, t.instance, overlay);
     const label = t.instance.label;
     if (!hit || damageRecord === null) {
       results.push({ target: t, hit: false, defeated: false, severity: "none", hpMarked: 0, half: false });
@@ -2805,7 +2888,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   const posts: RiderRun[] = [];
   let riderFear = 0;
   const writeRun = async (run: RiderRun) => {
-    const writes = await withoutForcedStress(ctx, instanceWrites(run.plan, run.built.creatures, run.name, srdUses, modes), knownPassives);
+    const writes = await withoutForcedStress(ctx, instanceWrites(run.plan, run.built.creatures, run.name, lookup, modes), knownPassives, overlay);
     await writeInstances(ctx, writes);
     riderWrites.push(...writes);
     const lines = gmLines(run.plan, run.built, writes);
@@ -2841,10 +2924,10 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     posts.push(run);
   }
   // Plan lanes, E1: the allies' automatic uses on this roll (Eclipse for an ally's success with Hope, dcm-0gi).
-  const allyRuns = await allyAutoRuns(ctx, campaign, req.scene, character._id, host, hostRoll, main ? subjectOf(main) : undefined, results.filter((x) => x.hit && standing(x)).map((x) => x.target.token._id), hope.rng, rangeNotes);
+  const allyRuns = await allyAutoRuns(ctx, campaign, req.scene, character._id, host, hostRoll, main ? subjectOf(main) : undefined, results.filter((x) => x.hit && standing(x)).map((x) => x.target.token._id), hope.rng, rangeNotes, overlay);
   const allySheets = new Map<string, { character: Doc<"characters">; before: CharacterSheet; after: CharacterSheet }>();
   for (const a of allyRuns) {
-    const writes = await withoutForcedStress(ctx, instanceWrites(a.run.plan, a.run.built.creatures, a.run.name, srdUses, modes), knownPassives);
+    const writes = await withoutForcedStress(ctx, instanceWrites(a.run.plan, a.run.built.creatures, a.run.name, lookup, modes), knownPassives, overlay);
     await writeInstances(ctx, writes);
     riderWrites.push(...writes);
     const lines = gmLines(a.run.plan, a.run.built, writes);
@@ -2855,14 +2938,14 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   }
   // DA2 (HF p.8 Death Strike; user 2026-10-30): a damage-phase rider is never applied without a prompt: the player gets Use /
   // Pass (its cost is optional, "you can"), and picks the ONE creature when several qualify. Opened after the rows below.
-  const toPrompt = damagePrompts(sheet0, campaign, host).flatMap((r) => {
+  const toPrompt = damagePrompts(sheet0, campaign, host, overlay).flatMap((r) => {
     const candidates = qualifying(r).map((x) => x.target.token._id);
     return candidates.length > 0 ? [{ rider: r, candidates }] : [];
   });
 
   // ---- the after-roll feature's own effects (Ranger's Focus ends on its target)
   if (afterRun !== null) {
-    const writes = await withoutForcedStress(ctx, instanceWrites(afterRun.plan, afterRun.built.creatures, afterRun.name, srdUses, modes), knownPassives);
+    const writes = await withoutForcedStress(ctx, instanceWrites(afterRun.plan, afterRun.built.creatures, afterRun.name, lookup, modes), knownPassives, overlay);
     await writeInstances(ctx, writes);
     riderWrites.push(...writes);
     riderFear += afterRun.plan.gmFearDelta;
@@ -2883,7 +2966,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
         benefitLines.push(`${label}: no benefit taken`);
         continue;
       }
-      const ran = attackerStepsRun(sheet, label, steps, hope.rng, ruleMode(campaign, "multiclassSpellcast"));
+      const ran = attackerStepsRun(sheet, label, steps, hope.rng, ruleMode(campaign, "multiclassSpellcast"), overlay);
       sheet = ran.sheet;
       benefitLines.push(ran.line);
     }
@@ -2911,12 +2994,12 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     sheet = advRollEnds.sheet;
     const hidden = hiddenLabel(sheet);
     if (hidden !== null) ruleNotes.push({ ruleId: "hiddenEnds", summary: hiddenAttackNote(sheet0.name, weapon.name, hidden) });
-  } else sheet = uncloakedByAttack(advRollEnds.sheet);
+  } else sheet = uncloakedByAttack(advRollEnds.sheet, overlay);
   // Plan lanes, E1 (dcm-y3e): an effect that gave this attack its extra target ends with it (Parallela, CB p.332: "The next
   // time the target makes an attack"), as does one that ends when its bearer attacks.
   sheet = endedByAttack(sheet, mods);
   // Plan lanes-2, E1 (dcm-wn7): the effect ends this attack sets off (E6's end engine, convex/lib/cardRows.ts).
-  const attackEnds = await endsFromAttack(ctx, campaign._id, req.scene.attacker._id, sheet, roll, { slot, trait: host.trait, results, alreadyDefeated: new Set(snapshots.filter((i) => i.defeated).map((i) => i._id)) });
+  const attackEnds = await endsFromAttack(ctx, campaign._id, req.scene.attacker._id, sheet, roll, { slot, trait: host.trait, results, alreadyDefeated: new Set(snapshots.filter((i) => i.defeated).map((i) => i._id)) }, overlay);
   sheet = attackEnds.sheet;
   finalSheet = sheet;
   // E1.3b (dcm-uwg1): the party's sheets: caster-side ends of this attacker's effects on allies, and other PCs' effects tied
@@ -2929,7 +3012,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     attackEnds.endRoll,
     attackEnds.worst,
     results.filter((r) => r.defeated && !wasDefeated.has(r.target.instance._id)).map((r) => r.target.instance),
-    undefined,
+    lookup,
     character._id,
   );
   const partyLines = new Map<string, string[]>();
@@ -3109,7 +3192,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   // WR (R7): Book takes each helper's Hope (one row each in the group, undo refunds it); Manual posts the GM's note.
   await payHelpers(ctx, campaign, help, { groupId, actorId: req.actorId, rollerName: sheet0.name });
 
-  const minions = extra > 0 ? await offerMinions(ctx, req, { groupId, entryId, extra, total: roll.total - environment.difficulty, critical, damage: damageRecord?.total ?? 0 }) : { offer: null };
+  const minions = extra > 0 ? await offerMinions(ctx, req, overlay, { groupId, entryId, extra, total: roll.total - environment.difficulty, critical, damage: damageRecord?.total ?? 0 }) : { offer: null };
   const minionOffer = minions.offer;
   const riderPicks: Infer<typeof riderPickOfferValidator>[] = [];
   for (const { rider, candidates } of toPrompt) {
@@ -3175,21 +3258,19 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
  * DA2: the damage-phase rider uses the attacker holds and can use now (a loadout card's or a held feature's `rider` use
  * whose trigger is the damage it deals: Death Strike, HF p.8). Each becomes a Use / Pass prompt after the damage.
  */
-export function damagePrompts(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host): PickedRider[] {
+export function damagePrompts(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay = NO_HOMEBREW): PickedRider[] {
   const out: PickedRider[] = [];
   for (const cardId of sheet.domainCards.loadout) {
-    const effect = cardEffect(cardId);
-    if (effect === undefined || cardUsage(cardId) === "outOfCombat") continue;
+    const effect = resolveCardEffect(overlay, cardId);
+    if (effect === undefined || usageOf(overlay, cardId) === "outOfCombat") continue;
     for (const { use, trigger, phase } of riderUses(effect.uses, host, ["rider"])) {
       if (phase !== "damage" || keyAvailability(sheet, featureUseKey(cardId, use.id), use.limit).state !== "ready") continue;
-      out.push({ source: "card", id: cardId, useId: use.id, name: use.name === "main" ? (getDomainCard(cardId)?.name ?? cardId) : use.name, trigger, phase, choices: [], auto: false });
+      out.push({ source: "card", id: cardId, useId: use.id, name: use.name === "main" ? (resolveCard(overlay, cardId)?.name ?? cardId) : use.name, trigger, phase, choices: [], auto: false });
     }
   }
-  const held = ownedHere(sheet, campaign);
-  for (const { feature, entry } of heldEntries(sheet, campaign)) {
-    const raw = featureEffect(feature.featureId)!;
+  for (const { feature, entry, raw, holdings } of heldEntries(sheet, campaign, overlay)) {
     for (const { use, trigger, phase } of riderUses(entry.uses, host, ["rider"])) {
-      if (phase !== "damage" || featureAvailability(sheet, raw, use.id, { holdings: holdingsFor(sheet, held, raw.owner) }).state !== "ready") continue;
+      if (phase !== "damage" || featureAvailability(sheet, raw, use.id, { holdings }).state !== "ready") continue;
       out.push({ source: "feature", id: feature.featureId, useId: use.id, name: use.name, trigger, phase, choices: [], auto: false });
     }
   }
@@ -3201,7 +3282,9 @@ export function damagePrompts(sheet: CharacterSheet, campaign: Doc<"campaigns">,
  * additional Hit Point"; user 2026-10-30): answers a `riderPick` prompt. `pass`: nothing paid. `use`: the rider runs on the
  * ONE picked candidate (its cost paid now; a refusal such as CARD_COST_UNPAID leaves the prompt open), logged into the
  * attack's group, so undoing the attack undoes it too. The prompt of an undone attack is declined. INVALID for a token
- * that isn't a candidate; COMBAT_TARGET_INVALID when the creature is no longer standing.
+ * that isn't a candidate; COMBAT_TARGET_INVALID when the creature is no longer standing. Plan homebrew HB7: the rider runs
+ * as the campaign has it now; a use an edit removed (or made no longer a rider) refuses `use` with HOMEBREW_CHANGED, and
+ * `pass` still dismisses the prompt (nothing paid).
  */
 export async function answerRiderPick(ctx: MutationCtx, loaded: Loaded, row: Doc<"combatRequests">, choice: RiderPickChoice, actorId: Id<"users">): Promise<"resolved" | "passed" | "declined"> {
   if (row.payload.kind !== "riderPick") throw appError("NOT_FOUND");
@@ -3217,9 +3300,9 @@ export async function answerRiderPick(ctx: MutationCtx, loaded: Loaded, row: Doc
     return "passed";
   }
   if (!p.candidates.includes(choice.tokenId)) throw appError("INVALID", "Pick one of the creatures that took the damage.");
-  const uses = p.rider.source === "card" ? cardEffect(p.rider.id)?.uses : featureEffect(p.rider.id)?.uses;
-  const use = uses?.find((u) => u.id === p.rider.useId);
-  if (use === undefined || (use.activation.kind !== "rider" && use.activation.kind !== "auto")) throw appError("INVALID");
+  const overlay = await contentOf(ctx, campaign);
+  const use = riderUseOf(p.rider, overlay);
+  if (use === undefined || (use.activation.kind !== "rider" && use.activation.kind !== "auto")) throw appError("HOMEBREW_CHANGED", homebrewMessages.HOMEBREW_CHANGED);
   const scene = await attackScene(ctx, campaign, character, row.mapId);
   const index = scene.scene.tokens.findIndex((t) => t._id === choice.tokenId);
   const token = scene.scene.tokens[index];
@@ -3227,13 +3310,13 @@ export async function answerRiderPick(ctx: MutationCtx, loaded: Loaded, row: Doc
   if (token === undefined || linked === null) throw appError("COMBAT_TARGET_INVALID");
   const target: CheckedTarget = { token, ...linked, check: rangeCheck(scene.attacker, token, "melee", rangesOn(scene)), sight: sightTo(scene, token) };
   const host: Host = { spec: { kind: "attack", weapon: "primary", difficulty: { kind: "target" } }, trait: undefined, weapon: true, weaponRange: null, damageType: "physical" };
-  const env: RiderEnv = { ctx, campaign, character, scene, host, gmFear: (await campaignFearState(ctx, campaign._id)).fear, rng: rollDie, rollUsedExperience: false };
+  const env: RiderEnv = { ctx, campaign, character, scene, host, gmFear: (await campaignFearState(ctx, campaign._id)).fear, rng: rollDie, rollUsedExperience: false, overlay };
   const rider: PickedRider = { source: p.rider.source, id: p.rider.id, useId: p.rider.useId, name: p.rider.name, trigger: use.activation.trigger, phase: "damage", choices: [], auto: false };
   const run = await runRiderPart(env, rider, loaded.sheet, "whole", p.hostRoll, [token._id], target, token._id);
   if (run === null || run === "empty") throw appError("INVALID");
   // RC1: D8 Manual leaves the instance up at its last HP (the GM is told, in the attack's group).
   const modes = ruleModesOf(campaign);
-  const writes = await withoutForcedStress(ctx, instanceWrites(run.plan, run.built.creatures, run.name, srdUses, modes), new Map());
+  const writes = await withoutForcedStress(ctx, instanceWrites(run.plan, run.built.creatures, run.name, usesLookup(overlay), modes), new Map(), overlay);
   await writeInstances(ctx, writes);
   for (const summary of lastHpNotes(writes, modes)) await postRuleNote(ctx, campaign, { ruleId: "adversaryDefeated", summary, groupId: p.groupId, actorId });
   // RFC: the rider's D2, M1, C1 and D4 notes, except a line the attack's group already holds.
@@ -3288,6 +3371,7 @@ const MAX_HELD_DICE = 60;
 async function offerMinions(
   ctx: MutationCtx,
   req: AttackRequest,
+  overlay: HomebrewOverlay,
   attack: { groupId: string; entryId: Id<"actionLog">; extra: number; total: number; critical: boolean; damage: number },
 ): Promise<MinionDeal> {
   const s = req.scene;
@@ -3304,7 +3388,7 @@ async function offerMinions(
     if (sightRule("", sightTo(s, token), modes.lineOfSight, seen).refused || (!seen && picker === "attacker")) continue;
     const linked = await enemyInstance(ctx, campaign._id, token);
     if (linked === null || linked.encounter._id !== encounterId) continue;
-    const block = await blockOf(ctx, linked.instance);
+    const block = await blockOf(ctx, linked.instance, overlay);
     if (!block.minion) continue;
     // Rule switches ODR: Defined Ranges off, every Minion is offered (the attacker or GM judges the range by eye).
     if (!rangeCheck(s.attacker, token, range, modes.definedRanges).inRange) continue;

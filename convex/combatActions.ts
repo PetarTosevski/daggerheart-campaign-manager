@@ -32,6 +32,7 @@ import {
 import { closeRequest, encounterRunning, groupOffer, loadOpenRequest, openSanction } from "./lib/combatRequests";
 import { afterRollChoiceValidator, MAX_RIDERS_PER_ATTACK, riderPickChoiceValidator, riderValidator, type ForcedAttackPayload } from "./lib/validators/combatRequests";
 import { featureScope } from "./lib/featureScope";
+import { contentOf } from "./lib/homebrew";
 import { assertMayAct } from "./lib/spotlight";
 import { keyedCampaignMutation, keyedGmMutation } from "./lib/functions";
 import { fearFor } from "./lib/fearVisibility";
@@ -178,10 +179,12 @@ export const attack = keyedCampaignMutation({
       // (Beguiled) is the GM's move and goes on.
       if (forced === null) await assertMayAct(ctx, ctx.campaign, loaded.character, "action", loaded.sheet.name);
       const scene = await attackScene(ctx, ctx.campaign, loaded.character, mapId);
-      const weapon = equippedWeapon(loaded.sheet, slot);
+      // Plan homebrew HB7: the campaign's weapons, cards and features (read once; resolveAttack reads the same memo).
+      const overlay = await contentOf(ctx, ctx.campaign);
+      const weapon = equippedWeapon(loaded.sheet, slot, overlay);
       const roll = rollOf(options);
       const host = hostOf(weapon, slot, roll.trait);
-      let picked = pickRiders(loaded.sheet, ctx.campaign, host, riders);
+      let picked = pickRiders(loaded.sheet, ctx.campaign, host, riders, overlay);
       // Config R2 (Q2 a): when the GM refuses out-of-range actions, a rider's extra targets out of its range are dropped
       // (a rider left with none is dropped, nothing paid) and the attack goes on without them.
       const refuse = forced === null && refusesOutOfRange(ctx.campaign, loaded.gm);
@@ -189,12 +192,12 @@ export const attack = keyedCampaignMutation({
         const dropped = new Set<string>(addedOutOfRange(scene, weapon, picked).map((a) => a.tokenId));
         if (dropped.size > 0) {
           riders = withoutTargets(riders, dropped);
-          picked = pickRiders(loaded.sheet, ctx.campaign, host, riders);
+          picked = pickRiders(loaded.sheet, ctx.campaign, host, riders, overlay);
         }
       }
       // E1.4b (dcm-lbai): a reach picked with the attack widens its own range check.
       // Plan rule-switches OP: with "Conflict between PCs" on (CB p.168), another PC's token is a target too (`pcs`).
-      const { adversaries: targets, pcs } = await checkAttackTargets(ctx, ctx.campaign, scene, weapon, targetTokenIds, roll, setupReach(picked));
+      const { adversaries: targets, pcs } = await checkAttackTargets(ctx, ctx.campaign, scene, weapon, targetTokenIds, roll, setupReach(picked, overlay));
       const pcTargets = pcs.length > 0 ? { pcTargets: pcs } : {};
       if (forced !== null) {
         const result = await resolveAttack(ctx, { loaded, actorId: ctx.user._id, scene, weapon, slot, targets, ...pcTargets, roll, riders, groupId: forced.payload.groupId, ...(benefit !== undefined ? { benefit } : {}) });
@@ -221,7 +224,7 @@ export const attack = keyedCampaignMutation({
       // Q1: wait for the GM. Refuse now what the approval would refuse anyway (a character who can't act, unpaid costs,
       // a rider that doesn't ride on this attack).
       assertCanAct(loaded.character, loaded.sheet, ctx.campaign);
-      rules(() => prepareDuality(loaded.sheet, attackDuality(weapon, roll, coverApplies(ctx.campaign, targets)), featureScope(ctx.campaign), null));
+      rules(() => prepareDuality(loaded.sheet, attackDuality(weapon, roll, coverApplies(ctx.campaign, targets)), featureScope(ctx.campaign, overlay), null));
       const named = [...outOfRange.map((t) => ({ tokenId: t.token._id, band: t.check.band })), ...farPcs.map((p) => ({ tokenId: p.tokenId, band: p.check.band }))];
       const bands = [...named, ...added.filter((a) => !named.some((t) => t.tokenId === a.tokenId))];
       // OP2: an attack on PCs only belongs to no encounter.
@@ -307,7 +310,7 @@ export const afterRoll = keyedCampaignMutation({
       if (choice.kind === "use" && !p.options.some((o) => o.featureId === choice.featureId && (choice.useId === undefined || choice.useId === o.useId))) throw appError("INVALID", "That feature isn't offered on this roll.");
       const answer = choice.kind === "use" ? { ...choice, useId: choice.useId ?? p.options.find((o) => o.featureId === choice.featureId)!.useId } : choice;
       const scene = await attackScene(ctx, ctx.campaign, loaded.character, row.mapId);
-      const weapon = equippedWeapon(loaded.sheet, p.action.slot);
+      const weapon = equippedWeapon(loaded.sheet, p.action.slot, await contentOf(ctx, ctx.campaign));
       // Plan rule-switches OP: a held attack on PCs ("Conflict between PCs") checks them again too.
       const { adversaries: targets, pcs } = await checkAttackTargets(ctx, ctx.campaign, scene, weapon, p.action.targetTokenIds, rollFromStored(p.action.roll));
       const result = await resolveAttack(ctx, {

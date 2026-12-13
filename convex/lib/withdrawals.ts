@@ -1,4 +1,5 @@
-import { getDomainCard } from "../../src/lib/srd/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { resolveCard } from "../../src/lib/homebrew/resolve/card";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import { ownedHere } from "./featureOwned";
@@ -14,15 +15,18 @@ export function withdrawable(payload: Doc<"combatRequests">["payload"]): { chara
   return null;
 }
 
-/** The use's name for the feed line and the GM's toast: the card's or feature's printed name, "a Charge", or "an attack". */
-export function withdrawalUseName(action: SanctionAction | "charge", sheet: CharacterSheet | null, campaign: Pick<Doc<"campaigns">, "frameId" | "options">): string {
+/**
+ * The use's name for the feed line and the GM's toast: the card's or feature's printed name, "a Charge", or "an attack".
+ * Plan homebrew HB7: the name the campaign gives it (`overlay`).
+ */
+export function withdrawalUseName(action: SanctionAction | "charge", sheet: CharacterSheet | null, campaign: Pick<Doc<"campaigns">, "frameId" | "options">, overlay: HomebrewOverlay = NO_HOMEBREW): string {
   if (action === "charge") return "a Charge";
   switch (action.kind) {
     case "attack":
       return "an attack";
     case "card":
-      return getDomainCard(action.cardId)?.name ?? "a card";
+      return resolveCard(overlay, action.cardId)?.name ?? "a card";
     case "feature":
-      return (sheet ? ownedHere(sheet, campaign).find((f) => f.featureId === action.featureId)?.name : undefined) ?? "a feature use";
+      return (sheet ? ownedHere(sheet, campaign, overlay).find((f) => f.featureId === action.featureId)?.name : undefined) ?? "a feature use";
   }
 }
