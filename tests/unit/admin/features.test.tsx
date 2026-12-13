@@ -127,7 +127,7 @@ describe("Feature switches card", () => {
       screen.getByText("Turn new parts of the app on for yourself first, then testers, then everyone. Nothing is lost when a feature is off."),
     ).toBeInTheDocument();
     const groups = screen.getAllByRole("group").map((g) => g.getAttribute("aria-label"));
-    expect(groups).toEqual(["Journal", "3D dice", "Phone layout", "Lorekeeper internet search", "Sprite tokens", "Share links"]);
+    expect(groups).toEqual(["Journal", "3D dice", "Phone layout", "Lorekeeper internet search", "Sprite tokens", "Share links", "Homebrew"]);
     expect(screen.queryByText(/combat HUD/i)).toBeNull();
     for (const f of FEATURES) expect(within(row(f.key)).getByText(f.description)).toBeInTheDocument();
   });

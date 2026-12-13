@@ -17,6 +17,7 @@ let pathname = `/campaigns/${CAMPAIGN}`;
 
 vi.mock("convex/react", () => ({
   useQuery: (ref: unknown, args: unknown) => (args === "skip" ? undefined : results[functionName(ref)]),
+  useQueries: () => ({}),
   usePreloadedQuery: () => results["campaigns:get"],
   useMutation: (ref: unknown) =>
     Object.assign(
