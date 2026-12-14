@@ -35,7 +35,7 @@ import { activeAreasOnMap, areaSpecOf, endArea } from "./combatAreas";
 import { logAction } from "./actionLog";
 import { cardIdOfEffect, difficultyOf, effectKeyOf, effectOption, endRollOf, featureIdOfEffect, isFeatureUseId, lapsedConditions, ruleNotesOfUse, tokenIdsOf, type BuiltRun, type Creatures, type EnemyCreature } from "./cardRunner";
 import { readSheet, saveSheet } from "./characterSheet";
-import { MAX_INSTANCES } from "./encounters";
+import { adversaryOverlay, MAX_INSTANCES } from "./encounters";
 import { bandsOnMap, openIncomingHit, partyMembers } from "./incomingHits";
 import { ENCOUNTER_CONDITIONS, type EncounterCondition, type InstanceEffect } from "./validators/encounters";
 import { rollValidator, type AdversaryBefore, type ResultPanel, type TargetDamage } from "./validators/actionLog";
@@ -723,17 +723,20 @@ const D5_EFFECTS: Readonly<Record<string, { sourceId: string; label: string }>> 
   "marked-for-death": { sourceId: "class:assassin:marked-for-death", label: "Marked for Death" },
 };
 
-/** The entry and step a sheet effect came from, or null (a hand-written effect, a marker). */
-export function effectSource(effect: Pick<Effect, "id" | "text">): { sourceId: string; label: string } | null {
+/**
+ * The entry and step a sheet effect came from, or null (a hand-written effect, a marker). `overlay` (plan homebrew HBW):
+ * the campaign's homebrew, whose features' effect ids parse too.
+ */
+export function effectSource(effect: Pick<Effect, "id" | "text">, overlay: HomebrewOverlay = NO_HOMEBREW): { sourceId: string; label: string } | null {
   const alias = D5_EFFECTS[effect.id];
   if (alias) return alias;
-  const sourceId = cardIdOfEffect(effect as Effect) ?? featureIdOfEffect(effect);
+  const sourceId = cardIdOfEffect(effect as Effect) ?? featureIdOfEffect(effect, overlay);
   return sourceId === null ? null : { sourceId, label: effect.text.split("; ")[0] ?? "" };
 }
 
-/** A sheet effect's ends from its entry (the `EndsOf` the pure engine takes). */
-export function effectEndsOf(effect: Effect, lookup: SourceLookup = srdUses): EffectEnds | undefined {
-  const source = effectSource(effect);
+/** A sheet effect's ends from its entry (the `EndsOf` the pure engine takes). `overlay`: as `effectSource`'s. */
+export function effectEndsOf(effect: Effect, lookup: SourceLookup = srdUses, overlay: HomebrewOverlay = NO_HOMEBREW): EffectEnds | undefined {
+  const source = effectSource(effect, overlay);
   return source === null ? undefined : stepEnds(source.sourceId, source.label, lookup)?.ends;
 }
 
@@ -1016,11 +1019,11 @@ export function planEndsOnSheet(sheet: CharacterSheet, steps: readonly PlanStep[
  * dcm-9z2z (areas): the caster's live areas an `endEffect` step on the caster ends (the area of the named card or feature;
  * Circle of Power, Wild Fortress's dome). Returns the ended areas' labels for the feed.
  */
-export async function endPlanAreas(ctx: MutationCtx, input: { mapId: Id<"combatMaps">; characterId: Id<"characters">; actorId: string; steps: readonly PlanStep[] }): Promise<string[]> {
+export async function endPlanAreas(ctx: MutationCtx, input: { mapId: Id<"combatMaps">; characterId: Id<"characters">; actorId: string; steps: readonly PlanStep[]; overlay?: HomebrewOverlay }): Promise<string[]> {
   const ends = input.steps.filter((s): s is Extract<PlanStep, { kind: "endEffect" }> => s.kind === "endEffect" && s.targetId === input.actorId);
   if (ends.length === 0) return [];
   const out: string[] = [];
-  for (const area of await activeAreasOnMap(ctx, input.mapId)) {
+  for (const area of await activeAreasOnMap(ctx, input.mapId, input.overlay)) {
     if (area.characterId !== input.characterId || !ends.some((x) => x.of === area.featureId)) continue;
     await endArea(ctx, area);
     out.push(area.label);
@@ -1092,7 +1095,7 @@ const MAX_CAMPAIGN_AREAS = 400;
  */
 export async function endTokensGone(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; characterId: Id<"characters">; before: CharacterSheet; after: CharacterSheet; groupId: string; actorId: Id<"users">; lookup?: SourceLookup },
+  input: { campaignId: Id<"campaigns">; characterId: Id<"characters">; before: CharacterSheet; after: CharacterSheet; groupId: string; actorId: Id<"users">; lookup?: SourceLookup; overlay?: HomebrewOverlay },
 ): Promise<{ lines: string[] }> {
   const sources = tokensGoneKeys(input.before, input.after).map(tokenKeySource);
   if (sources.length === 0) return { lines: [] };
@@ -1105,9 +1108,12 @@ export async function endTokensGone(
     return { characterId: c.key, before, after: c.sheet, lines: c.lines };
   });
   await saveEnded(ctx, input.campaignId, input.groupId, input.actorId, rows);
+  // Plan homebrew HBW: the campaign's version of the area's card or feature (read only when the caster has such an area).
+  let overlay = input.overlay;
   for (const area of await areasOfCharacter(ctx, input.campaignId, input.characterId)) {
     if (!sources.includes(area.featureId)) continue;
-    const spec = areaSpecOf(area.featureId, area.useId, area.label);
+    overlay ??= await adversaryOverlay(ctx, input.campaignId);
+    const spec = areaSpecOf(area.featureId, area.useId, area.label, overlay);
     if (!(spec?.endsOn ?? []).includes("tokensGone")) continue;
     await endArea(ctx, area);
     lines.push(`${area.label} ends (its last token is gone)`);
@@ -1120,11 +1126,14 @@ export async function endTokensGone(
  * p.336: "or you take Major damage"; Veil of Night, CB p.336: "until you cast another spell"). `except`: leave the
  * areas of this card or feature (the spell just cast). Returns the ended areas' labels.
  */
-export async function endCasterAreas(ctx: MutationCtx, campaignId: Id<"campaigns">, characterId: Id<"characters">, occ: EndOccurrence, except?: string): Promise<string[]> {
+export async function endCasterAreas(ctx: MutationCtx, campaignId: Id<"campaigns">, characterId: Id<"characters">, occ: EndOccurrence, except?: string, given?: HomebrewOverlay): Promise<string[]> {
   const out: string[] = [];
+  // Plan homebrew HBW: the campaign's version of the area's card or feature (read only when the caster has an area).
+  let overlay = given;
   for (const area of await areasOfCharacter(ctx, campaignId, characterId)) {
     if (area.featureId === except) continue;
-    const spec = areaSpecOf(area.featureId, area.useId, area.label);
+    overlay ??= await adversaryOverlay(ctx, campaignId);
+    const spec = areaSpecOf(area.featureId, area.useId, area.label, overlay);
     if (spec?.endsOnCaster === undefined || !endsOnOccurrence({ duration: spec.duration, endsOnCaster: spec.endsOnCaster }, occ, "caster")) continue;
     await endArea(ctx, area);
     out.push(area.label);
@@ -1171,11 +1180,13 @@ export function endOnSpellCast<K>(caster: PartySheet<K>, party: readonly PartySh
  */
 export async function endSpellCast(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; characterId: Id<"characters">; sheet: CharacterSheet; castCardId: string; casterTokenId?: string; groupId: string; actorId: Id<"users">; lookup?: SourceLookup },
+  input: { campaignId: Id<"campaigns">; characterId: Id<"characters">; sheet: CharacterSheet; castCardId: string; casterTokenId?: string; groupId: string; actorId: Id<"users">; lookup?: SourceLookup; overlay?: HomebrewOverlay },
 ): Promise<{ lines: string[] }> {
-  if (!isSpell(input.castCardId) && input.lookup === undefined) return { lines: [] };
+  if (!isSpell(input.castCardId, input.overlay) && input.lookup === undefined) return { lines: [] };
+  // Plan homebrew HBW: the campaign's entries (`overlay`) when the caller has no lookup of its own.
+  const lookup = input.lookup ?? (input.overlay !== undefined ? usesLookup(input.overlay) : undefined);
   const party = (await partyMembers(ctx, input.campaignId)).filter((m) => m.character._id !== input.characterId).map((m) => ({ key: m.character._id, sheet: m.sheet }));
-  const changed = endOnSpellCast({ key: input.characterId, sheet: input.sheet }, party, input.castCardId, input.lookup);
+  const changed = endOnSpellCast({ key: input.characterId, sheet: input.sheet }, party, input.castCardId, lookup);
   const lines: string[] = [];
   await saveEnded(
     ctx,
@@ -1189,12 +1200,12 @@ export async function endSpellCast(
   );
   const occ: EndOccurrence = { kind: "event", event: "castsSpell" };
   if (input.casterTokenId !== undefined) {
-    const inst = await endForCasterOnInstances(ctx, input.campaignId, input.casterTokenId, occ, input.lookup, input.castCardId);
+    const inst = await endForCasterOnInstances(ctx, input.campaignId, input.casterTokenId, occ, lookup, input.castCardId);
     if (inst.before.length > 0) {
       await logAction(ctx, { campaignId: input.campaignId, actorId: input.actorId, kind: "combat", visibility: "gm", summary: inst.lines.join("; ").slice(0, 1000), groupId: input.groupId, adversaryBefore: inst.before, undoable: true });
     }
   }
-  for (const label of await endCasterAreas(ctx, input.campaignId, input.characterId, occ, input.castCardId)) lines.push(`${label} ends (another spell was cast)`);
+  for (const label of await endCasterAreas(ctx, input.campaignId, input.characterId, occ, input.castCardId, input.overlay)) lines.push(`${label} ends (another spell was cast)`);
   return { lines };
 }
 
@@ -1261,7 +1272,8 @@ export async function applyUseEnds(
   input: { campaignId: Id<"campaigns">; character: Doc<"characters">; before: CharacterSheet; built: BuiltRun; plan: RunPlan; groupId: string; actorId: Id<"users">; lookup?: SourceLookup },
 ): Promise<{ lines: string[] }> {
   const { plan, built } = input;
-  const lookup = input.lookup ?? srdUses;
+  // Plan homebrew HBW: the campaign's entries, from the overlay `buildRun` read (`srdUses` without homebrew).
+  const lookup = input.lookup ?? usesLookup(built.overlay);
   const actorTokenId = built.context.actor.id;
   const pcs = new Map<string, Id<"characters">>([[actorTokenId, input.character._id]]);
   for (const c of built.creatures.all) if (c.kind === "pc") pcs.set(c.tokenId, c.character._id);
@@ -1280,10 +1292,10 @@ export async function applyUseEnds(
   }
   await saveEnded(ctx, input.campaignId, input.groupId, input.actorId, rows);
   if (built.creatures.onMap) {
-    for (const label of await endPlanAreas(ctx, { mapId: built.creatures.scene.map._id, characterId: input.character._id, actorId: actorTokenId, steps: plan.steps })) lines.push(`${label} ends`);
+    for (const label of await endPlanAreas(ctx, { mapId: built.creatures.scene.map._id, characterId: input.character._id, actorId: actorTokenId, steps: plan.steps, overlay: built.overlay })) lines.push(`${label} ends`);
   }
   if (actorNow !== null) {
-    const gone = await endTokensGone(ctx, { campaignId: input.campaignId, characterId: input.character._id, before: input.before, after: actorNow, groupId: input.groupId, actorId: input.actorId, lookup });
+    const gone = await endTokensGone(ctx, { campaignId: input.campaignId, characterId: input.character._id, before: input.before, after: actorNow, groupId: input.groupId, actorId: input.actorId, lookup, overlay: built.overlay });
     lines.push(...gone.lines);
   }
   return { lines };
@@ -1421,7 +1433,7 @@ function isTagEffect(e: Effect, cardId: string, tag: string): boolean {
 export function endAdversaryConditions(
   sheet: CharacterSheet,
   occ: EndOccurrence,
-  opts: { role: EndRole; casterId?: string; only?: (marker: AdversaryMarker) => boolean },
+  opts: { role: EndRole; casterId?: string; only?: (marker: AdversaryMarker) => boolean; overlay?: HomebrewOverlay },
 ): { sheet: CharacterSheet; ended: AdversaryMarker[]; lines: string[] } {
   const ended: AdversaryMarker[] = [];
   for (const e of sheet.effects) {
@@ -1441,7 +1453,7 @@ export function endAdversaryConditions(
     }
     if (!effects.some((e) => adversaryMarkerOf(e)?.condition === m.condition)) conditions = conditions.filter((c) => c !== m.condition);
   }
-  const after = lapsedConditions(sheet, { ...sheet, effects, conditions }).sheet;
+  const after = lapsedConditions(sheet, { ...sheet, effects, conditions }, opts.overlay).sheet;
   return { sheet: after, ended, lines: ended.map((m) => endedLine(sheet.name, `${m.condition.charAt(0).toUpperCase()}${m.condition.slice(1)}`, m.source)) };
 }
 
@@ -1464,15 +1476,19 @@ export async function endAdversaryConditionsForCaster(
   return { lines: rows.flatMap((r) => r.lines) };
 }
 
-/** The bearer side for a PC's own made roll (Slowed, Rattled: "until they roll with Hope"); pure, the roll path saves it. */
+/**
+ * The bearer side for a PC's own made roll (Slowed, Rattled: "until they roll with Hope"); pure, the roll path saves it.
+ * `overlay` (plan homebrew HBW): the campaign's homebrew, for the card and feature markers a lapsed condition checks.
+ */
 export function endAdversaryConditionsOnRoll(
   sheet: CharacterSheet,
   record: Pick<RollRecord, "kind" | "outcome">,
   attack?: "weapon" | "spell" | "other",
+  overlay?: HomebrewOverlay,
 ): { sheet: CharacterSheet; ended: AdversaryMarker[]; lines: string[] } {
   const roll = endRollOf(record, attack);
   if (roll === null) return { sheet, ended: [], lines: [] };
-  return endAdversaryConditions(sheet, { kind: "roll", roll }, { role: "bearer" });
+  return endAdversaryConditions(sheet, { kind: "roll", roll }, { role: "bearer", ...(overlay ? { overlay } : {}) });
 }
 
 // ---------------------------------------------------------------- the GM's Fear spend (dcm-kmr, dcm-6y00 (1))

@@ -58,14 +58,14 @@ import { minionValue } from "../../src/lib/domain/adversaries/index";
 import { assertTypedModifier, criticalDamageNote, experienceBonus, experienceNote, spendHope, type Rng } from "../../src/lib/domain/dice/index";
 import { appError } from "../../src/lib/errors/app-error";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
-import { getWeapon } from "../../src/lib/srd/index";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { homebrewId } from "../../src/lib/homebrew/ids";
 import { resolveAdversary } from "../../src/lib/homebrew/resolve/adversary";
 import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
 import { resolveCard } from "../../src/lib/homebrew/resolve/card";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
+import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
 import type { DomainId, TraitId, Weapon } from "../../src/lib/srd/types";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { FEATURE_USES_MAX } from "../../src/lib/validation/character-constants";
@@ -178,17 +178,18 @@ function weaponInfo(weapon: Weapon | undefined, trait: TraitId | undefined): Wea
 
 /**
  * A PC as the engine reads it (an ally, or the actor before its card fields). Evasion and Armor after gear and effects.
- * `overlay` (plan homebrew HB3): taken for wave 4, which reads the campaign's armor through it; nothing here reads it yet.
+ * `overlay` (plan homebrew HB3, HBW): the campaign's homebrew, whose weapons and armor give Evasion, the Armor Score and
+ * the thresholds (as `numbersScope`: Hope & Fear content on, no Ikonis). Without homebrew: no scope, as before.
  */
 export function pcCombatant(id: string, sheet: CharacterSheet, overlay: HomebrewOverlay = NO_HOMEBREW): Combatant & { armor: number; armorMax: number } {
-  void overlay;
+  const scope = isEmptyOverlay(overlay) ? undefined : { hopeAndFear: true, ikonis: false, overlay };
   const live = withEffects(sheet);
-  const defense = derivedDefense(live);
+  const defense = derivedDefense(live, [], scope);
   return {
     id,
     side: "pc",
     evasion: defense.evasion,
-    thresholds: derivedThresholds(sheet),
+    thresholds: derivedThresholds(sheet, scope),
     hp: sheet.hp,
     hpMax: sheet.hpMax,
     stress: sheet.stress,
@@ -210,14 +211,15 @@ export function pcCombatant(id: string, sheet: CharacterSheet, overlay: Homebrew
  */
 export function cardActor(id: string, sheet: CharacterSheet, cardId: string, trait: TraitId | undefined, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): ActorState {
   // DA19 (B1, dcm-bxp.99.19.19): traits with the passive features' bonuses (a Beastform's statistics, CB p.30).
-  const live = withPassiveTraits(withEffects(sheet));
+  // Plan homebrew HBW: the campaign's features' trait bonuses too (no scope without homebrew, as before).
+  const live = withPassiveTraits(withEffects(sheet), isEmptyOverlay(overlay) ? undefined : { hopeAndFear: true, ikonis: false, overlay });
   const domainsOf = (ids: readonly string[]) => ids.flatMap((c) => {
     const card = resolveCard(overlay, c);
     return card ? [card.domain as DomainId] : [];
   });
   const vault = sheet.domainCards.owned.filter((c) => !sheet.domainCards.loadout.includes(c));
-  const primary = getWeapon(sheet.primaryWeaponId);
-  const secondary = sheet.secondaryWeaponId ? getWeapon(sheet.secondaryWeaponId) : undefined;
+  const primary = resolveWeapon(overlay, sheet.primaryWeaponId);
+  const secondary = sheet.secondaryWeaponId ? resolveWeapon(overlay, sheet.secondaryWeaponId) : undefined;
   const weapons: { primary?: WeaponInfo; secondary?: WeaponInfo } = {};
   const p = weaponInfo(primary, trait);
   const s = weaponInfo(secondary, trait);
@@ -388,7 +390,7 @@ export class Creatures {
       const character = await this.ctx.db.get("characters", token.ref.characterId);
       if (character === null || character.campaignId !== this.campaignId) throw appError("COMBAT_TARGET_INVALID");
       const sheet = readSheet(character.sheet);
-      creature = { kind: "pc", tokenId: token._id, token, character, sheet, combatant: pcCombatant(token._id, sheet) };
+      creature = { kind: "pc", tokenId: token._id, token, character, sheet, combatant: pcCombatant(token._id, sheet, this.overlay) };
     } else throw appError("COMBAT_TARGET_INVALID");
     this.byId.set(tokenId, creature);
     return creature;
@@ -599,7 +601,7 @@ export function sheetModsOn(sheet: Pick<CharacterSheet, "effects">, overlay: Hom
   const out: Mod[] = [];
   for (const e of sheet.effects) {
     const adv = ADVERSARY_SHEET_EFFECT.exec(e.id);
-    const sourceId = adv ? null : (cardIdOfEffect(e) ?? featureIdOfEffect(e));
+    const sourceId = adv ? null : (cardIdOfEffect(e) ?? featureIdOfEffect(e, overlay));
     const steps = adv ? entryStepsOf({ adversaryId: adv[1]!, feature: adv[2]! }, overlay) : sourceId !== null ? entryStepsOf({ sourceId }, overlay) : [];
     if (steps.length > 0) out.push(...lastingModsOf(steps, labelOf(e)));
   }
@@ -795,7 +797,7 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   const base = cardActor(actorTokenId, paidSheet, pick.limitKey, roll.trait, modes.multiclassSpellcast, overlay);
   const own = pick.actor ? pick.actor(base) : base;
   // Plan lanes E4 (SD-A, Q14): the live map areas the actor stands in at this roll (`inArea` checks).
-  const mapAreas = scene ? await activeAreasOnMap(ctx, scene.scene.map._id) : [];
+  const mapAreas = scene ? await activeAreasOnMap(ctx, scene.scene.map._id, overlay) : [];
   const areas = scene ? areaFactsFor(mapAreas, scene.scene.tokens, scene.attacker, req.character._id) : [];
   const actor: ActorState = areas.length > 0 ? { ...own, facts: { ...(own.facts ?? {}), areas } } : own;
   const spec = specOf(use);
@@ -942,8 +944,8 @@ export async function buildRun(ctx: QueryCtx, req: CardRequest): Promise<BuiltRu
   const conditionsOf = (t: EnemyCreature | PcCreature): string[] => {
     const out = new Set<string>(t.kind === "enemy" ? [...t.instance.conditions, ...t.instance.tags] : t.sheet.conditions);
     if (scene) {
-      for (const m of memberConditionsFor(mapAreas, scene.scene.tokens, t.token)) out.add(conditionName(m.condition));
-      for (const o of observerConditions(mapAreas, scene.scene.tokens, t.token, scene.attacker)) out.add(o.condition);
+      for (const m of memberConditionsFor(mapAreas, scene.scene.tokens, t.token, overlay)) out.add(conditionName(m.condition));
+      for (const o of observerConditions(mapAreas, scene.scene.tokens, t.token, scene.attacker, overlay)) out.add(o.condition);
     }
     return [...out];
   };
@@ -1429,9 +1431,10 @@ function addEffect(effects: Effect[], cardId: string, source: string, label: str
 /**
  * Applies the plan's steps for one PC (the actor or an ally) to their sheet: conditions (standard ones on the sheet, card
  * tags as effects), effects, Hope for an ally (the actor's Hope is in `plan.actor`), and an exclusive card's old effects
- * removed. Tracks (HP, Stress, Armor) come from the caller.
+ * removed. Tracks (HP, Stress, Armor) come from the caller. `overlay` (plan homebrew HBW): the campaign's homebrew, whose
+ * entries' condition steps decide the source markers.
  */
-export function writeSheetChanges(sheet: CharacterSheet, steps: readonly PlanStep[], who: string, cardId: string, cardName: string, exclusive: boolean, isActor: boolean): CharacterSheet {
+export function writeSheetChanges(sheet: CharacterSheet, steps: readonly PlanStep[], who: string, cardId: string, cardName: string, exclusive: boolean, isActor: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
   let effects = exclusive ? sheet.effects.filter((e) => !ownsEffect(e, cardId)) : [...sheet.effects];
   let conditions = [...sheet.conditions];
   let hope = sheet.hope;
@@ -1450,9 +1453,9 @@ export function writeSheetChanges(sheet: CharacterSheet, steps: readonly PlanSte
         const condition = step.condition.condition;
         if (!conditions.includes(condition)) conditions.push(condition);
         // Lane C2 (dcm-bxp.99.19.52): a condition its entry ends on events (Vanishing Act's Cloaked) records its source.
-        if (sourceEnds(cardId, condition) !== undefined) {
+        if (sourceEnds(cardId, condition, overlay) !== undefined) {
           effects = addEffect(
-            effects.filter((e) => !isMarker(e, cardId, condition)),
+            effects.filter((e) => !isMarker(e, cardId, condition, overlay)),
             cardId,
             cardName,
             condition,
@@ -1470,8 +1473,8 @@ export function writeSheetChanges(sheet: CharacterSheet, steps: readonly PlanSte
       const cond = step.condition;
       if (cond.kind === "standard") {
         conditions = conditions.filter((c) => c !== cond.condition);
-        effects = effects.filter((e) => conditionMarkerOf(e)?.condition !== cond.condition);
-      } else effects = effects.filter((e) => !((cardIdOfEffect(e) !== null || featureIdOfEffect(e) !== null) && e.text.split(";")[0] === cond.tag));
+        effects = effects.filter((e) => conditionMarkerOf(e, overlay)?.condition !== cond.condition);
+      } else effects = effects.filter((e) => !((cardIdOfEffect(e) !== null || featureIdOfEffect(e, overlay) !== null) && e.text.split(";")[0] === cond.tag));
     } else if (step.kind === "effect") {
       // Plan lanes-2 E4.3 (dcm-o3j; Vitality, CB p.330: "permanently gain ... one Stress slot, one Hit Point slot"): a
       // permanent effect's Hit Point / Stress slot mods raise the sheet's maxima once (`gainSlots`, keyed by the use and
@@ -1520,19 +1523,19 @@ function capSlots(sheet: Pick<CharacterSheet, "hpMax" | "stressMax">, c: SlotCou
  * Stress costs and Stress steps; `convex/lib/unshakable.ts`) and a 6 skips that Stress. The roll goes to
  * `unshakable.out` for the caller's log; `unshakable.rng` replaces the server's dice (rests pass theirs).
  */
-export function actorSheetAfter(paidSheet: CharacterSheet, plan: RunPlan, actorId: string, cardName: string, unshakable: { rng?: Rng; out?: UnshakableRoll[] } = {}): CharacterSheet {
-  const sheet = sheetAfterPlan(paidSheet, plan, actorId, cardName);
+export function actorSheetAfter(paidSheet: CharacterSheet, plan: RunPlan, actorId: string, cardName: string, unshakable: { rng?: Rng; out?: UnshakableRoll[]; overlay?: HomebrewOverlay } = {}): CharacterSheet {
+  const sheet = sheetAfterPlan(paidSheet, plan, actorId, cardName, unshakable.overlay);
   const u = unshakePlan(paidSheet, sheet, plan, actorId, true, unshakable.rng);
   if (u.roll) unshakable.out?.push(u.roll);
   return u.sheet;
 }
 
-function sheetAfterPlan(paidSheet: CharacterSheet, plan: RunPlan, actorId: string, cardName: string): CharacterSheet {
+function sheetAfterPlan(paidSheet: CharacterSheet, plan: RunPlan, actorId: string, cardName: string, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
   const after = plan.actor.after;
   // Lane C2: the use's own roll ends the actor's sourced conditions first (Vanishing Act: "until you roll with Fear"), so
   // a condition the use itself gives is not ended by the roll that gave it.
-  const rolled = plan.roll === null ? paidSheet : endConditionsOnRoll(paidSheet, plan.roll.record).sheet;
-  const base = writeSheetChanges(rolled, plan.steps, actorId, plan.cardId, cardName, plan.exclusive, true);
+  const rolled = plan.roll === null ? paidSheet : endConditionsOnRoll(paidSheet, plan.roll.record, undefined, overlay).sheet;
+  const base = writeSheetChanges(rolled, plan.steps, actorId, plan.cardId, cardName, plan.exclusive, true, overlay);
   const tokenKey = tokenKeyOf(plan.cardId);
   const others = (paidSheet.cardTokens ?? []).filter((t) => t.cardId !== tokenKey);
   const cardTokens = after.cardTokens > 0 ? [...others, { cardId: tokenKey, count: Math.min(99, after.cardTokens) }] : others;
@@ -1574,14 +1577,14 @@ function sheetAfterPlan(paidSheet: CharacterSheet, plan: RunPlan, actorId: strin
  * `after` without the conditions whose markers were on `before` and are gone from `after` (an `expire` took them: a
  * rest; or `endConditionsOnRoll`), unless another marker still holds the condition. The same sheet when none lapsed.
  */
-export function lapsedConditions<T extends Pick<CharacterSheet, "conditions" | "effects">>(before: Pick<CharacterSheet, "effects">, after: T): { sheet: T; ended: EndedCondition[] } {
+export function lapsedConditions<T extends Pick<CharacterSheet, "conditions" | "effects">>(before: Pick<CharacterSheet, "effects">, after: T, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: T; ended: EndedCondition[] } {
   const kept = new Set(after.effects.map((e) => e.id));
   const ended: EndedCondition[] = [];
   let sheet = after;
   for (const e of before.effects) {
-    const m = conditionMarkerOf(e);
+    const m = conditionMarkerOf(e, overlay);
     if (m === null || kept.has(e.id) || !sheet.conditions.includes(m.condition)) continue;
-    if (sheet.effects.some((x) => conditionMarkerOf(x)?.condition === m.condition)) continue;
+    if (sheet.effects.some((x) => conditionMarkerOf(x, overlay)?.condition === m.condition)) continue;
     sheet = { ...sheet, conditions: sheet.conditions.filter((c) => c !== m.condition) };
     ended.push({ condition: m.condition, source: e.source });
   }
@@ -1600,25 +1603,27 @@ export function endRollOf(record: Pick<RollRecord, "kind" | "outcome">, attack?:
 /**
  * The sheet after its bearer made `record`: every marker whose entry ends on that roll (Vanishing Act: a roll with Fear)
  * goes, and its condition with it unless another marker still holds it. `ended` names them for the caller's feed.
+ * `overlay` (plan homebrew HBW): the campaign's homebrew, whose entries' condition steps say how a marker ends.
  */
 export function endConditionsOnRoll<T extends Pick<CharacterSheet, "conditions" | "effects">>(
   sheet: T,
   record: Pick<RollRecord, "kind" | "outcome">,
   attack?: EndRoll["attack"],
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): { sheet: T; ended: EndedCondition[] } {
   const roll = endRollOf(record, attack);
   if (roll === null) return { sheet, ended: [] };
   const gone = new Set(
     sheet.effects
       .filter((e) => {
-        const m = conditionMarkerOf(e);
-        const ends = m === null ? undefined : sourceEnds(m.sourceId, m.condition);
+        const m = conditionMarkerOf(e, overlay);
+        const ends = m === null ? undefined : sourceEnds(m.sourceId, m.condition, overlay);
         return ends !== undefined && endsOnOccurrence(ends, { kind: "roll", roll }, "bearer");
       })
       .map((e) => e.id),
   );
   if (gone.size === 0) return { sheet, ended: [] };
-  return lapsedConditions(sheet, { ...sheet, effects: sheet.effects.filter((e) => !gone.has(e.id)) });
+  return lapsedConditions(sheet, { ...sheet, effects: sheet.effects.filter((e) => !gone.has(e.id)) }, overlay);
 }
 
 // ---------------------------------------------------------------- riders (plan sheet-drawer SD5)

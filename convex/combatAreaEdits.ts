@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { activeAreasOnMap } from "./lib/combatAreas";
 import { loadCombatMap } from "./lib/combatMaps";
+import { contentOf } from "./lib/homebrew";
 import { gmMutation } from "./lib/functions";
 import { AREA_RADII, type AreaRadius } from "./lib/validators/combatMaps";
 
@@ -92,7 +93,7 @@ export const draw = gmMutation({
       if (to.x === at.x && to.y === at.y) throw appError("INVALID", "A wall's two ends must be different squares.");
       wall = { a: [at.x, at.y], b: [to.x, to.y] };
     }
-    if ((await activeAreasOnMap(ctx, map._id)).length >= MAX_LIVE_AREAS) throw appError("COMBAT_AREA_LIMIT", `This map already has ${MAX_LIVE_AREAS} live areas. Remove one first.`);
+    if ((await activeAreasOnMap(ctx, map._id, await contentOf(ctx, ctx.campaign))).length >= MAX_LIVE_AREAS) throw appError("COMBAT_AREA_LIMIT", `This map already has ${MAX_LIVE_AREAS} live areas. Remove one first.`);
     const radius: AreaRadius = args.radius ?? "close";
     return ctx.db.insert("combatAreas", {
       campaignId: ctx.campaign._id,

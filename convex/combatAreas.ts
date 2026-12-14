@@ -6,6 +6,7 @@ import type { QueryCtx } from "./_generated/server";
 import { logAction } from "./lib/actionLog";
 import { activeAreasOnMap, damageArea, endArea } from "./lib/combatAreas";
 import { loadCombatMap } from "./lib/combatMaps";
+import { contentOf } from "./lib/homebrew";
 import { campaignMutation, campaignQuery, gmMutation } from "./lib/functions";
 import { atLeast, permissionFor } from "./lib/permissions";
 import { AREA_RADII, areaCentreValidator, pointValidator } from "./lib/validators/combatMaps";
@@ -48,7 +49,7 @@ export const list = campaignQuery({
     const map = id === null ? null : await ctx.db.get("combatMaps", id);
     if (map === null || map.campaignId !== ctx.campaign._id) return [];
     if (!map.live && !atLeast(ctx.permission, "owner")) return [];
-    return (await activeAreasOnMap(ctx, map._id)).map((a) => ({
+    return (await activeAreasOnMap(ctx, map._id, await contentOf(ctx, ctx.campaign))).map((a) => ({
       _id: a._id,
       label: a.label,
       shape: a.shape,

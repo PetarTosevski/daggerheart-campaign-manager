@@ -6,6 +6,7 @@ import type { QueryCtx } from "./_generated/server";
 import { loadCharacter, readSheet } from "./lib/characterSheet";
 import { hostOf, riderOptions, riderOptionValidator, weaponIn, weaponSlotValidator } from "./lib/combatActions";
 import { campaignQuery } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 import type { Loaded } from "./lib/rolls";
 
 /**
@@ -35,8 +36,9 @@ export const riders = campaignQuery({
   returns: v.array(riderOptionValidator),
   handler: async (ctx, { characterId, slot }) => {
     const { sheet } = await attacker(ctx, characterId);
-    const weapon = weaponIn(sheet, slot ?? "primary");
+    const overlay = await contentOf(ctx, ctx.campaign);
+    const weapon = weaponIn(sheet, slot ?? "primary", overlay);
     if (weapon === undefined) return [];
-    return riderOptions(sheet, ctx.campaign, hostOf(weapon, slot ?? "primary", undefined));
+    return riderOptions(sheet, ctx.campaign, hostOf(weapon, slot ?? "primary", undefined), overlay);
   },
 });

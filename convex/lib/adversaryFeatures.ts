@@ -965,18 +965,21 @@ export function entrySteps(source: { adversaryId: string; feature: string } | { 
 
 type LastingMods = { label: string; source: string; adversaryId?: string; mods: readonly Mod[] };
 
-/** Every sheet effect's entry mods (dcm-xyw, dcm-yd5h): adversary features' tags and conditions, cards' effects. */
-function sheetLasting(sheet: Pick<CharacterSheet, "effects">): LastingMods[] {
+/**
+ * Every sheet effect's entry mods (dcm-xyw, dcm-yd5h): adversary features' tags and conditions, cards' effects. `overlay`
+ * (plan homebrew HBW): the campaign's homebrew, whose blocks, cards and features give the entries.
+ */
+function sheetLasting(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay): LastingMods[] {
   const out: LastingMods[] = [];
   for (const e of sheet.effects) {
     const label = e.text.split("; ")[0] ?? "";
     const adv = ADVERSARY_SHEET_EFFECT.exec(e.id);
     if (adv) {
-      out.push({ label, source: e.source, adversaryId: adv[1]!, mods: lastingModsOf(entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }), label) });
+      out.push({ label, source: e.source, adversaryId: adv[1]!, mods: lastingModsOf(entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }, overlay), label) });
       continue;
     }
     const src = effectSource(e);
-    if (src) out.push({ label, source: e.source, mods: lastingModsOf(entrySteps({ sourceId: src.sourceId }), src.label) });
+    if (src) out.push({ label, source: e.source, mods: lastingModsOf(entrySteps({ sourceId: src.sourceId }, overlay), src.label) });
   }
   return out;
 }
@@ -985,10 +988,11 @@ function sheetLasting(sheet: Pick<CharacterSheet, "effects">): LastingMods[] {
  * Lane E7, round 2 (dcm-xyw, dcm-yd5h, dcm-51s, dcm-346): the `attackedRider`s an adversary's attack on this PC gets
  * from what the PC carries (Mark Target's mark, Chokehold's Vulnerable, Breaking Blow). `by`: `anyone` always; `caster`
  * when the rider came from this adversary's stat block; `others` when it didn't; `pcs` never (an adversary attacks).
+ * `overlay` (plan homebrew HBW): the campaign's homebrew, so a homebrew block's or card's riders fold in.
  */
-export function attackedRidersOn(sheet: Pick<CharacterSheet, "effects">, attackerAdversaryId: string): AttackedRider[] {
+export function attackedRidersOn(sheet: Pick<CharacterSheet, "effects">, attackerAdversaryId: string, overlay: HomebrewOverlay = NO_HOMEBREW): AttackedRider[] {
   const out: AttackedRider[] = [];
-  for (const l of sheetLasting(sheet)) {
+  for (const l of sheetLasting(sheet, overlay)) {
     const own = l.adversaryId === attackerAdversaryId;
     for (const m of l.mods) {
       if (m.kind !== "attackedRider") continue;
@@ -1135,7 +1139,7 @@ export const GM_CONTROLLED = "GM-controlled";
 export function gmControlOf(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): { asAdversary?: AdversaryDef } | null {
   let controlled = sheet.effects.some((e) => (e.text.split("; ")[0] ?? "") === GM_CONTROLLED);
   let asAdversary: AdversaryDef | undefined;
-  for (const l of sheetLasting(sheet)) {
+  for (const l of sheetLasting(sheet, overlay)) {
     for (const m of l.mods) {
       if (m.kind !== "gmControl") continue;
       controlled = true;

@@ -8,6 +8,7 @@ import { targetHints, targetHintValidator, weaponIn, weaponSlotValidator } from 
 import { loadCombatMap } from "./lib/combatMaps";
 import { loadScene, viewOf } from "./lib/combatVision";
 import { campaignQuery } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 import type { Loaded } from "./lib/rolls";
 
 /**
@@ -45,6 +46,6 @@ export const targets = campaignQuery({
     const scene = await loadScene(ctx, ctx.campaign, map);
     const viewer = viewOf(scene, character);
     if (viewer === null) return [];
-    return targetHints(ctx, ctx.campaign, { map, scene, viewer, attacker: scene.tokens[viewer.index]! }, weaponIn(sheet, slot ?? "primary"), { sheet, characterId: character._id });
+    return targetHints(ctx, ctx.campaign, { map, scene, viewer, attacker: scene.tokens[viewer.index]! }, weaponIn(sheet, slot ?? "primary", await contentOf(ctx, ctx.campaign)), { sheet, characterId: character._id });
   },
 });

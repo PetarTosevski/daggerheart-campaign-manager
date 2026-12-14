@@ -5,6 +5,7 @@ import { logAction } from "./lib/actionLog";
 import { loadCharacter, readSheet } from "./lib/characterSheet";
 import { closeRequest } from "./lib/combatRequests";
 import { keyedCampaignMutation } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 import { withdrawalUseName, withdrawable } from "./lib/withdrawals";
 
 /**
@@ -60,7 +61,7 @@ export const withdraw = keyedCampaignMutation({
         actorId: ctx.user._id,
         kind: "combat",
         visibility: "public",
-        summary: `${who} withdrew ${withdrawalUseName(action, sheet, ctx.campaign)} waiting for the GM`,
+        summary: `${who} withdrew ${withdrawalUseName(action, sheet, ctx.campaign, await contentOf(ctx, ctx.campaign))} waiting for the GM`,
         undoable: false,
       });
       return { status: "withdrawn" as const, requestId: row._id };

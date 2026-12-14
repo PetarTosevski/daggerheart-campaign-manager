@@ -88,7 +88,7 @@ import { setStance } from "./lib/stanceDrop";
 import type { InstanceEffect } from "./lib/validators/encounters";
 import type { AdversaryBefore } from "./lib/validators/actionLog";
 import { closeRequest, encounterRunning, loadOpenRequest, openRiderPick } from "./lib/combatRequests";
-import { openRiderAllyPicks, riderHasOwnPicks } from "./lib/allyPicks";
+import { hasOwnPicks, openRiderAllyPicks, riderUseOf } from "./lib/allyPicks";
 import { rollDie } from "./lib/dice";
 import { campaignFearState, gainFear, spendFear } from "./lib/fear";
 import { afterPcUseRolls } from "./lib/rollAftermath";
@@ -456,7 +456,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
   const actorToken = built.context.actor.id;
   const unshaken: { characterId: Id<"characters">; name: string; roll: UnshakableRoll }[] = [];
   const actorRolls: UnshakableRoll[] = [];
-  let next = riders?.next ?? actorSheetAfter(built.paidSheet, plan, actorToken, pick.name, { out: actorRolls });
+  let next = riders?.next ?? actorSheetAfter(built.paidSheet, plan, actorToken, pick.name, { out: actorRolls, overlay: built.overlay });
   for (const roll of actorRolls) unshaken.push({ characterId: character._id, name: req.sheet.name, roll });
   const healed = siphonHeal(plan);
   if (healed > 0) next = { ...next, hp: Math.max(0, next.hp - healed) };
@@ -468,7 +468,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
   const rollEndLabels: string[] = [];
   const rollEnded: Effect[] = [];
   if (endRoll !== null) {
-    const own = endOnSheet(next, { kind: "roll", roll: endRoll }, { only: (e) => conditionMarkerOf(e) === null });
+    const own = endOnSheet(next, { kind: "roll", roll: endRoll }, { only: (e) => conditionMarkerOf(e, built.overlay) === null, lookup: usesLookup(built.overlay) });
     next = own.sheet;
     rollEndLabels.push(...own.lines);
     rollEnded.push(...own.ended);
@@ -486,7 +486,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
   const stanceBefore: AdversaryBefore[] = [];
   const stanceLines: string[] = [];
   for (const stance of stancesOf(plan, actorToken, built.context.options ?? {})) {
-    const shifted = await setStance(ctx, campaign._id, next, stance, (e) => effectEndsOf(e));
+    const shifted = await setStance(ctx, campaign._id, next, stance, (e) => effectEndsOf(e, usesLookup(built.overlay), built.overlay));
     if (shifted === null) throw appError("INVALID", `You can't shift into that stance (${stance}).`);
     next = shifted.sheet;
     stanceBefore.push(...shifted.before);
@@ -512,7 +512,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
   for (const c of built.creatures.all) {
     if (c.kind !== "pc" || c.character._id === character._id) continue;
     const changedTo = plan.creatures.find((x) => x.id === c.tokenId)?.after;
-    let after = writeSheetChanges(c.sheet, plan.steps, c.tokenId, plan.cardId, pick.name, plan.exclusive, false);
+    let after = writeSheetChanges(c.sheet, plan.steps, c.tokenId, plan.cardId, pick.name, plan.exclusive, false, built.overlay);
     if (changedTo) after = { ...after, hp: Math.min(c.sheet.hpMax, changedTo.hp), stress: Math.min(c.sheet.stressMax, changedTo.stress), armorMarked: Math.max(0, changedTo.armor ?? c.sheet.armorMarked) };
     // DA10: an Unshakable ally rolls on the Stress the card marks on them (CB p.59).
     const u = unshakePlan(c.sheet, after, plan, c.tokenId, false);
@@ -709,11 +709,11 @@ export type RiderSheets = { before: CharacterSheet; next: CharacterSheet; names:
  * (`cardDomain`: Fane of the Wilds, dcm-z1a), whether it makes a damage roll (Twilight Toll's `noDamageRoll`, dcm-94h), and
  * a trait roll that is its own weapon (`asWeapon`, dcm-gvr). Plan lanes-2 E1.3a (dcm-1kvg): a feature's use too.
  */
-export function rollHost(sheet: CharacterSheet, use: CardUse, roll: CardRoll, weaponChoice: "primary" | "secondary" | undefined, fromUse: { id: string; useId: string }, domain?: Host["cardDomain"]): Host | null {
+export function rollHost(sheet: CharacterSheet, use: CardUse, roll: CardRoll, weaponChoice: "primary" | "secondary" | undefined, fromUse: { id: string; useId: string }, domain?: Host["cardDomain"], overlay?: HomebrewOverlay): Host | null {
   const spec = use.roll;
   if (spec === undefined || spec.kind === "adversaryAttack" || spec.kind === "reaction") return null;
   const slot = spec.kind === "attack" ? (spec.weapon === "either" ? (weaponChoice ?? "primary") : spec.weapon) : undefined;
-  const weapon = slot ? weaponIn(sheet, slot) : undefined;
+  const weapon = slot ? weaponIn(sheet, slot, overlay) : undefined;
   const trait = spec.kind === "trait" ? (typeof spec.trait === "string" ? spec.trait : (roll.trait ?? spec.trait[0])) : weapon && weapon.trait !== "choice" ? weapon.trait : roll.trait;
   return {
     spec,
@@ -730,7 +730,7 @@ export function rollHost(sheet: CharacterSheet, use: CardUse, roll: CardRoll, we
 
 /** What a card's roll is to its riders (INVALID for a card without an action roll). */
 function cardHost(req: UseRequest, weaponChoice: "primary" | "secondary" | undefined): Host {
-  const host = rollHost(req.sheet, req.pick.use, req.roll, weaponChoice, { id: req.pick.effect.cardId, useId: req.pick.use.id }, resolveCard(req.overlay, req.pick.effect.cardId)?.domain);
+  const host = rollHost(req.sheet, req.pick.use, req.roll, weaponChoice, { id: req.pick.effect.cardId, useId: req.pick.use.id }, resolveCard(req.overlay, req.pick.effect.cardId)?.domain, req.overlay);
   if (host === null) throw appError("INVALID", "Riders ride on a card that makes an action roll.");
   return host;
 }
@@ -752,8 +752,8 @@ export function makesDamageRoll(steps: readonly Step[]): boolean {
  * trigger fits it: Fane of the Wilds' token on a critical Spellcast Roll for a Sage spell, CB p.339, dcm-z1a), before or
  * after the roll. Damage-phase ones stay with the weapon attack.
  */
-export function autoUsesOn(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host): PickedRider[] {
-  return autoRiders(sheet, campaign, host).filter((r) => r.phase !== "damage");
+export function autoUsesOn(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay?: HomebrewOverlay): PickedRider[] {
+  return autoRiders(sheet, campaign, host, overlay).filter((r) => r.phase !== "damage");
 }
 
 const fixedN = (value: number) => ({ kind: "fixed" as const, value });
@@ -865,14 +865,16 @@ export async function runWithRiders<P extends UsePick>(ctx: MutationCtx, use: Ri
   const host = use.host;
   // DA2: damage-phase riders (Death Strike) are prompts after the use's damage, never run from a toggle; default-on
   // riders (Rise to the Challenge, CB p.48) join unless turned off.
-  const chosenAll = pickRiders(use.sheet, use.campaign, host, riders).filter((r) => r.phase !== "damage");
+  // Plan homebrew HBW: the campaign's cards and features (`contentOf`, memoized per call).
+  const overlay = await contentOf(ctx, use.campaign);
+  const chosenAll = pickRiders(use.sheet, use.campaign, host, riders, overlay).filter((r) => r.phase !== "damage");
   // FH-AP: a rider whose choosers each pick their own option (Rousing Strike) waits for the picks after the use (`post`).
-  const ownPicks = chosenAll.filter(riderHasOwnPicks);
+  const ownPicks = chosenAll.filter((r) => hasOwnPicks(riderUseOf(r, overlay)?.steps ?? []));
   const chosen = chosenAll.filter((r) => !ownPicks.includes(r));
-  const picked = [...chosen, ...defaultOnRiders(use.sheet, use.campaign, host, riseOff, chosen), ...autoUsesOn(use.sheet, use.campaign, host)];
+  const picked = [...chosen, ...defaultOnRiders(use.sheet, use.campaign, host, riseOff, chosen, overlay), ...autoUsesOn(use.sheet, use.campaign, host, overlay)];
   const rec = recorder(rollDie);
   const fear = await campaignFearState(ctx, use.campaign._id);
-  const env: RiderEnv = { ctx, campaign: use.campaign, character: use.character, scene: use.scene, host, gmFear: fear.fear, rng: rec.rng, rollUsedExperience: (use.roll.experienceIds ?? []).length > 0 };
+  const env: RiderEnv = { ctx, campaign: use.campaign, character: use.character, scene: use.scene, host, gmFear: fear.fear, rng: rec.rng, rollUsedExperience: (use.roll.experienceIds ?? []).length > 0, overlay };
   const folds = emptyFolds();
   const used: PickedRider[] = [];
   const runs: RiderRun[] = [];
@@ -931,7 +933,7 @@ export async function runWithRiders<P extends UsePick>(ctx: MutationCtx, use: Ri
   if (plan.roll) env.hostDice = { hope: plan.roll.hope, fear: plan.roll.fear };
 
   // The riders on the result, on the sheet after the use (its own Hope may pay, CB p.90).
-  let after = actorSheetAfter(built.paidSheet, plan, built.context.actor.id, pick.name);
+  let after = actorSheetAfter(built.paidSheet, plan, built.context.actor.id, pick.name, { overlay: built.overlay });
   const hitIds = plan.hits.filter((h) => h.hit).map((h) => built.creatures.get(h.id)?.tokenId ?? h.id);
   const later = emptyFolds();
   const skipped: string[] = [];
@@ -987,7 +989,7 @@ export async function runWithRiders<P extends UsePick>(ctx: MutationCtx, use: Ri
       // FH-AP (user 2026-11-05): the riders whose choosers each pick their own option, when their trigger held.
       const holding = ownPicks.filter((r) => resultHolds(r.trigger, hostRoll) && rollTargetHolds(r.trigger, host, use.scene.attacker, subject) && (rollOnly(r.trigger) || hitIds.length > 0));
       if (holding.length > 0) await openRiderAllyPicks(ctx, { env, riders: holding, hostRoll, entryId, groupId, ...(encounterOf(built) ? { encounterId: encounterOf(built)! } : {}), createdBy: actorId });
-      for (const r of damagePrompts(use.sheet, use.campaign, host)) {
+      for (const r of damagePrompts(use.sheet, use.campaign, host, overlay)) {
         const severity = r.trigger.kind === "whenTargetMarksHp" || r.trigger.kind === "whenEnemyTakesDamage" ? r.trigger.severity : undefined;
         const candidates: Id<"combatTokens">[] = [];
         for (const st of plan.steps) {
@@ -1220,7 +1222,7 @@ async function runHandoffs(ctx: MutationCtx, input: AfterUse, groupId: string): 
     if (c?.kind !== "enemy") continue;
     const instance = await ctx.db.get("encounterAdversaries", c.instance._id);
     if (instance === null || instance.defeated) continue;
-    await ctx.db.patch("encounterAdversaries", instance._id, { effects: formInstanceEffect(instance.effects ?? [], f.adversaryId, input.name), updatedAt: Date.now() });
+    await ctx.db.patch("encounterAdversaries", instance._id, { effects: formInstanceEffect(instance.effects ?? [], f.adversaryId, input.name, built.overlay), updatedAt: Date.now() });
     await logAction(ctx, { campaignId: campaign._id, actorId: input.actorId, kind: "combat", visibility: "gm", summary: `${instance.label} changes form (${input.name})`.slice(0, 1000), groupId, adversaryBefore: [adversaryBefore(instance, true)], undoable: true });
   }
   if (handoff.forcedAttacks.length === 0) return notes;
@@ -1268,7 +1270,7 @@ async function endAdversaryGiven(ctx: MutationCtx, input: AfterUse, groupId: str
     const now = await ctx.db.get("characters", character._id);
     if (now !== null) {
       const sheet = readSheet(now.sheet);
-      const out = endAdversaryConditionsOnRoll(sheet, plan.roll.record, attackKindOf(input.use));
+      const out = endAdversaryConditionsOnRoll(sheet, plan.roll.record, attackKindOf(input.use), built.overlay);
       if (out.ended.length > 0) {
         await saveSheet(ctx, character._id, out.sheet);
         await logAction(ctx, { campaignId: campaign._id, characterId: character._id, actorId: input.actorId, kind: "feature", visibility: "public", summary: out.lines.join("; ").slice(0, 1000), groupId, before: sheet, undoable: true });
@@ -1319,7 +1321,7 @@ export async function afterUse(ctx: MutationCtx, input: AfterUse): Promise<{ lin
   if (groupId === undefined) return { lines: [], byHand: [] };
   const { campaign, character, built, plan } = input;
   const scene = built.creatures.onMap ? built.creatures.scene : null;
-  const areasBefore = scene ? (await activeAreasOnMap(ctx, scene.map._id)).filter((a) => a.characterId === character._id) : [];
+  const areasBefore = scene ? (await activeAreasOnMap(ctx, scene.map._id, built.overlay)).filter((a) => a.characterId === character._id) : [];
   const lines: string[] = [];
   const ends = await applyUseEnds(ctx, { campaignId: campaign._id, character, before: input.before, built, plan, groupId, actorId: input.actorId });
   lines.push(...ends.lines);
@@ -1332,7 +1334,7 @@ export async function afterUse(ctx: MutationCtx, input: AfterUse): Promise<{ lin
   if (isSpell(input.sourceId, built.overlay)) {
     const now = await ctx.db.get("characters", character._id);
     if (now !== null) {
-      const cast = await endSpellCast(ctx, { campaignId: campaign._id, characterId: character._id, sheet: readSheet(now.sheet), castCardId: input.sourceId, ...(scene ? { casterTokenId: built.context.actor.id } : {}), groupId, actorId: input.actorId });
+      const cast = await endSpellCast(ctx, { campaignId: campaign._id, characterId: character._id, sheet: readSheet(now.sheet), castCardId: input.sourceId, ...(scene ? { casterTokenId: built.context.actor.id } : {}), groupId, actorId: input.actorId, overlay: built.overlay });
       lines.push(...cast.lines);
     }
   }
@@ -1347,7 +1349,7 @@ export async function afterUse(ctx: MutationCtx, input: AfterUse): Promise<{ lin
   }
   // Areas that ended above (their sheet rows say the rest): one public row, so the feed names them.
   if (scene) {
-    const live = new Set((await activeAreasOnMap(ctx, scene.map._id)).map((a) => a._id));
+    const live = new Set((await activeAreasOnMap(ctx, scene.map._id, built.overlay)).map((a) => a._id));
     const gone = areasBefore.filter((a) => !live.has(a._id)).map((a) => `${a.label} ends`);
     if (gone.length > 0) await logAction(ctx, { campaignId: campaign._id, characterId: character._id, actorId: input.actorId, kind: "feature", visibility: "public", summary: `${input.before.name}: ${gone.join("; ")}`.slice(0, 1000), groupId, undoable: true });
   }
@@ -1439,8 +1441,8 @@ function riseApplies(req: UseRequest, off: boolean): boolean {
   const roll = req.pick.use.roll;
   if (roll === undefined || roll.kind === "adversaryAttack" || roll.kind === "reaction") return false;
   const host = cardHost(req, parseChoices(req.choices).weapon);
-  if (autoUsesOn(req.sheet, req.campaign, host).length > 0) return true;
-  return !off && defaultOnRiders(req.sheet, req.campaign, host, false, []).length > 0;
+  if (autoUsesOn(req.sheet, req.campaign, host, req.overlay).length > 0) return true;
+  return !off && defaultOnRiders(req.sheet, req.campaign, host, false, [], req.overlay).length > 0;
 }
 
 /**

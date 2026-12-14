@@ -5,6 +5,7 @@ import { rasterize, type TerrainId } from "../src/lib/combat-map/raster";
 import { checkMove, moveVerdict, wallsNote } from "../src/lib/domain/combat-map/movement";
 import { rangeCheck } from "../src/lib/domain/combat-actions/distance";
 import { appError } from "../src/lib/errors/app-error";
+import { NO_HOMEBREW } from "../src/lib/homebrew/overlay";
 import { applyCondition } from "../src/lib/domain/encounters/damage";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -28,6 +29,7 @@ import { refillActionTokens, trackerTokens } from "./lib/actionTokens";
 import { assertMayAct } from "./lib/spotlight";
 import { tokenViewValidator, type TokenView } from "./lib/validators/combatTokens";
 import { campaignMutation, gmMutation, keyedGmMutation } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 import { atLeast, permissionFor } from "./lib/permissions";
 import { currentSessionEncounter, playCurrentScene } from "./lib/sessions";
 import { tokenSideValidator } from "./lib/validators/combatMaps";
@@ -480,18 +482,20 @@ export const move = campaignMutation({
     // Plan lanes-2 E4: an area's hold (Bramble Patch), movement limits (Creeping Fire) and the adversaries' pcMoves features.
     const rules = stays ? { warnings: [], triggers: [] } : await moveRules(ctx, { campaignId: ctx.campaign._id, map, before: token, after: next, byGm, actorId: ctx.user._id, nameOf });
     await ctx.db.patch("combatTokens", token._id, next);
+    // Plan homebrew HBW: the campaign's version of each area's card or feature, read once (`moveRules` read it already).
+    const overlay = stays ? NO_HOMEBREW : await contentOf(ctx, ctx.campaign);
     const carried = carry === undefined || carry.length === 0 || stays ? [] : await carryAlong(ctx, { map, carrierBefore: token, carrierAfter: next, carry, byGm, definedRanges: ruleMode(ctx.campaign, "definedRanges") });
     // dcm-rx1k / dcm-bpr: the caster's areas that end when the caster moves.
-    if (!stays && token.ref.kind === "pc") await endAreasOnCasterEvent(ctx, ctx.campaign._id, token.ref.characterId, "moves");
+    if (!stays && token.ref.kind === "pc") await endAreasOnCasterEvent(ctx, ctx.campaign._id, token.ref.characterId, "moves", overlay);
     // CB p.42 (Rogue, Cloaked): "end a move within line of sight of an adversary" ends it (Q9, plan drawer-answers DA3).
     // A GM's drag is not the rogue's move (dcm-bxp.99.19.62 (2)): `byGm`.
     if (!stays) await uncloakAfterMove(ctx, ctx.campaign, map, { ...token, ...next }, ctx.user._id, { byGm });
     // C2 (plan rule-switches RFA; CB p.102): "After an adversary moves to where they would see you … you are no longer Hidden."
     if (!stays) await unhideAfterEnemyMove(ctx, ctx.campaign, map, { ...token, ...next }, ctx.user._id);
     // Plan lanes E4 (dcm-cma, dcm-wuu, dcm-ii4): live areas that react to entering, passing through, crossing or leaving.
-    const areas = stays ? [] : await areasAfterMove(ctx, ctx.campaign._id, map._id, token, { ...token, ...next }, ctx.user._id, nameOf);
+    const areas = stays ? [] : await areasAfterMove(ctx, ctx.campaign._id, map._id, token, { ...token, ...next }, ctx.user._id, nameOf, { overlay });
     // Plan lanes-2 E4.4 (dcm-ii4): a caster carried out of their own circle has exited it too.
-    if (carried.length > 0) await endAreasOwnerLeft(ctx, { campaignId: ctx.campaign._id, mapId: map._id, actorId: ctx.user._id });
+    if (carried.length > 0) await endAreasOwnerLeft(ctx, { campaignId: ctx.campaign._id, mapId: map._id, actorId: ctx.user._id, overlay });
     // dcm-bpr: an enemy coming within a PC's Hold the Line range is named in the feed.
     if (!stays && map.live) await rangeTriggersAfterMove(ctx, ctx.campaign._id, map._id, token, { ...token, ...next }, ctx.user._id, nameOf);
     return {

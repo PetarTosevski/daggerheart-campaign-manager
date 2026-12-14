@@ -7,6 +7,7 @@ import { readSheet } from "./lib/characterSheet";
 import { attackScene, awaitingAttackValidator, checkAttackTargets, equippedWeapon, resolveAttack, resolvedAttackValidator, rollFromStored, withoutTargets } from "./lib/combatActions";
 import { closeRequest, encounterRunning, loadOpenRequest } from "./lib/combatRequests";
 import { keyedGmMutation } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 
 /**
  * Combat requests a player or the GM answers (plan combat-actions; table AA0, these functions CA3):
@@ -57,7 +58,7 @@ export const sanction = keyedGmMutation({
       if (character === null || character.campaignId !== ctx.campaign._id || row.mapId === undefined) throw appError("COMBAT_TARGET_INVALID");
       const loaded = { campaign: ctx.campaign, character, sheet: readSheet(character.sheet), gm: false };
       const scene = await attackScene(ctx, ctx.campaign, character, row.mapId);
-      const weapon = equippedWeapon(loaded.sheet, action.slot);
+      const weapon = equippedWeapon(loaded.sheet, action.slot, await contentOf(ctx, ctx.campaign));
       // Plan rule-switches OP2 ("Conflict between PCs", CB p.168): another PC the attack names is a target again on approval
       // (`pcs`, while the rule is on; with it off a PC token is COMBAT_TARGET_INVALID and the request stays open).
       const { adversaries: targets, pcs } = await checkAttackTargets(ctx, ctx.campaign, scene, weapon, action.targetTokenIds, rollFromStored(action.roll));
@@ -129,7 +130,9 @@ export const seedHeldAttackForE2e = internalMutation({
     const instance = await ctx.db.get("encounterAdversaries", target.ref.adversaryId);
     if (instance === null) throw new Error("No such instance.");
     const sheet = readSheet(character.sheet);
-    const weapon = equippedWeapon(sheet, "primary");
+    const campaign = await ctx.db.get("campaigns", character.campaignId);
+    if (campaign === null) throw new Error("No such campaign.");
+    const weapon = equippedWeapon(sheet, "primary", await contentOf(ctx, campaign));
     const trait = weapon.trait === "choice" ? "strength" : weapon.trait;
     const modifier = sheet.traits[trait] ?? 0;
     const total = hope + fear + modifier;
