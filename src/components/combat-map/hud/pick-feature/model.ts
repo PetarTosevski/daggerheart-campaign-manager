@@ -1,11 +1,10 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { pickUse } from "@/lib/domain/card-effects/pick-use";
+import { asCardEffect, pickUse } from "@/lib/domain/card-effects/pick-use";
 import type { AreaSpec, CardUse, Cost, Range, TargetSpec } from "@/lib/domain/card-effects/types";
 import type { Footprint } from "@/lib/domain/combat-actions/distance";
 import { shortfallLabel, shortfallOf } from "@/lib/domain/combat-actions/shortfall";
 import { featureEffectIn } from "@/lib/domain/feature-effects/passives";
-import { asCardEffect } from "@/lib/domain/feature-effects/run";
 import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
 import { resolveCardEffect } from "@/lib/homebrew/resolve/card-effect";
 

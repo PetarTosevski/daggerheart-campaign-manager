@@ -30,6 +30,7 @@ import {
   type PaidCost,
   type PayerState,
 } from "../card-effects/availability";
+import { asCardEffect } from "../card-effects/pick-use";
 import { pickUse, run, type ActorState, type HeldDieState, type RunContext, type RunPlan, type RunRefusal } from "../card-effects/run";
 import type { CardEffect, CardUse, Cost, HeldDieKind, NumberSource } from "../card-effects/types";
 import { resolveNumber, type NumberEnv } from "../combat-actions/numbers";
@@ -72,9 +73,7 @@ export function featureLimitKeys(featureIdValue: string): NonNullable<RunContext
 }
 
 /** A feature entry as the card runner reads it. */
-export function asCardEffect(effect: FeatureEffect): CardEffect {
-  return { cardId: effect.featureId, uses: effect.uses };
-}
+export { asCardEffect };
 
 export interface FeatureRunContext extends Omit<RunContext, "useId" | "limitKeys" | "delegate"> {
   /** The actor's sheet: needed to run `delegate` steps and to read D5's once-per keys. */

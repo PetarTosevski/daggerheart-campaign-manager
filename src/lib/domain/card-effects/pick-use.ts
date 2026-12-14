@@ -1,3 +1,4 @@
+import type { FeatureEffect } from "../feature-effects/types";
 import type { CardEffect, CardUse } from "./types";
 
 /**
@@ -7,4 +8,9 @@ import type { CardEffect, CardUse } from "./types";
 export function pickUse(effect: CardEffect, useId?: string): CardUse | undefined {
   if (useId !== undefined) return effect.uses.find((u) => u.id === useId);
   return effect.uses.find((u) => u.activation.kind === "action") ?? effect.uses[0];
+}
+
+/** A feature's effect read as a card's (same uses), for pickUse. Re-exported by feature-effects/run.ts. */
+export function asCardEffect(effect: FeatureEffect): CardEffect {
+  return { cardId: effect.featureId, uses: effect.uses };
 }

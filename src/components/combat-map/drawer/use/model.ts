@@ -1,9 +1,8 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { pickUse } from "@/lib/domain/card-effects/pick-use";
+import { asCardEffect, pickUse } from "@/lib/domain/card-effects/pick-use";
 import type { AreaSpec, CardUse, Step } from "@/lib/domain/card-effects/types";
 import { featureEffectIn } from "@/lib/domain/feature-effects/passives";
-import { asCardEffect } from "@/lib/domain/feature-effects/run";
 import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
 
 import type { api } from "../../../../../convex/_generated/api";
