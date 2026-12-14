@@ -1,6 +1,9 @@
 // Pure helpers for the character sheet (D4). No React; unit-tested in tests/unit/sheet-helpers.test.ts.
 
 import { hitPointsToMark, type Severity, type Thresholds } from "@/lib/domain/characters";
+import { featureId } from "@/lib/domain/feature-effects/ids";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveFeature } from "@/lib/homebrew/resolve/feature";
 import {
   getAncestry,
   getCommunity,
@@ -77,6 +80,27 @@ export function recallBlock(card: Pick<DomainCard, "level">, level: number, load
   return null;
 }
 
+/** The mark a homebrew feature's name carries on the sheet (docs/glossary.md, "Homebrew"). */
+export const HOMEBREW_MARK = " · Homebrew";
+
+/**
+ * Printed features as the campaign has them (plan homebrew HB12): a live replacing copy's name and text, its name
+ * marked Homebrew; any other feature unchanged. `owner` is the class, subclass, ancestry or community id.
+ */
+export function campaignFeatures(
+  overlay: HomebrewOverlay,
+  source: "class" | "subclass" | "ancestry" | "community",
+  owner: string,
+  features: readonly Feature[],
+): Feature[] {
+  return features.map((f) => {
+    const id = featureId(source, owner, f.name);
+    if (!overlay.features.has(id)) return f;
+    const hb = resolveFeature(overlay, id);
+    return hb ? { ...f, name: `${hb.name}${HOMEBREW_MARK}`, text: hb.text } : f;
+  });
+}
+
 export type HeritageCard = {
   key: string;
   kind: "Ancestry" | "Community" | "Transformation";
@@ -90,18 +114,23 @@ export type HeritageCard = {
 /**
  * Ancestry and community cards. A mixed ancestry takes the first feature of
  * its first ancestry and the second feature of the other; a Shapeshifter
- * keeps only the chosen feature of its current form.
+ * keeps only the chosen feature of its current form. With the campaign's homebrew
+ * (plan homebrew HB12), a replaced ancestry or community feature shows the campaign's name and text.
  */
-export function heritageCards(sheet: Pick<CharacterSheet, "ancestry" | "communityId" | "transformationId">): HeritageCard[] {
+export function heritageCards(sheet: Pick<CharacterSheet, "ancestry" | "communityId" | "transformationId">, overlay: HomebrewOverlay = NO_HOMEBREW): HeritageCard[] {
   const cards: HeritageCard[] = [];
   const a = sheet.ancestry;
+  const ancestryFeatures = (id: string, features: readonly Feature[]) => campaignFeatures(overlay, "ancestry", id, features);
   if (a.kind === "single") {
     const anc = getAncestry(a.id);
-    if (anc) cards.push({ key: `anc-${anc.id}`, kind: "Ancestry", name: anc.name, features: anc.features, art: PORTRAITS[`anc-${anc.id}`] });
+    if (anc) cards.push({ key: `anc-${anc.id}`, kind: "Ancestry", name: anc.name, features: ancestryFeatures(anc.id, anc.features), art: PORTRAITS[`anc-${anc.id}`] });
   } else if (a.kind === "mixed") {
     const first = getAncestry(a.first);
     const second = getAncestry(a.second);
-    const features = [first?.features[0], second?.features[1]].filter((f): f is Feature => Boolean(f));
+    const features = [
+      ...(first?.features[0] ? ancestryFeatures(first.id, [first.features[0]]) : []),
+      ...(second?.features[1] ? ancestryFeatures(second.id, [second.features[1]]) : []),
+    ];
     cards.push({
       key: "anc-mixed",
       kind: "Ancestry",
@@ -112,7 +141,7 @@ export function heritageCards(sheet: Pick<CharacterSheet, "ancestry" | "communit
     });
   } else {
     const form = getAncestry(a.form);
-    const chosen = form?.features.filter((f) => f.name === a.feature) ?? [];
+    const chosen = form ? ancestryFeatures(form.id, form.features.filter((f) => f.name === a.feature)) : [];
     cards.push({
       key: "anc-form",
       kind: "Ancestry",
@@ -128,7 +157,7 @@ export function heritageCards(sheet: Pick<CharacterSheet, "ancestry" | "communit
       key: `com-${community.id}`,
       kind: "Community",
       name: community.name,
-      features: [community.feature],
+      features: campaignFeatures(overlay, "community", community.id, [community.feature]),
       art: PORTRAITS[`com-${community.id}`],
       note: community.often ? `Members are often: ${community.often}` : undefined,
     });

@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import type { SlotProps } from "@/components/party/slots";
 import { errorMessage } from "@/lib/convex-errors";
 import { derivedDefense } from "@/lib/domain/characters/derived";
@@ -119,11 +120,15 @@ export function useMotherboard(): { motherboard: boolean; state: MotherboardStat
 /**
  * Evasion and Armor Score as the sheet shows them: with active effects (Rogue's Dodge and the like) and installed
  * augments (Motherboard); the base on the sheet never changes. `effectEvasion` is the part that comes from effects.
+ * Plan homebrew HB12: the held features' passives and the equipment are the campaign's (`scope.overlay`), so an edited
+ * feature changes Evasion and Armor Score on an open sheet at once.
  */
 export function useDefense() {
-  const { sheet } = useSheet();
-  const { state } = useMotherboard();
+  const { sheet, hopeAndFear } = useSheet();
+  const { motherboard, state } = useMotherboard();
+  const overlay = useHomebrewOverlay();
   const augments = state?.installed ?? [];
-  const defense = derivedDefense(withEffects(sheet), augments);
-  return { defense, effectEvasion: defense.evasion - derivedDefense(sheet, augments).evasion, armorSlots: defense.armorScore };
+  const scope = { hopeAndFear, ikonis: motherboard, overlay };
+  const defense = derivedDefense(withEffects(sheet), augments, scope);
+  return { defense, effectEvasion: defense.evasion - derivedDefense(sheet, augments, scope).evasion, armorSlots: defense.armorScore };
 }
