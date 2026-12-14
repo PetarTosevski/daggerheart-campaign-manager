@@ -822,6 +822,31 @@ waves:
           - "A player never reaches the Homebrew screens (route guard and server FORBIDDEN); 44 pt targets"
           - "pnpm --filter @dualityheart/mobile run check passes; shared-imports test passes"
   # ------------------------------------------------------------------ wave 8: phone effect editor
+      - id: HB12b
+        title: "Features and items in the library; a given feature takes the place of one"
+        size: M
+        goal: "The library opens the feature editor (CopyFeature, NewFeature, FeatureEditor) and the item editor (HB13) for those types; the GM can give a feature that takes the place of one the character has (user Q1 a): widened sheet field homebrewReplaces?: { given, replaced }[] (validators + zod), owned() drops a replaced id while its given one is held, give takes replaces?, the sheet UI gets a select; the Hope box shows the campaign's Hope feature; the feature effects panel uses HB14's EffectsPanel kind='feature' with newEffect starters. Details: docs/tasks/TASK-HB12.md 'Changes needed outside owns'."
+        depends_on: [HB12, HB13, HB14, HB17]
+        owns:
+          - src/components/homebrew/library/**
+          - src/app/(gm)/campaigns/[campaignId]/homebrew/page.tsx
+          - convex/homebrewFeatures.ts
+          - src/components/homebrew/features/**
+          - src/lib/domain/feature-effects/owned.ts
+          - convex/lib/validators/characters.ts
+          - src/lib/validation/character-schemas.ts
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/defence-hope.tsx
+          - tests/convex/homebrew-features-replace.test.ts
+          - tests/unit/homebrew/library*.test.tsx
+          - tests/e2e/homebrew-feature.spec.ts
+          - docs/tasks/TASK-HB12b.md
+        reads:
+          - docs/tasks/TASK-HB12.md
+          - docs/tasks/TASK-HB13.md
+          - docs/tasks/TASK-HB14.md
+        acceptance:
+          - "the library opens features and items; a given feature replacing Nimble removes Nimble's Evasion bonus while held and restores it when taken back (convex test); the e2e reaches the feature editor from the library"
+          - "pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched and related tests pass"
   - wave: 9
     tracers:
       - id: PH2
