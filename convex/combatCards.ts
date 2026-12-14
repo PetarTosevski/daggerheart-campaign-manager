@@ -583,7 +583,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
   // on every other party sheet too, each a row in the use's group.
   if (rollEnded.length > 0) {
     const party = (await partyMembers(ctx, campaign._id)).filter((m) => m.character._id !== character._id);
-    for (const end of endSharedGrants(rollEnded, party.map((m) => ({ key: m.character._id, sheet: m.sheet })))) {
+    for (const end of endSharedGrants(rollEnded, party.map((m) => ({ key: m.character._id, sheet: m.sheet })), undefined, built.overlay)) {
       const before = party.find((m) => m.character._id === end.key)!.sheet;
       await saveSheet(ctx, end.key, end.sheet);
       await logAction(ctx, { campaignId: campaign._id, characterId: end.key, actorId, kind: "feature", visibility: "public", summary: end.lines.join("; ").slice(0, 1000), groupId, before, undoable: true });

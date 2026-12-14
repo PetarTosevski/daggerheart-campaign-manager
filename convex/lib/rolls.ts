@@ -79,7 +79,7 @@ import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/sp
 import { campaignFearState, gainFear } from "./fear";
 import { applyRule } from "./mechanics";
 import { actorSheetAfter, cardActor, cardIdOfEffect, conditionMarkerOf, endConditionsOnRoll, endRollOf, featureIdOfEffect, tokenKeyOf, type HostRoll } from "./cardRunner";
-import { effectEndsOf, effectSource, endAdversaryConditionsOnRoll, endGrantedBenefit, endOnSheet, endSharedGrants } from "./cardRows";
+import { effectEndsOf, effectSource, endAdversaryConditionsOnRoll, endGrantedBenefit, endOnSheet, endSharedGrants, usesLookup } from "./cardRows";
 import { riderStepsText } from "./adversaryFeatures";
 import { partyMembers } from "./adversaryHits";
 import { liveSession, sessionPrepOf } from "./sessions";
@@ -383,7 +383,7 @@ export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "k
       if (!fires(use)) continue;
       const result = runCardUse(effect, { actor: cardActor("self", next, cardId, undefined, spellcastMode, overlay), gmFear, useId: use.id, targets: [], rng });
       if (!result.ok) continue;
-      next = actorSheetAfter(next, result.plan, "self", use.name, { rng });
+      next = actorSheetAfter(next, result.plan, "self", use.name, { rng, overlay });
       gmFearDelta += result.plan.gmFearDelta;
       names.push(use.name);
     }
@@ -395,7 +395,7 @@ export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "k
       if (!fires(use)) continue;
       const result = runFeature(entry, use.id, { actor: cardActor("self", next, tokenKeyOf(held.featureId), undefined, spellcastMode, overlay), gmFear, targets: [], rng });
       if (!result.ok) continue;
-      next = actorSheetAfter(next, result.plan, "self", held.name, { rng });
+      next = actorSheetAfter(next, result.plan, "self", held.name, { rng, overlay });
       gmFearDelta += result.plan.gmFearDelta;
       names.push(use.name);
     }
@@ -447,10 +447,11 @@ export function situationalHopeDie(mods: readonly LiveMod[], situations: readonl
 /**
  * E1.4b (dcm-hqk1): whether a sheet effect may end on this roll by its `RollEnd.situation` (CB p.43: the backup ends on "a
  * Presence Roll in conversation"): an end without a situation always may; one with a situation only when the player marked
- * the roll as it. The rest of the `RollEnd` is E6's end engine (`endOnSheet`).
+ * the roll as it. The rest of the `RollEnd` is E6's end engine (`endOnSheet`). `overlay` (plan homebrew HBW2): the
+ * campaign's homebrew, whose entries give the ends.
  */
-export function rollEndSituationHolds(effect: Effect, situations: readonly string[] | undefined): boolean {
-  const situation = effectEndsOf(effect)?.endsOnRoll?.situation;
+export function rollEndSituationHolds(effect: Effect, situations: readonly string[] | undefined, overlay: HomebrewOverlay = NO_HOMEBREW): boolean {
+  const situation = effectEndsOf(effect, usesLookup(overlay), overlay)?.endsOnRoll?.situation;
   return situation === undefined || (situations ?? []).includes(situation);
 }
 
@@ -464,7 +465,7 @@ function sheetEffectSteps(effect: Effect, overlay: HomebrewOverlay): { steps: re
   const label = effect.text.split("; ")[0] ?? "";
   const adv = ADV_SHEET_EFFECT.exec(effect.id);
   if (adv) return { steps: (resolveAdversaryEffects(overlay, adv[1]!).find((e) => e.feature === adv[2]!)?.uses ?? []).map((u) => u.steps), label };
-  const src = effectSource(effect);
+  const src = effectSource(effect, overlay);
   const sourceId = src?.sourceId ?? featureIdOfEffect(effect, overlay);
   if (sourceId === null) return null;
   const entry = resolveCardEffect(overlay, sourceId) ?? featureEffectIn(overlay, sourceId);
@@ -561,7 +562,7 @@ export function bearerRiderRuns(sheet: CharacterSheet, args: Pick<DualityArgs, "
       lines.push(`${label}: ${riderStepsText(mod.rider.steps)} (not automated)`);
       continue;
     }
-    const after = actorSheetAfter(next, result.plan, "self", label, { rng });
+    const after = actorSheetAfter(next, result.plan, "self", label, { rng, overlay });
     const prompts = result.plan.steps.flatMap((s) => (s.kind === "prompt" ? [s.text] : []));
     lines.push(`${label}: ${changesText(next, after)}${prompts.length > 0 ? ` (${prompts.join("; ")})` : ""}`);
     next = after;
@@ -795,9 +796,9 @@ export function rollEndsOnSheet(
 ): { sheet: CharacterSheet; labels: string[]; ended: Effect[] } {
   const base = endRollOf(record, extra.attack);
   if (base === null) return { sheet, labels: [], ended: [] };
-  const markers = endConditionsOnRoll(sheet, record, extra.attack);
+  const markers = endConditionsOnRoll(sheet, record, extra.attack, overlay);
   // E1.4b (dcm-hqk1): an end that names a situation waits for a roll the player marked as it.
-  const own = endOnSheet(markers.sheet, { kind: "roll", roll: { ...base, ...extra } }, { only: (e) => conditionMarkerOf(e, overlay) === null && rollEndSituationHolds(e, situations) });
+  const own = endOnSheet(markers.sheet, { kind: "roll", roll: { ...base, ...extra } }, { only: (e) => conditionMarkerOf(e, overlay) === null && rollEndSituationHolds(e, situations, overlay), overlay });
   const labels = [...markers.ended.map((e) => `${e.condition} ends`), ...own.ended.map((e) => `${e.text.split("; ")[0] ?? e.source} ends`)];
   return { sheet: own.sheet, labels, ended: own.ended };
 }
@@ -814,17 +815,18 @@ export function grantEndsOnRoll<K>(
   effectIds: readonly string[],
   ended: readonly Effect[],
   party: readonly { key: K; sheet: CharacterSheet }[],
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): { sheet: CharacterSheet; labels: string[]; party: { key: K; sheet: CharacterSheet; lines: string[] }[] } {
   let next = sheet;
   const labels: string[] = [];
   const all: Effect[] = [...ended];
   for (const id of new Set(effectIds)) {
-    const out = endGrantedBenefit(next, id);
+    const out = endGrantedBenefit(next, id, undefined, overlay);
     next = out.sheet;
     all.push(...out.ended);
     labels.push(...out.ended.map((e) => `${e.text.split("; ")[0] ?? e.source} ends`));
   }
-  const shared = endSharedGrants(all, party).map((p) => ({ key: p.key, sheet: p.sheet, lines: p.lines }));
+  const shared = endSharedGrants(all, party, undefined, overlay).map((p) => ({ key: p.key, sheet: p.sheet, lines: p.lines }));
   return { sheet: next, labels, party: shared };
 }
 
@@ -906,12 +908,12 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   const attackEnd = args.attack ? (args.weapon !== undefined ? { attack: "weapon" as const, weapon: args.weapon } : { attack: "other" as const }) : {};
   const rolledEnds = rollEndsOnSheet(autos.sheet, roll, { trait, ...attackEnd }, args.situations, overlay);
   // E1.4b (dcm-wli0, roll half): adversary-given conditions that end on the bearer's roll (Slowed, Rattled, HF p.69).
-  const advEnds = endAdversaryConditionsOnRoll(rolledEnds.sheet, roll, "attack" in attackEnd ? attackEnd.attack : undefined);
+  const advEnds = endAdversaryConditionsOnRoll(rolledEnds.sheet, roll, "attack" in attackEnd ? attackEnd.attack : undefined, overlay);
   const ends = { ...rolledEnds, sheet: advEnds.sheet, labels: [...rolledEnds.labels, ...advEnds.ended.map((m) => `${m.condition} ends`)] };
   // E1.3b (dcm-79v1): a granted benefit the roll used ends; a shared grant's copies on the other sheets with it.
   const usedGrants = rules(() => situationalAdvantage(sheet, args, scope)).effectIds;
   const others = usedGrants.length > 0 || ends.ended.length > 0 ? (await partyMembers(ctx, campaign._id)).filter((m) => m.character._id !== character._id) : [];
-  const grants = grantEndsOnRoll(ends.sheet, usedGrants, ends.ended, others.map((m) => ({ key: m, sheet: m.sheet })));
+  const grants = grantEndsOnRoll(ends.sheet, usedGrants, ends.ended, others.map((m) => ({ key: m, sheet: m.sheet })), overlay);
   const next = grants.sheet;
   const advNames = advUses.bonuses.map((b) => `${b.feature} ${b.amount >= 0 ? "+" : ""}${b.amount} ${b.die === "hope" ? "Hope" : "Fear"} Die`);
   const extras = [...resolved.extras, ...darknessLabels(dark), ...advNames, ...autos.names, ...ends.labels, ...grants.labels];

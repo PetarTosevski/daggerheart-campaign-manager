@@ -556,11 +556,11 @@ async function rollCloak(ctx: MutationCtx, loaded: Loaded, highest: Difficulty, 
   // applies as on the dice box (a disadvantage die and / or +N Difficulty; Book and Manual add nothing).
   const dark = await darknessOnRoll(ctx, campaign, cloakRollArgs(highest.value));
   const darkLabels = darknessLabels(dark);
-  const { paid, next, roll, effects, hopeFear } = await resolveDuality(ctx, loaded, withDarkness(cloakRollArgs(highest.value), dark), rollDie, false);
+  const { paid, next, roll, effects, hopeFear, overlay } = await resolveDuality(ctx, loaded, withDarkness(cloakRollArgs(highest.value), dark), rollDie, false);
   const difficulty = highest.value + dark.difficulty;
   const success = roll.outcome === "critical" || roll.outcome === "successHope" || roll.outcome === "successFear";
   // Lane C2: the roll ends the rogue's other sourced conditions it ends (a roll with Fear), as any roll does.
-  const after = endConditionsOnRoll(success ? next : withoutHides(next, names), roll).sheet;
+  const after = endConditionsOnRoll(success ? next : withoutHides(next, names), roll, undefined, overlay).sheet;
   const { gained } = effects.fear > 0 ? await gainFear(ctx, campaign._id, effects.fear) : { gained: 0 };
   const sheetChanged = changed(sheet, after);
   if (sheetChanged) await saveSheet(ctx, character._id, after);

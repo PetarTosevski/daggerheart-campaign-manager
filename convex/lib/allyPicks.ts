@@ -253,7 +253,7 @@ async function completeRider(ctx: MutationCtx, row: AllyPickRow, by: Id<"users">
   for (const c of run.built.creatures.all) {
     if (c.kind !== "pc" || c.character._id === character._id) continue;
     const to = run.plan.creatures.find((x) => x.id === c.tokenId)?.after;
-    let after = writeSheetChanges(c.sheet, run.plan.steps, c.tokenId, run.plan.cardId, run.name, run.plan.exclusive, false);
+    let after = writeSheetChanges(c.sheet, run.plan.steps, c.tokenId, run.plan.cardId, run.name, run.plan.exclusive, false, run.built.overlay);
     if (to) after = { ...after, hp: Math.min(c.sheet.hpMax, to.hp), stress: Math.min(c.sheet.stressMax, to.stress), armorMarked: Math.max(0, to.armor ?? c.sheet.armorMarked) };
     if (!changed(c.sheet, after)) continue;
     await saveSheet(ctx, c.character._id, after);

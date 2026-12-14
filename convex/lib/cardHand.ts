@@ -176,7 +176,7 @@ export function recallReductions(
       if (kind === "rider") throw appError("INVALID", `${name}: ${result.detail}`);
       return;
     }
-    next = actorSheetAfter(next, result.plan, "self", name);
+    next = actorSheetAfter(next, result.plan, "self", name, { overlay });
     left = Math.max(0, left - reductionOf(use));
     names.push(use.name);
   };
@@ -237,7 +237,7 @@ export function runRestTiming(
       if (!result.ok) continue;
       // DA10: an Unshakable PC rolls a d6 for each Stress the use marks (Wild Surge's rest Stress), with the rest's dice.
       const rolled: UnshakableRoll[] = [];
-      let after = actorSheetAfter(next, result.plan, actorId, card.name, { rng, out: rolled });
+      let after = actorSheetAfter(next, result.plan, actorId, card.name, { rng, out: rolled, overlay });
       if (ENDS_ON_REST.has(cardId)) after = { ...after, effects: after.effects.filter((e) => cardIdOfEffect(e) !== cardId) };
       if (JSON.stringify(after) === JSON.stringify(next)) continue;
       next = after;
@@ -268,7 +268,7 @@ function runFeatureTokenTiming(sheet: CharacterSheet, actorId: string, at: RestT
       if (use.steps.length === 0 || use.steps.some((step) => step.kind !== "tokens")) continue;
       const result = runFeature(entry, use.id, { actor: cardActor(actorId, next, tokenKeyOf(held.featureId), undefined, spellcastMode, overlay), gmFear: 0, targets: [], rng });
       if (!result.ok) continue;
-      const after = actorSheetAfter(next, result.plan, actorId, held.name, { rng });
+      const after = actorSheetAfter(next, result.plan, actorId, held.name, { rng, overlay });
       if (JSON.stringify(after) === JSON.stringify(next)) continue;
       next = after;
       lines.push(`${held.name}: ${use.name}`);

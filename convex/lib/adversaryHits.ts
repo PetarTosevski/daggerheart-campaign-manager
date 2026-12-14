@@ -1039,13 +1039,16 @@ export function cardRefusal(r: RunRefusal) {
   }
 }
 
-/** The responder's sheet after paying a reaction card: resources, its once-per entry, tokens, effects, the vault (CB p.101). */
-export function sheetAfterCard(sheet: CharacterSheet, plan: RunPlan, who: string, cardName: string): CharacterSheet {
+/**
+ * The responder's sheet after paying a reaction card: resources, its once-per entry, tokens, effects, the vault (CB p.101).
+ * `overlay` (plan homebrew HBW2): the campaign's homebrew, whose entries' condition steps give the markers and their ends.
+ */
+export function sheetAfterCard(sheet: CharacterSheet, plan: RunPlan, who: string, cardName: string, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
   const after = plan.actor.after;
   // Plan lanes-2, E2.4 (dcm-8fc2): the card's own roll ends the responder's sourced conditions first (Vanishing Act, CB
   // p.42: "until you roll with Fear"), as the feature path's `actorSheetAfter` does; `rollEndLines` names them.
-  const rolled = rollEnds(sheet, plan).sheet;
-  const base = writeSheetChanges(rolled, plan.steps, who, plan.cardId, cardName, plan.exclusive, true);
+  const rolled = rollEnds(sheet, plan, overlay).sheet;
+  const base = writeSheetChanges(rolled, plan.steps, who, plan.cardId, cardName, plan.exclusive, true, overlay);
   const others = (sheet.cardTokens ?? []).filter((t) => t.cardId !== plan.cardId);
   const cardTokens = after.cardTokens > 0 ? [...others, { cardId: plan.cardId, count: Math.min(99, after.cardTokens) }] : others;
   const toVault = plan.steps.some((s: PlanStep) => s.kind === "toVault");
@@ -1064,14 +1067,15 @@ export function sheetAfterCard(sheet: CharacterSheet, plan: RunPlan, who: string
 /**
  * Plan lanes-2, E2.4 (dcm-8fc2): what a reaction card's or feature's own roll in the hit window ends on its roller
  * (`endConditionsOnRoll`: Vanishing Act's Cloaked on a roll with Fear, CB p.42). The sheet unchanged without a roll.
+ * `overlay` (plan homebrew HBW2): the campaign's homebrew, whose entries say how a marker ends.
  */
-export function rollEnds(sheet: CharacterSheet, plan: Pick<RunPlan, "roll">): { sheet: CharacterSheet; ended: EndedCondition[] } {
-  return plan.roll === null ? { sheet, ended: [] } : endConditionsOnRoll(sheet, plan.roll.record);
+export function rollEnds(sheet: CharacterSheet, plan: Pick<RunPlan, "roll">, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: CharacterSheet; ended: EndedCondition[] } {
+  return plan.roll === null ? { sheet, ended: [] } : endConditionsOnRoll(sheet, plan.roll.record, undefined, overlay);
 }
 
 /** E2.4 (dcm-8fc2): the feed words of `rollEnds` ("Ash: Cloaked ends (Vanishing Act)"). */
-export function rollEndLines(name: string, sheet: CharacterSheet, plan: Pick<RunPlan, "roll">): string[] {
-  return rollEnds(sheet, plan).ended.map((e) => endedConditionLine(name, e));
+export function rollEndLines(name: string, sheet: CharacterSheet, plan: Pick<RunPlan, "roll">, overlay: HomebrewOverlay = NO_HOMEBREW): string[] {
+  return rollEnds(sheet, plan, overlay).ended.map((e) => endedConditionLine(name, e));
 }
 
 // ---------------------------------------------------------------- riders and after-hit uses (AA2b)

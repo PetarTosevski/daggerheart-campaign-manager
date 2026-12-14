@@ -350,7 +350,7 @@ async function resolveCreatures(
       if (!picks.some((p) => p.kind === "adversary" && p.instance._id === instance._id)) {
         const block = instance._id === base.self._id ? base.block : await blockOf(ctx, instance, base.scene.overlay);
         if (block === null) throw appError("COMBAT_TARGET_INVALID");
-        picks.push({ kind: "adversary", instance, combatant: selfCombatant(instance, block) });
+        picks.push({ kind: "adversary", instance, combatant: selfCombatant(instance, block, base.scene.overlay) });
       }
       continue;
     }
@@ -426,7 +426,7 @@ class Work {
     /** Plan homebrew HB8: the campaign's homebrew (a Transform's form, the stat block maximums it brings). */
     readonly overlay: HomebrewOverlay = NO_HOMEBREW,
   ) {
-    this.selfAfter = selfCombatant(instance, block);
+    this.selfAfter = selfCombatant(instance, block, overlay);
     this.tokensAfter = instance.tokens ?? 0;
     this.baseUses = instanceUses(instance, encounter, session);
   }
@@ -654,7 +654,7 @@ class Work {
       const sheet = this.sheets.get(id)?.after ?? member.sheet;
       // Plan lanes-2, E7.4 (dcm-1alq): a condition with an end the server runs (`endsOnCaster`: Envelop, Hold Them Down,
       // Encumber; `endsOnRoll`: Slowed, Rattled) carries its `ac:<n>` marker (cardRows.ts), so the end finds it.
-      const after = withAdversaryConditionMarkers(writeSheetChanges(sheet, cardSteps, id, `${plan.adversaryId}/${plan.feature}`, feature, false, false), id, {
+      const after = withAdversaryConditionMarkers(writeSheetChanges(sheet, cardSteps, id, `${plan.adversaryId}/${plan.feature}`, feature, false, false, this.overlay), id, {
         casterId: this.instance._id,
         casterName: this.instance.label,
         adversaryId: plan.adversaryId,
@@ -677,7 +677,7 @@ class Work {
         const id = member.character._id;
         if (touched.has(id)) continue;
         const sheet = this.sheets.get(id)?.after ?? member.sheet;
-        const after = writeSheetChanges(sheet, [], id, cardId, feature, true, false);
+        const after = writeSheetChanges(sheet, [], id, cardId, feature, true, false, this.overlay);
         if (after.effects.length === sheet.effects.length) continue;
         this.sheets.set(id, { member, after });
         this.gm.push(`${feature}: ${member.sheet.name} is no longer marked`);
@@ -1112,7 +1112,7 @@ async function holdForPreRoll(
   if (h.picks.length === 0) return null;
   const hopeAndFear = resolveOptions(h.campaign.frameId, h.campaign.options).hopeAndFear;
   const spellcastMode = ruleMode(h.campaign, "multiclassSpellcast");
-  const self = selfCombatant(h.instance, h.block);
+  const self = selfCombatant(h.instance, h.block, h.scene.overlay);
   const responders = h.scene.party.flatMap((m) => {
     const featureIds = preRollDefences(m, h.picks, h.scene, self, hopeAndFear, spellcastMode);
     return featureIds.length > 0 ? [{ characterId: m.character._id, featureIds: featureIds.slice(0, 10) }] : [];
@@ -1182,7 +1182,7 @@ export async function adversaryAction(
   const { encounter, block, others } = loaded;
   // FP5: a path move's reactions may change the instance (Hold the Line's Restrained), so both are read again after it.
   let instance = loaded.instance;
-  let self = selfCombatant(instance, block);
+  let self = selfCombatant(instance, block, await contentOf(ctx, campaign));
 
   // The use: the standard attack, a feature's effect entry, or (no entry: custom blocks, tables not written yet) manual.
   let effect: AdversaryFeatureEffect | undefined;
@@ -1313,7 +1313,7 @@ export async function adversaryAction(
     moveLines.push(`${label} moved to (${moveTo.x}, ${moveTo.y})`);
     moveLines.push(...(await pathMove(ctx, { campaign, map: scene.map.scene.map, token: scene.map.selfToken, to: moveTo, encounterId: encounter._id, groupId, actorId: user._id, label })));
     instance = (await ctx.db.get("encounterAdversaries", instance._id)) ?? instance;
-    self = selfCombatant(instance, block);
+    self = selfCombatant(instance, block, scene.overlay);
     scene = await actionScene(ctx, campaign, instance);
     base = { encounter, self: instance, block, scene };
     const prompts = w.prompts;
@@ -1382,7 +1382,7 @@ export async function adversaryAction(
   const attackedRiders: Record<string, ReturnType<typeof attackedRidersOn>> = {};
   for (const p of targets.picks) {
     if (p.kind !== "pc") continue;
-    const riders = attackedRidersOn(p.member.sheet, block.adversaryId);
+    const riders = attackedRidersOn(p.member.sheet, block.adversaryId, scene.overlay);
     if (riders.length > 0) attackedRiders[p.member.character._id] = riders;
   }
 
@@ -1469,7 +1469,7 @@ export async function adversaryAction(
   w.absorb(plan, featureName);
   // Lane E7, round 2 (dcm-mm0f, adversary bearer; dcm-f0m, dcm-bxp.99.19.3): riders on what it carries fire when it acts
   // (On Fire, Poisoned: "each time they act") or attacks; the GM applies their steps.
-  const firing = instanceBearerRiders(instance, [...(needsSpotlight ? (["acts"] as const) : []), ...(attack ? (["attack"] as const) : [])]);
+  const firing = instanceBearerRiders(instance, [...(needsSpotlight ? (["acts"] as const) : []), ...(attack ? (["attack"] as const) : [])], scene.overlay);
   for (const r of firing) {
     // Plan lanes-2 E7.4 (dcm-mm0f, dcm-0wj1, dcm-f0m, dcm-bxp.99.19.3): steps on itself with fixed numbers run here (On
     // Fire's 2d6 magic "if they are still On Fire at the end of their action", Poisoned's 1d10 direct physical); the rest
@@ -1886,7 +1886,7 @@ export async function afterHitTriggers(ctx: MutationCtx, res: HitResolution, act
       fearConfirmed: true,
       useId: t.use.id,
       ...(target ? { targets: [pcCombatant(target.character._id, target.sheet, overlay)] } : {}),
-      trigger: { amount: res.taken, source: selfCombatant(instance, block), ...(target ? { subject: pcCombatant(target.character._id, target.sheet, overlay) } : {}) },
+      trigger: { amount: res.taken, source: selfCombatant(instance, block, overlay), ...(target ? { subject: pcCombatant(target.character._id, target.sheet, overlay) } : {}) },
       situations: [],
       attackDiceOnAttacks: true,
       ...rangesFlag(campaign),
@@ -1931,7 +1931,7 @@ async function heldAttacker(ctx: QueryCtx, row: PreRollRow, overlay: HomebrewOve
   const instance = await ctx.db.get("encounterAdversaries", row.payload.attacker.instanceId);
   if (instance === null || instance.campaignId !== row.campaignId) return null;
   const block = await blockOf(ctx, instance, overlay);
-  return block ? { instance, combatant: selfCombatant(instance, block) } : null;
+  return block ? { instance, combatant: selfCombatant(instance, block, overlay) } : null;
 }
 
 /** The PCs a before-roll answer protects (its trigger's subjects among the held attack's targets), by character id. */
@@ -1992,7 +1992,7 @@ export async function respondPreRoll(ctx: MutationCtx, input: { row: PreRollRow;
     if (!result.ok) throw featureRefusal(result);
     assertPicked(result.plan);
     const plan = result.plan;
-    await saveSheet(ctx, characterId, actorSheetAfter(member.sheet, plan, characterId, plan.name));
+    await saveSheet(ctx, characterId, actorSheetAfter(member.sheet, plan, characterId, plan.name, { overlay }));
     await logAction(ctx, { campaignId: row.campaignId, characterId, actorId: row.createdBy, kind: "adversary", visibility: "public", summary: `${member.sheet.name} uses ${plan.name} against ${p.attacker.label}`, groupId: p.groupId, before: member.sheet, undoable: true });
     // Draining Bane: the Stress now, and Drained on the instance (its d12 starts with this attack).
     const written = await writeAttackerChanges(ctx, plan, attacker, p.attacker.label);
@@ -2304,7 +2304,7 @@ export async function pcRollAdversaryUses(
         out.offers.push({ instanceId: instance._id, feature: t.effect.feature, useId: t.use.id });
         continue;
       }
-      const self = selfCombatant(instance, block);
+      const self = selfCombatant(instance, block, overlay);
       const context: AdversaryRunContext = {
         adversaryId: block.adversaryId,
         self,
@@ -2424,7 +2424,7 @@ export async function pcEscape(ctx: MutationCtx, campaign: Doc<"campaigns">, use
         fearConfirmed: true,
         useId: t.use.id,
         targets: [subject],
-        trigger: { amount: tokens, subject, source: selfCombatant(instance, block) },
+        trigger: { amount: tokens, subject, source: selfCombatant(instance, block, overlay) },
         optionals: optionalIds(t.use),
         situations: [],
         attackDiceOnAttacks: true,

@@ -466,11 +466,11 @@ export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promi
     folds = run.folds;
     const cardName = resolveCard(overlay, card.cardId)?.name ?? card.cardId;
     // DA10: Unshakable (CB p.59) on the card's Stress cost.
-    const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, run.result.plan, characterId, cardName), run.result.plan, characterId, true);
+    const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, run.result.plan, characterId, cardName, overlay), run.result.plan, characterId, true);
     if (u.roll) unshaken.push(u.roll);
     // Plan lanes-2, E2.3 (TASK-LN2-R1's finding): the card's manual words go on its line, as a feature answer's do.
     // Plan lanes-2, E2.4 (dcm-8fc2): what the card's own roll ended on the responder (Vanishing Act's Cloaked) is named.
-    paid = { sheet: u.sheet, cardName, manual: [...manualWords(run.result.plan), ...rollEndLines(member.sheet.name, member.sheet, run.result.plan)] };
+    paid = { sheet: u.sheet, cardName, manual: [...manualWords(run.result.plan), ...rollEndLines(member.sheet.name, member.sheet, run.result.plan, overlay)] };
   }
   if (choice.kind === "feature") {
     const pc = rebuilt.party.find((p) => p.id === characterId);
@@ -492,7 +492,7 @@ export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promi
     const plan = ran.result.plan;
     const spent = spentDiceChoice(plan);
     const stored: AnswerChoice = { kind: "feature", featureId: effect.featureId, useId: plan.useId, choices: [...choice.choices.filter((c) => c.id !== "spentDice"), ...(spent ? [spent] : [])] };
-    feature = { sheet: actorSheetAfter(member.sheet, plan, characterId, plan.name, { out: unshaken }), name: plan.name, choice: stored, plan, effect };
+    feature = { sheet: actorSheetAfter(member.sheet, plan, characterId, plan.name, { out: unshaken, overlay }), name: plan.name, choice: stored, plan, effect };
   }
   const next = windowRespond(state, { characterId, choice: feature ? feature.choice : choice, ...(folds ? { folds } : {}) });
   if (!next.ok) throw appError(next.code, next.detail);
@@ -515,7 +515,7 @@ export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promi
   if (feature) {
     await saveSheet(ctx, characterId, feature.sheet);
     // E2.4 (dcm-8fc2): `actorSheetAfter` already ended what the feature's own roll ends; the line names it.
-    const manual = [...manualWords(feature.plan), ...rollEndLines(member.sheet.name, member.sheet, feature.plan)];
+    const manual = [...manualWords(feature.plan), ...rollEndLines(member.sheet.name, member.sheet, feature.plan, overlay)];
     await logAction(ctx, {
       campaignId: row.campaignId,
       characterId,
@@ -705,7 +705,7 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     for (const [i, u] of uses.auto.entries()) {
       const ran = runAfterHitCard(target, next, u.cardId, u.useId, { amount: result.taken, ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}) }, `${row._id}:after:${i}`, rebuilt.spellcastMode, rebuilt.overlay);
       if ("ok" in ran) continue;
-      const shook = unshakePlan(next, sheetAfterCard(next, ran.plan, target.character._id, ran.cardName), ran.plan, target.character._id, true);
+      const shook = unshakePlan(next, sheetAfterCard(next, ran.plan, target.character._id, ran.cardName, rebuilt.overlay), ran.plan, target.character._id, true);
       if (shook.roll) laterRolls.push(shook.roll);
       next = shook.sheet;
       autos.push(ran.cardName);
@@ -921,12 +921,12 @@ export function hitEndEvents(sheet: CharacterSheet, occ: Extract<EndOccurrence, 
   if (occ.severity === "none" && occ.hpMarked === 0) return none;
   // Plan homebrew HB8: the ends of the campaign's version of each effect's card or feature.
   const lookup = usesLookup(overlay);
-  const own = endOnSheet(sheet, occ, { lookup });
+  const own = endOnSheet(sheet, occ, { lookup, overlay });
   let next = own.sheet;
   const names = own.ended.map((e) => e.text.split("; ")[0] ?? e.source);
   const lines = [...own.lines];
   const maintain = own.maintainable.flatMap((e) => {
-    const m = effectEndsOf(e, lookup)?.maintain;
+    const m = effectEndsOf(e, lookup, overlay)?.maintain;
     return m && payMaintain(next, m) !== null ? [e.id] : [];
   });
   if (maintain.length > 0) lines.push(`${sheet.name} may pay to keep ${own.maintainable.filter((e) => maintain.includes(e.id)).map((e) => e.text.split("; ")[0]).join(", ")}`);
@@ -1085,7 +1085,7 @@ export function runAfterHitFeature(
     rng: seededRng(seed),
   });
   if (!result.ok) return result;
-  let next = actorSheetAfter(sheet, result.plan, member.character._id, result.plan.name, unshaken ? { out: unshaken } : {});
+  let next = actorSheetAfter(sheet, result.plan, member.character._id, result.plan.name, unshaken ? { out: unshaken, overlay } : { overlay });
   // Brave Face (HF p.32): "spend a Hope instead" of the forced Stress: the Stress comes off, a Hope is spent.
   if (result.plan.steps.some((s: PlanStep) => s.kind === "fold" && s.step.kind === "convertMarks" && s.step.from === "stress" && s.step.into === "hope")) {
     if (next.hope < 1 || next.stress < 1) return { ok: false, reason: "cost", detail: "hope" };
@@ -1136,7 +1136,7 @@ export async function respondAfterHit(ctx: MutationCtx, input: RespondInput & { 
   if (choice.kind === "card") {
     const ran = runAfterHitCard(member, member.sheet, choice.cardId, choice.useId, { amount: offer.hpMarked }, `${row._id}:afterHit`, spellcastMode, overlay);
     if ("ok" in ran) throw offerGone(overlay, choice.cardId, ran) ? appError("HOMEBREW_CHANGED") : cardRefusal(ran);
-    const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, ran.plan, characterId, ran.cardName), ran.plan, characterId, true);
+    const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, ran.plan, characterId, ran.cardName, overlay), ran.plan, characterId, true);
     if (u.roll) unshaken.push(u.roll);
     next = u.sheet;
     name = ran.cardName;
@@ -1198,7 +1198,8 @@ async function payToMaintain(
 ): Promise<"resolved" | "declined"> {
   const { row, member, characterId } = input;
   const effect = await endedEffect(ctx, row, characterId, input.effectId);
-  const maintain = effect ? effectEndsOf(effect, usesLookup(await adversaryOverlay(ctx, row.campaignId)))?.maintain : undefined;
+  const overlay = effect ? await adversaryOverlay(ctx, row.campaignId) : NO_HOMEBREW;
+  const maintain = effect ? effectEndsOf(effect, usesLookup(overlay), overlay)?.maintain : undefined;
   if (!effect || !maintain || member.sheet.effects.some((e) => e.id === effect.id)) {
     await closeRequest(ctx, row._id, "declined", input.by);
     return "declined";
@@ -1226,7 +1227,7 @@ async function maintainViews(ctx: QueryCtx, row: HitRow, characterId: Id<"charac
   for (const id of ids) {
     if (!isMaintainId(id)) continue;
     const effect = await endedEffect(ctx, row, characterId, id.slice(MAINTAIN.length));
-    const maintain = effect ? effectEndsOf(effect, usesLookup(overlay))?.maintain : undefined;
+    const maintain = effect ? effectEndsOf(effect, usesLookup(overlay), overlay)?.maintain : undefined;
     if (!effect || !maintain) continue;
     const label = effect.text.split("; ")[0] ?? effect.source;
     // The book's maintain costs are fixed Hope or Stress (`payMaintain`); anything else reads as one of its kind.

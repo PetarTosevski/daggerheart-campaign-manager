@@ -59,7 +59,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { attachResultPanel, logAction, newGroupId } from "./actionLog";
 import { dropDice, MAX_CARD_TARGETS, type CardChoice, type CardRoll, type DiceSlot } from "./cardChoices";
-import { afterUnstoppable, cardPromptValidator, damageRolls, effectEndsOf, endOnSheet, gmLines, instanceWrites, lastHpNotes, openCardHits, promptsOf, publicTargets, resistanceNotes, rollText, targetDamageOf, resultPanelOf, writeInstances } from "./cardRows";
+import { afterUnstoppable, cardPromptValidator, damageRolls, effectEndsOf, endOnSheet, gmLines, instanceWrites, lastHpNotes, openCardHits, promptsOf, publicTargets, resistanceNotes, rollText, targetDamageOf, resultPanelOf, usesLookup, writeInstances } from "./cardRows";
 import { actorSheetAfter, effectOption, featureIdOfEffect, ownsEffect, planHopePaid, tokenKeyOf, ruleNotesOfUse, writeSheetChanges, type BuiltRun, type Delegated, type UsePick } from "./cardRunner";
 import { postRuleNote, ruleModesOf } from "./ruleModes";
 import { payHelpers } from "./helpAnAlly";
@@ -841,10 +841,10 @@ export async function resolveFeatureUse(
   });
   // The D5 features' sheet (classState, held dice, effects) when they ran; resources come from the plan either way.
   // Plan lanes-2 E8 (dcm-4xl): the feature's own effects that end when it is used again go first.
-  const again = endOnSheet(delegated?.sheet ?? built.paidSheet, { kind: "event", event: "usedAgain" }, { only: (e) => ownsEffect(e, pick.featureId) });
+  const again = endOnSheet(delegated?.sheet ?? built.paidSheet, { kind: "event", event: "usedAgain" }, { only: (e) => ownsEffect(e, pick.featureId), overlay: built.overlay });
   const start = again.sheet;
   const unshaken: UnshakableRoll[] = [];
-  const after = actorSheetAfter(start, plan, actorToken, pick.name, { out: unshaken });
+  const after = actorSheetAfter(start, plan, actorToken, pick.name, { out: unshaken, overlay: built.overlay });
   // B1 (dcm-bxp.99.19.55 (1)): the spent roll's scene mark leaves the sheet with the use (undo puts it back).
   const unmarked = rolled === null ? after : { ...after, featureUses: after.featureUses.filter((u) => !isMarkOf(u.key, rolled.requestId)) };
   // dcm-53f: a delegated D5 feature run on a creature (Hex) names it, not "Target N".
@@ -869,7 +869,7 @@ export async function resolveFeatureUse(
   const stanceBefore: AdversaryBefore[] = [];
   const stanceLines: string[] = [];
   for (const stance of stancesOf(plan, actorToken, built.context.options ?? {})) {
-    const shifted = await setStance(ctx, campaign._id, next, stance, (e) => effectEndsOf(e));
+    const shifted = await setStance(ctx, campaign._id, next, stance, (e) => effectEndsOf(e, usesLookup(built.overlay), built.overlay));
     if (shifted === null) throw appError("INVALID", `You can't shift into that stance (${stance}).`);
     next = shifted.sheet;
     stanceBefore.push(...shifted.before);
@@ -907,7 +907,7 @@ export async function resolveFeatureUse(
     const prior = others.get(c.character._id);
     const base = prior?.after ?? c.sheet;
     const changedTo = plan.creatures.find((x) => x.id === c.tokenId)?.after;
-    let after = writeSheetChanges(base, plan.steps, c.tokenId, plan.cardId, pick.name, plan.exclusive, false);
+    let after = writeSheetChanges(base, plan.steps, c.tokenId, plan.cardId, pick.name, plan.exclusive, false, built.overlay);
     if (changedTo) after = { ...after, hp: Math.min(c.sheet.hpMax, changedTo.hp), stress: Math.min(c.sheet.stressMax, changedTo.stress), armorMarked: Math.max(0, changedTo.armor ?? base.armorMarked) };
     // DA10: an Unshakable ally rolls on the Stress the use marks on them (CB p.59).
     const u = unshakePlan(base, after, plan, c.tokenId, false);
@@ -956,7 +956,7 @@ export async function resolveFeatureUse(
 
   // Rule switches RFC, D8 (CB p.208): Manual leaves an adversary at its last HP up; the GM is told below.
   const modes = ruleModesOf(campaign);
-  const writes = instanceWrites(plan, built.creatures, pick.name, undefined, modes);
+  const writes = instanceWrites(plan, built.creatures, pick.name, usesLookup(built.overlay), modes);
   await writeInstances(ctx, writes);
   const fearDelta = await applyFear(ctx, campaign._id, plan.gmFearDelta);
   // dcm-z9rz.23: the Hope the use paid (its Experiences and its costs, even one the roll's own Hope paid) counts as spent.

@@ -17,7 +17,7 @@ import { logAction, newGroupId, writeBefore } from "./lib/actionLog";
 import { setStance } from "./lib/stanceDrop";
 import { markStressOn, unshakableText, type UnshakableRoll } from "./lib/unshakable";
 import { cardChoicesValidator, cardRollValidator, keepDice, keptDice, parseChoices, type CardChoice, type CardRoll } from "./lib/cardChoices";
-import { effectEndsOf, needsChoiceValidator, pendingCardValidator, type ChoiceAsks } from "./lib/cardRows";
+import { effectEndsOf, needsChoiceValidator, pendingCardValidator, usesLookup, type ChoiceAsks } from "./lib/cardRows";
 import { actorSheetAfter, buildRun, replaying, runCard, type BuiltRun, type RunOutcome } from "./lib/cardRunner";
 import type { RunPlan } from "../src/lib/domain/card-effects/run";
 import type { CardUse, TargetSpec } from "../src/lib/domain/card-effects/types";
@@ -224,10 +224,11 @@ async function afterFeatureUse(
 /**
  * Plan lanes-2 E1.3a (dcm-1kvg, dcm-3s6e; dcm-bn1, dcm-gvr): what a feature's action roll is to riders and automatic uses
  * (`rollHost`: `fromUse` = the feature and use, so Feed rides only on Fangs, HF p.39; a trait roll `asWeapon` is a weapon
- * attack, Elemental Breath, CB p.54). Null without an action roll.
+ * attack, Elemental Breath, CB p.54). Null without an action roll. `overlay` (plan homebrew HBW2): the campaign's
+ * homebrew (the weapon's range and damage type).
  */
-function featureHost(req: FeatureUseRequest): Host | null {
-  return rollHost(req.sheet, req.pick.use, req.roll, parseChoices(splitFeatureChoices(req.choices).rest).weapon, { id: req.pick.featureId, useId: req.pick.use.id });
+function featureHost(req: FeatureUseRequest, overlay: HomebrewOverlay): Host | null {
+  return rollHost(req.sheet, req.pick.use, req.roll, parseChoices(splitFeatureChoices(req.choices).rest).weapon, { id: req.pick.featureId, useId: req.pick.use.id }, undefined, overlay);
 }
 
 /** A feature use computed through the rider path, or the choice it still needs. */
@@ -241,14 +242,14 @@ type RiderResolved =
  * FEATURE_NEEDS_MAP for riders off the map.
  */
 function ridesWith(req: FeatureUseRequest, riders: readonly Rider[], riseOff: boolean, overlay: HomebrewOverlay): Host | null {
-  const host = featureHost(req);
+  const host = featureHost(req, overlay);
   if (riders.length > 0) {
     if (host === null) throw appError("INVALID", "Riders ride on a feature that makes an action roll.");
     if (req.scene === null) throw appError("FEATURE_NEEDS_MAP");
     return host;
   }
   if (host === null || req.scene === null) return null;
-  if (autoUsesOn(req.sheet, req.campaign, host).length > 0) return host;
+  if (autoUsesOn(req.sheet, req.campaign, host, overlay).length > 0) return host;
   return !riseOff && defaultOnRiders(req.sheet, req.campaign, host, false, [], overlay).length > 0 ? host : null;
 }
 
@@ -328,7 +329,7 @@ async function resolveWithRiders(ctx: MutationCtx, r: Extract<RiderResolved, { s
     await ctx.db.patch("actionLog", entry._id, { characterId: r.req.character._id });
     await writeBefore(ctx, entry, original);
   }
-  const ownAfter = actorSheetAfter(r.built.paidSheet, r.plan, r.built.context.actor.id, r.req.pick.name);
+  const ownAfter = actorSheetAfter(r.built.paidSheet, r.plan, r.built.context.actor.id, r.req.pick.name, { overlay: r.built.overlay });
   if (entry?.groupId !== undefined && changed(ownAfter, r.sheets.next)) {
     const now = await ctx.db.get("characters", r.req.character._id);
     if (now !== null) {
@@ -467,7 +468,7 @@ export const riders = campaignQuery({
     const sheet = readSheet(character.sheet);
     const overlay = await contentOf(ctx, campaign);
     const pick = pickFeature({ sheet, campaign, featureId, useId, times: 1, rollUsedExperience: false, party: [], overlay });
-    const host = rollHost(sheet, pick.use, trait ? { trait } : {}, weapon, { id: featureId, useId: pick.use.id });
+    const host = rollHost(sheet, pick.use, trait ? { trait } : {}, weapon, { id: featureId, useId: pick.use.id }, undefined, overlay);
     return host === null ? [] : riderOptions(sheet, campaign, host, overlay);
   },
 });
@@ -615,7 +616,8 @@ export const shiftStance = keyedCampaignMutation({
       assertCanAct(character, sheet, campaign);
       const martial = sheet.classState.martial;
       if (martial === undefined) throw appError("FEATURE_STATE_MISSING");
-      const held = ownedHere(sheet, campaign, await contentOf(ctx, campaign));
+      const overlay = await contentOf(ctx, campaign);
+      const held = ownedHere(sheet, campaign, overlay);
       const def = held.find((f) => f.featureId === `stance:martial-artist:${stance}`);
       if (def === undefined) throw appError("FEATURE_NOT_OWNED");
       if (martial.active === stance) throw appError("INVALID", `${def.name} is already your active stance.`);
@@ -633,7 +635,7 @@ export const shiftStance = keyedCampaignMutation({
       }
       // DA10 / lane E6 (HF p.12, dcm-awh): the previous stance drops with what ends with it (Grappling's Restrain,
       // dcm-bxp.99.19.10; the stance's own `stanceDrops` effects), then the new stance is active (`setStance`).
-      const shifted = await setStance(ctx, campaign._id, paid, stance, (e) => effectEndsOf(e));
+      const shifted = await setStance(ctx, campaign._id, paid, stance, (e) => effectEndsOf(e, usesLookup(overlay), overlay));
       if (shifted === null) throw appError("FEATURE_NOT_OWNED");
       const next = shifted.sheet;
       const ended = shifted.lines.length > 0 ? `; ${shifted.lines.join("; ")}` : "";

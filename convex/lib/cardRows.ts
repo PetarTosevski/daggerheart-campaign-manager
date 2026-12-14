@@ -852,9 +852,10 @@ export async function endForCasterOnInstances(
 export function endOnSheet(
   sheet: CharacterSheet,
   occ: EndOccurrence,
-  opts: { role?: EndRole; only?: (effect: Effect) => boolean; maintained?: ReadonlySet<string>; lookup?: SourceLookup } = {},
+  opts: { role?: EndRole; only?: (effect: Effect) => boolean; maintained?: ReadonlySet<string>; lookup?: SourceLookup; overlay?: HomebrewOverlay } = {},
 ): { sheet: CharacterSheet; ended: Effect[]; maintainable: Effect[]; lines: string[] } {
-  const out = endEffects(sheet, occ, (e) => effectEndsOf(e, opts.lookup), {
+  // Plan homebrew HBW2: `overlay`, the campaign's homebrew (its entries when no `lookup` is given, its features' effect ids).
+  const out = endEffects(sheet, occ, (e) => effectEndsOf(e, opts.lookup ?? usesLookup(opts.overlay), opts.overlay), {
     ...(opts.role ? { role: opts.role } : {}),
     ...(opts.only ? { only: opts.only } : {}),
     ...(opts.maintained ? { maintained: opts.maintained } : {}),
@@ -978,16 +979,16 @@ type PartySheet<K> = { key: K; sheet: CharacterSheet };
 type SheetEnd<K> = { key: K; sheet: CharacterSheet; ended: Effect[]; lines: string[] };
 
 /** Whether a sheet effect came from `of` (a card or feature id, a D5 alias), narrowed to the step of `option` when set. */
-function sheetMadeBy(effect: Effect, of: string, option: string | undefined, lookup: SourceLookup): boolean {
-  const source = effectSource(effect);
+function sheetMadeBy(effect: Effect, of: string, option: string | undefined, lookup: SourceLookup, overlay: HomebrewOverlay): boolean {
+  const source = effectSource(effect, overlay);
   if (source === null || source.sourceId !== of) return false;
   return option === undefined || (effectOption(effect) ?? stepEnds(of, source.label, lookup)?.option) === option;
 }
 
 /** A sheet without these effects, and without a condition whose last source marker was among them (C2's markers). */
-function withoutEffects(sheet: CharacterSheet, gone: ReadonlySet<string>): CharacterSheet {
+function withoutEffects(sheet: CharacterSheet, gone: ReadonlySet<string>, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
   if (gone.size === 0) return sheet;
-  return lapsedConditions(sheet, { ...sheet, effects: sheet.effects.filter((e) => !gone.has(e.id)) }).sheet;
+  return lapsedConditions(sheet, { ...sheet, effects: sheet.effects.filter((e) => !gone.has(e.id)) }, overlay).sheet;
 }
 
 /**
@@ -995,24 +996,24 @@ function withoutEffects(sheet: CharacterSheet, gone: ReadonlySet<string>): Chara
  * condition markers the named card or feature made, narrowed to `option`; Confusing Aura, CB p.329: "this spell ends";
  * Howling Rampage, HF p.40: "drop out of Wolf Form") and its `effect` steps with `stacking: "replace"` (only the newest
  * copy of that label from `cardId` stays). Call it on the sheet `writeSheetChanges` returned (the new copy is the last
- * one). The same sheet when nothing ends.
+ * one). The same sheet when nothing ends. `overlay` (plan homebrew HBW2): the campaign's homebrew (its features' effect ids).
  */
-export function planEndsOnSheet(sheet: CharacterSheet, steps: readonly PlanStep[], who: string, cardId: string, lookup: SourceLookup = srdUses): { sheet: CharacterSheet; ended: Effect[]; lines: string[] } {
+export function planEndsOnSheet(sheet: CharacterSheet, steps: readonly PlanStep[], who: string, cardId: string, lookup: SourceLookup = srdUses, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: CharacterSheet; ended: Effect[]; lines: string[] } {
   const ends = steps.filter((s): s is Extract<PlanStep, { kind: "endEffect" }> => s.kind === "endEffect" && s.targetId === who);
   const replaced = new Set(steps.flatMap((s) => (s.kind === "effect" && s.targetId === who && s.stacking === "replace" ? [s.label] : [])));
   if (ends.length === 0 && replaced.size === 0) return { sheet, ended: [], lines: [] };
   const newest = new Map<string, string>();
   for (const e of sheet.effects) {
-    const source = effectSource(e);
+    const source = effectSource(e, overlay);
     if (source !== null && source.sourceId === cardId && replaced.has(source.label)) newest.set(source.label, e.id);
   }
   const ended = sheet.effects.filter((e) => {
-    if (ends.some((x) => sheetMadeBy(e, x.of, x.option, lookup))) return true;
-    const source = effectSource(e);
+    if (ends.some((x) => sheetMadeBy(e, x.of, x.option, lookup, overlay))) return true;
+    const source = effectSource(e, overlay);
     return source !== null && source.sourceId === cardId && replaced.has(source.label) && newest.get(source.label) !== e.id;
   });
   if (ended.length === 0) return { sheet, ended, lines: [] };
-  return { sheet: withoutEffects(sheet, new Set(ended.map((e) => e.id))), ended, lines: ended.map((e) => endedLine(sheet.name, e.text.split("; ")[0] ?? e.source, e.source)) };
+  return { sheet: withoutEffects(sheet, new Set(ended.map((e) => e.id)), overlay), ended, lines: ended.map((e) => endedLine(sheet.name, e.text.split("; ")[0] ?? e.source, e.source)) };
 }
 
 /**
@@ -1037,10 +1038,10 @@ export function tokenKeySource(key: string): string {
 }
 
 /** The party member's effects from `sourceIds` the caster made (their own; on another PC only when no other member holds the source, Q3). */
-function castersEffect<K>(caster: PartySheet<K>, member: CharacterSheet, party: readonly PartySheet<K>[], sourceIds: ReadonlySet<string>): (e: Effect) => boolean {
+function castersEffect<K>(caster: PartySheet<K>, member: CharacterSheet, party: readonly PartySheet<K>[], sourceIds: ReadonlySet<string>, overlay: HomebrewOverlay): (e: Effect) => boolean {
   const made = casterMade(caster.sheet, party, keyId(caster.key));
   return (e) => {
-    const source = effectSource(e);
+    const source = effectSource(e, overlay);
     if (source === null || !sourceIds.has(source.sourceId)) return false;
     // E6.4 (dcm-lztq): on the caster's own sheet, an effect another member made (its stored caster) is not the caster's.
     if (member === caster.sheet) return e.casterId === undefined || keyId(caster.key) === undefined || e.casterId === keyId(caster.key);
@@ -1052,17 +1053,18 @@ function castersEffect<K>(caster: PartySheet<K>, member: CharacterSheet, party: 
  * dcm-erhv: `tokensGone` on sheets. The effects of these cards or features that end when their tokens are gone (Flight's
  * Flying on the caster, CB p.328; Invisibility's Invisible on the ally the caster picked, CB p.334), on the caster and on
  * the party (an ally's only when the caster is the one member holding the card, as `endForCasterOnSheets`). `party` may
- * hold the caster (by the same sheet object, or not at all). Returns the sheets that changed.
+ * hold the caster (by the same sheet object, or not at all). Returns the sheets that changed. `overlay` (plan homebrew
+ * HBW2): the campaign's homebrew (its entries when no `lookup` is given, its features' effect ids).
  */
-export function endOnTokensGone<K>(caster: PartySheet<K>, party: readonly PartySheet<K>[], sourceIds: readonly string[], lookup?: SourceLookup): SheetEnd<K>[] {
+export function endOnTokensGone<K>(caster: PartySheet<K>, party: readonly PartySheet<K>[], sourceIds: readonly string[], lookup?: SourceLookup, overlay: HomebrewOverlay = NO_HOMEBREW): SheetEnd<K>[] {
   if (sourceIds.length === 0) return [];
   const ids = new Set(sourceIds);
   const members = [caster, ...party.filter((p) => p.key !== caster.key)];
   const out: SheetEnd<K>[] = [];
   for (const p of members) {
-    const only = castersEffect(caster, p.sheet, members, ids);
-    const ended = endOnSheet(p.sheet, { kind: "event", event: "tokensGone" }, { only, ...(lookup ? { lookup } : {}) });
-    if (ended.ended.length > 0) out.push({ key: p.key, sheet: withoutEffects(p.sheet, new Set(ended.ended.map((e) => e.id))), ended: ended.ended, lines: ended.lines });
+    const only = castersEffect(caster, p.sheet, members, ids, overlay);
+    const ended = endOnSheet(p.sheet, { kind: "event", event: "tokensGone" }, { only, overlay, ...(lookup ? { lookup } : {}) });
+    if (ended.ended.length > 0) out.push({ key: p.key, sheet: withoutEffects(p.sheet, new Set(ended.ended.map((e) => e.id)), overlay), ended: ended.ended, lines: ended.lines });
   }
   return out;
 }
@@ -1100,7 +1102,7 @@ export async function endTokensGone(
   const sources = tokensGoneKeys(input.before, input.after).map(tokenKeySource);
   if (sources.length === 0) return { lines: [] };
   const party = (await partyMembers(ctx, input.campaignId)).filter((m) => m.character._id !== input.characterId).map((m) => ({ key: m.character._id, sheet: m.sheet }));
-  const changed = endOnTokensGone({ key: input.characterId, sheet: input.after }, party, sources, input.lookup);
+  const changed = endOnTokensGone({ key: input.characterId, sheet: input.after }, party, sources, input.lookup, input.overlay);
   const lines: string[] = [];
   const rows = changed.map((c) => {
     lines.push(...c.lines);
@@ -1213,13 +1215,14 @@ export async function endSpellCast(
  * dcm-rao5 (`sharedGrant`): the copies of a shared grant on the other party sheets end with the one that ended
  * (Bird's-Eye View, CB p.33: "The first time a character makes a roll to act on this information, they gain advantage";
  * every recipient of the use carries a copy, and the first roll by any of them spends it). `ended`: what ended on one
- * sheet (`endOnSheet(...).ended`). Returns the other sheets that changed.
+ * sheet (`endOnSheet(...).ended`). Returns the other sheets that changed. `overlay` (plan homebrew HBW2): the campaign's
+ * homebrew (its entries when no `lookup` is given, its features' effect ids).
  */
-export function endSharedGrants<K>(ended: readonly Effect[], party: readonly PartySheet<K>[], lookup?: SourceLookup): SheetEnd<K>[] {
+export function endSharedGrants<K>(ended: readonly Effect[], party: readonly PartySheet<K>[], lookup?: SourceLookup, overlay: HomebrewOverlay = NO_HOMEBREW): SheetEnd<K>[] {
   const shared = new Set<string>();
   for (const e of ended) {
-    const source = effectSource(e);
-    if (source !== null && stepEnds(source.sourceId, source.label, lookup)?.ends.sharedGrant === true) shared.add(`${source.sourceId}\u0000${source.label}`);
+    const source = effectSource(e, overlay);
+    if (source !== null && stepEnds(source.sourceId, source.label, lookup ?? usesLookup(overlay))?.ends.sharedGrant === true) shared.add(`${source.sourceId}\u0000${source.label}`);
   }
   if (shared.size === 0) return [];
   // dcm-q9wc: no id filter. Effect ids are numbered per sheet, so an ally's copy can share the ended one's id; `party`
@@ -1227,11 +1230,11 @@ export function endSharedGrants<K>(ended: readonly Effect[], party: readonly Par
   const out: SheetEnd<K>[] = [];
   for (const p of party) {
     const copies = p.sheet.effects.filter((e) => {
-      const source = effectSource(e);
+      const source = effectSource(e, overlay);
       return source !== null && shared.has(`${source.sourceId}\u0000${source.label}`);
     });
     if (copies.length === 0) continue;
-    out.push({ key: p.key, sheet: withoutEffects(p.sheet, new Set(copies.map((e) => e.id))), ended: copies, lines: copies.map((e) => endedLine(p.sheet.name, e.text.split("; ")[0] ?? e.source, e.source)) });
+    out.push({ key: p.key, sheet: withoutEffects(p.sheet, new Set(copies.map((e) => e.id)), overlay), ended: copies, lines: copies.map((e) => endedLine(p.sheet.name, e.text.split("; ")[0] ?? e.source, e.source)) });
   }
   return out;
 }
@@ -1240,8 +1243,8 @@ export function endSharedGrants<K>(ended: readonly Effect[], party: readonly Par
  * dcm-5yew (`benefitGranted`): the effect that granted its benefit once ends when its entry says so (a Forest Sprite's
  * help, CB p.339: "A sprite vanishes after granting a benefit"). The caller names the effect whose benefit a roll used.
  */
-export function endGrantedBenefit(sheet: CharacterSheet, effectId: string, lookup?: SourceLookup): ReturnType<typeof endOnSheet> {
-  return endOnSheet(sheet, { kind: "event", event: "benefitGranted" }, { only: (e) => e.id === effectId, ...(lookup ? { lookup } : {}) });
+export function endGrantedBenefit(sheet: CharacterSheet, effectId: string, lookup?: SourceLookup, overlay?: HomebrewOverlay): ReturnType<typeof endOnSheet> {
+  return endOnSheet(sheet, { kind: "event", event: "benefitGranted" }, { only: (e) => e.id === effectId, ...(lookup ? { lookup } : {}), ...(overlay ? { overlay } : {}) });
 }
 
 /**
@@ -1284,7 +1287,7 @@ export async function applyUseEnds(
     const row = await ctx.db.get("characters", characterId);
     if (row === null || row.campaignId !== input.campaignId) continue;
     const sheet = readSheet(row.sheet);
-    const out = planEndsOnSheet(sheet, plan.steps, tokenId, plan.cardId, lookup);
+    const out = planEndsOnSheet(sheet, plan.steps, tokenId, plan.cardId, lookup, built.overlay);
     if (characterId === input.character._id) actorNow = out.sheet;
     if (out.ended.length === 0) continue;
     rows.push({ characterId, before: sheet, after: out.sheet, lines: out.lines });

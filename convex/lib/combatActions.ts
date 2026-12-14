@@ -1420,7 +1420,7 @@ export async function runRiderPart(env: RiderEnv, rider: PickedRider, sheet: Cha
     const outcome = runCard(built, pick, env.rng);
     if (outcome.kind === "needsChoice") throw appError("INVALID", `${rider.name}: ${outcome.asks.map((a) => a.label).join(", ")}.`);
     const start = outcome.delegated?.sheet ?? built.paidSheet;
-    const after = actorSheetAfter(start, outcome.plan, built.context.actor.id, pick.name);
+    const after = actorSheetAfter(start, outcome.plan, built.context.actor.id, pick.name, { overlay: built.overlay });
     return { rider, plan: outcome.plan, built, name: pick.name, sheet: rider.source === "feature" ? withMarkedTarget(after, rider.id, outcome.plan, built.creatures, env.character._id) : after };
   } catch (e) {
     if (rider.auto && e instanceof ConvexError) return null;
@@ -1984,7 +1984,7 @@ export async function endsFromAttack(
   const notMarker = (e: Effect) => conditionMarkerOf(e, overlay) === null;
   const endRoll = endRollFor(record, { attack: "weapon", weapon: at.slot, ...(at.trait !== undefined ? { trait: at.trait } : {}), targetsCreature: at.results.length > 0 });
   if (endRoll !== null) {
-    const own = endOnSheet(sheet, { kind: "roll", roll: endRoll }, { only: notMarker, lookup });
+    const own = endOnSheet(sheet, { kind: "roll", roll: endRoll }, { only: notMarker, lookup, overlay });
     sheet = own.sheet;
     lines.push(...own.lines);
   }
@@ -2013,7 +2013,7 @@ export async function endsFromAttack(
     }
   }
   if (worst !== "none") {
-    const dealt = endOnSheet(sheet, { kind: "damageDealt", severity: worst }, { only: notMarker, lookup });
+    const dealt = endOnSheet(sheet, { kind: "damageDealt", severity: worst }, { only: notMarker, lookup, overlay });
     sheet = dealt.sheet;
     lines.push(...dealt.lines);
   }
@@ -2174,7 +2174,7 @@ export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: re
   const use: CardUse = { id: "benefit", name: label, activation: { kind: "action" }, steps };
   const result = runCardUse({ cardId: `benefit-${label}`, uses: [use] } as never, { actor: cardActor("self", sheet, "", undefined, spellcastMode, overlay), gmFear: 0, useId: "benefit", targets: [], rng });
   if (!result.ok) return { sheet, line: `${label}: ${riderStepsText(steps)} (not automated)` };
-  const after = actorSheetAfter(sheet, result.plan, "self", label, { rng });
+  const after = actorSheetAfter(sheet, result.plan, "self", label, { rng, overlay });
   const parts: string[] = [];
   if (after.stress < sheet.stress) parts.push(`clears ${sheet.stress - after.stress} Stress`);
   if (after.stress > sheet.stress) parts.push(`marks ${after.stress - sheet.stress} Stress`);
@@ -2985,10 +2985,10 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
 
   // ---- Lane C2: the attack roll ends the attacker's sourced conditions that end on it (Vanishing Act's Cloaked on a roll
   // with Fear, CB p.42); then CB p.42: "After you make an attack … you are no longer Cloaked." (an ordinary Cloaked only).
-  const rollEnds = endConditionsOnRoll(sheet, roll, "weapon");
+  const rollEnds = endConditionsOnRoll(sheet, roll, "weapon", overlay);
   // E1.4b (dcm-wli0, roll half): the adversary-given conditions that end on the bearer's roll (Slowed, Rattled, HF p.69:
   // "until they roll with Hope").
-  const advRollEnds = endAdversaryConditionsOnRoll(rollEnds.sheet, roll, "weapon");
+  const advRollEnds = endAdversaryConditionsOnRoll(rollEnds.sheet, roll, "weapon", overlay);
   // Rule switches (RM's C2 `hiddenEnds`, wired here by RC1): Manual keeps the Cloaked / Hidden and tells the GM instead.
   if (hiddenEndsManual(campaign)) {
     sheet = advRollEnds.sheet;

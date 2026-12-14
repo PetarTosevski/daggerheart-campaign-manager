@@ -166,9 +166,9 @@ async function printedBlockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries
 }
 
 /** The instance as the engine reads it (side "adversary"). */
-export function selfCombatant(instance: Doc<"encounterAdversaries">, block: Block): Combatant {
-  // Lane E7 round 3: a Transform's form brings its own numbers (`instanceStatsOf`).
-  const stats = instanceStatsOf(instance);
+export function selfCombatant(instance: Doc<"encounterAdversaries">, block: Block, overlay: HomebrewOverlay = NO_HOMEBREW): Combatant {
+  // Lane E7 round 3: a Transform's form brings its own numbers (`instanceStatsOf`); plan homebrew HBW2: a homebrew form's.
+  const stats = instanceStatsOf(instance, overlay);
   return {
     id: instance._id,
     side: "adversary",
@@ -602,7 +602,7 @@ export async function featureAsk(ctx: QueryCtx, campaign: Doc<"campaigns">, args
     };
   }
 
-  const self = selfCombatant(instance, block);
+  const self = selfCombatant(instance, block, await contentOf(ctx, campaign));
   const json = JSON.stringify(use);
   const ask: FeatureAsk = {
     ...none,
@@ -978,7 +978,7 @@ function sheetLasting(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewO
       out.push({ label, source: e.source, adversaryId: adv[1]!, mods: lastingModsOf(entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }, overlay), label) });
       continue;
     }
-    const src = effectSource(e);
+    const src = effectSource(e, overlay);
     if (src) out.push({ label, source: e.source, mods: lastingModsOf(entrySteps({ sourceId: src.sourceId }, overlay), src.label) });
   }
   return out;
@@ -1006,15 +1006,15 @@ export function attackedRidersOn(sheet: Pick<CharacterSheet, "effects">, attacke
 /**
  * Lane E7, round 2 (dcm-mm0f, adversary half; dcm-f0m, dcm-bxp.99.19.3): the `bearerRider`s on what this instance
  * carries (a card's On Fire or Poisoned, an adversary feature's modifier) that fire on `on`. The steps are the entry's;
- * the server turns them into GM prompts.
+ * the server turns them into GM prompts. `overlay` (plan homebrew HBW2): the campaign's homebrew, whose entries give the steps.
  */
-export function instanceBearerRiders(instance: Pick<Doc<"encounterAdversaries">, "effects" | "tags">, on: readonly BearerRider["on"][]): { label: string; source: string; rider: BearerRider }[] {
+export function instanceBearerRiders(instance: Pick<Doc<"encounterAdversaries">, "effects" | "tags">, on: readonly BearerRider["on"][], overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; source: string; rider: BearerRider }[] {
   const out: { label: string; source: string; rider: BearerRider }[] = [];
   const seen = new Set<string>();
   for (const e of instance.effects ?? []) {
     const adv = ADVERSARY_INSTANCE_EFFECT.exec(e.id);
     const src = adv ? null : instanceEffectSource(e);
-    const steps = adv ? entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }) : src ? entrySteps({ sourceId: src.sourceId }) : [];
+    const steps = adv ? entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }, overlay) : src ? entrySteps({ sourceId: src.sourceId }, overlay) : [];
     seen.add(e.label);
     for (const m of lastingModsOf(steps, e.label)) if (m.kind === "bearerRider" && on.includes(m.rider.on)) out.push({ label: e.label, source: e.source, rider: m.rider });
   }
