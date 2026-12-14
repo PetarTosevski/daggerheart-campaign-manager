@@ -20,7 +20,10 @@ export type EditOp =
   | { op: "remove"; path: Path; index: number }
   /** Move item `from` of the list at `path` to position `to`. */
   | { op: "move"; path: Path; from: number; to: number }
-  /** Insert a copy of item `index` after it; its own `id`, if it has one, becomes a fresh id. */
+  /**
+   * Insert a copy of item `index` after it; its own `id`, if it has one, becomes a fresh id, and so do the ids of the
+   * `choose` / `optional` steps inside a copied step (HB14).
+   */
   | { op: "duplicate"; path: Path; index: number };
 
 export type OpenResult = { ok: true; draft: Draft } | { ok: false; reason: string };
@@ -104,6 +107,46 @@ export function withFreshId(root: Draft, item: unknown, base: string): unknown {
   return { ...item, id: freshId(root, stem) };
 }
 
+/**
+ * HB14: in a copied step (not a whole use: pick ids are unique per use), every nested `choose` and `optional` step gets
+ * a fresh id too, and the copy's own references to them (`chosen` gates, `distinctFrom`) follow, so a duplicated step
+ * never clashes with its original. References from outside the copy keep naming the original.
+ */
+function freshNestedPicks(root: Draft, item: unknown): unknown {
+  if (item === null || typeof item !== "object" || Array.isArray(item) || "activation" in item) return item;
+  const taken = idsIn(root);
+  idsIn(item).forEach((id) => taken.add(id));
+  const renames = new Map<string, string>();
+  const rename = (v: unknown, top: boolean): unknown => {
+    if (Array.isArray(v)) return v.map((x) => rename(x, false));
+    if (v === null || typeof v !== "object") return v;
+    const o = { ...(v as Record<string, unknown>) };
+    if (!top && (o.kind === "choose" || o.kind === "optional") && typeof o.id === "string") {
+      const stem = o.id.replace(/-\d+$/, "");
+      let i = 2;
+      while (taken.has(`${stem}-${i}`)) i++;
+      const next = `${stem}-${i}`;
+      taken.add(next);
+      renames.set(o.id, next);
+      o.id = next;
+    }
+    for (const [k, child] of Object.entries(o)) if (k !== "id") o[k] = rename(child, false);
+    return o;
+  };
+  const renamed = rename(item, true);
+  if (renames.size === 0) return renamed;
+  const relink = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(relink);
+    if (v === null || typeof v !== "object") return v;
+    const o = { ...(v as Record<string, unknown>) };
+    if (o.kind === "chosen" && typeof o.choice === "string" && renames.has(o.choice) && "option" in o) o.choice = renames.get(o.choice);
+    if (typeof o.distinctFrom === "string" && renames.has(o.distinctFrom)) o.distinctFrom = renames.get(o.distinctFrom);
+    for (const [k, child] of Object.entries(o)) if (typeof child === "object") o[k] = relink(child);
+    return o;
+  };
+  return relink(renamed);
+}
+
 /** Applies one edit; the old draft is never changed. A path that names nothing throws (a programming error). */
 export function applyEdit(root: Draft, edit: EditOp): Draft {
   switch (edit.op) {
@@ -140,7 +183,7 @@ export function applyEdit(root: Draft, edit: EditOp): Draft {
       const list = listAt(root, edit.path);
       const item = list[edit.index];
       if (item === undefined) return root;
-      const copy = withFreshId(root, JSON.parse(JSON.stringify(item)) as unknown, "copy");
+      const copy = freshNestedPicks(root, withFreshId(root, JSON.parse(JSON.stringify(item)) as unknown, "copy"));
       return updateAt(root, edit.path, () => [...list.slice(0, edit.index + 1), copy, ...list.slice(edit.index + 1)]);
     }
   }

@@ -7,6 +7,7 @@
 import { EFFECT_DESCRIPTOR } from "../effect-schema/descriptor";
 import { formatPath, type Path } from "../effect-schema/issues";
 import type { DescriptorLiteral, DescriptorNode, EffectKind } from "../effect-schema/types";
+import { fieldHelp } from "./layout";
 import { freshId } from "./state";
 import { fieldLabel, humanize } from "./words";
 
@@ -173,13 +174,16 @@ export interface FormField {
   node: DescriptorNode;
 }
 
-/** An object node's fields in the descriptor's order, without the `kind` its variant select already shows. */
+/**
+ * An object node's fields in the descriptor's order, without the `kind` its variant select already shows. Help is the
+ * plain line from layout.ts (HB14) where there is one, else the JSDoc's first sentence.
+ */
 export function fieldsOf(node: DescriptorNode): readonly FormField[] {
   const r = resolveNode(node);
   if (r.t !== "object") return [];
   return Object.entries(r.fields)
     .filter(([key, f]) => !(key === "kind" && f.type.t === "lit"))
-    .map(([key, f]) => ({ key, label: fieldLabel(key), help: helpText(f.doc), optional: f.optional === true, node: f.type }));
+    .map(([key, f]) => ({ key, label: fieldLabel(key), help: fieldHelp(key, helpText(f.doc)), optional: f.optional === true, node: f.type }));
 }
 
 /** Whether a node holds a list of steps (a step list gets summaries, a kind picker and reorder). */

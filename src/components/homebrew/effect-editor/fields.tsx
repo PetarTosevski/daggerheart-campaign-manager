@@ -7,13 +7,18 @@
 //
 // Reorder: Move up / Move down buttons, and Alt+ArrowUp / Alt+ArrowDown on an item's toolbar (focus follows the item).
 // List items are keyed by their index: every input is controlled by the draft, so nothing local moves with them.
+//
+// HB14: a use's fields sit in sections ("When it can be used", "Who it targets", …; layout.ts), the named parts
+// (triggers, requirements, gates, targets, conditions, escapes, areas, upgrades) carry a plain help line, and dice sit
+// on one compact row (count, die and plus side by side, a fixed number as a plain number field).
 
 import { createContext, useContext, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import type { DraftCheck } from "@/lib/homebrew/editor/check";
 import { messagesAt } from "@/lib/homebrew/editor/check";
-import { defaultValue, fieldsOf, isStepList, newItem, resolveNode, switchedValue, variantOf, variantsOf, type FormField, type Variant } from "@/lib/homebrew/editor/form";
+import { defaultValue, fieldsOf, isStepList, newItem, resolveNode, switchedValue, typeName, variantOf, variantsOf, type FormField, type Variant } from "@/lib/homebrew/editor/form";
+import { hasSections, isCompact, namedPart, sectionsFor } from "@/lib/homebrew/editor/layout";
 import { canMove, getAt, type Draft, type EditOp } from "@/lib/homebrew/editor/state";
 import { stepSummary, summarizeUse } from "@/lib/homebrew/editor/summary";
 import { fieldLabel, itemNoun, itemPlace } from "@/lib/homebrew/editor/words";
@@ -80,7 +85,8 @@ export function ValueField({ node, path, label, help, fieldKey, onRemove }: { no
       Remove
     </BrandButton>
   ) : null;
-  const helpLine = help ? <p className={helpClass}>{help}</p> : null;
+  const partHelp = help || namedPart(typeName(node))?.help;
+  const helpLine = partHelp ? <p className={helpClass}>{partHelp}</p> : null;
 
   if (r.t === "lit") return null;
 
@@ -128,7 +134,7 @@ export function ValueField({ node, path, label, help, fieldKey, onRemove }: { no
         <legend className={legendClass}>{label}</legend>
         {helpLine}
         <Messages id={messageId} messages={messages} />
-        <ObjectFields node={r} path={path} />
+        {isCompact(typeName(node)) ? <CompactFields node={r} path={path} /> : <ObjectFields node={node} path={path} />}
         {remove}
       </fieldset>
     );
@@ -242,12 +248,111 @@ export function ObjectFields({ node, path, hide = [] }: { node: DescriptorNode; 
       onRemove={f.optional ? () => edit({ op: "unset", path: [...path, f.key] }) : undefined}
     />
   );
+  if (hasSections(typeName(node))) {
+    return (
+      <>
+        {sectionsFor(fields.map((f) => f.key)).map((section) => {
+          const own = (f: FormField) => section.keys.includes(f.key);
+          const sectionSimple = simple.filter(own);
+          const sectionComplex = complex.filter(own);
+          const sectionAbsent = absent.filter(own);
+          if (sectionSimple.length + sectionComplex.length + (readOnly ? 0 : sectionAbsent.length) === 0) return null;
+          return (
+            <section key={section.id} className="flex flex-col gap-3 border-t border-white/10 pt-3" aria-label={section.title} data-section={section.id}>
+              <h4 className="m-0 text-[13px] font-semibold uppercase tracking-wide text-[#9fb0ab]">{section.title}</h4>
+              {sectionSimple.length > 0 ? <div className="flex flex-wrap items-start gap-3">{sectionSimple.map(render)}</div> : null}
+              {sectionComplex.map(render)}
+              {readOnly || sectionAbsent.length === 0 ? null : <AddField fields={sectionAbsent} path={path} />}
+            </section>
+          );
+        })}
+      </>
+    );
+  }
   return (
     <>
       {simple.length > 0 ? <div className="flex flex-wrap items-start gap-3">{simple.map(render)}</div> : null}
       {complex.map(render)}
       {readOnly || absent.length === 0 ? null : <AddField fields={absent} path={path} />}
     </>
+  );
+}
+
+/**
+ * HB14: an object's fields on one row (dice: "Count", "Die", "Plus"). A field that is a choice of shapes (a number
+ * source) shows its kind select and, when the chosen shape has only simple fields (a fixed number), those fields next
+ * to it; anything larger falls back to the full form.
+ */
+function CompactFields({ node, path }: { node: DescriptorNode; path: Path }) {
+  const { draft, readOnly, edit } = useEditor();
+  const value = getAt(draft, path);
+  const present = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const fields = fieldsOf(node);
+  const shown = fields.filter((f) => f.key in present);
+  const absent = fields.filter((f) => f.optional && !(f.key in present));
+  return (
+    <>
+      <div className="flex flex-wrap items-start gap-3">
+        {shown.map((f) => {
+          const onRemove = f.optional ? () => edit({ op: "unset", path: [...path, f.key] }) : undefined;
+          return isSimple(f.node) ? (
+            <ValueField key={f.key} node={f.node} path={[...path, f.key]} label={f.label} fieldKey={f.key} onRemove={onRemove} />
+          ) : (
+            <InlineUnion key={f.key} field={f} path={[...path, f.key]} onRemove={onRemove} />
+          );
+        })}
+      </div>
+      {readOnly || absent.length === 0 ? null : <AddField fields={absent} path={path} />}
+    </>
+  );
+}
+
+/** A union field on one row: its kind select, then the chosen shape's simple fields beside it (else its full form). */
+function InlineUnion({ field, path, onRemove }: { field: FormField; path: Path; onRemove?: () => void }) {
+  const { draft, check, readOnly, edit } = useEditor();
+  const value = getAt(draft, path);
+  const variants = variantsOf(field.node, field.key);
+  const current = variants ? variantOf(variants, value) : undefined;
+  const inline = current?.shape === "object" && fieldsOf(current.node).every((f) => isSimple(f.node));
+  if (!variants || !current || !inline) return <ValueField node={field.node} path={path} label={field.label} fieldKey={field.key} onRemove={onRemove} />;
+  const messageId = domId("hb-fx-msg", path);
+  const messages = messagesAt(check, path);
+  return (
+    <div className="flex min-w-[10rem] flex-1 flex-col gap-1" role="group" aria-label={field.label}>
+      <div className="flex flex-wrap items-start gap-2">
+        <label className={labelClass}>
+          {field.label}
+          <select
+            className={input}
+            value={current.id}
+            disabled={readOnly}
+            aria-invalid={messages.length > 0 || undefined}
+            aria-describedby={messages.length > 0 ? messageId : undefined}
+            onChange={(e) => {
+              const next = variants.find((v) => v.id === e.target.value);
+              if (next) edit({ op: "set", path, value: switchedValue(value, next) });
+            }}
+          >
+            {variants.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {fieldsOf(current.node)
+          .filter((f) => f.key in ((value ?? {}) as object))
+          .map((f) => (
+            <ValueField key={f.key} node={f.node} path={[...path, f.key]} label={f.label} fieldKey={f.key} />
+          ))}
+      </div>
+      <Messages id={messageId} messages={messages} />
+      {onRemove && !readOnly ? (
+        <BrandButton variant="neutral" size="sm" className="self-start" aria-label={`Remove ${field.label}`} onClick={onRemove}>
+          Remove
+        </BrandButton>
+      ) : null}
+    </div>
   );
 }
 
@@ -343,10 +448,10 @@ function ListField({ node, path, label, fieldKey, help, onRemove }: { node: Extr
                 </p>
                 {readOnly ? null : (
                   <div role="toolbar" aria-label={`${place}: arrange`} className="flex flex-wrap gap-1" onKeyDown={onToolbarKey(i)}>
-                    <BrandButton variant="neutral" size="sm" data-move="up" aria-keyshortcuts="Alt+ArrowUp" aria-label={`Move ${place} up`} disabled={!canMove(i, -1, list.length)} onClick={() => move(i, -1)}>
+                    <BrandButton variant="neutral" size="sm" className="min-w-11" data-move="up" aria-keyshortcuts="Alt+ArrowUp" aria-label={`Move ${place} up`} disabled={!canMove(i, -1, list.length)} onClick={() => move(i, -1)}>
                       Up
                     </BrandButton>
-                    <BrandButton variant="neutral" size="sm" data-move="down" aria-keyshortcuts="Alt+ArrowDown" aria-label={`Move ${place} down`} disabled={!canMove(i, 1, list.length)} onClick={() => move(i, 1)}>
+                    <BrandButton variant="neutral" size="sm" className="min-w-11" data-move="down" aria-keyshortcuts="Alt+ArrowDown" aria-label={`Move ${place} down`} disabled={!canMove(i, 1, list.length)} onClick={() => move(i, 1)}>
                       Down
                     </BrandButton>
                     <BrandButton variant="neutral" size="sm" aria-label={`Duplicate ${place}`} onClick={() => edit({ op: "duplicate", path, index: i })}>
@@ -376,7 +481,7 @@ function ListField({ node, path, label, fieldKey, help, onRemove }: { node: Extr
 /** One item's form: an object's fields directly (its kind as a select first, for a union), else one control. */
 function ItemBody({ node, path, title, literal }: { node: DescriptorNode; path: Path; title: string; literal: boolean }) {
   const r = resolveNode(node);
-  if (r.t === "object") return <ObjectFields node={r} path={path} />;
+  if (r.t === "object") return <ObjectFields node={node} path={path} />;
   if (literal || r.t !== "union") return <ValueField node={node} path={path} label={title} />;
   return <ValueField node={node} path={path} label={`${title} details`} />;
 }
