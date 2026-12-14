@@ -30,6 +30,7 @@ import {
   type HitChoice,
   type HitView,
 } from "@/lib/combat-map/reactions";
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { errorMessage } from "@/lib/convex-errors";
 import { DOMAINS } from "@/lib/srd/domains";
 
@@ -327,14 +328,16 @@ function GrantItem({ grant, disabled, onUse }: { grant: GrantView; disabled: boo
 }
 
 function ReactionCardItem({ cardId, disabled, onUse }: { cardId: string; disabled: boolean; onUse: () => void }) {
-  const card = reactionCard(cardId);
+  const overlay = useHomebrewOverlay();
+  const card = reactionCard(cardId, overlay);
   const domain = DOMAINS.find((d) => d.id === card.domain);
   return (
-    <li className="ih-rc" style={{ "--dc": domain?.color ?? "#5b2b2b" } as CSSProperties} data-testid="incoming-hit-card">
+    <li className="ih-rc" style={{ "--dc": domain?.color ?? "#5b2b2b" } as CSSProperties} data-testid="incoming-hit-card" data-homebrew={card.homebrew ? "true" : undefined}>
       <div className="ih-rc-head">
         <h3 className="ih-rc-name">{card.name}</h3>
         <span className="ih-rc-meta">
           {domain?.name ?? card.domain} {card.level > 0 ? card.level : ""}
+          {card.homebrew ? " · Homebrew" : ""}
         </span>
       </div>
       {card.text ? <p className="ih-rc-text">{card.text}</p> : null}

@@ -3,8 +3,9 @@
 import { useQuery } from "convex/react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { loadoutMax } from "@/lib/domain/transformations";
-import { cardEffect } from "@/lib/srd/card-effects";
+import { resolveCardEffect } from "@/lib/homebrew/resolve/card-effect";
 import { cn } from "@/lib/utils";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -96,6 +97,8 @@ export function HudHandBody({ campaignId, mapId, characterId, name, mode, canPla
   const areaPick = useAreaPick();
   const hudArea = useAreaPickState().live;
   const pick = usePick();
+  // Plan homebrew HB15: the campaign's version of each card (uses, costs, areas), live with every edit.
+  const overlay = useHomebrewOverlay();
 
   const [casting, setCasting] = useState<string | null>(null);
   const [areaFor, setAreaFor] = useState<string | null>(null);
@@ -146,6 +149,7 @@ export function HudHandBody({ campaignId, mapId, characterId, name, mode, canPla
     playing: playingId === card.cardId,
     rollBlock,
     spotlightWithGm,
+    overlay,
   });
 
   /** A press on a blocked Use (H6.2, board Main 'Can't afford'): the refusal as a toast near the hand. */
@@ -189,7 +193,7 @@ export function HudHandBody({ campaignId, mapId, characterId, name, mode, canPla
     if (usedRollOptions(request)) setRollOptions(NO_ROLL_OPTIONS);
     if (out.status === "resolved") {
       // H4.1: the result panel (Main 'Card result') shows it.
-      showCardResult({ characterId, actorName: name, cardName: card.name, result: out, names });
+      showCardResult({ characterId, actorName: name, cardName: card.name, result: out, names, overlay });
       return { kind: "done" };
     }
     // Out of range: the player's "Waiting for the GM" card shows it (H3.0); the GM has no such card, so the line stays.
@@ -226,7 +230,7 @@ export function HudHandBody({ campaignId, mapId, characterId, name, mode, canPla
   function placeArea(card: HandCard, request: DialogRequest, area: AreaPick) {
     if (pick.session) pick.finish();
     setAreaFor(card.cardId);
-    const use = cardEffect(card.cardId)?.uses.find((u) => u.id === request.spell);
+    const use = resolveCardEffect(overlay, card.cardId)?.uses.find((u) => u.id === request.spell);
     // A grimoire's spell names the pick ("Mysterious Mist", not "Book of Tyfar").
     const title = use?.name ?? card.name;
     pointPicker({
@@ -263,7 +267,7 @@ export function HudHandBody({ campaignId, mapId, characterId, name, mode, canPla
       characterId,
       card,
       uses: playableUses(card),
-      effectUses: cardEffect(card.cardId)?.uses ?? [],
+      effectUses: resolveCardEffect(overlay, card.cardId)?.uses ?? [],
       creatures,
       ...(gm && selfToken ? { actor: { tokenId: selfToken, characterId } } : {}),
       mapPicks: pickedEnemies,
@@ -283,7 +287,7 @@ export function HudHandBody({ campaignId, mapId, characterId, name, mode, canPla
     hudResults.clear();
     const uses = playableUses(card);
     const first = uses.find((u) => u.ready);
-    const effectUse = first ? cardEffect(card.cardId)?.uses.find((u) => u.id === first.useId) : undefined;
+    const effectUse = first ? resolveCardEffect(overlay, card.cardId)?.uses.find((u) => u.id === first.useId) : undefined;
     if (!first || !effectUse) return;
     const form = formFor(effectUse);
     if (needsDialog(form, { spells: uses.length, pickedEnemies: 0, gm })) {

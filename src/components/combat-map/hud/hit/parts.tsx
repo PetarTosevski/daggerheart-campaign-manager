@@ -2,6 +2,7 @@
 
 import { useId, useState, type CSSProperties } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { DOMAINS } from "@/lib/srd/domains";
 import { cn } from "@/lib/utils";
 
@@ -61,15 +62,21 @@ export function Preview({ rows }: { rows: readonly PreviewRow[] }) {
 
 /** A reaction card that answers this hit: its domain colour, name, level and text, and Use (CmpCards 'Reaction'). */
 function CardRow({ cardId, disabled, onUse }: { cardId: string; disabled: boolean; onUse: () => void }) {
-  const card = reactionCard(cardId);
+  const overlay = useHomebrewOverlay();
+  const card = reactionCard(cardId, overlay);
   const domain = DOMAINS.find((d) => d.id === card.domain);
   return (
-    <li className="hud-hit-rc" style={{ "--hud-hit-dc": domain?.color ?? "#5b2b2b" } as CSSProperties} data-testid="hud-hit-card">
+    <li
+      className="hud-hit-rc"
+      style={{ "--hud-hit-dc": domain?.color ?? "#5b2b2b" } as CSSProperties}
+      data-testid="hud-hit-card"
+      data-homebrew={card.homebrew ? "true" : undefined}
+    >
       <div className="hud-hit-rc-h">
         <h3>{card.name}</h3>
         <span>
           {domain?.name ?? card.domain}
-          {card.level > 0 ? ` ${card.level}` : ""} · Reaction
+          {card.level > 0 ? ` ${card.level}` : ""} · Reaction{card.homebrew ? " · Homebrew" : ""}
         </span>
       </div>
       {card.text ? <p>{card.text}</p> : null}

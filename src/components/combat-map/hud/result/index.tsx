@@ -5,6 +5,8 @@ import "./result.css";
 import { useQuery } from "convex/react";
 import { useEffect, useMemo, type ReactNode } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
+
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import type { AttackOutcome } from "../../actions/attack";
@@ -98,10 +100,11 @@ export function HudResult({ state }: HudPartProps): ReactNode {
  */
 function usePlayerResults(campaignId: Id<"campaigns">, gm: boolean): void {
   const rows = useQuery(api.combatHud.playerResults, gm ? { campaignId } : "skip");
+  const overlay = useHomebrewOverlay();
   useEffect(() => {
     if (rows === undefined) return;
-    hudResults.fromFeed(campaignId, rows.map(playerResultView));
-  }, [rows, campaignId]);
+    hudResults.fromFeed(campaignId, rows.map((row) => playerResultView(row, overlay)));
+  }, [rows, campaignId, overlay]);
 }
 
 const STAR_ICON = (

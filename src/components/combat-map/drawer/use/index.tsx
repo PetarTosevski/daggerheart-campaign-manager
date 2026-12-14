@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useId, useRef, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { errorMessage } from "@/lib/convex-errors";
 import type { AreaSpec } from "@/lib/domain/card-effects/types";
 
@@ -48,7 +49,9 @@ import "./use.css";
  *   `point` + `points`.
  */
 export function FeatureUse({ campaignId, role, map, characterId, featureId, useId, onClose }: FeatureUseProps) {
-  const server = serverUseOf(featureId, useId);
+  // Plan homebrew HB15: the campaign’s version of the feature; a use an edit removed shows no panel.
+  const overlay = useHomebrewOverlay();
+  const server = serverUseOf(featureId, useId, overlay);
   if (server === null) return null;
   const mapId = map?.live ? map._id : undefined;
   return (

@@ -1,7 +1,8 @@
 import type { FunctionReturnType } from "convex/server";
 
 import type { api } from "../../../convex/_generated/api";
-import { DOMAIN_CARDS } from "../srd/domain-cards";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../homebrew/overlay";
+import { resolveCard } from "../homebrew/resolve/card";
 
 /**
  * Pure model of the incoming-hit prompt (plan combat-actions AA4). What a player reads comes only from
@@ -110,14 +111,16 @@ export function hitLine(view: Pick<HitView, "attackerLabel" | "targetName">): st
   return `${view.attackerLabel} hit ${view.targetName}`;
 }
 
-export type ReactionCard = { cardId: string; name: string; text: string; domain: string; level: number };
+/** `homebrew`: the campaign's own version of the card (plan homebrew HB15), marked where its name shows. */
+export type ReactionCard = { cardId: string; name: string; text: string; domain: string; level: number; homebrew: boolean };
 
-const BY_ID = new Map(DOMAIN_CARDS.map((c) => [c.id, c]));
-
-/** A reaction card's display fields (SRD leaf module, CL9); an unknown id keeps its id as the name. */
-export function reactionCard(cardId: string): ReactionCard {
-  const card = BY_ID.get(cardId);
-  return { cardId, name: card?.name ?? cardId, text: card?.text ?? "", domain: card?.domain ?? "", level: card?.level ?? 0 };
+/**
+ * A reaction card's display fields: the campaign's version of the card (plan homebrew HB15; `overlay`, none by default),
+ * else the SRD leaf module (CL9); an unknown id keeps its id as the name.
+ */
+export function reactionCard(cardId: string, overlay: HomebrewOverlay = NO_HOMEBREW): ReactionCard {
+  const card = resolveCard(overlay, cardId);
+  return { cardId, name: card?.name ?? cardId, text: card?.text ?? "", domain: card?.domain ?? "", level: card?.level ?? 0, homebrew: card?.homebrew !== undefined };
 }
 
 /**

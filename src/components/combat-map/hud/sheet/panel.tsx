@@ -8,7 +8,9 @@ import "./sheet.css";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { refusalFor, type Refusal } from "@/lib/errors/refusals";
+import type { HomebrewOverlay } from "@/lib/homebrew/overlay";
 import { cn } from "@/lib/utils";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -385,8 +387,8 @@ function SheetTrackers({ sheet, edit }: { sheet: HudSheetData; edit: boolean }) 
  * action (a reaction stays, answer 1c), then a fixed Hope cost above the sheet's Hope. Stress never locks: Stress past
  * full marks a Hit Point (CB p.106). A spent use shows the sheet badge instead (`usedText`).
  */
-function blockedUseOf(feature: HudSheetFeature, u: HudSheetUse, hope: number, spotlightWithGm: boolean) {
-  const plan = featurePlan(feature.featureId, u.useId);
+function blockedUseOf(feature: HudSheetFeature, u: HudSheetUse, hope: number, spotlightWithGm: boolean, overlay: HomebrewOverlay) {
+  const plan = featurePlan(feature.featureId, u.useId, undefined, overlay);
   const name = feature.uses && feature.uses.length > 1 ? u.name : feature.name;
   return blockedReason({
     kind: "feature",
@@ -427,7 +429,8 @@ function FeatureRowBody({ feature, sheet, canUse, spotlightWithGm, onUse, held }
   const forWhom = gm ? ` for ${sheet.name}` : "";
   // H6.2: the refusal of a press on a blocked Use, under the row (CmpBlocked "feature disabled").
   const [refusal, setRefusal] = useState<Refusal | null>(null);
-  const reasons = canUse ? uses.map((u) => (u.ready ? blockedUseOf(feature, u, sheet.trackers.hope.value, spotlightWithGm) : null)) : [];
+  const overlay = useHomebrewOverlay();
+  const reasons = canUse ? uses.map((u) => (u.ready ? blockedUseOf(feature, u, sheet.trackers.hope.value, spotlightWithGm, overlay) : null)) : [];
   const first = reasons.find((r) => r !== null) ?? null;
   const why = useBlocked(first);
   return (

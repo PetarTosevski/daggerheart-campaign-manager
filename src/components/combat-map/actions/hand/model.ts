@@ -11,7 +11,7 @@ import type { RollValues } from "../roll-controls";
 
 /**
  * The Hand's pure model (plan combat-actions CA6): what a card use asks before it runs, read from the card's effect
- * entry (src/lib/srd/card-effects, the same table the server runs), and how the answers become `combatCards.useCard`'s
+ * entry (the campaign's version through src/lib/homebrew/resolve, the same table the server runs), and how the answers become `combatCards.useCard`'s
  * `targetTokenIds` and `choices` (the flat `{id, value}` list; ids in convex/lib/cardRunner.ts `parseChoices`).
  * No React here, so the unit tests read it directly.
  */

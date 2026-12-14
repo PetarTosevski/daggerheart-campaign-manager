@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { experienceValue } from "@/lib/domain/dice";
 import { TRAIT_LABEL } from "@/lib/frames/extras/common";
 import { TRAIT_IDS, type TraitId } from "@/lib/srd/types";
@@ -30,6 +31,7 @@ import { attackPatch, benefitOptions, chosenBenefit, costOf, ridersOf, switchWea
 export function AttackRows({ ctx, input, state }: { ctx: PickContext<AttackData>; input: AttackInput; state: AttackState }) {
   const { data, selection, update } = ctx;
   const actor = useActor(state);
+  const overlay = useHomebrewOverlay();
   const weaponGroup = useId();
   const chipGroup = useId();
   const riderGroup = useId();
@@ -162,7 +164,7 @@ export function AttackRows({ ctx, input, state }: { ctx: PickContext<AttackData>
               key={riderKey(o)}
               option={o}
               pick={pickOf(data.riders, o)}
-              chips={extraCandidates(o, enemies, allies)}
+              chips={extraCandidates(o, enemies, allies, overlay)}
               noEnemy={enemies.length === 0}
               onChange={(patch) => set({ ...data, riders: { ...data.riders, [riderKey(o)]: { ...pickOf(data.riders, o), ...patch } } })}
             />

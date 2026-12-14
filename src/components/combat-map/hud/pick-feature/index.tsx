@@ -3,8 +3,10 @@
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { useEffect, useRef } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import type { Footprint } from "@/lib/domain/combat-actions/distance";
 import { refusalFor } from "@/lib/errors/refusals";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
 import type { TraitId } from "@/lib/srd/types";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -123,10 +125,10 @@ export function featureChoices(form: UseForm, data: FormFields, selection: Pick<
 }
 
 /** The panel's switches: riders (dcm-aiwg), optional parts, situations to confirm. */
-export function featureOptions(form: UseForm, riders: readonly RiderOption[]): PickOption[] {
+export function featureOptions(form: UseForm, riders: readonly RiderOption[], overlay: HomebrewOverlay = NO_HOMEBREW): PickOption[] {
   const out: PickOption[] = [];
   for (const o of riders) {
-    const pill = riderPill(o);
+    const pill = riderPill(o, overlay);
     const note = riderNote(o);
     out.push({ id: RIDER(o), label: riderLabel(o), ...(note ? { note } : {}), ...(pill ? { cost: pill } : {}), disabled: !o.ready });
   }
@@ -173,6 +175,8 @@ function asksNothing(form: UseForm, options: readonly PickOption[]): boolean {
 
 export function useFeatureUse({ campaignId, role, map, characterId, canUse = true }: FeatureUseArgs): FeatureUseApi {
   const pick = usePick();
+  // Plan homebrew HB15: the campaign's version of each feature (uses, areas, riders' costs), live with every edit.
+  const overlay = useHomebrewOverlay();
   // The newest pick API, for a send that opens the next step after its await (the one it closed over is stale then).
   const latest = useRef<PickApi>(pick);
   useEffect(() => {
@@ -218,7 +222,7 @@ export function useFeatureUse({ campaignId, role, map, characterId, canUse = tru
   function open({ featureId, useId, name }: FeatureUseOpen): "picker" | "area" | "classic" {
     // RD1b: the use's range with the sheet's upgrades (Fleeting Shadow's Very Far), as the drawer shows it.
     const upgradedRange = drawer?.features.find((f) => f.featureId === featureId)?.uses.find((u) => u.useId === useId)?.targets?.range;
-    const plan = featurePlan(featureId, useId, upgradedRange);
+    const plan = featurePlan(featureId, useId, upgradedRange, overlay);
     if (!canUse || plan.kind === "classic" || live === null || self === null) return "classic";
     const mapId = live._id;
     const title = name ?? plan.name;
@@ -253,7 +257,7 @@ export function useFeatureUse({ campaignId, role, map, characterId, canUse = tru
 
     /** Opens the panel (or the square pick) once the riders are known. */
     function start(chosen: Extract<FeaturePlan, { kind: "panel" | "area" | "point" }>, riders: RiderOption[]): void {
-      const options = featureOptions(chosen.form, riders);
+      const options = featureOptions(chosen.form, riders, overlay);
       const hopeShort = hopeShortfall(chosen.use.costs, hope);
       const base = { campaignId, characterId, mapId, featureId, useId: chosen.use.id };
       // dcm-bxp.134.5: an action roll can be helped (R7; nobody helps a reaction roll, CB p.99).

@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, type CSSProperties, type MouseEvent, type Rea
 import { createPortal } from "react-dom";
 
 import { deckBacks, fan } from "@/components/cards/fan";
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { designAsset } from "@/lib/design-assets";
 import { shortfallTag } from "@/lib/domain/combat-actions/shortfall";
 import { experienceValue } from "@/lib/domain/dice";
@@ -325,7 +326,8 @@ export function FullCard({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const reasonId = useId();
-  const text = cardDisplay(card).text;
+  const overlay = useHomebrewOverlay();
+  const text = cardDisplay(card, overlay).text;
   // showModal() is the DOM's own call for a mounted dialog (as the app's CardDialog and Modal do).
   useEffect(() => {
     const dialog = ref.current;

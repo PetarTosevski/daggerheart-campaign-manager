@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useId, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { errorMessage } from "@/lib/convex-errors";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -43,7 +44,8 @@ export function DrawerPrompts({
   const mapId = map?.live ? map._id : undefined;
   const view = useQuery(api.featurePromptsReads.allyRolls, { campaignId, characterId, ...(mapId ? { mapId } : {}) });
   const [result, setResult] = useState<string | null>(null);
-  const throws = throwFeatures(drawer);
+  const overlay = useHomebrewOverlay();
+  const throws = throwFeatures(drawer, overlay);
   if (view === undefined) {
     return throws.length > 0 ? (
       <p role="status" className="cm-muted">

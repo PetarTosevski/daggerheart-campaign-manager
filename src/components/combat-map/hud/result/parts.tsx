@@ -2,27 +2,27 @@
 
 import Image from "next/image";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { designAsset } from "@/lib/design-assets";
 import type { RollRecord } from "@/lib/domain/duality";
-import { DOMAIN_CARD_ART } from "@/lib/srd/art";
-import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveCard } from "@/lib/homebrew/resolve/card";
 import { cn } from "@/lib/utils";
 
 import { dualityParts, gainsOf, signedPart, type Verdict } from "./model";
 
 /** Small pieces the result panel, the held roll and the after-roll asks share (Main `.res-*`). */
 
-const CARD_ART = new Map(DOMAIN_CARDS.map((c) => [c.id, c.art]));
-
-/** The card's art URL (the picking panel's rule), or null. */
-export function cardArt(cardId: string | null): string | null {
+/** The card's art URL (the picking panel's rule), or null; the campaign's version of the card (plan homebrew HB15). */
+export function cardArt(cardId: string | null, overlay: HomebrewOverlay = NO_HOMEBREW): string | null {
   if (!cardId) return null;
-  const id = CARD_ART.get(cardId) ?? DOMAIN_CARD_ART[cardId];
+  const id = resolveCard(overlay, cardId)?.art;
   return id ? (designAsset(id) ?? null) : null;
 }
 
 export function CardArt({ cardId }: { cardId: string | null }) {
-  const art = cardArt(cardId);
+  const overlay = useHomebrewOverlay();
+  const art = cardArt(cardId, overlay);
   if (!art) return null;
   return (
     <span className="hud-res-art">

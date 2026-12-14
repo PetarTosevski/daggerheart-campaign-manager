@@ -3,10 +3,11 @@
 import Image from "next/image";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { designAsset } from "@/lib/design-assets";
 import { beforeText } from "@/lib/errors/refusals";
-import { DOMAIN_CARD_ART } from "@/lib/srd/art";
-import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
+import type { HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveCard } from "@/lib/homebrew/resolve/card";
 import { cn } from "@/lib/utils";
 import { cssScale } from "@/lib/css-zoom";
 
@@ -32,11 +33,10 @@ import type { PickRow, PickSource } from "./types";
 const PANEL_W = 292;
 const EDGE = 8;
 
-const CARD_ART = new Map(DOMAIN_CARDS.map((c) => [c.id, c.art]));
-
-function artOf(source: PickSource): string | null {
+/** The card's art: the campaign's version of the card (plan homebrew HB15); none for a card without art. */
+function artOf(source: PickSource, overlay: HomebrewOverlay): string | null {
   if (!source.cardId) return null;
-  const id = CARD_ART.get(source.cardId) ?? DOMAIN_CARD_ART[source.cardId];
+  const id = resolveCard(overlay, source.cardId)?.art;
   return id ? (designAsset(id) ?? null) : null;
 }
 
@@ -108,6 +108,7 @@ function Panel({ state, live }: { state: CombatPageState; live: PickLive }) {
   const { spec } = live;
   const scene = usePickScene(state, spec, live.picked);
   const spotlight = useSpotlight(state.campaignId);
+  const overlay = useHomebrewOverlay();
   const picked = scene.loading ? [...live.picked] : keepPicks(live.picked, scene.rows);
   const selection = selectionOf(scene.rows, picked, live.options);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -140,7 +141,7 @@ function Panel({ state, live }: { state: CombatPageState; live: PickLive }) {
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  const art = artOf(spec.source);
+  const art = artOf(spec.source, overlay);
   // H5.2: the GM acting for an adversary (purple, HANDOFF "GM attack picking"): out of range needs no approval.
   const gm = spec.source.kind === "adversary";
   const pay = selection.outOfRange && !gm ? GM_APPROVES_LINE : (spec.primary.pay?.(selection) ?? null);

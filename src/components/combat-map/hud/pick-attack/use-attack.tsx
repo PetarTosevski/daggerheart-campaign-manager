@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { derivedTraits } from "@/lib/domain/characters/derived";
 import { withEffects } from "@/lib/domain/characters/effects";
 import { TRAIT_IDS, type TraitId } from "@/lib/srd/types";
@@ -77,7 +78,9 @@ export function useAttackPicker(state: AttackState, playFor: Id<"characters"> | 
   const gmTokens = useQuery(api.combatTokensReads.list, gm && on ? { campaignId, mapId } : "skip");
   const self = gm ? (gmTokens?.find((t) => t.characterId === characterId) ?? null) : null;
   const character = useQuery(api.charactersReads.get, on ? { characterId } : "skip");
-  const weapons = character ? equippedWeapons(character.sheet) : [];
+  // Plan homebrew HB15: the campaign's weapons, cards and features.
+  const overlay = useHomebrewOverlay();
+  const weapons = character ? equippedWeapons(character.sheet, overlay) : [];
   const hasSecondary = weapons.some((w) => w.slot === "secondary");
   const ridersPrimary = useQuery(api.combatRidersReads.riders, on ? { campaignId, characterId, slot: "primary" } : "skip");
   const ridersSecondary = useQuery(api.combatRidersReads.riders, on && hasSecondary ? { campaignId, characterId, slot: "secondary" } : "skip");
@@ -127,14 +130,14 @@ export function useAttackPicker(state: AttackState, playFor: Id<"characters"> | 
     if (!ready || !character || !seen || characterId === null || mapId === null) return;
     const sheet = character.sheet;
     const names = new Map<string, string>([...seen.view.pcs, ...seen.view.others].map((t) => [t._id, t.name]));
-    const mods = sheetMods(sheet);
+    const mods = sheetMods(sheet, overlay);
     const traitPick: AttackInput["traitPick"] = {};
     const traitDefault: AttackInput["traitDefault"] = {};
     const spirit: AttackInput["spirit"] = {};
     for (const { slot, weapon } of weapons) {
       traitPick[slot] = weapon.trait === "choice" || picksTrait(mods, slot);
       traitDefault[slot] = isTrait(weapon.trait) ? weapon.trait : "strength";
-      spirit[slot] = offersSpiritWeapon(sheet, weapon);
+      spirit[slot] = offersSpiritWeapon(sheet, weapon, overlay);
     }
     const f = options.forcedRequestId ? (forced.find((r) => r.requestId === options.forcedRequestId) ?? null) : null;
     const input: AttackInput = {
@@ -145,7 +148,7 @@ export function useAttackPicker(state: AttackState, playFor: Id<"characters"> | 
       riders: { primary: ridersPrimary ?? [], ...(hasSecondary ? { secondary: ridersSecondary ?? [] } : {}) },
       traitPick,
       traitDefault,
-      traitValues: derivedTraits(withEffects(sheet)),
+      traitValues: derivedTraits(withEffects(sheet), { hopeAndFear: true, ikonis: false, overlay }),
       spirit,
       extraTargets: extraTargets(mods),
       hints: hints ?? [],

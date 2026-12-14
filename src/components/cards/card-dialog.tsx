@@ -18,8 +18,11 @@ import type { DomainCard } from "@/lib/srd/types";
 // Looks like the board's card faces (Party.dc.html `hc-face`, `dkc`): domain-coloured head, Cinzel caps, parchment
 // body, gold rules, the blue Recall badge on the art.
 
-/** The display fields the dialog needs; a `DomainCard` from the SRD fits, and so do server-sent display fields (CL9). */
-export type CardDialogCard = Pick<DomainCard, "name" | "domain" | "level" | "type" | "recallCost" | "text" | "art">;
+/**
+ * The display fields the dialog needs; a `DomainCard` from the SRD fits, and so do server-sent display fields (CL9).
+ * `homebrew`: the campaign's own version (a resolved card's mark, plan homebrew HB15); the dialog marks it as such.
+ */
+export type CardDialogCard = Pick<DomainCard, "name" | "domain" | "level" | "type" | "recallCost" | "text" | "art"> & { homebrew?: object | boolean };
 
 const TYPE_LABEL: Record<DomainCard["type"], string> = { ability: "Ability", spell: "Spell", grimoire: "Grimoire" };
 
@@ -137,6 +140,12 @@ function OpenCardDialog({
             <dt>Recall cost</dt>
             <dd>{card.recallCost}</dd>
           </div>
+          {card.homebrew ? (
+            <div data-homebrew="true">
+              <dt>Source</dt>
+              <dd>Homebrew</dd>
+            </div>
+          ) : null}
         </dl>
         <p className="cd-text">{card.text}</p>
       </article>

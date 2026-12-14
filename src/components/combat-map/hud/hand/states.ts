@@ -1,4 +1,5 @@
-import { cardEffect } from "@/lib/srd/card-effects";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveCardEffect } from "@/lib/homebrew/resolve/card-effect";
 
 import { limitLabel, playableUses, type HandCard } from "../../actions/hand/model";
 import { blockedReason, type Blocked } from "../blocked/reason";
@@ -53,6 +54,8 @@ export type LookContext = {
   rollBlock: string | null;
   /** The GM holds the spotlight (`combatSpotlight.state.reactionsOnly`): no card starts until it comes back (answer 1c). */
   spotlightWithGm?: boolean;
+  /** The campaign's homebrew (plan homebrew HB15): the costs and limits come from its version of the card. */
+  overlay?: HomebrewOverlay;
 };
 
 const lower = (s: string) => (s.length > 0 ? s[0]!.toLowerCase() + s.slice(1) : s);
@@ -63,18 +66,18 @@ export function usedText(resetLabel: string | null | undefined): string {
 }
 
 /** The card's first ready action use, with its effect entry (null when nothing can start). */
-function firstReady(card: HandCard) {
+function firstReady(card: HandCard, overlay: HomebrewOverlay) {
   const use = playableUses(card).find((u) => u.ready);
   if (!use) return null;
-  return { use, effect: cardEffect(card.cardId)?.uses.find((u) => u.id === use.useId) };
+  return { use, effect: resolveCardEffect(overlay, card.cardId)?.uses.find((u) => u.id === use.useId) };
 }
 
 /**
  * The Hope a card's first ready use costs its caster up front (fixed amounts of its `costs`, paid by the caster): the
  * shortfall the tag names before the click (CmpBlocked layer 1). 0 when it costs no Hope or the amount is chosen.
  */
-export function hopeNeed(card: HandCard): number {
-  const first = firstReady(card);
+export function hopeNeed(card: HandCard, overlay: HomebrewOverlay = NO_HOMEBREW): number {
+  const first = firstReady(card, overlay);
   const effect = first?.effect;
   if (!effect || (effect.paidBy !== undefined && effect.paidBy !== "self")) return 0;
   let need = 0;
@@ -84,7 +87,7 @@ export function hopeNeed(card: HandCard): number {
 
 /** Whether the first ready use rolls (the roll options apply to it). */
 export function rollsNow(card: HandCard): boolean {
-  return firstReady(card)?.use.rolls === true;
+  return firstReady(card, NO_HOMEBREW)?.use.rolls === true;
 }
 
 /** The tag for a card that is never played from the hand (passive, reaction, rider, automatic, out of combat). */
@@ -99,9 +102,9 @@ function howTag(card: HandCard): CardTag | null {
 }
 
 /** The ready card's own tag: its tokens, else its limit, else nothing (its costs are on the face). */
-function readyTag(card: HandCard): CardTag | null {
+function readyTag(card: HandCard, overlay: HomebrewOverlay): CardTag | null {
   if (card.tokens > 0) return { kind: "limit", text: `${card.tokens} token${card.tokens === 1 ? "" : "s"}` };
-  const effect = firstReady(card)?.effect;
+  const effect = firstReady(card, overlay)?.effect;
   if (effect?.limit) return { kind: "limit", text: limitLabel(effect.limit) };
   return null;
 }
@@ -123,7 +126,8 @@ export function cardLook(card: HandCard, ctx: LookContext): CardLook {
     return { tag: { kind: "used", text: usedText(reset) }, wash: "none", canUse: false, showUse: true, reason: "Every use of this card is spent." };
   }
   // H6.2 (CmpBlocked layer 1, H6.1's words): the GM's spotlight first, then the Hope the caster can't pay up front.
-  const need = hopeNeed(card);
+  const overlay = ctx.overlay ?? NO_HOMEBREW;
+  const need = hopeNeed(card, overlay);
   const why = blockedReason({
     kind: "card",
     subject: card.name,
@@ -133,8 +137,8 @@ export function cardLook(card: HandCard, ctx: LookContext): CardLook {
   if (why) {
     return { tag: { kind: "no", text: why.tag, lock: true }, wash: "afford", canUse: false, showUse: true, reason: why.text, blocked: why };
   }
-  if (ctx.rollBlock && first.rolls) return { tag: readyTag(card), wash: "none", canUse: false, showUse: true, reason: ctx.rollBlock };
-  return { tag: readyTag(card), wash: "none", canUse: true, showUse: true };
+  if (ctx.rollBlock && first.rolls) return { tag: readyTag(card, overlay), wash: "none", canUse: false, showUse: true, reason: ctx.rollBlock };
+  return { tag: readyTag(card, overlay), wash: "none", canUse: true, showUse: true };
 }
 
 // ---------------------------------------------------------------- the vault

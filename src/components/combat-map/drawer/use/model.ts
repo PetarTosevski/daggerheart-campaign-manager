@@ -1,9 +1,10 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { pickUse } from "@/lib/domain/card-effects/run";
+import { pickUse } from "@/lib/domain/card-effects/pick-use";
 import type { AreaSpec, CardUse, Step } from "@/lib/domain/card-effects/types";
+import { featureEffectIn } from "@/lib/domain/feature-effects/passives";
 import { asCardEffect } from "@/lib/domain/feature-effects/run";
-import { featureEffect } from "@/lib/srd/feature-effects";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
 
 import type { api } from "../../../../../convex/_generated/api";
 
@@ -117,8 +118,9 @@ export function areaUseArgs(picks: AreaPicks, squares: readonly { x: number; y: 
   return { point, ...(rest.length > 0 ? { points: rest.slice(0, MAX_PICKED_SQUARES - 1) } : {}), choices };
 }
 
-export function serverUseOf(featureId: string, useId: string | undefined): ServerUse | null {
-  const entry = featureEffect(featureId);
+/** The server-decided use of the campaign's version of the feature (plan homebrew HB15), or null. */
+export function serverUseOf(featureId: string, useId: string | undefined, overlay: HomebrewOverlay = NO_HOMEBREW): ServerUse | null {
+  const entry = featureEffectIn(overlay, featureId);
   if (entry === undefined) return null;
   const use = pickUse(asCardEffect(entry), useId);
   if (use === undefined) return null;

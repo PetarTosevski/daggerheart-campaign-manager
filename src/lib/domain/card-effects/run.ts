@@ -121,6 +121,9 @@ import type {
   Track,
   Versus,
 } from "./types";
+import { pickUse } from "./pick-use";
+
+export { pickUse };
 import type { Shortfall } from "../../errors/app-error";
 import type { FeatureUse } from "../../validation/characters";
 import { TRAIT_IDS, type DomainId, type TraitId } from "../../srd/types";
@@ -688,10 +691,6 @@ export function rangeBlind(creatures: readonly MapCreature[], definedRanges: boo
 }
 
 /** The use a context picks: by id, else the first `action` use, else the first. */
-export function pickUse(effect: CardEffect, useId?: string): CardUse | undefined {
-  if (useId !== undefined) return effect.uses.find((u) => u.id === useId);
-  return effect.uses.find((u) => u.activation.kind === "action") ?? effect.uses[0];
-}
 
 const refuse = (reason: RunRefusal["reason"], detail: string, shortfall?: Shortfall): RunRefusal => ({ ok: false, reason, detail, ...(shortfall ? { shortfall } : {}) });
 

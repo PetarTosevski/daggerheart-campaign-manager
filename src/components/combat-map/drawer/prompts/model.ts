@@ -1,6 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { featureEffect } from "@/lib/srd/feature-effects";
+import { featureEffectIn } from "@/lib/domain/feature-effects/passives";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
 
 import type { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
@@ -11,16 +12,19 @@ export type AllyRolls = FunctionReturnType<typeof api.featurePromptsReads.allyRo
 export type AllyAsk = AllyRolls["asks"][number];
 export type AskEnemy = AllyAsk["enemies"][number];
 
-/** A use of the feature that an ally rolls (`rolledBy`, DA0: Cannonball, CB p.33), or null. */
-export function allyRolledUse(featureId: string): { useId: string; name: string } | null {
-  const use = featureEffect(featureId)?.uses.find((u) => u.rolledBy !== undefined);
+/**
+ * A use of the feature that an ally rolls (`rolledBy`, DA0: Cannonball, CB p.33), or null. Plan homebrew HB15: read from
+ * the campaign's version of the feature.
+ */
+export function allyRolledUse(featureId: string, overlay: HomebrewOverlay = NO_HOMEBREW): { useId: string; name: string } | null {
+  const use = featureEffectIn(overlay, featureId)?.uses.find((u) => u.rolledBy !== undefined);
   return use ? { useId: use.id, name: use.name } : null;
 }
 
 /** The drawer's features with a use an ally rolls (the druid's "ask an ally to throw you"). */
-export function throwFeatures(drawer: Pick<Drawer, "features">): { feature: DrawerFeature; useId: string; ready: boolean }[] {
+export function throwFeatures(drawer: Pick<Drawer, "features">, overlay: HomebrewOverlay = NO_HOMEBREW): { feature: DrawerFeature; useId: string; ready: boolean }[] {
   return drawer.features.flatMap((feature) => {
-    const use = allyRolledUse(feature.featureId);
+    const use = allyRolledUse(feature.featureId, overlay);
     if (use === null) return [];
     const ready = feature.uses.find((u) => u.useId === use.useId)?.ready ?? false;
     return [{ feature, useId: use.useId, ready }];

@@ -5,6 +5,7 @@ import "./action-ring.css";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { refusalFor } from "@/lib/errors/refusals";
 import { cn } from "@/lib/utils";
 
@@ -96,6 +97,7 @@ function ActionRing({ layer, open, characterId, name, centre, size }: { layer: H
   const pick = usePick();
   const attack = useAttackPicker(layer);
   const featureUse = useFeatureUse({ campaignId, role, map, characterId });
+  const overlay = useHomebrewOverlay();
   const sheet = useQuery(api.combatHud.sheet, { characterId });
   const hand = useQuery(api.combatCardsReads.hand, { campaignId, characterId });
   // The reactions the server offers right now: the answers of this character's open hits (the hit window's query).
@@ -118,7 +120,7 @@ function ActionRing({ layer, open, characterId, name, centre, size }: { layer: H
   const hope = sheet ? sheet.trackers.hope.value : null;
   const uses = useMemo(() => (sheet ? ringUses(sheet.features) : []), [sheet]);
   const features = uses.map((u) => {
-    const plan = featurePlan(u.featureId, u.useId);
+    const plan = featurePlan(u.featureId, u.useId, undefined, overlay);
     const need = plan.kind === "classic" ? 0 : hopeNeeded(plan.use.costs);
     const sessionBase = `feature:${characterId}:${u.featureId}:`;
     const on = (sessionId?.startsWith(sessionBase) ?? false) || (classic?.featureId === u.featureId && classic.useId === u.useId);

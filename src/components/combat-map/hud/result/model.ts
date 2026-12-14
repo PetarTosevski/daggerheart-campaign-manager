@@ -1,7 +1,8 @@
 import type { RollRecord } from "@/lib/domain/duality";
 import type { Step } from "@/lib/domain/card-effects/types";
 import { SEVERITY_LABEL, type DamageSeverity } from "@/lib/domain/encounters/damage";
-import { cardEffect } from "@/lib/srd/card-effects";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveCardEffect } from "@/lib/homebrew/resolve/card-effect";
 
 import type { ChoiceAsk, CardChoice } from "../../actions/hand/model";
 
@@ -135,15 +136,15 @@ function damageStepTypes(steps: readonly Step[]): string[] {
 }
 
 /** The damage type a card use names (its first damage step), null when it names none or "weapon" / "both". */
-export function cardDamageType(cardId: string, useId: string): DamageType | null {
-  const use = cardEffect(cardId)?.uses.find((u) => u.id === useId);
+export function cardDamageType(cardId: string, useId: string, overlay: HomebrewOverlay = NO_HOMEBREW): DamageType | null {
+  const use = resolveCardEffect(overlay, cardId)?.uses.find((u) => u.id === useId);
   const type = damageStepTypes(use?.steps ?? [])[0];
   return type === "physical" || type === "magic" ? type : null;
 }
 
 /** "Spellcast Roll", "Agility Roll", "Reaction Roll": what kind of roll a card use makes (header sub line). */
-export function cardRollWord(cardId: string, useId: string): string | null {
-  const roll = cardEffect(cardId)?.uses.find((u) => u.id === useId)?.roll;
+export function cardRollWord(cardId: string, useId: string, overlay: HomebrewOverlay = NO_HOMEBREW): string | null {
+  const roll = resolveCardEffect(overlay, cardId)?.uses.find((u) => u.id === useId)?.roll;
   if (!roll) return null;
   if (roll.kind === "spellcast") return "Spellcast Roll";
   if (roll.kind === "attack") return "Attack Roll";
@@ -184,10 +185,13 @@ export function cardResultView(input: {
   names: Names;
   /** The use's own name when it differs from the card's (a grimoire's spell). */
   useName?: string;
+  /** The campaign's homebrew (plan homebrew HB15): the damage type and roll word of its version of the card. */
+  overlay?: HomebrewOverlay;
 }): ResultView {
   const { result } = input;
-  const type = cardDamageType(result.cardId, result.useId);
-  const word = cardRollWord(result.cardId, result.useId);
+  const overlay = input.overlay ?? NO_HOMEBREW;
+  const type = cardDamageType(result.cardId, result.useId, overlay);
+  const word = cardRollWord(result.cardId, result.useId, overlay);
   return {
     id: result.entryId,
     characterId: input.characterId,
@@ -310,7 +314,7 @@ export type PlayerResult = {
  * dcm-uemx (user 2026-11-09 "the GM sees every player's result"): the GM's copy of a player's result panel, built by the
  * same builders as the player's own. The Minion line speaks of the player ("Moss picks the extra Minions").
  */
-export function playerResultView(row: PlayerResult): ResultView {
+export function playerResultView(row: PlayerResult, overlay: HomebrewOverlay = NO_HOMEBREW): ResultView {
   const p = row.panel;
   const names: Names = new Map(p.targets.map((t) => [t.tokenId, t.name]));
   const characterId = row.characterId ?? "";
@@ -328,7 +332,7 @@ export function playerResultView(row: PlayerResult): ResultView {
   }
   const result = { entryId: row.entryId, roll: p.roll, damage: p.damage, success: p.success, targets: p.targets, fearDelta: row.fearDelta ?? 0, prompts: p.prompts };
   if (p.kind === "card" && p.cardId !== undefined && p.useId !== undefined) {
-    const view = cardResultView({ characterId, actorName: p.actorName, cardName: p.title, result: { ...result, cardId: p.cardId, useId: p.useId, minionOffer: null, ...(p.minionsForGm !== undefined ? { minionsForGm: p.minionsForGm } : {}) }, names });
+    const view = cardResultView({ characterId, actorName: p.actorName, cardName: p.title, result: { ...result, cardId: p.cardId, useId: p.useId, minionOffer: null, ...(p.minionsForGm !== undefined ? { minionsForGm: p.minionsForGm } : {}) }, names, overlay });
     return { ...view, notes: [...view.notes, ...playerMinions] };
   }
   return featureResultView({ characterId, actorName: p.actorName, featureName: p.title, result: { ...result, notes: p.notes }, names });

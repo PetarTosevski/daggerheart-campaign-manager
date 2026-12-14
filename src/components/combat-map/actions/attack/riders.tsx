@@ -2,8 +2,9 @@ import type { FunctionReturnType } from "convex/server";
 
 import type { Step } from "@/lib/domain/card-effects/types";
 import type { RollRecord } from "@/lib/domain/duality";
-import { cardEffect } from "@/lib/srd/card-effects";
-import { featureEffect } from "@/lib/srd/feature-effects";
+import { featureEffectIn } from "@/lib/domain/feature-effects/passives";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveCardEffect } from "@/lib/homebrew/resolve/card-effect";
 
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
@@ -92,16 +93,24 @@ function addTargetsSteps(steps: readonly Step[]): Extract<Step, { kind: "addTarg
   ]);
 }
 
-/** Whether a rider's extra targets may be allies: its `addTargets` spec's side is `any`, `ally` or `selfOrAlly` (AB2). */
-export function extraTakesAllies(o: Pick<RiderOption, "source" | "id" | "useId">): boolean {
-  const entry = o.source === "card" ? cardEffect(o.id) : featureEffect(o.id);
+/**
+ * Whether a rider's extra targets may be allies: its `addTargets` spec's side is `any`, `ally` or `selfOrAlly` (AB2).
+ * Plan homebrew HB15: read from the campaign's version of the card or feature.
+ */
+export function extraTakesAllies(o: Pick<RiderOption, "source" | "id" | "useId">, overlay: HomebrewOverlay = NO_HOMEBREW): boolean {
+  const entry = o.source === "card" ? resolveCardEffect(overlay, o.id) : featureEffectIn(overlay, o.id);
   const use = entry?.uses.find((u) => u.id === o.useId);
   return addTargetsSteps(use?.steps ?? []).some((s) => s.targets.side === "any" || s.targets.side === "ally" || s.targets.side === "selfOrAlly");
 }
 
 /** The chips a rider's extra targets offer: the enemies, plus the allies when its spec takes any creature (Surrounded). */
-export function extraCandidates(o: Pick<RiderOption, "source" | "id" | "useId">, enemies: readonly Chip[], allies: readonly Chip[]): readonly Chip[] {
-  return allies.length > 0 && extraTakesAllies(o) ? [...enemies, ...allies.map((a) => ({ ...a, ally: true }))] : enemies;
+export function extraCandidates(
+  o: Pick<RiderOption, "source" | "id" | "useId">,
+  enemies: readonly Chip[],
+  allies: readonly Chip[],
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): readonly Chip[] {
+  return allies.length > 0 && extraTakesAllies(o, overlay) ? [...enemies, ...allies.map((a) => ({ ...a, ally: true }))] : enemies;
 }
 
 /** A held roll as the prompt shows it: the attacker's own dice, Hit / Miss per target and the features on offer (U1). */

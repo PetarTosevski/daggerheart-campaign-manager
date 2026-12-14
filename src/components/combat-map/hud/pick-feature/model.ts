@@ -1,12 +1,13 @@
 import type { FunctionReturnType } from "convex/server";
 
-import { pickUse } from "@/lib/domain/card-effects/run";
+import { pickUse } from "@/lib/domain/card-effects/pick-use";
 import type { AreaSpec, CardUse, Cost, Range, TargetSpec } from "@/lib/domain/card-effects/types";
 import type { Footprint } from "@/lib/domain/combat-actions/distance";
 import { shortfallLabel, shortfallOf } from "@/lib/domain/combat-actions/shortfall";
+import { featureEffectIn } from "@/lib/domain/feature-effects/passives";
 import { asCardEffect } from "@/lib/domain/feature-effects/run";
-import { cardEffect } from "@/lib/srd/card-effects";
-import { featureEffect } from "@/lib/srd/feature-effects";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveCardEffect } from "@/lib/homebrew/resolve/card-effect";
 
 import type { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
@@ -64,10 +65,10 @@ function teleportsToPoint(use: CardUse): boolean {
  * How a feature's Use runs. `range`: the use's range with the sheet's upgrades applied (the drawer's `targets.range`;
  * Fleeting Shadow makes Shadow Stepper Very Far), else the entry's own.
  */
-export function featurePlan(featureId: string, useId: string | undefined, range?: string): FeaturePlan {
-  const server = serverUseOf(featureId, useId);
+export function featurePlan(featureId: string, useId: string | undefined, range?: string, overlay: HomebrewOverlay = NO_HOMEBREW): FeaturePlan {
+  const server = serverUseOf(featureId, useId, overlay);
   if (server?.kind === "count" || server?.kind === "charge") return { kind: "classic" };
-  const entry = featureEffect(featureId);
+  const entry = featureEffectIn(overlay, featureId);
   if (entry === undefined) return { kind: "classic" };
   const use = pickUse(asCardEffect(entry), useId);
   if (use === undefined) return { kind: "classic" };
@@ -168,8 +169,8 @@ export function riderSwitches(options: readonly RiderOption[]): RiderOption[] {
 }
 
 /** A rider's cost pill (its first fixed cost), from its entry. */
-export function riderPill(o: Pick<RiderOption, "source" | "id" | "useId">): { amount: number; resource: CostResource } | null {
-  const uses = o.source === "card" ? cardEffect(o.id)?.uses : featureEffect(o.id)?.uses;
+export function riderPill(o: Pick<RiderOption, "source" | "id" | "useId">, overlay: HomebrewOverlay = NO_HOMEBREW): { amount: number; resource: CostResource } | null {
+  const uses = o.source === "card" ? resolveCardEffect(overlay, o.id)?.uses : featureEffectIn(overlay, o.id)?.uses;
   const use = uses?.find((u) => u.id === o.useId);
   for (const c of use?.costs ?? []) {
     const pill = costPill(c);

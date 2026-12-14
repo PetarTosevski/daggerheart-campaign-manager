@@ -4,7 +4,8 @@ import type { FunctionReturnType } from "convex/server";
 
 import { weaponDice } from "@/lib/domain/dice";
 import type { RollRecord } from "@/lib/domain/duality";
-import { WEAPONS } from "@/lib/srd/equipment";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveWeapon } from "@/lib/homebrew/resolve/weapon";
 import type { Weapon } from "@/lib/srd/types";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -31,14 +32,17 @@ export function damageLabel(weapon: Pick<Weapon, "damage">, proficiency: number)
   }
 }
 
-/** The equipped weapons of a sheet, primary first. */
-export function equippedWeapons(sheet: Pick<CharacterView["sheet"], "primaryWeaponId" | "secondaryWeaponId">): { slot: WeaponSlot; weapon: Weapon }[] {
+/** The equipped weapons of a sheet, primary first; the campaign's version of each (plan homebrew HB15). */
+export function equippedWeapons(
+  sheet: Pick<CharacterView["sheet"], "primaryWeaponId" | "secondaryWeaponId">,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): { slot: WeaponSlot; weapon: Weapon }[] {
   const out: { slot: WeaponSlot; weapon: Weapon }[] = [];
   for (const [slot, id] of [
     ["primary", sheet.primaryWeaponId],
     ["secondary", sheet.secondaryWeaponId],
   ] as const) {
-    const weapon = id ? WEAPONS.find((w) => w.id === id) : undefined;
+    const weapon = id ? resolveWeapon(overlay, id) : undefined;
     if (weapon) out.push({ slot, weapon });
   }
   return out;
