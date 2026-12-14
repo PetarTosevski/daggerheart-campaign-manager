@@ -1,9 +1,13 @@
 // Plan homebrew, HB4: `scope.overlay` (FeatureScope) is the campaign's homebrew: the equipped weapons and armor resolve
 // through it (a replacing or beside row's numbers and feature line), and so do the held features and their passives.
 // Absent: the SRD's. Marked Armor Slots above a lowered Armor Score are clamped on read (`armorMarked`), never written.
+// HB13: a homebrew item whose effects have a passive use gets its bonus from them only: the "+1 to Armor Score" of its
+// printed line is not also parsed (`equipmentModifiers`), so nothing counts twice.
+import { entryEffectsOf } from "../../homebrew/resolve/effects";
 import { resolveArmor } from "../../homebrew/resolve/armor";
 import { resolveWeapon } from "../../homebrew/resolve/weapon";
 import { NO_HOMEBREW } from "../../homebrew/overlay";
+import type { HomebrewBase } from "../../homebrew/types";
 import { augmentDefense } from "../../frames/extras/motherboard-defense";
 import { overrideEvasion } from "../class-features/hooks";
 import type { FeatureScope } from "../class-features/types";
@@ -37,6 +41,15 @@ export function subclassBonuses(sheet: SubclassFields, scope?: FeatureScope): Re
   return { thresholds: m.majorThreshold, severe: m.severeThreshold - m.majorThreshold, evasion: m.evasion };
 }
 
+/**
+ * Plan homebrew, HB13: whether a homebrew item's effects hold a passive use. Its printed feature line's modifiers are
+ * then left to those effects (derivedDefense does not parse the line), so a bonus written in both counts once.
+ */
+export function hasPassiveEffects(row: HomebrewBase | undefined): boolean {
+  const uses = row === undefined ? undefined : entryEffectsOf(row)?.uses;
+  return Array.isArray(uses) && uses.some((u: unknown) => (u as { activation?: { kind?: unknown } } | null)?.activation?.kind === "passive");
+}
+
 const ownedScope = (scope: FeatureScope | undefined) =>
   scope === undefined ? {} : { hopeAndFear: scope.hopeAndFear, ...(scope.overlay === undefined ? {} : { overlay: scope.overlay }) };
 
@@ -58,7 +71,10 @@ export function derivedDefense(
   const overlay = scope?.overlay ?? NO_HOMEBREW;
   const items = [resolveWeapon(overlay, sheet.primaryWeaponId), sheet.secondaryWeaponId ? resolveWeapon(overlay, sheet.secondaryWeaponId) : undefined];
   const armor = sheet.armorId ? resolveArmor(overlay, sheet.armorId) : undefined;
-  const mods = equipmentModifiers([...items.map((w) => w?.feature?.text), armor?.feature?.text]);
+  // HB13: a homebrew item with passive effects gets its bonus from them, not from its printed line too.
+  const weaponLine = (id: string | null | undefined, w: (typeof items)[number]) => (id && hasPassiveEffects(overlay.weapons.get(id)) ? undefined : w?.feature?.text);
+  const armorLine = sheet.armorId && hasPassiveEffects(overlay.armor.get(sheet.armorId)) ? undefined : armor?.feature?.text;
+  const mods = equipmentModifiers([weaponLine(sheet.primaryWeaponId, items[0]), weaponLine(sheet.secondaryWeaponId, items[1]), armorLine]);
   const subclassEvasion = subclassBonuses(sheet, scope).evasion;
   const passives = passiveMods(sheet, state, ownedScope(scope));
   const augments = augmentDefense(installedAugments);

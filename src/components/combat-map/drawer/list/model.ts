@@ -36,12 +36,17 @@ export const REST_TIME_FEATURES: ReadonlySet<string> = new Set([
 /** The section a feature is listed under: out-of-combat and narrative features and the rest-time ones go to "Other features" (Q15). */
 export function sectionOf(f: DrawerFeature): SectionId {
   if (REST_TIME_FEATURES.has(f.featureId) || f.usage === "outOfCombat" || f.usage === "narrative") return "other";
-  switch (f.source) {
+  // Plan homebrew HB13: the feature of a homebrew item (source `item`, `item:<item id>:feature`, HB4) is listed under
+  // "Other features" with its Use buttons, once the drawer's read lists item features (convex/lib/featureDrawer.ts).
+  const source = f.source as DrawerFeature["source"] | "item";
+  switch (source) {
     case "beastform":
     case "stance":
       return "form";
+    case "item":
+      return "other";
     default:
-      return f.source;
+      return source;
   }
 }
 

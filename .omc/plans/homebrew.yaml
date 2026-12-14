@@ -825,6 +825,7 @@ waves:
       - id: HB12b
         title: "Features and items in the library; a given feature takes the place of one"
         size: M
+        # From HB13: apply docs/tasks/patches/HB13-library.diff (item editor in the library) and HB13-loot-drawer.diff (carried loot/consumables with effects are held features; drawer lists source item), and add HB13-loot-test.ts.txt to tests/convex/homebrew-items.test.ts.
         goal: "The library opens the feature editor (CopyFeature, NewFeature, FeatureEditor) and the item editor (HB13) for those types; the GM can give a feature that takes the place of one the character has (user Q1 a): widened sheet field homebrewReplaces?: { given, replaced }[] (validators + zod), owned() drops a replaced id while its given one is held, give takes replaces?, the sheet UI gets a select; the Hope box shows the campaign's Hope feature; the feature effects panel uses HB14's EffectsPanel kind='feature' with newEffect starters. Details: docs/tasks/TASK-HB12.md 'Changes needed outside owns'."
         depends_on: [HB12, HB13, HB14, HB17]
         owns:
@@ -840,6 +841,10 @@ waves:
           - tests/unit/homebrew/library*.test.tsx
           - tests/e2e/homebrew-feature.spec.ts
           - docs/tasks/TASK-HB12b.md
+          - src/lib/domain/feature-effects/passives.ts
+          - src/lib/domain/feature-effects/ids.ts
+          - convex/lib/featureDrawer.ts
+          - tests/convex/homebrew-items.test.ts
         reads:
           - docs/tasks/TASK-HB12.md
           - docs/tasks/TASK-HB13.md

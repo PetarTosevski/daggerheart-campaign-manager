@@ -39,7 +39,7 @@ import {
   getSubclass,
   getWeapon,
 } from "../src/lib/srd/index";
-import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import { isEmptyOverlay, type HomebrewOverlay } from "../src/lib/homebrew/overlay";
 import { resolveCard } from "../src/lib/homebrew/resolve/card";
 import { clampPortraitFrame, PORTRAIT_ZOOM_MAX, PORTRAIT_ZOOM_MIN } from "../src/lib/party/portrait-frame";
 import { characterDraftSchema, sheetPatchSchema, type CharacterDraft } from "../src/lib/validation/character-input";
@@ -358,12 +358,15 @@ export const updateSheet = userMutation({
     else if (secondaryWeaponId !== undefined) next.secondaryWeaponId = secondaryWeaponId;
     if (armorId === null) delete next.armorId;
     else if (armorId !== undefined) next.armorId = armorId;
-    next.armorMarked = Math.min(next.armorMarked, derivedDefense(next, await installedAugments(ctx, campaign, character._id)).armorScore);
+    // Plan homebrew HB13: the campaign's weapons and armor (a beside armor's score, an edited one's), read once.
+    const overlay = await contentOf(ctx, campaign);
+    next.armorMarked = Math.min(next.armorMarked, derivedDefense(next, await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, overlay)).armorScore);
     if ("primaryWeaponId" in clean || secondaryWeaponId !== undefined || armorId !== undefined) {
       const ikonis = campaign.frameId === FRAME_OF.motherboard;
       // CB 301: no new weapons in a Motherboard campaign (an empty primary is the Ikonis).
       if (ikonis && ((clean.primaryWeaponId ?? "") !== "" || (secondaryWeaponId ?? null) !== null)) invalid(IKONIS_ONLY);
-      assertEquipment(next, resolveOptions(campaign.frameId, campaign.options).hopeAndFear, { ikonis });
+      // HB13: a homebrew item already equipped stays equipped after an edit or archive (only changed slots are checked).
+      assertEquipment(next, resolveOptions(campaign.frameId, campaign.options).hopeAndFear, { ikonis, overlay, kept: sheet });
     }
     if (clean.portrait?.kind === "upload") {
       // Uploaded portraits are attached through `attachPortrait`, never by id here.
@@ -381,6 +384,14 @@ export const updateSheet = userMutation({
     return null;
   },
 });
+
+/**
+ * Plan homebrew HB13: the scope derived numbers read with the campaign's homebrew, or none without homebrew (the call
+ * then reads exactly as before).
+ */
+function homebrewScope(campaign: Doc<"campaigns">, overlay: HomebrewOverlay) {
+  return isEmptyOverlay(overlay) ? undefined : featureScope(campaign, overlay);
+}
 
 /** Whether two portrait choices name the same picture. */
 function samePortrait(a: CharacterSheet["portrait"], b: CharacterSheet["portrait"]): boolean {
@@ -666,7 +677,13 @@ export const adjustResource = userMutation({
     const modes = ruleModesOf(campaign);
     const next: CharacterSheet =
       resource === "armor"
-        ? { ...s, armorMarked: Math.max(0, Math.min(derivedDefense(s, await installedAugments(ctx, campaign, character._id)).armorScore, s.armorMarked + delta)) }
+        ? {
+            ...s,
+            armorMarked: Math.max(
+              0,
+              Math.min(derivedDefense(s, await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, await contentOf(ctx, campaign))).armorScore, s.armorMarked + delta),
+            ),
+          }
         : applyResourceDelta(s, resource, delta, modes);
     if (resource === "scars") {
       // One scar per Hope slot, a seventh with Light in the Dark (CB 40, 106); `applyResourceDelta` stops at 6.
@@ -735,7 +752,8 @@ export const applyDamage = keyedUserMutation({
       if (!Number.isInteger(damage) || damage < 1 || damage > 999) invalid("Enter the damage as a whole number.");
       const { campaign, character, sheet: s } = await editable(ctx, ctx.user, characterId);
       if (withered) assertMechanicEnabled(campaign, "witherTokens");
-      const scope = featureScope(campaign);
+      // Plan homebrew HB13: the campaign's armor (score and thresholds) and item features.
+      const scope = featureScope(campaign, await contentOf(ctx, campaign));
       const defense = derivedDefense(s, await installedAugments(ctx, campaign, character._id), scope);
       // Armor base + level + always-on subclass bonuses (CB 36, 45; HF 10) + a Full moon's +3 (HF 17).
       const thresholds = derivedThresholds(s, scope);

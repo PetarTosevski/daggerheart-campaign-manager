@@ -4,24 +4,56 @@ import "./equipment.css";
 
 import type { ReactNode } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { Label, paperField, SheetBox, Small } from "@/components/party/sheet-ui";
 import { derivedDefense } from "@/lib/domain/characters/derived";
 import { spellcastTraitOf } from "@/lib/domain/characters/spellcast";
 import { tierForLevel } from "@/lib/domain/characters";
 import { ACHIEVEMENT_LEVELS } from "@/lib/domain/level-up";
+import { besideItemIds } from "@/lib/equipment-rules";
 import { TRAIT_LABEL } from "@/lib/frames/extras/common";
 import { ikonisDamage, type MotherboardState } from "@/lib/frames/extras/motherboard";
-import { ARMOR, getArmor, getWeapon, WEAPONS, type Weapon } from "@/lib/srd";
+import { isEmptyOverlay, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveArmor, type ResolvedArmor } from "@/lib/homebrew/resolve/armor";
+import { resolveWeapon, type ResolvedWeapon } from "@/lib/homebrew/resolve/weapon";
+import { ARMOR, WEAPONS, type Weapon } from "@/lib/srd";
 import { cn } from "@/lib/utils";
 
 import { useMotherboard, useSheet } from "../sheet-context";
 import { weaponDamage } from "../sheet-helpers";
 
 // Active Weapons (with the Motherboard Ikonis) and Active Armor of page 1, in the board's 2-column field grids.
+// Plan homebrew HB13: weapons and armor are the campaign's (`useHomebrewOverlay`): a replacing copy under the book's id,
+// a beside or new one under `hb-<key>` in the pickers (archived ones only while equipped), marked "Homebrew"; the
+// numbers come from them.
 
-function weaponOptions(slot: Weapon["slot"], level: number, classId: string, spellcaster: boolean, hopeAndFear: boolean, current?: string) {
+/** Every weapon the campaign has: the book's (a live replacing copy in its place) and the live beside or new ones. */
+function campaignWeapons(overlay: HomebrewOverlay): ResolvedWeapon[] {
+  if (isEmptyOverlay(overlay)) return [...WEAPONS];
+  return [...WEAPONS.map((w) => resolveWeapon(overlay, w.id) ?? w), ...besideItemIds(overlay.weapons).flatMap((id) => resolveWeapon(overlay, id) ?? [])];
+}
+
+function campaignArmor(overlay: HomebrewOverlay): ResolvedArmor[] {
+  if (isEmptyOverlay(overlay)) return [...ARMOR];
+  return [...ARMOR.map((a) => resolveArmor(overlay, a.id) ?? a), ...besideItemIds(overlay.armor).flatMap((id) => resolveArmor(overlay, id) ?? [])];
+}
+
+const homebrewTag = (item: { homebrew?: unknown } | undefined) => (item?.homebrew ? " · Homebrew" : "");
+
+function weaponOptions(
+  overlay: HomebrewOverlay,
+  slot: Weapon["slot"],
+  level: number,
+  classId: string,
+  spellcaster: boolean,
+  hopeAndFear: boolean,
+  current?: string,
+): ResolvedWeapon[] {
   const tier = tierForLevel(level);
-  return WEAPONS.filter(
+  const list = campaignWeapons(overlay);
+  // An equipped item that no picker lists any more (archived) stays as the current choice.
+  const held = current && !list.some((w) => w.id === current) ? resolveWeapon(overlay, current) : undefined;
+  return [...list, ...(held ? [held] : [])].filter(
     (w) =>
       w.id === current ||
       (w.slot === slot &&
@@ -69,12 +101,13 @@ const BURDEN: Record<Weapon["burden"], string> = { "two-handed": "Two-handed", b
 
 function WeaponBlock({ label, weaponId, slot }: { label: string; weaponId?: string; slot: Weapon["slot"] }) {
   const { sheet, canEdit, update, hopeAndFear } = useSheet();
-  const weapon = weaponId ? getWeapon(weaponId) : undefined;
+  const overlay = useHomebrewOverlay();
+  const weapon = weaponId ? resolveWeapon(overlay, weaponId) : undefined;
   // A multiclass can bring the Spellcast trait magic weapons need (CB 111).
   const spellcaster = spellcastTraitOf(sheet) !== null;
-  const primary = getWeapon(sheet.primaryWeaponId);
+  const primary = resolveWeapon(overlay, sheet.primaryWeaponId);
   const blocked = slot === "secondary" && primary?.burden === "two-handed";
-  const options = weaponOptions(slot, sheet.level, sheet.classId, spellcaster, hopeAndFear, weaponId);
+  const options = weaponOptions(overlay, slot, sheet.level, sheet.classId, spellcaster, hopeAndFear, weaponId);
   const traitText = weapon ? (weapon.trait === "choice" ? "Trait of your choice" : weapon.trait[0].toUpperCase() + weapon.trait.slice(1)) : "";
   return (
     <div className="eq-block">
@@ -95,13 +128,13 @@ function WeaponBlock({ label, weaponId, slot }: { label: string; weaponId?: stri
               {weaponId ? null : <option value="">— None —</option>}
               {options.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.name} (Tier {w.tier})
+                  {w.name} (Tier {w.tier}){homebrewTag(w)}
                 </option>
               ))}
             </select>
           </label>
         ) : (
-          <Locked label="Name">{weapon?.name ?? (blocked ? "Both hands on the primary weapon" : "None")}</Locked>
+          <Locked label="Name">{weapon ? `${weapon.name}${homebrewTag(weapon)}` : blocked ? "Both hands on the primary weapon" : "None"}</Locked>
         )}
         <Locked label="Trait & Range">{weapon ? `${traitText} · ${weapon.range}` : "—"}</Locked>
         <Locked label="Damage dice" testId={weapon ? `${slot}-damage` : undefined}>
@@ -201,9 +234,15 @@ function ThresholdSplit({ major, severe }: { major?: number; severe?: number }) 
 
 export function ActiveArmorBox() {
   const { sheet, canEdit, update, hopeAndFear } = useSheet();
-  const armor = sheet.armorId ? getArmor(sheet.armorId) : undefined;
+  const { motherboard } = useMotherboard();
+  const overlay = useHomebrewOverlay();
+  const armor = sheet.armorId ? resolveArmor(overlay, sheet.armorId) : undefined;
   const tier = tierForLevel(sheet.level);
-  const options = ARMOR.filter((a) => a.id === sheet.armorId || (a.tier <= tier && (hopeAndFear || a.source === "core")));
+  const list = campaignArmor(overlay);
+  // An equipped armor that no picker lists any more (archived) stays as the current choice.
+  const held = armor && !list.some((a) => a.id === armor.id) ? [armor] : [];
+  const options = [...list, ...held].filter((a) => a.id === sheet.armorId || (a.tier <= tier && (hopeAndFear || a.source === "core")));
+  const scope = { hopeAndFear, ikonis: motherboard, overlay };
   return (
     <SheetBox title="Active Armor">
       <div className="eq-grid">
@@ -214,17 +253,17 @@ export function ActiveArmorBox() {
               {sheet.armorId ? null : <option value="">Unarmored</option>}
               {options.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} (Tier {a.tier})
+                  {a.name} (Tier {a.tier}){homebrewTag(a)}
                 </option>
               ))}
             </select>
           </label>
         ) : (
-          <Locked label="Name">{armor?.name ?? "Unarmored"}</Locked>
+          <Locked label="Name">{armor ? `${armor.name}${homebrewTag(armor)}` : "Unarmored"}</Locked>
         )}
         <div className="eq-field">
           <Label>Base score</Label>
-          <div className={paperField.locked}>{derivedDefense(sheet).armorScore}</div>
+          <div className={paperField.locked}>{derivedDefense(sheet, [], scope).armorScore}</div>
           <Small className="eq-hint">Sets your Armor Score</Small>
         </div>
         <div className="eq-field">

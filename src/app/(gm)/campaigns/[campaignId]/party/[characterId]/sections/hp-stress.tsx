@@ -2,13 +2,14 @@
 
 import "./hp-stress.css";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { Label, Pip, SheetBox, SlotRow, Small } from "@/components/party/sheet-ui";
 import { WitherCounter } from "@/components/party/wither";
 import { derivedThresholds, subclassBonuses } from "@/lib/domain/characters/derived";
-import { getArmor } from "@/lib/srd";
+import { resolveArmor } from "@/lib/homebrew/resolve/armor";
 
 import { DamageCalculator } from "../damage-calculator";
-import { useDefense, useSheet } from "../sheet-context";
+import { useDefense, useMotherboard, useSheet } from "../sheet-context";
 import { pipDelta, thresholdRanges } from "../sheet-helpers";
 
 // Hit Points & Stress box of page 1 (board: Party.dc.html, "Hit Points & Stress"): threshold heads, threshold
@@ -72,11 +73,15 @@ function SlotSteppers({ label, value, onChange }: { label: string; value: number
 }
 
 export function HitPointsStressBox() {
-  const { sheet, canEdit, update, adjust, slot } = useSheet();
+  const { sheet, canEdit, update, adjust, slot, hopeAndFear } = useSheet();
   const { armorSlots } = useDefense();
-  const armor = sheet.armorId ? getArmor(sheet.armorId) : undefined;
-  const thresholds = derivedThresholds(sheet);
-  const subclassBonus = subclassBonuses(sheet);
+  const { motherboard } = useMotherboard();
+  // Plan homebrew HB13: the campaign's armor (name, base thresholds), features and passives (as useDefense reads them).
+  const overlay = useHomebrewOverlay();
+  const scope = { hopeAndFear, ikonis: motherboard, overlay };
+  const armor = sheet.armorId ? resolveArmor(overlay, sheet.armorId) : undefined;
+  const thresholds = derivedThresholds(sheet, scope);
+  const subclassBonus = subclassBonuses(sheet, scope);
   const ranges = thresholdRanges(thresholds);
   const parts = [
     armor ? `${armor.name} ${armor.baseThresholds.major}/${armor.baseThresholds.severe}` : "Unarmored",
@@ -118,7 +123,7 @@ export function HitPointsStressBox() {
           </span>
         ))}
       </div>
-      {canEdit ? <DamageCalculator thresholds={thresholds} armorFree={armorSlots - sheet.armorMarked} /> : null}
+      {canEdit ? <DamageCalculator thresholds={thresholds} armorFree={Math.max(0, armorSlots - sheet.armorMarked)} /> : null}
       <div className="hp-row">
         <Label className="hp-row-lbl">
           HP

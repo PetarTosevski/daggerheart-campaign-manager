@@ -1,0 +1,99 @@
+diff --git a/convex/lib/featureDrawer.ts b/convex/lib/featureDrawer.ts
+index 8cbc0dcb18..78eef60cc6 100644
+--- a/convex/lib/featureDrawer.ts
++++ b/convex/lib/featureDrawer.ts
+@@ -73,6 +73,7 @@ const source = v.union(
+   v.literal("beastform"),
+   v.literal("transformation"),
+   v.literal("stance"),
++  v.literal("item"),
+ );
+ 
+ export const drawerFeatureValidator = v.object({
+@@ -172,11 +173,9 @@ export function drawerOf(
+   overlay: HomebrewOverlay = NO_HOMEBREW,
+ ): Drawer {
+   const held = ownedHere(sheet, campaign, overlay);
+-  // HB9: the feature of an equipped homebrew item (source `item`, HB4) is not listed yet: the drawer's client sections
+-  // (src/components/combat-map/drawer/list/model.ts, not HB9's) know no `item` source. Its passives count and
+-  // `useFeature` runs it; docs/tasks/TASK-HB9.md, Open questions 1, has the change that lists it.
+-  const listed = held.filter((f): f is typeof f & { source: Exclude<typeof f.source, "item"> } => f.source !== "item");
+-  const features = listed.map((f) => {
++  // HB13: the features of homebrew items (source `item`, HB4: equipped weapons and armor, carried loot) are listed under
++  // "Other features" (src/components/combat-map/drawer/list/model.ts) with their Use buttons.
++  const features = held.map((f) => {
+     const entry = featureEffectIn(overlay, f.featureId);
+     const holding = ACTIVE_WHILE[f.featureId];
+     const isActive = holding !== undefined && holding.holds(sheet);
+diff --git a/src/lib/domain/feature-effects/ids.ts b/src/lib/domain/feature-effects/ids.ts
+index fd01244152..44334da727 100644
+--- a/src/lib/domain/feature-effects/ids.ts
++++ b/src/lib/domain/feature-effects/ids.ts
+@@ -58,7 +58,7 @@ export function itemFeatureId(itemId: string): string {
+  * per module; these are hashed per call, never cached: an overlay belongs to one campaign).
+  */
+ export function overlayFeatureIds(overlay: HomebrewOverlay): string[] {
+-  return [...overlay.features.keys(), ...[...overlay.weapons.keys(), ...overlay.armor.keys()].map(itemFeatureId)];
++  return [...overlay.features.keys(), ...[...overlay.weapons.keys(), ...overlay.armor.keys(), ...overlay.loot.keys()].map(itemFeatureId)];
+ }
+ 
+ const isSource = (s: string | undefined): s is FeatureSource => s !== undefined && (FEATURE_SOURCES as readonly string[]).includes(s);
+diff --git a/src/lib/domain/feature-effects/owned.ts b/src/lib/domain/feature-effects/owned.ts
+index 2f59af8ca8..160b6e8793 100644
+--- a/src/lib/domain/feature-effects/owned.ts
++++ b/src/lib/domain/feature-effects/owned.ts
+@@ -59,7 +59,7 @@ export type OwnedSheet = Pick<
+   CharacterSheet,
+   "classId" | "subclassId" | "subclassRank" | "multiclass" | "ancestry" | "communityId" | "transformationId" | "effects" | "classState" | "level"
+ > &
+-  Partial<Pick<CharacterSheet, "homebrewFeatures" | "primaryWeaponId" | "secondaryWeaponId" | "armorId">>;
++  Partial<Pick<CharacterSheet, "homebrewFeatures" | "primaryWeaponId" | "secondaryWeaponId" | "armorId" | "inventory">>;
+ 
+ export interface OwnedScope {
+   /** The campaign's Hope & Fear option (default: on, as D5's callers without a campaign). */
+@@ -126,14 +126,17 @@ function granted(id: string, overlay: HomebrewOverlay): OwnedFeature | null {
+ 
+ /** HB4: the feature of an equipped homebrew weapon or armor (its printed feature line, or its effects alone). */
+ function itemFeature(itemId: string, overlay: HomebrewOverlay): OwnedFeature | null {
+-  const row = overlay.weapons.get(itemId) ?? overlay.armor.get(itemId);
+-  if (row === undefined || (row.feature === null && entryEffectsOf(row) === null)) return null;
++  const row = overlay.weapons.get(itemId) ?? overlay.armor.get(itemId) ?? overlay.loot.get(itemId);
++  if (row === undefined) return null;
++  // HB13: a loot item or consumable is held for its effects only (its text is the whole item).
++  const printed = row.kind === "loot" ? null : row.feature;
++  if (printed === null && entryEffectsOf(row) === null) return null;
+   return {
+     featureId: itemFeatureId(itemId),
+     source: ITEM_FEATURE_SOURCE,
+     owner: itemId,
+-    name: row.feature?.name ?? row.name,
+-    text: row.feature?.text ?? "",
++    name: printed?.name ?? row.name,
++    text: printed?.text ?? (row.kind === "loot" ? row.text : ""),
+     usage: homebrewUsage(row),
+     homebrew: markOf(row),
+   };
+@@ -345,7 +348,9 @@ export function owned(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[]
+     const f = granted(id, overlay);
+     if (f) out.push(f);
+   }
+-  for (const itemId of [sheet.primaryWeaponId, sheet.secondaryWeaponId, sheet.armorId]) {
++  // HB13: loot and consumables the inventory carries by `ref`.
++  const carried = (sheet.inventory ?? []).flatMap((line) => (line.ref !== undefined && overlay.loot.has(line.ref) ? [line.ref] : []));
++  for (const itemId of [sheet.primaryWeaponId, sheet.secondaryWeaponId, sheet.armorId, ...carried]) {
+     const f = itemId ? itemFeature(itemId, overlay) : null;
+     if (f) out.push(f);
+   }
+diff --git a/src/lib/domain/feature-effects/passives.ts b/src/lib/domain/feature-effects/passives.ts
+index a1b885d9b0..4789d074de 100644
+--- a/src/lib/domain/feature-effects/passives.ts
++++ b/src/lib/domain/feature-effects/passives.ts
+@@ -195,7 +195,7 @@ export function featureHashCollision(id: string): string | null {
+ export function featureEffectIn(overlay: HomebrewOverlay, id: string): FeatureEffect | undefined {
+   const parts = parseHeldFeatureId(id);
+   if (parts?.source !== "item") return resolveFeatureEffect(overlay, id);
+-  const row = overlay.weapons.get(parts.owner) ?? overlay.armor.get(parts.owner);
++  const row = overlay.weapons.get(parts.owner) ?? overlay.armor.get(parts.owner) ?? overlay.loot.get(parts.owner);
+   const entry = row === undefined ? null : entryEffectsOf(row);
+   return entry === null ? undefined : ({ ...entry, featureId: id, source: parts.source, owner: parts.owner } as unknown as FeatureEffect);
+ }
