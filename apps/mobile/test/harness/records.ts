@@ -35,6 +35,7 @@ export function campaignSummary<T extends Fields>(fields: T) {
     archived: false,
     isCreator: (fields as Fields).role !== "player",
     ownerView: false,
+    hasHomebrew: false,
     ...rest,
     options: { ...CAMPAIGN_OPTIONS, ...(options ?? {}) },
     settings: { ...resolveTableSettings(undefined), ...(settings ?? {}) },

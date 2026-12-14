@@ -21,7 +21,7 @@ afterEach(() => {
   else process.env.EXPO_PUBLIC_PHONE_COMBAT_MAP = previous;
 });
 
-const flags = { journal: true, dice3d: true, phoneLayout: true, lorekeeperWeb: true, spriteTokens: true, shareLinks: true };
+const flags = { journal: true, dice3d: true, phoneLayout: true, lorekeeperWeb: true, spriteTokens: true, shareLinks: true, homebrew: false };
 
 function gate() {
   return (
