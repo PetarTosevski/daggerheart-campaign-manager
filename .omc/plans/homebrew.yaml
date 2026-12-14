@@ -495,6 +495,36 @@ waves:
           - "pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched and related tests pass"
   - wave: 5
     tracers:
+      - id: HBW2
+        title: "Engine wiring, part 2: the callers HBW listed"
+        size: M
+        goal: "Every caller listed under 'Changes needed outside owns' and 'Open questions 1' in docs/tasks/TASK-HBW.md passes the campaign's overlay (already in scope, or read once with contentOf): adversaryActions attackedRidersOn; rolls endConditionsOnRoll / endAdversaryConditionsOnRoll / actorSheetAfter / effectEndsOf; combatActions endConditionsOnRoll / endAdversaryConditionsOnRoll / actorSheetAfter; adversaryHits writeSheetChanges / endConditionsOnRoll; combatFeatures rollHost / autoUsesOn / actorSheetAfter / effectEndsOf / defaultOnRiders / riderOptions; featureRunner actorSheetAfter / writeSheetChanges / effectEndsOf; allyPicks writeSheetChanges; cardHand and incomingHits actorSheetAfter / effectEndsOf; combatMovement endConditionsOnRoll; cardRows effectSource callers (planEndsOnSheet, castersEffect, endSharedGrants, sheetMadeBy); adversaryFeatures selfCombatant instanceStatsOf and instanceBearerRiders entrySteps. No behaviour change without homebrew."
+        depends_on: [HBW, HB9, HB10]
+        owns:
+          - convex/lib/adversaryActions.ts
+          - convex/lib/rolls.ts
+          - convex/lib/combatActions.ts
+          - convex/lib/adversaryHits.ts
+          - convex/combatFeatures.ts
+          - convex/lib/featureRunner.ts
+          - convex/lib/allyPicks.ts
+          - convex/lib/cardHand.ts
+          - convex/lib/incomingHits.ts
+          - convex/lib/combatMovement.ts
+          - convex/lib/cardRows.ts
+          - convex/lib/adversaryFeatures.ts
+          - tests/convex/homebrew-wiring-2.test.ts
+          - docs/tasks/TASK-HBW2.md
+        reads:
+          - docs/tasks/TASK-HBW.md
+          - docs/tasks/TASK-HB9.md
+          - docs/tasks/TASK-HB10.md
+          - convex/lib/cardRunner.ts
+        acceptance:
+          - "a grep for each listed call shows the overlay passed; convex tests for a homebrew condition ending on a roll with Fear (rolls, weapon attack, movement), an edited adversary rider on a PC, and a homebrew feature's sheet changes"
+          - "pnpm lint, pnpm typecheck, vitest --maxWorkers=2 on touched and related tests pass"
+  - wave: 6
+    tracers:
       - id: HB12
         # From HB6: open the feature editor from the library (library/**, page.tsx). Character creation still offers only book cards (wizard: HB18).
         # From HB4: refuse a create when featureHashCollision(homebrewFeatureId(source, key)) is non-null; 'takes the place of' a held feature needs a sheet field and an owned() change.
@@ -524,7 +554,7 @@ waves:
           - "Upgrades from later subclass cards still apply to a replaced feature when the use they change still exists; the editor says so when it does not"
           - "The 13 features that run on built-in code are named as such in the editor; their steps stay read-only until HB17"
       - id: HB13
-        # From HB7: combatFeatures.ts:247 defaultOnRiders(..., overlay) and :465 riderOptions(..., overlay).
+        # combatFeatures overlay wiring is done by HBW2.
         # From HB6: open the item editor from the library (library/**).
         # From HB4: warn when a homebrew item's printed line and its effects give the same bonus (counted twice).
         title: "Items: weapons, armor, loot and consumables"
@@ -606,7 +636,7 @@ waves:
           - "A card without art uses the existing fallback; the Homebrew mark shows on the face"
           - "bundle.mjs: the Combat Map route stays within 10 KB raw of its number before this plan"
   # ------------------------------------------------------------------ wave 6: adversary editor, built-in features, the other readers
-  - wave: 6
+  - wave: 7
     tracers:
       - id: HB16
         # From HB5: widen the custom attack modifier to v.union(number, string) and the countdown to number|string in convex/lib/validators/encounters.ts + src/lib/adversaries/custom.ts (fromSrd keeps dice and label), and make the editor's NumberFields read typeof x === 'number' (editor.tsx ~271, ~333) - HELD: waiting for the user's OK (an agent's edit of these was blocked). Also: blocks made before homebrew refuse effects/mode/archive (INVALID) - convert them here. HB6: add the adversary entry to the library (library/**).
@@ -762,7 +792,7 @@ waves:
           - "Owner and GM may change a character's inventory, others FORBIDDEN; GM 'Give' adds to any character of the campaign"
           - "The list loads with next/dynamic when the picker opens; the sheet route stays within 5 KB raw"
   # ------------------------------------------------------------------ wave 7: phone editor
-  - wave: 7
+  - wave: 8
     tracers:
       - id: PH1
         title: "Phone: Homebrew library and printed fields"
@@ -792,7 +822,7 @@ waves:
           - "A player never reaches the Homebrew screens (route guard and server FORBIDDEN); 44 pt targets"
           - "pnpm --filter @dualityheart/mobile run check passes; shared-imports test passes"
   # ------------------------------------------------------------------ wave 8: phone effect editor
-  - wave: 8
+  - wave: 9
     tracers:
       - id: PH2
         title: "Phone: effect editor"
@@ -812,7 +842,7 @@ waves:
           - "Reorder by buttons (no drag needed); nested steps open as their own screen with a back path"
           - "Jest: an SRD card effect opens and saves back equal; an invalid edit shows the shared message on its field"
   # ------------------------------------------------------------------ wave 9: phone adversaries
-  - wave: 9
+  - wave: 10
     tracers:
       - id: PH3
         title: "Phone: adversary editor with effects"
@@ -832,7 +862,7 @@ waves:
           - "Jest: a copied adversary with an edited on-hit condition saves with mode and effects intact"
           - "pnpm --filter @dualityheart/mobile run check passes"
   # ------------------------------------------------------------------ wave 10: close
-  - wave: 10
+  - wave: 11
     tracers:
       - id: HB21
         title: "Close the gaps, switch on"
