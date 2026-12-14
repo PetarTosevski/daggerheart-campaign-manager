@@ -188,7 +188,7 @@ export function RosterCard({
             </span>
           </Stat>
           <Stat label="Evasion">
-            <RosterEvasion sheet={sheet} augments={augments} />
+            <RosterEvasion sheet={sheet} augments={augments} hopeAndFear={hopeAndFear} ikonis={motherboard} />
           </Stat>
           <Stat label="Hope" hope>
             {Math.min(sheet.hope, maxHope)}

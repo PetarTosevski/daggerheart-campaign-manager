@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { useSharedCards } from "@/components/party/level-up/shared-cards";
 import { FRAME_OF } from "@/lib/frames/extras/common";
 import { isTypedWizardPatch, wizardFromDraft } from "@/lib/party/wizard-draft";
@@ -21,9 +22,9 @@ import {
   STEP_TITLES,
   stillNeeded,
   toCharacterDraft,
+  wizardCard,
   type WizardState,
 } from "@/lib/party/wizard-logic";
-import { getDomainCard } from "@/lib/srd";
 import { useIntent } from "@/lib/use-intent";
 import { cn } from "@/lib/utils";
 
@@ -70,7 +71,9 @@ function Wizard({ draft, initial }: { draft: ReturnType<typeof useAccountDraft>;
   const router = useRouter();
   const isGm = campaign.role === "gm";
   const ikonis = campaign.frameId === FRAME_OF.motherboard;
-  const opts = useMemo(() => ({ hopeAndFear: campaign.options.hopeAndFear, ikonis }), [campaign.options.hopeAndFear, ikonis]);
+  // Plan homebrew HB18: the campaign's cards and equipment (its version in the book's place, plus beside / new ones).
+  const overlay = useHomebrewOverlay();
+  const opts = useMemo(() => ({ hopeAndFear: campaign.options.hopeAndFear, ikonis, overlay }), [campaign.options.hopeAndFear, ikonis, overlay]);
   const roster = useQuery(api.members.roster, isGm ? { campaignId } : "skip");
   const create = useIntent(api.characters.create);
 
@@ -81,7 +84,7 @@ function Wizard({ draft, initial }: { draft: ReturnType<typeof useAccountDraft>;
   const missing = useMemo(() => {
     const base = missingByStep(state, opts);
     if (!shared) return base;
-    const refused = sharedCardsMissing(state.domainCards, shared.mode, shared.holders, (id) => getDomainCard(id)?.name ?? id);
+    const refused = sharedCardsMissing(state.domainCards, shared.mode, shared.holders, (id) => wizardCard(id, opts)?.name ?? id);
     return refused.length === 0 ? base : { ...base, 8: [...(base[8] ?? []), ...refused] };
   }, [state, opts, shared]);
   const step = state.step;

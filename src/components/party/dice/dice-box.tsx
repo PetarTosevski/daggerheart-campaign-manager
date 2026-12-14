@@ -7,6 +7,7 @@ import "./dice.css";
 import { useQuery } from "convex/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { Label, Pill, SheetBox } from "@/components/party/sheet-ui";
 import { BRAWLERS_STRIKE } from "@/lib/domain/class-features/classes/brawler";
 import { derivedTraits } from "@/lib/domain/characters/derived";
@@ -21,7 +22,7 @@ import type { RollRecord } from "@/lib/domain/duality";
 import { holdsSlayer, holdsTide, SLAYER_STORE_PROMPT, slayerDice, tideTokens } from "@/lib/domain/session-features";
 import { TRAIT_LABEL } from "@/lib/frames/extras/common";
 import { consequence, earlierText, outcomeText, outcomeTone, partsText, poolLabel, signed } from "@/lib/party/roll-copy";
-import { WEAPONS } from "@/lib/srd/equipment";
+import { resolveWeapon } from "@/lib/homebrew/resolve/weapon";
 import { TRAIT_IDS, type TraitId } from "@/lib/srd/types";
 import { useIntent } from "@/lib/use-intent";
 import { characterSheetSchema } from "@/lib/validation/characters";
@@ -32,7 +33,7 @@ import type { CharacterView } from "../../../../convex/characters";
 import { play3d } from "./dice3d";
 import { AdvantageStepper, BoardDiceToggles, CountStepper, DiceTiles } from "./parts";
 import { canAnimate3d, useDiceSettings } from "./settings";
-import { situationalDice } from "./situations";
+import { campaignDieMods, situationalDice } from "./situations";
 import { SlayerOffer } from "./slayer";
 import { playRollSound } from "./sound";
 import { TagTeam } from "./tag-team";
@@ -187,21 +188,24 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
   const helperChoices = helperCandidates(party ?? [], character._id);
   const pickedHelpers = helpers.filter((id) => helperChoices.some((h) => h.characterId === id));
   const motherboard = extras?.motherboard ?? null;
-  const scope: FeatureScope = { hopeAndFear, ikonis: motherboard !== null };
+  // Plan homebrew HB18: the campaign's weapons, features and effects (its version in the book's place).
+  const overlay = useHomebrewOverlay();
+  const scope: FeatureScope = { hopeAndFear, ikonis: motherboard !== null, overlay };
   const ikonis = motherboard && sheet ? ikonisWeapon(motherboard.ikonis, motherboard.installed, sheet.level, sheet.proficiency) : null;
   const overrides = sheet ? weaponOverrides(sheet, CLASS_FEATURES, scope) : [];
   const allOptions = sheet ? rollOptions(sheet, mode, CLASS_FEATURES, scope) : [];
   // Brawler's Strike as a primary weapon is listed once, as the I Am the Weapon override, when that applies (HF 10).
   const strikeOverride = overrides.some((o) => o.key === "brawlersStrike");
+  const weaponIn = (id: string | undefined) => (id ? resolveWeapon(overlay, id) : undefined);
   const weapons = [
     { key: "primary", id: view.primaryWeaponId },
     { key: "secondary", id: view.secondaryWeaponId },
   ].flatMap(({ key, id }) => {
-    const w = id ? WEAPONS.find((x) => x.id === id) : undefined;
+    const w = weaponIn(id);
     if (!w || (w.id === BRAWLERS_STRIKE && strikeOverride)) return [];
     try {
       const { dice, flat } = weaponDice(w.damage, view.proficiency, w.id === BRAWLERS_STRIKE);
-      return [{ key, label: `${key === "primary" ? "Primary" : "Secondary"}: ${w.name} (${poolLabel(dice, flat)})`, dice }];
+      return [{ key, label: `${key === "primary" ? "Primary" : "Secondary"}: ${w.name}${w.homebrew ? " · Homebrew" : ""} (${poolLabel(dice, flat)})`, dice }];
     } catch {
       return [];
     }
@@ -213,7 +217,7 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
   const magicSource =
     mode === "damage" &&
     ((damageSourceKey === "primary" || damageSourceKey === "secondary"
-      ? WEAPONS.find((w) => w.id === (damageSourceKey === "primary" ? view.primaryWeaponId : view.secondaryWeaponId))?.damageType
+      ? weaponIn(damageSourceKey === "primary" ? view.primaryWeaponId : view.secondaryWeaponId)?.damageType
       : overrides.find((o) => o.key === damageSourceKey)?.damageType) === "magic");
   const options = allOptions.filter((o) => !(o.physicalOnly && magicSource));
   const useIkonis = mode === "action" && ikonisAttack && ikonis !== null;
@@ -230,7 +234,7 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
   const showTide = sheet !== null && holdsTide(sheet) && mode === "action";
   const tideCount = showTide ? Math.min(tideSpend, tideHeld) : 0;
   // E1.4b (dcm-hqk1): a held situational Hope Die (Reliable Backup's d20) is offered on a Presence Roll only.
-  const situational = mode !== "damage" && rollTrait === "presence" ? situationalDice(view.effects) : [];
+  const situational = mode !== "damage" && rollTrait === "presence" ? situationalDice(view.effects, campaignDieMods(overlay)) : [];
   const ticked = situations.filter((x) => situational.some((o) => o.situation === x));
 
   /** What the result row says the roll was: "Presence +2 action roll vs 12", "Primary: Rapier (1d8) · Waxing Moon +2 · critical". */

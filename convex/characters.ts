@@ -32,15 +32,17 @@ import { ikonisMissing, ikonisSchema, startingMotherboard } from "../src/lib/fra
 import { resolveOptions } from "../src/lib/frames/options";
 import {
   getAncestry,
-  getArmor,
   getClass,
   getCommunity,
   getDomainCard,
   getSubclass,
-  getWeapon,
 } from "../src/lib/srd/index";
-import { isEmptyOverlay, type HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import { homebrewId } from "../src/lib/homebrew/ids";
+import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import { resolveArmor } from "../src/lib/homebrew/resolve/armor";
 import { resolveCard } from "../src/lib/homebrew/resolve/card";
+import { resolveWeapon } from "../src/lib/homebrew/resolve/weapon";
+import type { HomebrewBase } from "../src/lib/homebrew/types";
 import { clampPortraitFrame, PORTRAIT_ZOOM_MAX, PORTRAIT_ZOOM_MIN } from "../src/lib/party/portrait-frame";
 import { characterDraftSchema, sheetPatchSchema, type CharacterDraft } from "../src/lib/validation/character-input";
 import { characterSheetSchema, type CharacterSheet, type CharacterSheetInput } from "../src/lib/validation/characters";
@@ -125,8 +127,16 @@ export async function assertCardsUnshared(
 
 // ---------------------------------------------------------------- creation
 
-/** Builds the stored sheet from a validated wizard draft (Core ch. 1). `ikonis`: a Motherboard campaign (CB 301). */
-export function sheetFromDraft(draft: CharacterDraft, allowExpansion: boolean, ikonis = false): CharacterSheetInput {
+/** A homebrew row a new character may not start with: archived, or a replacing copy asked for under its own `hb-` id. */
+function unpickable(row: HomebrewBase | undefined, id: string): boolean {
+  return row !== undefined && (row.archivedAt !== undefined || (row.mode === "replace" && id === homebrewId(row.key)));
+}
+
+/**
+ * Builds the stored sheet from a validated wizard draft (Core ch. 1). `ikonis`: a Motherboard campaign (CB 301).
+ * `overlay` (plan homebrew HB18): the campaign's cards, weapons and armor in the book's place, plus live beside ones.
+ */
+export function sheetFromDraft(draft: CharacterDraft, allowExpansion: boolean, ikonis = false, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheetInput {
   const cls = getClass(draft.classId);
   if (!cls) throw new RuleError("INVALID", "Unknown class.");
   assertSource(cls.source, allowExpansion, cls.name);
@@ -155,14 +165,14 @@ export function sheetFromDraft(draft: CharacterDraft, allowExpansion: boolean, i
     // CB 301: no normal weapons; the Ikonis is two-handed and lives in the Motherboard module.
     if (draft.primaryWeaponId || draft.secondaryWeaponId) throw new RuleError("INVALID", IKONIS_ONLY);
   } else {
-    const primary = getWeapon(draft.primaryWeaponId);
-    if (!primary || primary.slot !== "primary") throw new RuleError("INVALID", "Choose a primary weapon.");
+    const primary = resolveWeapon(overlay, draft.primaryWeaponId);
+    if (!primary || primary.slot !== "primary" || unpickable(overlay.weapons.get(draft.primaryWeaponId), draft.primaryWeaponId)) throw new RuleError("INVALID", "Choose a primary weapon.");
     if (primary.tier !== 1) throw new RuleError("INVALID", "Starting weapons are Tier 1.");
     assertSource(primary.source, allowExpansion, primary.name);
     if (primary.classId && primary.classId !== cls.id) throw new RuleError("INVALID", `${primary.name} belongs to another class.`);
     if (draft.secondaryWeaponId) {
-      const secondary = getWeapon(draft.secondaryWeaponId);
-      if (!secondary || secondary.slot !== "secondary") throw new RuleError("INVALID", "Choose a secondary weapon.");
+      const secondary = resolveWeapon(overlay, draft.secondaryWeaponId);
+      if (!secondary || secondary.slot !== "secondary" || unpickable(overlay.weapons.get(draft.secondaryWeaponId), draft.secondaryWeaponId)) throw new RuleError("INVALID", "Choose a secondary weapon.");
       if (primary.burden === "two-handed") throw new RuleError("INVALID", "A two-handed primary weapon leaves no hand for a secondary.");
       assertSource(secondary.source, allowExpansion, secondary.name);
     }
@@ -170,14 +180,14 @@ export function sheetFromDraft(draft: CharacterDraft, allowExpansion: boolean, i
       throw new RuleError("INVALID", "Magic weapons need a Spellcast trait from your subclass.");
     }
   }
-  const armor = getArmor(draft.armorId);
-  if (!armor || armor.tier !== 1) throw new RuleError("INVALID", "Choose Tier 1 armor.");
+  const armor = resolveArmor(overlay, draft.armorId);
+  if (!armor || armor.tier !== 1 || unpickable(overlay.armor.get(draft.armorId), draft.armorId)) throw new RuleError("INVALID", "Choose Tier 1 armor.");
   assertSource(armor.source, allowExpansion, armor.name);
 
   const allowedDomains = new Set<string>(cls.domains);
   for (const id of draft.domainCards) {
-    const card = getDomainCard(id);
-    if (!card || card.level !== 1 || !allowedDomains.has(card.domain)) {
+    const card = resolveCard(overlay, id);
+    if (!card || card.level !== 1 || !allowedDomains.has(card.domain) || unpickable(overlay.cards.get(id), id)) {
       throw new RuleError("INVALID", "Starting domain cards must be level 1 from your class's domains.");
     }
   }
@@ -232,7 +242,7 @@ export function sheetFromDraft(draft: CharacterDraft, allowExpansion: boolean, i
     notes: "",
     ...(draft.portrait ? { portrait: draft.portrait } : {}),
   };
-  assertEquipment(sheet, allowExpansion, { ikonis });
+  assertEquipment(sheet, allowExpansion, { ikonis, overlay });
   // At Ease, Battlemage, Endurance, High Stamina: their slots raise the starting maximums.
   return applySlotBonuses(sheet);
 }
@@ -287,9 +297,11 @@ export const create = keyedCampaignMutation({
       const missing = designed ? ikonisMissing(designed) : ["your Ikonis"];
       if (missing.length > 0) invalid(`Choose ${missing.join(", ")}.`);
     }
-    const sheet = sheetFromDraft(parsed, resolveOptions(ctx.campaign.frameId, ctx.campaign.options).hopeAndFear, motherboard);
+    // Plan homebrew HB18: a new character may start with the campaign's level 1 cards and Tier 1 gear.
+    const overlay = await contentOf(ctx, ctx.campaign);
+    const sheet = sheetFromDraft(parsed, resolveOptions(ctx.campaign.frameId, ctx.campaign.options).hopeAndFear, motherboard, overlay);
     const owner = await ownerFor(ctx, ctx.campaign, ctx.permission, ctx.user, ownerId);
-    await assertCardsUnshared(ctx, ctx.campaign, parsed.domainCards, "INVALID");
+    await assertCardsUnshared(ctx, ctx.campaign, parsed.domainCards, "INVALID", undefined, overlay);
     return ctx.once("character_create", { draft: parsed, owner, ikonis: designed ?? null }, async () => {
       await assertRoom(ctx, ctx.campaign, owner);
       const now = Date.now();

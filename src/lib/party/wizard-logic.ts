@@ -1,5 +1,7 @@
 // Pure state and gating for the character creation wizard (Party board, Core ch. 1).
 // No React, no "@/" imports: shared by the website (party/new) and the phone app. Unit-tested in tests/unit/wizard-logic.test.ts.
+// Plan homebrew HB18: `WizardOptions.overlay` (the campaign's homebrew) puts the campaign's version of each card, weapon
+// and armor in the book's place and adds the live beside / new ones (tests/unit/homebrew/wizard.test.ts).
 
 import { TRAIT_POOL, type SharedCardsMode } from "../domain/characters/index";
 import { derivedDefense, derivedThresholds } from "../domain/characters/derived";
@@ -9,12 +11,12 @@ import {
   ARMOR,
   CLASSES,
   COMMUNITIES,
+  DOMAIN_CARDS,
   PORTRAITS,
   WEAPONS,
   cardsForDomains,
   fromSources,
   getAncestry,
-  getArmor,
   getClass,
   getStartingSuggestion,
   getSubclass,
@@ -22,6 +24,12 @@ import {
   type Source,
   type TraitId,
 } from "../srd/index";
+import { besideItemIds } from "../equipment-rules";
+import { parseHomebrewId } from "../homebrew/ids";
+import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../homebrew/overlay";
+import { resolveArmor, type ResolvedArmor } from "../homebrew/resolve/armor";
+import { resolveCard, type ResolvedCard } from "../homebrew/resolve/card";
+import { resolveWeapon, type ResolvedWeapon } from "../homebrew/resolve/weapon";
 import { ikonisMissing, ikonisSchema, INITIAL_MOTHERBOARD, type Ikonis } from "../frames/extras/motherboard";
 import type { CharacterDraft, PronounsLabel } from "../validation/characters";
 
@@ -171,8 +179,11 @@ export function restoreWizard(raw: unknown): WizardState {
   };
 }
 
-/** `ikonis`: a Motherboard campaign, where an Ikonis replaces weapons (CB 301). */
-export type WizardOptions = { hopeAndFear: boolean; ikonis?: boolean };
+/**
+ * `ikonis`: a Motherboard campaign, where an Ikonis replaces weapons (CB 301). `overlay`: the campaign's homebrew (plan
+ * homebrew HB18; absent: the book's cards and equipment only).
+ */
+export type WizardOptions = { hopeAndFear: boolean; ikonis?: boolean; overlay?: HomebrewOverlay };
 
 export const sourcesFor = (opts: WizardOptions): Source[] => (opts.hopeAndFear ? ["core", "hope-and-fear"] : ["core"]);
 
@@ -191,10 +202,51 @@ export function classItemsFor(cls: ClassDef | undefined): string[] {
     .map((x) => x.charAt(0).toUpperCase() + x.slice(1));
 }
 
+/**
+ * The weapons the campaign offers (plan homebrew HB18): each book weapon as the campaign has it (a live replacing copy
+ * under the book's id), then the live beside and new ones under `hb-<key>`. Archived ones are left out.
+ */
+function campaignWeapons(opts: WizardOptions): ResolvedWeapon[] {
+  const overlay = opts.overlay;
+  if (overlay === undefined || isEmptyOverlay(overlay)) return [...WEAPONS];
+  return [...WEAPONS.map((w) => resolveWeapon(overlay, w.id) ?? w), ...besideItemIds(overlay.weapons).flatMap((id) => resolveWeapon(overlay, id) ?? [])];
+}
+
+/** The armor the campaign offers, as `campaignWeapons`. */
+function campaignArmor(opts: WizardOptions): ResolvedArmor[] {
+  const overlay = opts.overlay;
+  if (overlay === undefined || isEmptyOverlay(overlay)) return [...ARMOR];
+  return [...ARMOR.map((a) => resolveArmor(overlay, a.id) ?? a), ...besideItemIds(overlay.armor).flatMap((id) => resolveArmor(overlay, id) ?? [])];
+}
+
+/**
+ * The domain cards the campaign offers: each book card as the campaign has it (under the book's id), then each live
+ * beside or new card under `hb-<key>` (as the level-up deck's `deckCards`). Archived ones are left out.
+ */
+function campaignCards(overlay: HomebrewOverlay): ResolvedCard[] {
+  const out: ResolvedCard[] = DOMAIN_CARDS.map((c) => resolveCard(overlay, c.id) ?? c);
+  for (const [id, row] of overlay.cards) {
+    if (row.mode !== "beside" || row.archivedAt !== undefined || parseHomebrewId(id) === null) continue;
+    const card = resolveCard(overlay, id);
+    if (card) out.push(card);
+  }
+  return out;
+}
+
+/** The weapon `id` means in this campaign (the book's without an overlay). */
+export function wizardWeapon(id: string, opts: WizardOptions): ResolvedWeapon | undefined {
+  return resolveWeapon(opts.overlay ?? NO_HOMEBREW, id);
+}
+
+/** The domain card `id` means in this campaign (the book's without an overlay). */
+export function wizardCard(id: string, opts: WizardOptions): ResolvedCard | undefined {
+  return resolveCard(opts.overlay ?? NO_HOMEBREW, id);
+}
+
 /** Tier 1 primary weapons the character may choose: class weapons only for their class; magic needs a Spellcast trait. */
 export function primaryWeaponsFor(state: Pick<WizardState, "classId" | "subclassId">, opts: WizardOptions) {
   const spellcast = !!(state.subclassId && getSubclass(state.subclassId)?.spellcastTrait);
-  return fromSources(WEAPONS, sourcesFor(opts)).filter(
+  return fromSources(campaignWeapons(opts), sourcesFor(opts)).filter(
     (w) =>
       w.slot === "primary" &&
       w.tier === 1 &&
@@ -204,17 +256,21 @@ export function primaryWeaponsFor(state: Pick<WizardState, "classId" | "subclass
 }
 
 export function secondaryWeaponsFor(opts: WizardOptions) {
-  return fromSources(WEAPONS, sourcesFor(opts)).filter((w) => w.slot === "secondary" && w.tier === 1);
+  return fromSources(campaignWeapons(opts), sourcesFor(opts)).filter((w) => w.slot === "secondary" && w.tier === 1);
 }
 
 export function armorFor(opts: WizardOptions) {
-  return fromSources(ARMOR, sourcesFor(opts)).filter((a) => a.tier === 1);
+  return fromSources(campaignArmor(opts), sourcesFor(opts)).filter((a) => a.tier === 1);
 }
 
-export function domainCardOptions(classId: string | null, opts: WizardOptions) {
+export function domainCardOptions(classId: string | null, opts: WizardOptions): ResolvedCard[] {
   const cls = classId ? getClass(classId) : undefined;
   if (!cls) return [];
-  return fromSources(cardsForDomains(cls.domains, 1), sourcesFor(opts)).filter((c) => c.level === 1);
+  const overlay = opts.overlay;
+  if (overlay === undefined || isEmptyOverlay(overlay)) return fromSources(cardsForDomains(cls.domains, 1), sourcesFor(opts)).filter((c) => c.level === 1);
+  // A copy may change its level or domain, so the filter reads the campaign's version.
+  const domains: readonly string[] = cls.domains;
+  return fromSources(campaignCards(overlay), sourcesFor(opts)).filter((c) => c.level === 1 && domains.includes(c.domain));
 }
 
 /** Drops choices that no longer fit (another class, Hope & Fear switched off, a two-handed primary …). */
@@ -407,7 +463,7 @@ export function suggestedLoadout(state: WizardState, opts: WizardOptions) {
  * sheet's own `derivedDefense` / `derivedThresholds` (dcm-bxp.15: equipment modifiers with their "while" guard,
  * thresholds with the level added).
  */
-export function gearSummary(state: WizardState) {
+export function gearSummary(state: WizardState, opts?: WizardOptions) {
   const cls = state.classId ? getClass(state.classId) : undefined;
   const level1 = {
     level: 1,
@@ -419,10 +475,13 @@ export function gearSummary(state: WizardState) {
     ...(state.secondaryWeaponId ? { secondaryWeaponId: state.secondaryWeaponId } : {}),
     ...(state.armorId ? { armorId: state.armorId } : {}),
   };
-  const defense = derivedDefense(level1);
+  // With homebrew, the campaign's equipment and passives (the sheet's scope); without, as before.
+  const overlay = opts?.overlay;
+  const scope = overlay === undefined || isEmptyOverlay(overlay) ? undefined : { hopeAndFear: opts?.hopeAndFear ?? true, ikonis: opts?.ikonis ?? false, overlay };
+  const defense = derivedDefense(level1, [], scope);
   const parts = [`Evasion ${defense.evasion}`];
-  if (state.armorId && getArmor(state.armorId)) {
-    const t = derivedThresholds(level1);
+  if (state.armorId && resolveArmor(overlay ?? NO_HOMEBREW, state.armorId)) {
+    const t = derivedThresholds(level1, scope);
     parts.push(`Armor Score ${defense.armorScore}`, `Thresholds ${t.major} / ${t.severe}`);
   }
   parts.push("Proficiency 1");

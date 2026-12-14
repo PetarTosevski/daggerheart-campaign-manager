@@ -5,12 +5,14 @@ import "./rest.css";
 import { useMutation, useQuery } from "convex/react";
 import { useId, useState } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { Label, paperField, Pill, Small } from "@/components/party/sheet-ui";
 import { errorMessage } from "@/lib/convex-errors";
 import { unconsciousBlocksActing } from "@/lib/domain/characters";
 import { ALLY_MOVES, MOVE_LABELS, MOVES_PER_REST, REST_MOVES, type RestKind, type RestMove } from "@/lib/domain/rest/moves";
 import { loadoutMax } from "@/lib/domain/transformations";
-import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
+import type { HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveCard } from "@/lib/homebrew/resolve/card";
 import { useIntent } from "@/lib/use-intent";
 
 import { api } from "../../../../convex/_generated/api";
@@ -20,7 +22,11 @@ import type { SlotProps } from "../slots";
 
 type Pick = { move: RestMove; targetId?: Id<"characters">; countdownId?: Id<"countdowns"> };
 
-const cardName = (id: string) => DOMAIN_CARDS.find((c) => c.id === id)?.name ?? id;
+/** The card's name as the campaign has it (plan homebrew HB18), marked when it is homebrew. */
+function cardName(overlay: HomebrewOverlay, id: string): string {
+  const card = resolveCard(overlay, id);
+  return card ? `${card.name}${card.homebrew ? " · Homebrew" : ""}` : id;
+}
 
 /** The sheet's downtime-move picker while a party rest is open (CB 105). */
 export function Picker({ campaignId, character, canEdit }: SlotProps) {
@@ -422,6 +428,7 @@ function NewProject({ characterId }: { characterId: Id<"characters"> }) {
 /** Free loadout ↔ vault swaps during a rest (CB 105: "swap any domain cards in their loadout for cards in their vault"). */
 function CardSwaps({ character }: { character: CharacterView }) {
   const move = useMutation(api.characters.moveCard);
+  const overlay = useHomebrewOverlay();
   const [error, setError] = useState<string | null>(null);
   const { owned, loadout } = character.sheet.domainCards;
   const vault = owned.filter((id) => !loadout.includes(id));
@@ -437,7 +444,7 @@ function CardSwaps({ character }: { character: CharacterView }) {
         <ul aria-label="Rest loadout" className="rp-swap-list">
           {loadout.map((id) => (
             <li key={id}>
-              {cardName(id)}
+              {cardName(overlay, id)}
               <Pill onClick={() => run(id, "vault")}>To vault</Pill>
             </li>
           ))}
@@ -445,7 +452,7 @@ function CardSwaps({ character }: { character: CharacterView }) {
         <ul aria-label="Rest vault" className="rp-swap-list">
           {vault.map((id) => (
             <li key={id}>
-              {cardName(id)}
+              {cardName(overlay, id)}
               <Pill disabled={loadout.length >= loadoutMax(character.sheet)} onClick={() => run(id, "loadout")}>
                 To loadout
               </Pill>

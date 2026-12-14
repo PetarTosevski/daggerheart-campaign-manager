@@ -4,7 +4,8 @@ import { SharedCardNote } from "@/components/party/sheet-ui";
 import { designAsset } from "@/lib/design-assets";
 import { TRAIT_LABEL, traitIdSchema } from "@/lib/frames/extras/common";
 import { IKONIS_RANGES, IKONIS_TRAINING_CLASS_ID, type Ikonis } from "@/lib/frames/extras/motherboard";
-import { DOMAIN_CARD_ART, EXPERIENCE_SUGGESTIONS, getClass, getDomain, getSubclass, getWeapon, type Armor, type Weapon } from "@/lib/srd";
+import { EXPERIENCE_SUGGESTIONS, getClass, getDomain, getSubclass, type Armor, type Weapon } from "@/lib/srd";
+import type { HomebrewMark } from "@/lib/homebrew/types";
 import { sharedCardNote, STARTING_EXPERIENCE_VALUE } from "@/lib/domain/characters";
 import { PURPOSEFUL_DESIGN_BONUS } from "@/lib/domain/dice";
 import { cn } from "@/lib/utils";
@@ -23,16 +24,20 @@ import {
   suggestedLoadout,
   toggleCard,
   toggleExperience,
+  wizardWeapon,
 } from "@/lib/party/wizard-logic";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Plan homebrew HB18: the campaign's own entries are marked (docs/glossary.md, "Homebrew"). */
+const homebrewTag = (item: { homebrew?: HomebrewMark }) => (item.homebrew ? " · Homebrew" : "");
 const burdenLabel = (b: Weapon["burden"]) => (b === "two-handed" ? "Two-Handed" : b === "one-handed" ? "One-Handed" : "Barehanded");
 
-function WeaponBody({ w }: { w: Weapon }) {
+function WeaponBody({ w }: { w: Weapon & { homebrew?: HomebrewMark } }) {
   return (
     <>
       <span className="wz-gn">
         {w.name}
+        {homebrewTag(w)}
         {w.category === "magic" ? <span className="wz-magic">Magic</span> : null}
         {w.source === "hope-and-fear" ? <HfMini /> : null}
       </span>
@@ -51,11 +56,12 @@ function WeaponBody({ w }: { w: Weapon }) {
   );
 }
 
-function ArmorBody({ a }: { a: Armor }) {
+function ArmorBody({ a }: { a: Armor & { homebrew?: HomebrewMark } }) {
   return (
     <>
       <span className="wz-gn">
         {a.name}
+        {homebrewTag(a)}
         {a.source === "hope-and-fear" ? <HfMini /> : null}
       </span>
       <span>
@@ -134,7 +140,7 @@ function IkonisFields({ state, update }: Pick<StepProps, "state" | "update">) {
 export function EquipmentStep({ state, update, opts }: StepProps) {
   const cls = state.classId ? getClass(state.classId) : undefined;
   const sub = state.subclassId ? getSubclass(state.subclassId) : undefined;
-  const primary = state.primaryWeaponId ? getWeapon(state.primaryWeaponId) : undefined;
+  const primary = state.primaryWeaponId ? wizardWeapon(state.primaryWeaponId, opts) : undefined;
   const twoHanded = primary?.burden === "two-handed";
   const loadout = suggestedLoadout(state, opts);
   const items = classItemsFor(cls);
@@ -237,7 +243,7 @@ export function EquipmentStep({ state, update, opts }: StepProps) {
       </Group>
 
       <div className="wz-sum" aria-live="polite">
-        {gearSummary(state)}
+        {gearSummary(state, opts)}
       </div>
 
       <div id="wz-inventory" className="flex scroll-mt-4 flex-col gap-2">
@@ -426,11 +432,12 @@ export function DomainCardsStep({ state, update, opts, shared }: StepProps) {
             const note = shared ? sharedCardNote(shared.mode, shared.holders, card.id) : null;
             const refused = note !== null && shared?.mode === "refuse";
             const full = !on && (picks.length >= 2 || refused);
-            const art = DOMAIN_CARD_ART[card.id];
+            // The card's art (DOMAIN_CARD_ART's source); a homebrew copy keeps its original's, a card made from scratch has none.
+            const art = card.art;
             const artUrl = art ? designAsset(art) : undefined;
             const domain = getDomain(card.domain);
             return (
-              <article key={card.id} className={cn("wz-dk", full && "full")} style={{ "--dc": domain?.color ?? "#5b2b2b" } as React.CSSProperties}>
+              <article key={card.id} className={cn("wz-dk", full && "full")} data-homebrew={card.homebrew ? "true" : undefined} style={{ "--dc": domain?.color ?? "#5b2b2b" } as React.CSSProperties}>
                 <header className="wz-dk-head">
                   <h3 className="wz-dk-name m-0">{card.name}</h3>
                   <span className="wz-dk-lvl" aria-label="Level 1">
@@ -440,6 +447,7 @@ export function DomainCardsStep({ state, update, opts, shared }: StepProps) {
                 {artUrl ? <div className="wz-dk-art" aria-hidden="true" style={{ backgroundImage: `url(${artUrl})` }} /> : null}
                 <div className="wz-dk-meta">
                   {domain?.name} · {cap(card.type)} · Recall {card.recallCost}
+                  {homebrewTag(card)}
                 </div>
                 <p className="wz-dk-text">{card.text}</p>
                 <SharedCardNote note={note} refused={refused} />
