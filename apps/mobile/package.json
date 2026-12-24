@@ -8,7 +8,7 @@
     "export:check": "expo export --platform android --output-dir dist-android --source-maps && expo export --platform ios --output-dir dist-ios --source-maps && node scripts/check-bundle.mjs"
   },
   "dependencies": {
-    "@convex-dev/auth": "0.0.96",
+    "@convex-dev/auth": "0.0.100",
     "@expo-google-fonts/cinzel": "0.4.2",
     "@expo-google-fonts/eb-garamond": "0.4.3",
     "@expo-google-fonts/ibm-plex-sans": "0.4.1",

@@ -112,7 +112,7 @@ type Authorize = (params: Record<string, unknown>, ctx: ActionCtx) => Promise<un
  *   an email held only by a verified (Google) user is not an error: the sign-up creates a pending password account
  *   on that user (`createOrUpdateUser`) and the code links it;
  * - a reset for an unknown email answers like a known one (no error, no email), so reset reveals nothing;
- * - too many wrong passwords -> `RATE_LIMITED`.
+ * - too many wrong passwords -> `RATE_LIMITED` (at sign-in, and at a sign-up on an existing account).
  * It also lower-cases `params.email`, because Convex Auth compares the raw value with the stored account id.
  */
 function withAuthErrors(base: ReturnType<typeof Password>) {
@@ -157,9 +157,11 @@ function withAuthErrors(base: ReturnType<typeof Password>) {
       const message = error instanceof Error ? error.message : "";
       const isCodeFlow = flow === "email-verification" || flow === "reset-verification";
       if (message === "Could not verify code" || message === "Invalid code") throw appError("CODE_INVALID");
+      // Convex Auth 0.0.100 refuses a code for an email that is already verified: the same answer as any dead code.
+      if (message === "Email is already verified") throw appError("CODE_INVALID");
       if (message === "InvalidAccountId" && isCodeFlow) throw appError("CODE_INVALID");
       if (message === "InvalidAccountId" && flow === "reset") return null;
-      if (message === "TooManyFailedAttempts") throw appError("RATE_LIMITED");
+      if (message === "TooManyFailedAttempts" || message.endsWith(": too many failed attempts")) throw appError("RATE_LIMITED");
       throw error;
     }
   };
