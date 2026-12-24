@@ -98,6 +98,8 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
   const [showTerrain, setShowTerrain] = useState(false);
   const [hideToks, setHideToks] = useState(false);
   const [fs, setFs] = useState(false);
+  /** Full screen with only the map (the C key): see `bare`. */
+  const [hideControls, setHideControls] = useState(false);
   const [painting, setPainting] = useState(false);
   const [brush, setBrush] = useState<TerrainCode>("r");
   const [bsize, setBsize] = useState(2);
@@ -340,6 +342,11 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
     if ((await actions.startJourney(mpts, walkSpeed)) !== undefined) setMpts([]);
   };
 
+  /** A tool that needs its panel or hint: the controls stay on screen while it is in use. */
+  const toolOpen = painting || measuring || !!placing || settingOrigin;
+  /** Only the map, "Show controls" and "Exit full screen" are on screen. */
+  const bare = fs && hideControls && !toolOpen;
+
   // ---- keyboard shortcuts (the board's keys)
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null;
@@ -371,6 +378,7 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
     const zoomOut = () => panZoom.stepZoom(-1);
     const keys: Record<string, () => void> = {
       f: toggleFs,
+      c: () => fs && !toolOpen && setHideControls((v) => !v),
       m: toggleMeasure,
       t: () => !horizon && setShowTerrain((v) => !v),
       h: () => setHideToks((v) => !v),
@@ -443,100 +451,108 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
         className={`w-map flex min-w-0 flex-col gap-2.5 ${fs ? "fixed inset-0 z-[1000] box-border overflow-auto bg-[#0d1417] px-4 py-3" : ""}`}
         style={fs ? undefined : { position: "relative" }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div role="status" className="text-[14px]" style={{ color: hintActive ? "#f3cf86" : "#9fb2b6" }}>
+        <div className={bare ? "absolute right-7 top-6 z-10" : "flex flex-wrap items-center justify-between gap-2.5"}>
+          <div role="status" className={bare ? "hidden" : "text-[14px]"} style={{ color: hintActive ? "#f3cf86" : "#9fb2b6" }}>
             {hint}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {editable ? (
-              <MapSizeFields
-                widthKm={state.scaleKm}
-                imageWidth={image.width}
-                imageHeight={image.height}
-                draft={scaleDraft}
-                onDraft={setScaleDraft}
-                onCommit={(widthKm) => void actions.setOptions({ scaleKm: widthKm })}
-              />
-            ) : (
-              <span className="text-[12px] text-[#9fb2b6]">
-                Map {state.scaleKm} × {heightKmOf(state.scaleKm, image.width, image.height)} km
-              </span>
-            )}
-            {!measuring && !horizon && editable ? (
-              <>
-                <label className="flex items-center gap-1.5 text-[12px] text-[#9fb2b6]">
-                  Pace
+            <div className={bare ? "hidden" : "contents"}>
+              {editable ? (
+                <MapSizeFields
+                  widthKm={state.scaleKm}
+                  imageWidth={image.width}
+                  imageHeight={image.height}
+                  draft={scaleDraft}
+                  onDraft={setScaleDraft}
+                  onCommit={(widthKm) => void actions.setOptions({ scaleKm: widthKm })}
+                />
+              ) : (
+                <span className="text-[12px] text-[#9fb2b6]">
+                  Map {state.scaleKm} × {heightKmOf(state.scaleKm, image.width, image.height)} km
+                </span>
+              )}
+              {!measuring && !horizon && editable ? (
+                <>
+                  <label className="flex items-center gap-1.5 text-[12px] text-[#9fb2b6]">
+                    Pace
+                    <select
+                      className="fld w-auto"
+                      style={{ minHeight: 36, padding: "4px 8px" }}
+                      value={mo.trail}
+                      onChange={(e) => actions.setOptions({ trail: e.target.value as TravelMethod })}
+                      aria-label="Travel pace"
+                    >
+                      {TRAVEL_METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {METHOD_LABELS[m]} · by terrain
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <select
                     className="fld w-auto"
                     style={{ minHeight: 36, padding: "4px 8px" }}
-                    value={mo.trail}
-                    onChange={(e) => actions.setOptions({ trail: e.target.value as TravelMethod })}
-                    aria-label="Travel pace"
+                    value={mo.pace}
+                    onChange={(e) => actions.setOptions({ pace: e.target.value as TravelPace })}
+                    aria-label="March pace"
                   >
-                    {TRAVEL_METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {METHOD_LABELS[m]} · by terrain
+                    {TRAVEL_PACES.map((p) => (
+                      <option key={p} value={p}>
+                        {PACE_LABELS[p]}
+                        {p === "slow" ? ` ×${rules.slow}` : p === "fast" ? ` ×${rules.fast}` : ""}
                       </option>
                     ))}
                   </select>
-                </label>
-                <select
-                  className="fld w-auto"
-                  style={{ minHeight: 36, padding: "4px 8px" }}
-                  value={mo.pace}
-                  onChange={(e) => actions.setOptions({ pace: e.target.value as TravelPace })}
-                  aria-label="March pace"
-                >
-                  {TRAVEL_PACES.map((p) => (
-                    <option key={p} value={p}>
-                      {PACE_LABELS[p]}
-                      {p === "slow" ? ` ×${rules.slow}` : p === "fast" ? ` ×${rules.fast}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </>
+                </>
+              ) : null}
+              {!horizon ? (
+                <BrandButton variant="tool" className="tip" data-tip="Terrain overlay · T" aria-pressed={showTerrain} onClick={() => setShowTerrain((s) => !s)}>
+                  🗺 Terrain
+                </BrandButton>
+              ) : (
+                <BrandButton variant="tool" className="tip" data-tip="Show the whole hex grid" aria-pressed={showGrid} onClick={() => setShowGrid((s) => !s)}>
+                  ⬡ Hex grid
+                </BrandButton>
+              )}
+              {editable && !horizon ? (
+                <BrandButton variant="tool" className="tip" data-tip="Paint terrain · P" aria-pressed={painting} onClick={togglePaint}>
+                  🖌 Paint
+                </BrandButton>
+              ) : null}
+              {isGm ? (
+                <BrandButton variant="tool" className="tip" data-tip="Player view · V" aria-pressed={preview} onClick={togglePlayer}>
+                  {preview ? "✎ GM view" : "👁 Player view"}
+                </BrandButton>
+              ) : null}
+              {!horizon ? (
+                <BrandButton variant="tool" className="tip" data-tip="Measure / plan a route · M" aria-pressed={measuring} onClick={toggleMeasure}>
+                  📏 Measure
+                </BrandButton>
+              ) : null}
+              <BrandButton variant="tool" icon className="tip" data-tip="Zoom out · −" aria-label="Zoom out" onClick={() => panZoom.stepZoom(-1)}>
+                −
+              </BrandButton>
+              <span className="min-w-12 text-center text-[13px] text-[#9fb2b6]" aria-label="Zoom level">
+                {Math.round(panZoom.view.z * 100)}%
+              </span>
+              <BrandButton variant="tool" icon className="tip" data-tip="Zoom in · +" aria-label="Zoom in" onClick={() => panZoom.stepZoom(1)}>
+                +
+              </BrandButton>
+              <BrandButton variant="tool" className="tip" data-tip="Fit the whole map · 0" aria-label="Fit map" onClick={panZoom.fit}>
+                Fit
+              </BrandButton>
+              <BrandButton variant="tool" className="tip" data-tip="Hide / show all tokens · H" aria-pressed={hideToks} onClick={() => setHideToks((s) => !s)}>
+                {/* Open eye: tokens are hidden, click to show them; closed eye: click to hide them all. */}
+                {hideToks ? <Eye className="size-4" aria-hidden="true" /> : <EyeOff className="size-4" aria-hidden="true" />}
+                {hideToks ? "Show tokens" : "Hide all tokens"}
+              </BrandButton>
+            </div>
+            {/* The same button in both states, so it keeps the keyboard focus. */}
+            {fs && !toolOpen ? (
+              <BrandButton variant="tool" className="tip" data-tip={`${bare ? "Show the controls" : "Show only the map"} · C`} onClick={() => setHideControls((v) => !v)}>
+                {bare ? "Show controls" : "Hide controls"}
+              </BrandButton>
             ) : null}
-            {!horizon ? (
-              <BrandButton variant="tool" className="tip" data-tip="Terrain overlay · T" aria-pressed={showTerrain} onClick={() => setShowTerrain((s) => !s)}>
-                🗺 Terrain
-              </BrandButton>
-            ) : (
-              <BrandButton variant="tool" className="tip" data-tip="Show the whole hex grid" aria-pressed={showGrid} onClick={() => setShowGrid((s) => !s)}>
-                ⬡ Hex grid
-              </BrandButton>
-            )}
-            {editable && !horizon ? (
-              <BrandButton variant="tool" className="tip" data-tip="Paint terrain · P" aria-pressed={painting} onClick={togglePaint}>
-                🖌 Paint
-              </BrandButton>
-            ) : null}
-            {isGm ? (
-              <BrandButton variant="tool" className="tip" data-tip="Player view · V" aria-pressed={preview} onClick={togglePlayer}>
-                {preview ? "✎ GM view" : "👁 Player view"}
-              </BrandButton>
-            ) : null}
-            {!horizon ? (
-              <BrandButton variant="tool" className="tip" data-tip="Measure / plan a route · M" aria-pressed={measuring} onClick={toggleMeasure}>
-                📏 Measure
-              </BrandButton>
-            ) : null}
-            <BrandButton variant="tool" icon className="tip" data-tip="Zoom out · −" aria-label="Zoom out" onClick={() => panZoom.stepZoom(-1)}>
-              −
-            </BrandButton>
-            <span className="min-w-12 text-center text-[13px] text-[#9fb2b6]" aria-label="Zoom level">
-              {Math.round(panZoom.view.z * 100)}%
-            </span>
-            <BrandButton variant="tool" icon className="tip" data-tip="Zoom in · +" aria-label="Zoom in" onClick={() => panZoom.stepZoom(1)}>
-              +
-            </BrandButton>
-            <BrandButton variant="tool" className="tip" data-tip="Fit the whole map · 0" aria-label="Fit map" onClick={panZoom.fit}>
-              Fit
-            </BrandButton>
-            <BrandButton variant="tool" className="tip" data-tip="Hide / show all tokens · H" aria-pressed={hideToks} onClick={() => setHideToks((s) => !s)}>
-              {/* Open eye: tokens are hidden, click to show them; closed eye: click to hide them all. */}
-              {hideToks ? <Eye className="size-4" aria-hidden="true" /> : <EyeOff className="size-4" aria-hidden="true" />}
-              {hideToks ? "Show tokens" : "Hide all tokens"}
-            </BrandButton>
             <BrandButton variant="tool" className="tip" aria-pressed={fs} aria-label={fs ? "Exit full screen (Esc)" : "Full screen"} data-tip={`${fs ? "Exit full screen (Esc)" : "Full screen"} · F`} onClick={toggleFs}>
               {fs ? "✕ Exit full screen" : "⛶ Full screen"}
             </BrandButton>
@@ -709,22 +725,26 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
           </div>
         ) : null}
 
-        {!horizon ? <TravelLegend rules={rules} method={measuring ? mo.method : mo.trail} pace={mo.pace} onEdit={editable ? () => setRulesOpen(true) : undefined} /> : null}
-        {!imageUrl ? (
-          <div role="note" className="rounded-[10px] border border-[#5a4a2a] bg-[#2a2416] px-3.5 py-2.5 text-[14px] leading-normal text-[#f0dfb8]">
-            {isCustom
-              ? "A custom campaign has no published map, so this is a blank parchment until the GM uploads one. Pins, the party marker, terrain painting and distances all still work."
-              : "The map image isn't available, so this is a blank parchment."}
-          </div>
-        ) : null}
+        <div className={bare ? "hidden" : "contents"}>
+          {!horizon ? <TravelLegend rules={rules} method={measuring ? mo.method : mo.trail} pace={mo.pace} onEdit={editable ? () => setRulesOpen(true) : undefined} /> : null}
+          {!imageUrl ? (
+            <div role="note" className="rounded-[10px] border border-[#5a4a2a] bg-[#2a2416] px-3.5 py-2.5 text-[14px] leading-normal text-[#f0dfb8]">
+              {isCustom
+                ? "A custom campaign has no published map, so this is a blank parchment until the GM uploads one. Pins, the party marker, terrain painting and distances all still work."
+                : "The map image isn't available, so this is a blank parchment."}
+            </div>
+          ) : null}
+        </div>
         {actions.error ? (
           <p role="alert" className="m-0 rounded-lg border border-[#6a2a2a] bg-[#2a1414] px-3 py-2 text-[13px] text-[#ff9a92]">
             {actions.error}
           </p>
         ) : null}
-        {journey && !horizon ? <JourneyBar campaignId={campaignId} journey={journey} canControl={editable} /> : null}
-        {crawl && !editable ? <CrawlInfo crawl={crawl} /> : null}
-        {crawl && !isGm && crawlView?.role === "player" ? <CrawlKnown view={crawlView} /> : null}
+        <div className={bare ? "hidden" : "contents"}>
+          {journey && !horizon ? <JourneyBar campaignId={campaignId} journey={journey} canControl={editable} /> : null}
+          {crawl && !editable ? <CrawlInfo crawl={crawl} /> : null}
+          {crawl && !isGm && crawlView?.role === "player" ? <CrawlKnown view={crawlView} /> : null}
+        </div>
 
         <MapView
           viewport={viewport}
