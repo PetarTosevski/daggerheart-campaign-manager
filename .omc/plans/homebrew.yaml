@@ -871,6 +871,36 @@ waves:
           - "The screens render the editor model of src/lib/homebrew/editor; state, summaries, validation and dry run are the shared ones (a test imports them, none is redefined in apps/mobile)"
           - "Reorder by buttons (no drag needed); nested steps open as their own screen with a back path"
           - "Jest: an SRD card effect opens and saves back equal; an invalid edit shows the shared message on its field"
+      - id: HB22
+        # User 2026-12-24: yes to a tracer for this, from HB17 open question 5 (Luckbringer with its own steps gives nothing at session start). Bead dcm-jh6d.73.4.
+        # Defaults, not yet confirmed by the user: (a) a use that needs a choice, a target pick, a cost or a dice roll is not run; the start result and the session log name it as a reminder; (b) only active characters run and receive steps, as Luckbringer does; (c) features only: domain cards and items with a session-start use (Unleash Chaos) stay as they are.
+        title: "Homebrew features run their own steps at session start"
+        size: M
+        goal: "When the GM starts a session, every active character's held homebrew feature (a replacing copy with its own steps, a beside copy or a new one) whose use has the trigger timing sessionStart runs its steps by itself, in the session start's own undo group, with a line in the session log. (The effect editor already offers the trigger, from the schema; nothing runs it.)"
+        depends_on: [HB17, HB12b]
+        owns:
+          - convex/sessions.ts
+          - convex/lib/sessionStartUses.ts
+          - src/lib/domain/session-features/**
+          - src/components/homebrew/features/**
+          - tests/convex/homebrew-session-start.test.ts
+          - tests/unit/homebrew/session-start*.test.ts
+          - docs/tasks/TASK-HB22.md
+        reads:
+          - docs/tasks/TASK-HB17.md
+          - src/lib/domain/class-features/built-in-off.ts
+          - src/lib/domain/feature-effects/**
+          - src/lib/homebrew/**
+          - convex/lib/featureRunner.ts
+          - convex/lib/homebrew.ts
+        acceptance:
+          - "Convex test: Luckbringer replaced with 'everyone in the party clears a Stress' clears one Stress on each active character at sessions.start and gives no built-in Hope; away, retired and dead characters are unchanged"
+          - "No double effect: a text-only Luckbringer copy gives exactly 1 Hope each; a copy that keeps the delegate step beside new steps gives that Hope once and runs the new steps once"
+          - "Runs after the class hooks and the built-in session features, on their resulting sheets; values stay within each sheet's limits; two holders each run their own use"
+          - "Undo of the session start restores every sheet; a repeated start with the same idempotency key, or while the session is live, runs nothing again"
+          - "A use that needs a choice, a target pick, a cost or a dice roll changes no sheet and is named in the result and the session log; one unreadable or refused feature never blocks the session from starting"
+          - "The feature editor's effects panel says whether a session-start use runs by itself or will only be a reminder"
+          - "With no homebrew, the sessions and session-features tests pass unchanged and sessions.start makes no extra reads"
   # ------------------------------------------------------------------ wave 9: phone adversaries
   - wave: 10
     tracers:
@@ -899,7 +929,7 @@ waves:
         title: "Close the gaps, switch on"
         size: L
         goal: "No code path can skip the campaign's version without the compiler or lint saying so, the whole flow is proven live in two browsers, and the switch can go to Everyone."
-        depends_on: [HB15, HB16, HB17, HB18, HB19, HB20, LT2, PH3]
+        depends_on: [HB15, HB16, HB17, HB18, HB19, HB20, HB22, LT2, PH3]
         owns:
           - eslint.config.mjs
           - src/lib/homebrew/**
