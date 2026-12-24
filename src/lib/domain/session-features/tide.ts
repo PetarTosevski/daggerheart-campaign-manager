@@ -8,6 +8,7 @@
 // Hope, Fear, or additional GM moves", CB 99); a critical is never "with Fear"; for a Tag Team only the chosen roll
 // counts, for both participants (the caller passes that roll's outcome for each). Only the roll as rolled counts.
 import { RuleError } from "../../errors/app-error";
+import type { FeatureScope } from "../class-features/types";
 import type { RollKind, RollOutcome } from "../duality";
 import type { CharacterSheet } from "../../validation/characters";
 import { holdsTide } from "./holders";
@@ -28,11 +29,12 @@ export function tideTokens(sheet: Pick<CharacterSheet, "sessionFeatures">): numb
 
 /**
  * After a roll (U4): places one token for a Know the Tide holder when the roll is an ACTION roll with Fear and
- * fewer than `level` tokens are held. Otherwise the sheet comes back unchanged with `placed: false`.
+ * fewer than `level` tokens are held. Otherwise the sheet comes back unchanged with `placed: false`. `scope` (plan
+ * homebrew HB17): the campaign's; none is placed while its Know the Tide has steps of its own (`holdsTide`).
  */
-export function placeTideToken<T extends CharacterSheet>(sheet: T, outcome: RollOutcome, kind: RollKind): { sheet: T; placed: boolean } {
+export function placeTideToken<T extends CharacterSheet>(sheet: T, outcome: RollOutcome, kind: RollKind, scope?: Pick<FeatureScope, "overlay">): { sheet: T; placed: boolean } {
   const held = tideTokens(sheet);
-  if (!holdsTide(sheet) || kind !== "action" || !WITH_FEAR.includes(outcome) || held >= tideCapacity(sheet)) return { sheet, placed: false };
+  if (!holdsTide(sheet, scope) || kind !== "action" || !WITH_FEAR.includes(outcome) || held >= tideCapacity(sheet)) return { sheet, placed: false };
   return { sheet: withFeatures(sheet, { tideTokens: held + 1 }), placed: true };
 }
 

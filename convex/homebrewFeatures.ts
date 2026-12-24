@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 
-import { isBuiltInCopy } from "../src/components/homebrew/features/built-in";
 import { featureHashCollision } from "../src/lib/domain/feature-effects/passives";
 import { appError } from "../src/lib/errors/app-error";
 import { homebrewMessages } from "../src/lib/errors/homebrew";
@@ -39,8 +38,9 @@ import { homebrewFeatureFields, homebrewModeValidator } from "./lib/validators/h
  *   undoable action-log row with the sheet before, so `actionLog.undo` takes it back.
  * - A new feature's id is refused (fresh key tried) when its `feat:<hash>` effect key would equal an SRD feature's
  *   (`featureHashCollision`, HB4).
- * - The 13 features that run on built-in code (Q4 a, ../src/components/homebrew/features/built-in.ts): a copy's text and
- *   name are editable; an effects write refuses (INVALID) until HB17 can switch the built-in part off.
+ * - The 13 features that run on built-in code (Q4 a, src/lib/domain/class-features/built-in.ts): a copy's name, text and
+ *   steps are editable. While a copy replaces the original live, steps of its own switch the built-in part off in the
+ *   campaign (HB17, built-in-off.ts); setting them back to the book's, archiving or `beside` switches it on again.
  * - Upgrades live in the entry itself (`FeatureEffect.upgrades`), so a copy keeps the original's; HB2's validator refuses
  *   an upgrade whose use is gone, and the editor names it.
  */
@@ -123,11 +123,6 @@ function checkEffects(text: string, schemaVersion: number): void {
   }
   const broken = dryRun("feature", check.value).find((u) => !u.ok && u.reason === "error");
   if (broken && !broken.ok) throw appError("INVALID", `${broken.useId}: ${broken.detail}`);
-}
-
-/** Refuses an effects write on a copy of one of the 13 built-in features (Q4 a; HB17 lifts it). */
-function assertStepsEditable(basedOn: string | undefined): void {
-  if (isBuiltInCopy(basedOn)) throw appError("INVALID", "This feature runs on built-in code: its text can change, its steps cannot yet.");
 }
 
 /** Saves the row's current version for Restore, then writes `patch` as the next version. */
@@ -256,7 +251,6 @@ export const update = gmMutation({
         assertField("text", change.value);
         return writeNext(ctx, row, { text: change.value });
       case "effects":
-        assertStepsEditable(row.basedOn);
         checkEffects(change.value, row.schemaVersion);
         await assertEffectsRoom(ctx, "homebrewFeatures", ctx.campaign._id, change.value, row._id);
         return writeNext(ctx, row, { effects: change.value });
@@ -347,7 +341,7 @@ export const revisions = gmQuery({
 /**
  * Brings back an older version's name, text and effects as the feature's next version (the current one goes to the
  * revisions too). The mode and the archive state stay. HOMEBREW_CHANGED when `version` moved; HOMEBREW_UNKNOWN when the
- * revision is not kept. A built-in copy's effects are not brought back while its steps are read-only (they stay).
+ * revision is not kept.
  */
 export const restoreVersion = gmMutation({
   args: { entryId: v.id("homebrewFeatures"), version: v.number(), revision: v.number() },
@@ -363,7 +357,6 @@ export const restoreVersion = gmMutation({
     if (snap === null) throw appError("HOMEBREW_UNKNOWN", homebrewMessages.HOMEBREW_UNKNOWN);
     assertField("name", snap.name);
     assertField("text", snap.text);
-    if (isBuiltInCopy(row.basedOn)) return writeNext(ctx, row, { name: snap.name, text: snap.text });
     const schemaVersion = snap.schemaVersion ?? row.schemaVersion;
     if (snap.effects !== undefined) {
       checkEffects(snap.effects, schemaVersion);

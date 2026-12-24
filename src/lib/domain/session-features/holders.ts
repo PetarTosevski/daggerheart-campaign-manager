@@ -1,5 +1,7 @@
 // Who holds each session-bound feature (plan session-features K7). Pure: bundled into Convex, shared with the sheet.
 import { SUBCLASSES } from "../../srd/subclasses";
+import { KNOW_THE_TIDE_FEATURE, LUNAR_PHASES_FEATURE } from "../class-features/built-in";
+import { builtInOff } from "../class-features/built-in-off";
 import type { FeatureScope } from "../class-features/types";
 import type { CharacterSheet, SubclassRank } from "../../validation/characters";
 import { featuresOf } from "./state";
@@ -65,17 +67,24 @@ export function holdsWeaponSpecialist(sheet: Subclassed): boolean {
   return sheet.subclassId === CALL_OF_THE_SLAYER && (sheet.subclassRank === "specialization" || sheet.subclassRank === "mastery");
 }
 
-/** Know the Tide (Seaborne community, CB 77). */
-export function holdsTide(sheet: Pick<CharacterSheet, "communityId">): boolean {
-  return sheet.communityId === SEABORNE;
+/**
+ * Know the Tide (Seaborne community, CB 77). With a `scope` whose overlay gives the campaign's Know the Tide its own
+ * steps (plan homebrew HB17, Q4 a), no one holds the built-in one: no token is placed. Without a scope (spending tokens
+ * already held, the sheet's chip) only the community counts.
+ */
+export function holdsTide(sheet: Pick<CharacterSheet, "communityId">, scope?: Pick<FeatureScope, "overlay">): boolean {
+  return sheet.communityId === SEABORNE && !builtInOff(scope?.overlay, KNOW_THE_TIDE_FEATURE);
 }
 
 /**
  * Lunar Phases (Moon Witch mastery, HF 17): the Moon subclass at mastery rank, never through a multiclass (which
  * only gives a foundation card). Moon is a Hope & Fear subclass, so it answers only with the campaign's
- * `hopeAndFear` option (callers without a campaign pass nothing: allowed).
+ * `hopeAndFear` option (callers without a campaign pass nothing: allowed). Plan homebrew HB17 (Q4 a): not while the
+ * scope's overlay gives the campaign's Lunar Phases its own steps (no moon die is rolled, no phase applies; a die
+ * already placed stays until the session ends).
  */
 export function holdsLunarPhases(sheet: Subclassed, scope: FeatureScope = EVERYTHING): boolean {
   if (sheet.subclassId !== MOON || sheet.subclassRank !== "mastery") return false;
+  if (builtInOff(scope.overlay, LUNAR_PHASES_FEATURE)) return false;
   return scope.hopeAndFear || getSubclass(MOON)?.source !== "hope-and-fear";
 }

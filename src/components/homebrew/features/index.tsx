@@ -346,6 +346,7 @@ function Editor({ campaignId, entry, readOnly }: { campaignId: Id<"campaigns">; 
         text={entry.effects}
         featureId={entry.basedOn ?? entry.featureId ?? ""}
         builtIn={builtIn}
+        replacing={entry.mode === "replace" && !archived}
         readOnly={readOnly}
         busy={busy}
         onSave={saveEffects}

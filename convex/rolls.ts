@@ -414,12 +414,14 @@ export const tagTeamApply = keyedUserMutation({
       const { gained } = effects.fear > 0 ? await gainFear(ctx, lead.campaign._id, effects.fear * group.length) : { gained: 0 };
       let firstResult: Id<"actionLog"> | null = null;
       const names: string[] = [];
+      // Plan homebrew HB17: no token while the campaign's Know the Tide has steps of its own.
+      const scope = featureScope(lead.campaign, await contentOf(ctx, lead.campaign));
       for (const [i, r] of group.entries()) {
         const character = await ctx.db.get("characters", r.characterId!);
         if (character === null) continue;
         const sheet = readSheet(character.sheet);
         // Q1: only the chosen roll counts, for both participants, as an action roll.
-        const next = placeTideToken(applyDualityEffects(sheet, { ...effects, fear: 0 }), chosen.outcome, "action").sheet;
+        const next = placeTideToken(applyDualityEffects(sheet, { ...effects, fear: 0 }), chosen.outcome, "action", scope).sheet;
         const sheetChanged = changed(sheet, next);
         if (sheetChanged) await saveSheet(ctx, character._id, next);
         names.push(sheet.name);

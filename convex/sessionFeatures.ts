@@ -16,13 +16,15 @@ import { isE2EDeployment } from "./lib/allowlist";
 import { assertCanAct, editable, readSheet, saveSheet } from "./lib/characterSheet";
 import { featureScope } from "./lib/featureScope";
 import { keyedUserMutation } from "./lib/functions";
+import { contentOf } from "./lib/homebrew";
 
 /** Re-exported for `convex/characters.ts`; the one copy of the rule is `convex/lib/featureScope.ts` (dcm-bxp.68). */
 export { featureScope };
 
 /**
  * Spends a Hope to raise the moon die by one, 6 -> 1, once per rest (owner or GM). Refusals: CLASS_FEATURE_RULE
- * (no Lunar Phases in this campaign, no die, already used this rest), NOT_ENOUGH_HOPE. One undoable public row
+ * (no Lunar Phases in this campaign, or the campaign gave it its own steps (plan homebrew HB17), no die, already used
+ * this rest), NOT_ENOUGH_HOPE. One undoable public row
  * "Mira spent a Hope: moon die 3 -> 4 (Full)".
  */
 export const bumpMoonDie = keyedUserMutation({
@@ -33,7 +35,7 @@ export const bumpMoonDie = keyedUserMutation({
       const { campaign, character, sheet } = await editable(ctx, ctx.user, characterId);
       // As other features: not while dead, away or unconscious.
       assertCanAct(character, sheet, campaign);
-      const { sheet: next, from, to } = bump(sheet, featureScope(campaign));
+      const { sheet: next, from, to } = bump(sheet, featureScope(campaign, await contentOf(ctx, campaign)));
       await saveSheet(ctx, character._id, next);
       await logAction(ctx, {
         campaignId: campaign._id,

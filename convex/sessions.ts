@@ -55,6 +55,7 @@ import { logAction, newGroupId } from "./lib/actionLog";
 import { readSheet, saveSheet } from "./lib/characterSheet";
 import { rollDie } from "./lib/dice";
 import { featureScope } from "./lib/featureScope";
+import { contentOf } from "./lib/homebrew";
 import { campaignFearState, gainFear } from "./lib/fear";
 import { campaignQuery, keyedGmMutation } from "./lib/functions";
 import { ruleMode, ruleModesOf } from "./lib/ruleModes";
@@ -409,7 +410,8 @@ export const start = keyedGmMutation({
       // House rule (dcm-jh6d.72): Prayer Dice count the effective (maybe halved) Spellcast value.
       const spellcastMode = ruleMode(ctx.campaign, "multiclassSpellcast");
       const hooked = active.map((c) => onSessionStart(c.sheet, rollDie, spellcastMode));
-      const { sheets, notes: features } = sessionStartFeatures(hooked, rollDie, featureScope(ctx.campaign));
+      // Plan homebrew HB17 (Q4 a): with the overlay, a Luckbringer or Lunar Phases the campaign gave its own steps runs no built-in part here.
+      const { sheets, notes: features } = sessionStartFeatures(hooked, rollDie, featureScope(ctx.campaign, await contentOf(ctx, ctx.campaign)));
       const changes = active.map((c, i) => ({ ...c, next: sheets[i] }));
       await saveChanged(ctx, { campaignId, actorId: ctx.user._id, groupId, summary: "session start" }, changes);
       // R3 counts only active, present PCs: away, retired and dead ones do not (dcm-owkv, user 2026-11-04).

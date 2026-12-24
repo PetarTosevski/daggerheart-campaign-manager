@@ -14,10 +14,16 @@
  *   get the latest live roll of the chosen ally, or of the user without one;
  *   the changed roll is logged on that character's row, so it becomes their
  *   latest roll.
+ * - Plan homebrew HB17 (Q4 a): a built-in feature the campaign gave its own steps
+ *   (src/lib/domain/class-features/built-in.ts) refuses here with
+ *   CLASS_FEATURE_RULE: its steps run from the feature drawer. The actions that
+ *   only end what the built-in version left (End Unstoppable, Clear Hexes, a
+ *   Rally Die's Stress) still work.
  */
 import { v } from "convex/values";
 
 import { expire, withCasterOnNew } from "../src/lib/domain/characters/expiry";
+import { builtInKeyOff } from "../src/lib/domain/class-features/built-in-off";
 import { findFeature, hopeFeature } from "../src/lib/domain/class-features/hooks";
 import { rallyDieStress } from "../src/lib/domain/class-features/held-dice";
 import { CLASS_FEATURES, classFeaturesAvailable } from "../src/lib/domain/class-features/index";
@@ -37,6 +43,7 @@ import { rollDie } from "./lib/dice";
 import { gainFear, revertFear } from "./lib/fear";
 import { keyedUserMutation, userQuery } from "./lib/functions";
 import { fearFor } from "./lib/fearVisibility";
+import { contentOf } from "./lib/homebrew";
 import { atLeast } from "./lib/permissions";
 import { ruleMode } from "./lib/ruleModes";
 import { rollValidator, type StoredRoll } from "./lib/validators/actionLog";
@@ -130,6 +137,9 @@ export const use = keyedUserMutation({
       const feature = findFeature(sheet, featureKey);
       const owner = grantingClass(sheet, featureKey);
       if (feature?.use === undefined || owner === undefined) throw appError("CLASS_FEATURE_RULE", "This character has no such feature to use.");
+      if (builtInKeyOff(await contentOf(ctx, campaign), featureKey)) {
+        throw appError("CLASS_FEATURE_RULE", `${feature.name} has this campaign's own steps: use it from the feature drawer.`);
+      }
       // A Rally Die comes from a Bard, not the character's class: it works with Hope & Fear off too (CB 28).
       if (featureKey !== rallyDieStress.key && !classFeaturesAvailable(owner, resolveOptions(campaign.frameId, campaign.options).hopeAndFear)) {
         throw appError("CLASS_FEATURE_RULE", "Hope & Fear classes are off in this campaign.");

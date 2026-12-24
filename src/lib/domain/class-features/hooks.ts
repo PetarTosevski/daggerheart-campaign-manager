@@ -11,6 +11,8 @@
 // `FeatureScope`: a Hope & Fear class's module answers only with `hopeAndFear`.
 // The session features (src/lib/domain/session-features) add the Waxing Moon damage
 // option to `rollOptions` and the Slayer choice prompt to `afterDualityRoll`.
+// Plan homebrew HB17 (Q4 a): with `scope.overlay`, an option or prompt of a built-in feature the campaign gave its own
+// steps (./built-in.ts `builtInKeyOff`) is not offered; the Waxing Moon option goes through `holdsLunarPhases(scope)`.
 //
 // ```ts
 // // T1 dice box / rolls.ts
@@ -33,6 +35,7 @@
 import type { CharacterSheet } from "../../validation/characters";
 import type { MulticlassSpellcastMode } from "../characters/spellcast";
 import { slayerStorePrompt, waxingMoonOption } from "../session-features/dice-hooks";
+import { builtInKeyOff } from "./built-in-off";
 import { heldDiceOptions } from "./held-dice";
 import { CLASS_FEATURES, classFeaturesAvailable, type Registry } from "./index";
 import type { ClassFeatures, DualityRollResult, FeatureMeta, FeatureScope, HookRollKind, Rng, RollOption, RollPrompt, WeaponOverride, WeaponSheet } from "./types";
@@ -62,7 +65,9 @@ function scopedModules(sheet: Classed, registry: Registry, scope: FeatureScope):
  */
 export function rollOptions(sheet: CharacterSheet, kind: HookRollKind, registry: Registry = CLASS_FEATURES, scope: FeatureScope = EVERYTHING): RollOption[] {
   return [
-    ...scopedModules(sheet, registry, scope).flatMap((m) => m.rollOptions?.(sheet, kind, scope) ?? []),
+    ...scopedModules(sheet, registry, scope)
+      .flatMap((m) => m.rollOptions?.(sheet, kind, scope) ?? [])
+      .filter((o) => !builtInKeyOff(scope.overlay, o.key)),
     ...waxingMoonOption(sheet, kind, scope),
     ...heldDiceOptions(sheet),
   ];
@@ -77,7 +82,12 @@ export function weaponOverrides(sheet: WeaponSheet, registry: Registry = CLASS_F
  * after an action roll with Hope while the pool is below Proficiency; `sheet` is the sheet after the roll's gains).
  */
 export function afterDualityRoll(sheet: CharacterSheet, result: DualityRollResult, registry: Registry = CLASS_FEATURES, scope: FeatureScope = EVERYTHING): RollPrompt[] {
-  return [...scopedModules(sheet, registry, scope).flatMap((m) => m.afterDualityRoll?.(sheet, result) ?? []), ...slayerStorePrompt(sheet, result)];
+  return [
+    ...scopedModules(sheet, registry, scope)
+      .flatMap((m) => m.afterDualityRoll?.(sheet, result) ?? [])
+      .filter((p) => !builtInKeyOff(scope.overlay, p.key)),
+    ...slayerStorePrompt(sheet, result),
+  ];
 }
 
 export function onRest(sheet: CharacterSheet, kind: "short" | "long", registry: Registry = CLASS_FEATURES): CharacterSheet {

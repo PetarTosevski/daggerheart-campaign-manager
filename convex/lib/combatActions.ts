@@ -2592,7 +2592,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   if (folds.dieBonus.length > 0) {
     roll = withDieBonuses(roll, folds.dieBonus);
     effects = dualityEffects("action", roll.outcome, duality.hopeFear, duality.critical);
-    finalSheet = placeTideToken(applyDualityEffects(duality.paid, effects), roll.outcome, "action").sheet;
+    finalSheet = placeTideToken(applyDualityEffects(duality.paid, effects), roll.outcome, "action", duality.scope).sheet;
   }
   let rolled = { ...duality.rolled, roll };
   let forced = false;
@@ -2685,7 +2685,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     }
     effects = dualityEffects("action", roll.outcome, duality.hopeFear, duality.critical);
     effectsBase = base;
-    finalSheet = placeTideToken(applyDualityEffects(base, effects), roll.outcome, "action").sheet;
+    finalSheet = placeTideToken(applyDualityEffects(base, effects), roll.outcome, "action", duality.scope).sheet;
     hits = forced ? hits.map((h) => ({ ...h, hit: true })) : hitsOf(roll);
   }
   // E1.4b (dcm-m7tm, roll half): the running encounter's adversary uses on a PC's roll (Ill Omen, HF p.95; Backhanded
@@ -2703,7 +2703,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     roll = withDieBonuses(roll, advUses.bonuses);
     rolled = { ...rolled, roll };
     effects = dualityEffects("action", roll.outcome, duality.hopeFear, duality.critical);
-    finalSheet = placeTideToken(applyDualityEffects(effectsBase, effects), roll.outcome, "action").sheet;
+    finalSheet = placeTideToken(applyDualityEffects(effectsBase, effects), roll.outcome, "action", duality.scope).sheet;
     hits = forced ? hits.map((h) => ({ ...h, hit: true })) : hitsOf(roll);
   }
   sheet = finalSheet;

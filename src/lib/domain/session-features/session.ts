@@ -1,4 +1,6 @@
 // The session boundary transforms (U1, U6, U8). Pure and deterministic with a fixed rng: bundled into Convex.
+import { LUCKBRINGER_FEATURE } from "../class-features/built-in";
+import { builtInOff } from "../class-features/built-in-off";
 import type { FeatureScope, Rng } from "../class-features/types";
 import type { CharacterSheet } from "../../validation/characters";
 import { EVERYTHING, holdsLunarPhases } from "./holders";
@@ -11,10 +13,11 @@ import { clearTideAtEnd } from "./tide";
  * Session start for the ACTIVE PCs (pass only them): Luckbringer for the party (U1, capped at each Hope maximum),
  * then a moon die for each Lunar Phases holder in `scope` (U6). Returns the sheets in input order and the report
  * and log notes in order, e.g. "Luckbringer (Pip): everyone gains 1 Hope", "Mira's moon die: 4 (Full: +3 to
- * damage thresholds)". A sheet nothing applied to comes back as it came.
+ * damage thresholds)". A sheet nothing applied to comes back as it came. Plan homebrew HB17 (Q4 a): with the scope's
+ * overlay giving the campaign's Luckbringer (or Lunar Phases) steps of its own, its built-in part does not run here.
  */
 export function sessionStartFeatures<T extends CharacterSheet>(activeSheets: readonly T[], rng: Rng, scope: FeatureScope = EVERYTHING): { sheets: T[]; notes: string[] } {
-  const luck = applyLuckbringer(activeSheets);
+  const luck = builtInOff(scope.overlay, LUCKBRINGER_FEATURE) ? { sheets: [...activeSheets], notes: [] } : applyLuckbringer(activeSheets);
   const notes = [...luck.notes];
   const sheets = luck.sheets.map((sheet) => {
     if (!holdsLunarPhases(sheet, scope)) return sheet;

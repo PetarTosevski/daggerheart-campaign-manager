@@ -1,7 +1,7 @@
 // Plan homebrew HB12: class, subclass, ancestry and community features. A replacing copy changes every holder's numbers
 // at once (an edited Nimble gives +2 Evasion); a beside or new feature is given to one character and taken back, each a
 // GM intent with an undoable action-log row; upgrades from later subclass cards keep applying to a replaced feature; the
-// 13 built-in features keep their steps read-only; versions, modes, archive and restore; FEATURE_OFF with the switch off.
+// 13 built-in features have editable steps (HB17); versions, modes, archive and restore; FEATURE_OFF with the switch off.
 // Role checks: tests/convex/authz/homebrew-features.entries.ts. docs/tasks/TASK-HB12.md.
 import { describe, expect, it } from "vitest";
 
@@ -192,14 +192,16 @@ describe("homebrewFeatures", () => {
     expect(await fail(gm.mutation(api.homebrewFeatures.update, { campaignId, entryId, version: 2, change: { field: "effects", value: JSON.stringify(broken) } }))).toBe("INVALID");
   });
 
-  it("the 13 built-in features: text editable, steps read-only", async () => {
+  it("the 13 built-in features: text and steps editable (HB17 switches the built-in part off)", async () => {
     const { gm, campaignId, row } = await world();
     expect(BUILT_IN_FEATURES.size).toBe(13);
     for (const id of BUILT_IN_FEATURES.keys()) expect(resolveFeature(NO_HOMEBREW, id), id).toBeDefined();
     const { entryId } = await gm.mutation(api.homebrewFeatures.create, { campaignId, basedOn: "class:bard:rally", mode: "replace", idempotencyKey: key() });
     await gm.mutation(api.homebrewFeatures.update, { campaignId, entryId, version: 1, change: { field: "text", value: "Rally, homebrew words." } });
-    const effects = (await row(entryId)).effects!;
-    expect(await fail(gm.mutation(api.homebrewFeatures.update, { campaignId, entryId, version: 2, change: { field: "effects", value: effects } }))).toBe("INVALID");
+    const effects = JSON.parse((await row(entryId)).effects!) as { uses: { name: string }[] };
+    effects.uses[0]!.name = "Rally, homebrew";
+    await gm.mutation(api.homebrewFeatures.update, { campaignId, entryId, version: 2, change: { field: "effects", value: JSON.stringify(effects) } });
+    expect(await row(entryId)).toMatchObject({ version: 3 });
   });
 
   it("modes, Hope features, versions, archive, restore and FEATURE_OFF", async () => {

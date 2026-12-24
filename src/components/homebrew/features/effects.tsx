@@ -4,8 +4,9 @@
 // the id, source, owner and card are the resolver's and stay hidden), the validator's messages, Save and Discard. Loaded
 // with next/dynamic by ./index.tsx, so the descriptor and zod stay off every route's first load.
 //
-// - Built-in features (Q4 a, ./built-in.ts): the steps are shown read-only with a line saying the feature runs on
-//   built-in code; HB17 lifts it.
+// - Built-in features (Q4 a, src/lib/domain/class-features/built-in.ts; HB17): the steps are editable. While the copy
+//   replaces the original, steps of its own (its uses differ from the book's) switch the built-in part off in this
+//   campaign; the panel says whether the shown steps would, before they are saved.
 // - Upgrades (`FeatureEffect.upgrades`) come with a copy: the panel lists each with the use it changes, and says when that
 //   use is gone (the validator refuses such an upgrade; the GM removes it or brings the use back).
 //
@@ -14,6 +15,7 @@
 import { useMemo, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
+import { hasOwnSteps } from "@/lib/domain/class-features/built-in-off";
 import { checkDraft, fixMessage } from "@/lib/homebrew/editor/check";
 import { rootNode } from "@/lib/homebrew/editor/form";
 import { applyEdit, effectText, openEffect, type Draft, type EditOp } from "@/lib/homebrew/editor/state";
@@ -30,8 +32,10 @@ export interface FeatureEffectsPanelProps {
   text: string | undefined;
   /** The feature id a new effect names (the original's, or the row's own). */
   featureId: string;
-  /** The built-in feature's name when this copies one of the 13 (steps read-only), else undefined. */
+  /** The built-in feature's name when this copies one of the 13, else undefined. */
   builtIn: string | undefined;
+  /** The copy replaces its original live (not beside, not archived): its own steps switch the built-in part off. */
+  replacing: boolean;
   readOnly: boolean;
   busy: boolean;
   onSave: (text: string) => Promise<boolean>;
@@ -51,13 +55,20 @@ export function upgradeLines(draft: unknown): UpgradeLine[] {
   });
 }
 
-export function FeatureEffectsPanel({ text, featureId, builtIn, readOnly, busy, onSave }: FeatureEffectsPanelProps) {
+/** What the panel says about a built-in feature's code for the shown steps (Q4 a). */
+export function builtInLine(name: string, replacing: boolean, ownSteps: boolean): string {
+  if (!replacing) return `${name} runs on built-in code for the original. This copy has its own id: its steps run for the characters it is given.`;
+  if (ownSteps) return `${name}: these steps run instead of its built-in code in this campaign. Set the steps back to the book's, archive this copy or set it beside the original to switch the built-in code on again.`;
+  return `${name} runs on built-in code. Changing its name or text keeps that; saving steps of its own switches the built-in code off in this campaign.`;
+}
+
+export function FeatureEffectsPanel({ text, featureId, builtIn, replacing, readOnly, busy, onSave }: FeatureEffectsPanelProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const saved = useMemo(() => (text === undefined ? null : openEffect(text)), [text]);
   const shown = draft ?? (saved?.ok ? saved.draft : null);
   const check = useMemo(() => (shown === null ? null : checkDraft("feature", shown)), [shown]);
   const edited = draft !== null && (text === undefined || effectText(draft) !== text);
-  const locked = readOnly || builtIn !== undefined;
+  const locked = readOnly;
   const upgrades = useMemo(() => upgradeLines(shown), [shown]);
 
   const edit = (op: EditOp) => setDraft((d: Draft | null) => applyEdit(d ?? shown, op));
@@ -74,7 +85,7 @@ export function FeatureEffectsPanel({ text, featureId, builtIn, readOnly, busy, 
       </h3>
       {builtIn !== undefined ? (
         <p className="m-0 text-[14px] text-[#e8c987]" data-testid="homebrew-built-in">
-          {builtIn} runs on built-in code: its text and name can change here, its steps cannot yet.
+          {builtInLine(builtIn, replacing, hasOwnSteps(featureId, shown as Record<string, unknown> | null))}
         </p>
       ) : null}
       {saved !== null && !saved.ok ? <p className="m-0 text-[14px] text-[#f0a8a0]">{saved.reason}</p> : null}

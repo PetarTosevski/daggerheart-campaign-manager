@@ -776,7 +776,7 @@ export async function resolveDuality(ctx: QueryCtx, loaded: Loaded, args: Dualit
   const hopeFear = hopeFearModeOf(campaign);
   const effects = dualityEffects(args.kind, roll.outcome, hopeFear, critical);
   // A roll with Fear places a Know the Tide token in the same saved sheet and row, so undoing the roll takes it back (U4).
-  const next = placeTideToken(applyDualityEffects(paid, effects), roll.outcome, args.kind).sheet;
+  const next = placeTideToken(applyDualityEffects(paid, effects), roll.outcome, args.kind, scope).sheet;
   // R6 Manual: the GM's note for the Experiences used without their Hope (null in Book or without one).
   const experienceManual = experienceCost === "manual" ? experienceNote(sheet.name, experience) : null;
   return { scope, overlay, paid, next, extras, trait, rolled, roll, effects, hopeFear, critical, experienceCost, experienceManual };
@@ -898,7 +898,7 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   if (advUses.bonuses.length > 0) {
     roll = withDieBonuses(roll, advUses.bonuses);
     effects = dualityEffects(args.kind, roll.outcome, hopeFear, critical);
-    rolledNext = placeTideToken(applyDualityEffects(paid, effects), roll.outcome, args.kind).sheet;
+    rolledNext = placeTideToken(applyDualityEffects(paid, effects), roll.outcome, args.kind, scope).sheet;
   }
   // Plan lanes, E1: the automatic uses the roll sets off (Courage), with the server's dice, in the same row (undo reverts them).
   const autos = plainRollAutos(rolledNext, args, roll, scope, (await campaignFearState(ctx, campaign._id)).fear, rollDie, ruleMode(campaign, "multiclassSpellcast"));
