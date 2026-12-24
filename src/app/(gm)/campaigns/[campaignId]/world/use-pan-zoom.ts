@@ -106,6 +106,26 @@ export function usePanZoom(viewport: RefObject<HTMLDivElement | null>, aspect: n
     setView({ z, x: w / 2 - (xPct / 100) * mw, y: h / 2 - (yPct / 100) * mw * aspect });
   }
 
+  /** The last `holdView` change: the view before it and the one it led to. */
+  const held = useRef<{ from: View; to: View } | null>(null);
+  /**
+   * Call before the viewport's height changes on purpose (hiding or showing the full-screen controls), and the returned
+   * function once it has. A map shown whole is fitted again; a zoomed-in one keeps its zoom and the point in its centre;
+   * and undoing the change without having moved the map gives back the view from before it.
+   */
+  function holdView(): () => void {
+    const from = viewRef.current;
+    const h = size().h;
+    const whole = from.z <= fitZoom() + 0.002;
+    const back = held.current?.to === from && held.current.from.w === from.w ? held.current.from : null;
+    return () => {
+      if (back) setView(back);
+      else if (whole) fit();
+      else panBy(0, (size().h - h) / 2);
+      held.current = { from, to: viewRef.current };
+    };
+  }
+
   const onFit = useEffectEvent(fit);
   const onRescale = useEffectEvent((from: number, to: number) => setView(rescaleView(viewRef.current, from, to)));
   const onWheel = useEffectEvent((e: WheelEvent) => {
@@ -155,5 +175,5 @@ export function usePanZoom(viewport: RefObject<HTMLDivElement | null>, aspect: n
     };
   }, [viewport]);
 
-  return { view, viewRef, setView, fit, zoomAt, stepZoom, panBy, centreOn };
+  return { view, viewRef, setView, fit, zoomAt, stepZoom, panBy, centreOn, holdView };
 }

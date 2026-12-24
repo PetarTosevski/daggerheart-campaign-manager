@@ -159,7 +159,7 @@ test("a custom campaign's GM sees the map upload control", async ({ page }) => {
   await expect(control.getByLabel("Uploaded map width in kilometres")).toBeVisible();
 });
 
-test("in full screen a button and the C key leave only the map, at the same zoom, and bring the controls back", async ({ page }) => {
+test("in full screen a button and the C key leave only the map, which uses the freed space, and bring the controls back", async ({ page }) => {
   await gmCreatesCampaign(page, "witherwild");
   const map = await openWorld(page);
   const legend = page.getByRole("region", { name: "Travel speeds" });
@@ -172,9 +172,22 @@ test("in full screen a button and the C key leave only the map, at the same zoom
   await expect(legend).toBeVisible();
 
   await page.getByRole("button", { name: "Full screen" }).click();
+  await expect(hide).toBeVisible();
+  const zoom = async () => parseInt((await page.getByLabel("Zoom level").textContent())!, 10);
+  // Shown whole, the map is fitted again: larger without the controls, and back as it was with them.
+  await page.getByRole("button", { name: "Fit map" }).click();
+  const fitted = await zoom();
+  await page.keyboard.press("c");
+  await expect.poll(zoom).toBeGreaterThan(fitted);
+  if (process.env.WORLD_SHOT) await page.screenshot({ path: process.env.WORLD_SHOT });
+  await page.keyboard.press("c");
+  await expect.poll(zoom).toBe(fitted);
+
+  // Zoomed in, it keeps its zoom and what is in the centre.
   await page.getByRole("button", { name: "Zoom in" }).click();
   const drawn = () => page.locator("[data-map]").first().evaluate((el) => (el as HTMLElement).style.transform + (el as HTMLElement).style.width);
   const before = await drawn();
+  const zoomed = await zoom();
   const height = (await map.boundingBox())!.height;
   await hide.click();
   await expect(legend).toBeHidden();
@@ -182,11 +195,13 @@ test("in full screen a button and the C key leave only the map, at the same zoom
   await expect(show).toBeFocused();
   await expect(page.getByRole("button", { name: "Exit full screen (Esc)" })).toBeVisible();
   expect((await map.boundingBox())!.height).toBeGreaterThan(height + 100);
-  expect(await drawn()).toBe(before);
+  expect(await zoom()).toBe(zoomed);
+  expect(await drawn()).not.toBe(before);
 
   await page.keyboard.press("c");
   await expect(legend).toBeVisible();
   await expect(width).toBeVisible();
+  await expect.poll(drawn).toBe(before);
   await page.keyboard.press("c");
   await expect(legend).toBeHidden();
   // A tool brings its panel and the controls back while it is in use.
@@ -195,7 +210,6 @@ test("in full screen a button and the C key leave only the map, at the same zoom
   await expect(legend).toBeVisible();
   await page.keyboard.press("m");
   await expect(legend).toBeHidden();
-  if (process.env.WORLD_SHOT) await page.screenshot({ path: process.env.WORLD_SHOT });
   // Leaving full screen always shows them.
   await page.keyboard.press("f");
   await expect(legend).toBeVisible();

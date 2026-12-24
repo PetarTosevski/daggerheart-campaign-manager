@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import { Eye, EyeOff } from "lucide-react";
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { designAsset } from "@/lib/design-assets";
@@ -346,6 +347,12 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
   const toolOpen = painting || measuring || !!placing || settingOrigin;
   /** Only the map, "Show controls" and "Exit full screen" are on screen. */
   const bare = fs && hideControls && !toolOpen;
+  const toggleControls = () => {
+    if (!fs || toolOpen) return;
+    const settle = panZoom.holdView();
+    flushSync(() => setHideControls((v) => !v));
+    settle();
+  };
 
   // ---- keyboard shortcuts (the board's keys)
   const onKey = useEffectEvent((e: KeyboardEvent) => {
@@ -378,7 +385,7 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
     const zoomOut = () => panZoom.stepZoom(-1);
     const keys: Record<string, () => void> = {
       f: toggleFs,
-      c: () => fs && !toolOpen && setHideControls((v) => !v),
+      c: toggleControls,
       m: toggleMeasure,
       t: () => !horizon && setShowTerrain((v) => !v),
       h: () => setHideToks((v) => !v),
@@ -549,7 +556,7 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
             </div>
             {/* The same button in both states, so it keeps the keyboard focus. */}
             {fs && !toolOpen ? (
-              <BrandButton variant="tool" className="tip" data-tip={`${bare ? "Show the controls" : "Show only the map"} · C`} onClick={() => setHideControls((v) => !v)}>
+              <BrandButton variant="tool" className="tip" data-tip={`${bare ? "Show the controls" : "Show only the map"} · C`} onClick={toggleControls}>
                 {bare ? "Show controls" : "Hide controls"}
               </BrandButton>
             ) : null}
