@@ -97,6 +97,7 @@ import type * as homebrewFeatures from "../homebrewFeatures.js";
 import type * as homebrewItems from "../homebrewItems.js";
 import type * as horizonEncounters from "../horizonEncounters.js";
 import type * as http from "../http.js";
+import type * as inventory from "../inventory.js";
 import type * as journalLog from "../journalLog.js";
 import type * as journalTally from "../journalTally.js";
 import type * as journalThreads from "../journalThreads.js";
@@ -419,6 +420,7 @@ declare const fullApi: ApiFromModules<{
   homebrewItems: typeof homebrewItems;
   horizonEncounters: typeof horizonEncounters;
   http: typeof http;
+  inventory: typeof inventory;
   journalLog: typeof journalLog;
   journalTally: typeof journalTally;
   journalThreads: typeof journalThreads;

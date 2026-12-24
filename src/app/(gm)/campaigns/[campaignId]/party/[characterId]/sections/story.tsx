@@ -5,8 +5,11 @@ import "./story.css";
 import { useQuery } from "convex/react";
 import { useState } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
+import { LootDetail, LootPicker } from "@/components/party/inventory";
 import { Label, PaperInput, PaperTextarea, Pill, SheetBox, Small, paperField } from "@/components/party/sheet-ui";
 import { MAX_BAGS, MAX_COINS, MAX_HANDFULS } from "@/lib/domain/characters";
+import { resolveLoot } from "@/lib/homebrew/resolve/loot";
 import type { ClassDef } from "@/lib/srd";
 import { cn } from "@/lib/utils";
 import { useIntent } from "@/lib/use-intent";
@@ -154,9 +157,11 @@ function startingInventory(cls: ClassDef, motherboard: boolean) {
 }
 
 export function InventoryBox({ cls, className }: { cls: ClassDef | undefined; className?: string }) {
-  const { sheet, canEdit, update } = useSheet();
+  const { character, sheet, canEdit, update, slot } = useSheet();
   const { motherboard } = useMotherboard();
+  const overlay = useHomebrewOverlay();
   const [item, setItem] = useState("");
+  const [picking, setPicking] = useState(false);
   return (
     <SheetBox title="Inventory" className={className}>
       {cls ? (
@@ -167,7 +172,16 @@ export function InventoryBox({ cls, className }: { cls: ClassDef | undefined; cl
       <ul className="st-inv" aria-label="Inventory">
         {sheet.inventory.map((x, i) => (
           <li key={x.id} className="st-inv-row">
-            <span className={paperField.locked}>{x.name}</span>
+            {x.ref === undefined ? (
+              <span className={paperField.locked}>{x.name}</span>
+            ) : (
+              // Plan homebrew LT2: a line of the loot list shows the campaign's name, the count, its text and Use.
+              <div className={paperField.locked}>
+                <span>{resolveLoot(overlay, x.ref)?.name ?? x.name}</span>
+                {(x.count ?? 1) > 1 ? <span> ×{x.count}</span> : null}
+                <LootDetail characterId={character._id} itemId={x.id} lootRef={x.ref} canEdit={canEdit} />
+              </div>
+            )}
             {canEdit ? (
               <button type="button" className="st-inv-x" aria-label={`Remove ${x.name}`} onClick={() => void update({ inventory: sheet.inventory.filter((_, j) => j !== i) })}>
                 ×
@@ -201,6 +215,10 @@ export function InventoryBox({ cls, className }: { cls: ClassDef | undefined; cl
           </Pill>
         </form>
       ) : null}
+      {canEdit ? (
+        <Pill onClick={() => setPicking(true)}>{slot.isGm ? "Give from the loot list" : "Add from the loot list"}</Pill>
+      ) : null}
+      {picking ? <LootPicker characterId={character._id} campaignId={slot.campaignId} isGm={slot.isGm} onClose={() => setPicking(false)} /> : null}
     </SheetBox>
   );
 }

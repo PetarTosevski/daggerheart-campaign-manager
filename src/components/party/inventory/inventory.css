@@ -1,0 +1,9 @@
+/* Plan homebrew LT2: the loot picker and a loot line's text (src/components/party/inventory). */
+.inv-filters{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:8px}
+@media (min-width:640px){.inv-filters{grid-template-columns:2fr 1.4fr 1fr 64px}}
+.inv-filters select.sh-in{min-height:44px;width:100%}
+.inv-list{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;max-height:min(calc(60 * var(--vh)),520px);overflow-y:auto}
+.inv-entry{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #d8c29a}
+.inv-entry-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.inv-detail{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.inv-detail>.sh-pill{align-self:flex-start;min-height:44px}
