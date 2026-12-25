@@ -173,3 +173,27 @@ waves:
         acceptance:
           - "bundle.mjs before and after: the Combat Map's initial JS drops, no other route grows; a map still paints without a flash of missing art"
           - "Every lazy part shows a loading state and an error with Retry; the Combat Map e2e specs pass"
+      - id: SW8
+        beads: []
+        # From SW4's report (2026-12-25), both older than this plan.
+        goal: "A campaign page never shows two app bars while it loads, a settings section that failed to load recovers with a Retry, and config-shell.spec.ts passes every time."
+        depends_on: [SW4]
+        owns:
+          - src/components/config/shell/**
+          - src/components/app-bar/**
+          - src/app/(gm)/campaigns/[campaignId]/campaign-shell.tsx
+          - src/app/(gm)/campaigns/[campaignId]/layout.tsx
+          - src/app/(gm)/campaigns/[campaignId]/loading.tsx
+          - src/app/(gm)/campaigns/[campaignId]/combat-map/page.tsx
+          - src/app/(gm)/campaigns/[campaignId]/combat-map/loading.tsx
+          - tests/unit/config/s1-shell.test.tsx
+          - tests/unit/app-bar.test.tsx
+          - tests/e2e/config-shell.spec.ts
+          - tests/e2e/app-bar.spec.ts
+          - docs/tasks/TASK-SW8.md
+        reads:
+          - src/components/adversaries/custom/editor-opener.tsx
+        acceptance:
+          - "20 hard loads of the Combat Map and the Dashboard never have two app bars in the document, or never two visible ones with the reason written down"
+          - "config-shell.spec.ts passes five times in a row"
+          - "Retry in the settings panel loads the section again after a failed chunk (unit test and once in a browser)"
