@@ -63,7 +63,7 @@ const signUp = (t: T, email: string, extra: Record<string, string> = {}) =>
 const signInPw = (t: T, email: string) =>
   t.action(api.auth.signIn, { provider: "password", params: { flow: "signIn", email, password: GOOD } }) as Promise<SignInResult>;
 const verify = (t: T, email: string, code: string) =>
-  t.action(api.auth.signIn, { provider: "password", params: { flow: "email-verification", email, code } }) as Promise<SignInResult>;
+  t.action(api.auth.signIn, { provider: "password", params: { flow: "email-verification", email, code, password: GOOD } }) as Promise<SignInResult>;
 const caught = (promise: Promise<unknown>) => promise.then(() => undefined, (e: unknown) => e);
 const users = (t: T) => t.run((ctx) => ctx.db.query("users").collect());
 

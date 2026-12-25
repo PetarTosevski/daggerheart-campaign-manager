@@ -64,8 +64,9 @@ function signUp(t: ReturnType<typeof makeTest>, email: string, password = GOOD, 
 function signInPw(t: ReturnType<typeof makeTest>, email: string, password: string) {
   return t.action(api.auth.signIn, { provider: "password", params: { flow: "signIn", email, password } }) as Promise<SignInResult>;
 }
-function verify(t: ReturnType<typeof makeTest>, email: string, code: string) {
-  return t.action(api.auth.signIn, { provider: "password", params: { flow: "email-verification", email, code } }) as Promise<SignInResult>;
+/** The code step, which also proves the password of the pending sign-up (SW7). */
+function verify(t: ReturnType<typeof makeTest>, email: string, code: string, password = GOOD) {
+  return t.action(api.auth.signIn, { provider: "password", params: { flow: "email-verification", email, code, password } }) as Promise<SignInResult>;
 }
 const rows = (t: ReturnType<typeof makeTest>) =>
   t.run(async (ctx) => ({
@@ -223,10 +224,10 @@ describe("password sign-up with an emailed code", () => {
     await signUp(t, "ana@example.com", "owner password");
     expect(sent).toHaveLength(2);
     if (sent[1].code !== strangerCode) {
-      expect(errorCode(await caught(verify(t, "ana@example.com", strangerCode)))).toBe("CODE_INVALID");
+      expect(errorCode(await caught(verify(t, "ana@example.com", strangerCode, "owner password")))).toBe("CODE_INVALID");
     }
     expect((await signInPw(t, "ana@example.com", "stranger pass").catch(() => ({}) as SignInResult)).tokens ?? null).toBeNull();
-    expect((await verify(t, "ana@example.com", sent[sent.length - 1].code)).tokens?.token).toEqual(expect.any(String));
+    expect((await verify(t, "ana@example.com", sent[sent.length - 1].code, "owner password")).tokens?.token).toEqual(expect.any(String));
     const { users, accounts } = await rows(t);
     expect(users).toHaveLength(1);
     expect(accounts.find((a) => a.provider === "password")?.userId).toBe(googleId);
@@ -249,9 +250,9 @@ describe("password sign-up with an emailed code", () => {
     expect(sent).toHaveLength(2);
     // The old code no longer works: one code per account, the newest.
     if (sent[1].code !== firstCode) {
-      expect(errorCode(await caught(verify(t, "ana@example.com", firstCode)))).toBe("CODE_INVALID");
+      expect(errorCode(await caught(verify(t, "ana@example.com", firstCode, "second password")))).toBe("CODE_INVALID");
     }
-    expect((await verify(t, "ana@example.com", sent[1].code)).tokens?.token).toEqual(expect.any(String));
+    expect((await verify(t, "ana@example.com", sent[1].code, "second password")).tokens?.token).toEqual(expect.any(String));
     expect((await rows(t)).users).toHaveLength(1);
     expect((await signInPw(t, "ana@example.com", "second password")).tokens?.token).toEqual(expect.any(String));
     expect(await caught(signInPw(t, "ana@example.com", "first password"))).toBeDefined();
@@ -273,7 +274,7 @@ describe("Google and unverified accounts", () => {
     expect(accounts).toEqual([]);
     expect(sessions).toEqual([]);
     // The squatter's code is dead too.
-    expect(errorCode(await caught(verify(t, "ana@example.com", sent[0].code)))).toBe("CODE_INVALID");
+    expect(errorCode(await caught(verify(t, "ana@example.com", sent[0].code, "squatter pass")))).toBe("CODE_INVALID");
   });
 });
 

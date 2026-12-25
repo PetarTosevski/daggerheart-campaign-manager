@@ -58,6 +58,8 @@ describe("PasswordForm", () => {
       flow: "email-verification",
       email: "ana@x.com",
       code: "123456",
+      // SW7: the code counts only with the password of this sign-up.
+      password: "long-enough-1",
     });
   });
 
@@ -149,6 +151,33 @@ describe("PasswordForm", () => {
     fireEvent.change(field("Password"), { target: { value: "long-enough-1" } });
     fireEvent.submit(screen.getByRole("form", { name: "Sign in with email" }));
     await screen.findByLabelText("6-digit code");
+
+    fireEvent.change(field("6-digit code"), { target: { value: "123456" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Enter the code" }));
+    await waitFor(() =>
+      expect(mocks.signIn).toHaveBeenLastCalledWith("password", {
+        flow: "email-verification",
+        email: "ana@x.com",
+        code: "123456",
+        password: "long-enough-1",
+      }),
+    );
+  });
+
+  it("when a new code can't be sent because the pending password was replaced, it says to create the account again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    render(createElement(PasswordForm));
+    fireEvent.change(field("Email"), { target: { value: "ana@x.com" } });
+    fireEvent.change(field("Password"), { target: { value: "long-enough-1" } });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("form", { name: "Sign in with email" }));
+    });
+    for (let i = 0; i < RESEND_COOLDOWN_SECONDS; i++) await act(() => vi.advanceTimersByTimeAsync(1000));
+    mocks.signIn.mockRejectedValueOnce(new Error("Server Error"));
+    await act(async () => {
+      click("Resend code");
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("create the account again");
   });
 
   it("forgot password: email, code and new password, then signed in; the email step never says if an account exists", async () => {

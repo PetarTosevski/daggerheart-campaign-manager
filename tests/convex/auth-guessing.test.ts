@@ -53,7 +53,7 @@ const wrongCode = (right: string, i: number) => String((Number(right) + 1 + i) %
 
 async function verified(t: T) {
   await pw(t, { flow: "signUp", email: EMAIL, password: GOOD, name: "Ana" });
-  expect(await pw(t, { flow: "email-verification", email: EMAIL, code: codes[0] })).toBe("signed-in");
+  expect(await pw(t, { flow: "email-verification", email: EMAIL, password: GOOD, code: codes[0] })).toBe("signed-in");
   codes = [];
 }
 
@@ -61,8 +61,8 @@ describe("guessing emailed codes", () => {
   it("after ten wrong sign-up codes the right one is refused", async () => {
     const t = makeTest();
     await pw(t, { flow: "signUp", email: EMAIL, password: GOOD, name: "Ana" });
-    for (let i = 0; i < 10; i++) expect(await pw(t, { flow: "email-verification", email: EMAIL, code: wrongCode(codes[0], i) })).toBe("CODE_INVALID");
-    expect(await pw(t, { flow: "email-verification", email: EMAIL, code: codes[0] })).not.toBe("signed-in");
+    for (let i = 0; i < 10; i++) expect(await pw(t, { flow: "email-verification", email: EMAIL, password: GOOD, code: wrongCode(codes[0], i) })).toBe("CODE_INVALID");
+    expect(await pw(t, { flow: "email-verification", email: EMAIL, password: GOOD, code: codes[0] })).not.toBe("signed-in");
   });
 
   it("after ten wrong reset codes, typed in changing case, the right one is refused", async () => {
@@ -94,7 +94,7 @@ describe("guessing emailed codes", () => {
   it("a code for an already verified email is CODE_INVALID", async () => {
     const t = makeTest();
     await verified(t);
-    expect(await pw(t, { flow: "email-verification", email: EMAIL, code: "123456" })).toBe("CODE_INVALID");
+    expect(await pw(t, { flow: "email-verification", email: EMAIL, password: GOOD, code: "123456" })).toBe("CODE_INVALID");
   });
 });
 

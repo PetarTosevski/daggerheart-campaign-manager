@@ -38,6 +38,7 @@ import {
 import { deleteDraftRows, draftOfMap, ensureDraft } from "./lib/combatMapDraft";
 import { refuseArchived } from "./lib/archived";
 import { apiKey, ClaudeFailure, messagesCreate } from "./lib/claude";
+import { enforceClaudeDailyLimit } from "./lib/claudeDailyLimit";
 import { deleteOwnFile } from "./lib/files";
 import { gmMutation, userAction } from "./lib/functions";
 import { campaignAccess } from "./lib/permissions";
@@ -501,7 +502,8 @@ export const save = internalMutation({
  * COMBAT_MAP_HAS_DRAFT before any API call. Claude draws it when
  * ANTHROPIC_API_KEY is set (one Messages API call, no retry); otherwise, or when the call fails or the reply is
  * unusable, the keyword layout is drawn. `another` asks Claude for a different layout from before ("Another
- * version"); every call gets a fresh seed. Rate limit `combatMapGenerate` (10 per hour per user, Q5). The map
+ * version"); every call gets a fresh seed. Rate limit `combatMapGenerate` (10 per hour per user, Q5), then the app's
+ * shared daily cap (CLAUDE_DAILY_LIMIT, `lib/claudeDailyLimit.ts`; only when Claude would be asked). The map
  * (from C3's `create` for a first map) keeps its tokens; see the module comment for what is replaced.
  */
 export const generate = userAction({
@@ -532,6 +534,8 @@ export const generate = userAction({
     const variation = another ? seed : undefined;
     const sprites = fence.style === "sprites";
     const hasKey = apiKey() !== undefined;
+    // The app's daily cap on Claude calls, shared with photo import (SW7); a Sprites map's pair of calls spends one.
+    if (hasKey) await enforceClaudeDailyLimit(ctx);
     let layout: Layout | null = null;
     let claude: GenerateResult["claude"] = !hasKey ? "unavailable" : "ok";
     let reason: string | undefined;

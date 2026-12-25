@@ -4,10 +4,12 @@
  */
 import { generateKeyPairSync } from "node:crypto";
 
+import { RateLimiter } from "@convex-dev/rate-limiter";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "../../convex/_generated/api";
+import { api, components } from "../../convex/_generated/api";
 import { APPLE_ISSUER, APPLE_JWKS_URL, sha256Hex } from "../../convex/lib/appleIdentity";
+import { addressKey, APPLE_SIGN_IN_LIMITS } from "../../convex/lib/appleSignInLimit";
 import { errorCode } from "./helpers";
 import { makeTest } from "./setup";
 
@@ -226,16 +228,74 @@ describe("apple-native sign-in", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
-  it("caps apple-native attempts with RATE_LIMITED", async () => {
+  /** A well-formed token with a signature that doesn't verify. */
+  const forgedToken = async (nonce: string) =>
+    `${b64url(JSON.stringify({ alg: "RS256", kid: "test" }))}.${b64url(JSON.stringify(await claims(nonce)))}.c2ln`;
+  /** A sign-in from a client address: its result, or the error's code. */
+  const from = (t: ReturnType<typeof makeTest>, ip: string, token: string, nonce: string) =>
+    t
+      .withRequestMetadata({ ip })
+      .action(api.auth.signIn, { provider: "apple-native", params: { identityToken: token, nonce } })
+      .then(
+        (result) => ((result as SignInResult).tokens ? "signed-in" : "none"),
+        (error: unknown) => errorCode(error),
+      );
+
+  it("a flood of forged tokens doesn't spend the sign-in cap: a real sign-in still works (SW7)", async () => {
     const t = makeTest();
-    const forged = `${b64url(JSON.stringify({ alg: "RS256", kid: "test" }))}.${b64url(JSON.stringify(await claims("nonce-flood")))}.c2ln`;
+    const forged = await forgedToken("nonce-flood");
     const codes = new Set<unknown>();
-    for (let i = 0; i < 60; i++) codes.add(errorCode(await caught(signIn(t, forged, "nonce-flood"))));
+    for (let i = 0; i < 70; i++) codes.add(errorCode(await caught(signIn(t, forged, "nonce-flood"))));
     expect(codes).toEqual(new Set(["FORBIDDEN"]));
-    expect(errorCode(await caught(signIn(t, forged, "nonce-flood")))).toBe("RATE_LIMITED");
-    // The cap holds a real token too: the bucket is spent before the signature is checked.
     const nonce = "nonce-after-flood";
     const real = await identityToken(await claims(nonce, { email: "ada@example.com", email_verified: true }));
+    expect((await signIn(t, real, nonce)).tokens?.token).toEqual(expect.any(String));
+  });
+
+  it("limits tries per address, so a flood stops itself and nobody else (SW7)", async () => {
+    const t = makeTest();
+    const forged = await forgedToken("nonce-address");
+    for (let i = 0; i < 20; i++) expect(await from(t, "203.0.113.7", forged, "nonce-address")).toBe("FORBIDDEN");
+    expect(await from(t, "203.0.113.7", forged, "nonce-address")).toBe("RATE_LIMITED");
+    const nonce = "nonce-elsewhere";
+    const real = await identityToken(await claims(nonce, { email: "ada@example.com", email_verified: true }));
+    expect(await from(t, "198.51.100.4", real, nonce)).toBe("signed-in");
+  });
+
+  it("while Apple's keys can't be fetched, forged tokens cause a bounded number of fetches (SW7)", async () => {
+    vi.resetModules();
+    const t = makeTest();
+    vi.mocked(fetch).mockImplementation(async () => new Response("down", { status: 503 }));
+    const forged = await forgedToken("nonce-down");
+    for (let i = 0; i < 30; i++) await from(t, `2001:db8:1:2::${i.toString(16)}`, forged, "nonce-down");
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(20);
+  });
+
+  it("a flood from many addresses is bounded too, before a key is fetched", async () => {
+    vi.resetModules();
+    const t = makeTest();
+    const limiter = new RateLimiter(components.rateLimiter, APPLE_SIGN_IN_LIMITS);
+    await t.run((ctx) => limiter.limit(ctx as unknown as Parameters<typeof limiter.limit>[0], "authAppleAttemptGlobal", { count: 600 }));
+    expect(await from(t, "203.0.113.8", await forgedToken("nonce-many"), "nonce-many")).toBe("RATE_LIMITED");
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  });
+
+  it("counts an IPv6 client by its /64 network", () => {
+    expect(addressKey("2001:db8:1:2::1")).toBe(addressKey("2001:0DB8:0001:0002:ffff:1:2:3"));
+    expect(addressKey("2001:db8:1:2::1")).not.toBe(addressKey("2001:db8:1:3::1"));
+    expect(addressKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(addressKey("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(addressKey("203.0.113.7")).toBe("203.0.113.7");
+  });
+
+  it("caps verified apple-native sign-ins with RATE_LIMITED", async () => {
+    const t = makeTest();
+    // One token over and over: it is verified each time, so each try spends one.
+    const nonce = "nonce-cap";
+    const real = await identityToken(await claims(nonce));
+    const codes = new Set<unknown>();
+    for (let i = 0; i < 60; i++) codes.add(errorCode(await caught(signIn(t, real, nonce))));
+    expect(codes).toEqual(new Set(["INVALID"]));
     expect(errorCode(await caught(signIn(t, real, nonce)))).toBe("RATE_LIMITED");
     expect(await users(t)).toEqual([]);
   });

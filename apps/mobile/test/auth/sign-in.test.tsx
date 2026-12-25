@@ -60,6 +60,7 @@ test("an unverified sign-in continues to the emailed code", async () => {
       flow: "email-verification",
       email: "ana@x.com",
       code: "123456",
+      password: "long-enough-1",
     }),
   );
 });
@@ -87,6 +88,7 @@ test("create account sends the sign-up, then the emailed code", async () => {
       flow: "email-verification",
       email: "ana@x.com",
       code: "123456",
+      password: "long-enough-1",
     }),
   );
 });

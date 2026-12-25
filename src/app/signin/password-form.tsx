@@ -72,7 +72,7 @@ export function PasswordForm() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
-  // Kept in memory only: to name the address and to send a new code.
+  // Kept in memory only: to name the address, to send a new code and to prove the password with the code.
   const [email, setEmail] = useState("");
   const [origin, setOrigin] = useState<Origin | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -144,7 +144,15 @@ export function PasswordForm() {
       );
     } else if (step === "code") {
       run(
-        () => signIn("password", { flow: "email-verification", email, code: text("code").trim() }).then(done),
+        // The code only counts together with the password of this sign-up: somebody else may have signed up with the
+        // same email meanwhile, which replaces the pending password. Resend signs up again and puts this one back.
+        () =>
+          signIn("password", {
+            flow: "email-verification",
+            email,
+            code: text("code").trim(),
+            password: origin?.password ?? "",
+          }).then(done),
         "Couldn't check the code. Try again.",
       );
     } else if (step === "resetEmail") {
@@ -171,6 +179,11 @@ export function PasswordForm() {
 
   function resend() {
     setCooldown(RESEND_COOLDOWN_SECONDS);
+    // Signing in again fails when somebody replaced the pending password; creating the account again is the way on.
+    const fallback =
+      step === "code" && origin?.flow === "signIn"
+        ? "Couldn't send a new code. Try again, or create the account again to set your password and get a fresh code."
+        : "Couldn't send a new code. Try again.";
     run(async () => {
       if (step === "resetCode") {
         await signIn("password", { flow: "reset", email });
@@ -183,7 +196,7 @@ export function PasswordForm() {
         });
       }
       setNotice("We sent a new code.");
-    }, "Couldn't send a new code. Try again.");
+    }, fallback);
   }
 
   const codeStep = step === "code" || step === "resetCode";

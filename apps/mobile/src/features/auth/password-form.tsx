@@ -150,7 +150,15 @@ export function PasswordForm({ joinCode = null }: { joinCode?: string | null } =
     }
     if (step === "code") {
       run(
-        () => signIn("password", { flow: "email-verification", email, code: code.trim() }).then(done),
+        // The code only counts together with the password of this sign-up: somebody else may have signed up with the
+        // same email meanwhile, which replaces the pending password. Resend signs up again and puts this one back.
+        () =>
+          signIn("password", {
+            flow: "email-verification",
+            email,
+            code: code.trim(),
+            password: origin?.password ?? "",
+          }).then(done),
         "Couldn't check the code. Try again.",
       );
       return;
@@ -178,6 +186,11 @@ export function PasswordForm({ joinCode = null }: { joinCode?: string | null } =
 
   function resend() {
     setCooldown(RESEND_COOLDOWN_SECONDS);
+    // Signing in again fails when somebody replaced the pending password; creating the account again is the way on.
+    const fallback =
+      step === "code" && origin?.flow === "signIn"
+        ? "Couldn't send a new code. Try again, or create the account again to set your password and get a fresh code."
+        : "Couldn't send a new code. Try again.";
     run(async () => {
       if (step === "resetCode") {
         await signIn("password", { flow: "reset", email });
@@ -190,7 +203,7 @@ export function PasswordForm({ joinCode = null }: { joinCode?: string | null } =
         });
       }
       setNotice("We sent a new code.");
-    }, "Couldn't send a new code. Try again.");
+    }, fallback);
   }
 
   const codeStep = step === "code" || step === "resetCode";

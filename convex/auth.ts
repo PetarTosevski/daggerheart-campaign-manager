@@ -4,7 +4,6 @@ import { Password } from "@convex-dev/auth/providers/Password";
 import {
   convexAuth,
   createAccount,
-  modifyAccountCredentials,
   retrieveAccount,
 } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
@@ -12,11 +11,11 @@ import { ConvexError, v } from "convex/values";
 import { appError } from "../src/lib/errors/app-error";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { env, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
+import { env, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
 import { resumeSelfDeletedAccount } from "./accountSelfDelete";
 import { buildE2EProfile, normalizeEmail } from "./lib/allowlist";
 import { AppleKeyCache, appleTokenKeyId, verifyAppleIdentityToken } from "./lib/appleIdentity";
-import { enforceAppleSignInLimit } from "./lib/appleSignInLimit";
+import { enforceAppleAttemptLimit, enforceAppleSignInLimit } from "./lib/appleSignInLimit";
 import { resendCodeProvider } from "./lib/authEmail";
 import { enforceAuthLimit } from "./lib/authRateLimit";
 import { nativeRedirectTarget } from "./lib/nativeRedirect";
@@ -37,6 +36,25 @@ export const signUpGate = internalQuery({
   args: { email: v.string(), joinCode: v.union(v.string(), v.null()) },
   returns: v.union(v.literal("SIGN_UP_CLOSED"), v.literal("SIGN_UP_INVITE_ONLY"), v.null()),
   handler: (ctx, { email, joinCode }) => signUpRefusal(ctx, email, joinCode),
+});
+
+/**
+ * Puts a new password (already hashed) on a password account whose emailed code was never entered: the replacement half
+ * of `withAuthErrors`' sign-up. Checks "still pending" in the same transaction as the write, so a replacement that
+ * started before the owner entered the code cannot land on the account after it. False when there is no pending account.
+ */
+export const replacePendingPassword = internalMutation({
+  args: { email: v.string(), secretHash: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { email, secretHash }) => {
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) => q.eq("provider", PASSWORD_PROVIDER_ID).eq("providerAccountId", email))
+      .unique();
+    if (account === null || account.emailVerified !== undefined) return false;
+    await ctx.db.patch("authAccounts", account._id, { secret: secretHash });
+    return true;
+  },
 });
 
 /**
@@ -100,15 +118,48 @@ function limitedCodeProvider(id: string) {
   } as unknown as typeof base;
 }
 
+/** The password hashing of Convex Auth's `Password` provider (Scrypt), which stores and checks the account secrets. */
+const passwordCrypto = (
+  Password() as unknown as {
+    options: { crypto: { hashSecret(password: string): Promise<string>; verifySecret(password: string, hash: string): Promise<boolean> } };
+  }
+).options.crypto;
+
+type CodeAuthorize = (params: Record<string, unknown>, account: { secret?: string }) => Promise<void>;
+
+/**
+ * The sign-up code's provider: a code finishes a pending sign-up only together with that sign-up's password (SW7).
+ * Anyone who knows an email may sign up with it and so replace a pending password (`withAuthErrors`); without this
+ * check the owner of the inbox, entering the newest code, would verify the account with the other person's password.
+ *
+ * Convex Auth runs `authorize` inside the transaction that accepts the code, after the code itself matched and before
+ * it is used up. So the password cannot change in between, a throw here counts as one of the ten failed tries per hour
+ * and answers exactly like a wrong code (`CODE_INVALID`), and a password cannot be guessed here without the code.
+ */
+function signUpCodeProvider(id: string) {
+  const base = limitedCodeProvider(id);
+  const { authorize: matchesEmail, options } = base as unknown as { authorize: CodeAuthorize; options: Record<string, unknown> };
+  const authorize: CodeAuthorize = async (params, account) => {
+    await matchesEmail(params, account);
+    const { password } = params;
+    if (typeof password !== "string" || account.secret === undefined || !(await passwordCrypto.verifySecret(password, account.secret))) {
+      throw new Error("The password is not the one of this sign-up.");
+    }
+  };
+  return { ...base, authorize, options: { ...options, authorize } } as unknown as typeof base;
+}
+
 type Authorize = (params: Record<string, unknown>, ctx: ActionCtx) => Promise<unknown>;
 
 /**
  * Convex Auth throws plain `Error`s from the password flows, and a plain `Error` reaches the browser in production
  * as "Server Error" with no message. This wraps the provider's `authorize` so each expected failure is a
  * `ConvexError<AppError>` with its own code (TASK-OS-OS3 has the spike):
- * - wrong, expired or unknown-account code -> `CODE_INVALID` (same answer for all three, no account probing);
+ * - wrong, expired or unknown-account code, or a sign-up code without the sign-up's password (`signUpCodeProvider`)
+ *   -> `CODE_INVALID` (same answer for all of them, no account probing);
  * - an existing password account on sign-up -> `EMAIL_TAKEN`, except one still UNVERIFIED (abandoned, or a link to a
- *   Google user waiting for its code), which is replaced: its password becomes the new one and a fresh code is sent;
+ *   Google user waiting for its code), which is replaced: its password becomes the new one and a fresh code is sent
+ *   (so somebody whose pending password was replaced signs up again, which is also what the form's Resend does);
  *   an email held only by a verified (Google) user is not an error: the sign-up creates a pending password account
  *   on that user (`createOrUpdateUser`) and the code links it;
  * - a reset for an unknown email answers like a known one (no error, no email), so reset reveals nothing;
@@ -145,10 +196,9 @@ function withAuthErrors(base: ReturnType<typeof Password>) {
           // A password account whose code was never entered is pending, whoever holds the user (an abandoned
           // sign-up, or a Google user's link waiting for its code). A verified one belongs to its owner.
           if (found.account.emailVerified !== undefined) throw appError("EMAIL_TAKEN");
-          await modifyAccountCredentials(ctx, {
-            provider: PASSWORD_PROVIDER_ID,
-            account: { id: email, secret: params.password as string },
-          });
+          const secretHash = await passwordCrypto.hashSecret(params.password as string);
+          // False: its code was entered since the read above, so it now belongs to its owner.
+          if (!(await ctx.runMutation(internal.auth.replacePendingPassword, { email, secretHash }))) throw appError("EMAIL_TAKEN");
         }
       }
       return await refuseSuspendedSignIn(ctx, await inner(params, ctx));
@@ -176,7 +226,10 @@ function withAuthErrors(base: ReturnType<typeof Password>) {
  * its own user. A later sign-in can omit the email when this Apple user id
  * already has an account.
  */
-/** Apple's signing keys, kept for the life of the isolate so repeat sign-ins do not refetch them (dcm-gdzi.6). */
+/**
+ * Apple's signing keys, kept while the isolate keeps its module state (dcm-gdzi.6). That saves fetches where it holds,
+ * but is no limit on them: `enforceAppleAttemptLimit` is.
+ */
 const appleKeys = new AppleKeyCache();
 
 const appleNativeProvider = ConvexCredentials({
@@ -195,14 +248,15 @@ const appleNativeProvider = ConvexCredentials({
     if (authorizationCode !== undefined && (typeof authorizationCode !== "string" || authorizationCode.length === 0 || authorizationCode.length > 2048)) {
       throw appError("INVALID");
     }
-    // Shape first (no fetch, no token spent), then the flood cap, then Apple's cached keys (dcm-gdzi.6).
+    // Shape first (no fetch, nothing spent), then the caller's own limit on tries, then Apple's keys and the check, and
+    // only for a verified token the cap over all sign-ins, so forged tokens cannot use that one up (SW7).
     let kid;
     try {
       kid = appleTokenKeyId(identityToken);
     } catch {
       throw appError("FORBIDDEN");
     }
-    await enforceAppleSignInLimit(ctx);
+    await enforceAppleAttemptLimit(ctx as unknown as ActionCtx);
     let keys;
     try {
       keys = await appleKeys.keysFor(kid);
@@ -217,6 +271,7 @@ const appleNativeProvider = ConvexCredentials({
       if (error instanceof ConvexError) throw error;
       throw appError("FORBIDDEN");
     }
+    await enforceAppleSignInLimit(ctx);
     const existing = await retrieveAccount(ctx, {
       provider: APPLE_PROVIDER_ID,
       account: { id: identity.subject },
@@ -288,11 +343,11 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
     }),
     appleNativeProvider,
     // Email + password. Sign-up follows the owner's sign-up mode (AD4); a new account works only after the emailed 6-digit code is entered
-    // (`verify`), and a forgotten password is reset by another emailed code (`reset`).
+    // together with its password (`verify`), and a forgotten password is reset by another emailed code (`reset`).
     withAuthErrors(
       Password({
         id: PASSWORD_PROVIDER_ID,
-        verify: limitedCodeProvider("resend-otp"),
+        verify: signUpCodeProvider("resend-otp"),
         reset: limitedCodeProvider("resend-reset"),
         validatePasswordRequirements,
         profile(params) {

@@ -87,6 +87,57 @@ test("a wrong code shows the code error, and the right code then works", async (
   await expectSignedInAs(page, email);
 });
 
+test("a pending sign-up whose password somebody else replaced is refused, and Resend code puts it right", async ({ page, browser }) => {
+  // Resend waits out its 30 second pause.
+  test.slow();
+  const email = freshEmail("replaced");
+  const otherPassword = "somebody-elses-password";
+  await submitSignUp(page, email);
+  await expect(page.getByRole("form", { name: "Enter the code" })).toBeVisible();
+  const first = await readEmailedCode(email);
+
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await submitSignUp(other, email, otherPassword);
+  await expect(other.getByRole("form", { name: "Enter the code" })).toBeVisible();
+  await context.close();
+
+  // The newest code, but the pending password is the other person's: refused, and the message says what to do.
+  const second = await readEmailedCode(email);
+  expect(second).not.toBe(first);
+  const codeForm = await enterCode(page, second);
+  await expect(codeForm.getByRole("alert")).toHaveText(authMessages.CODE_INVALID);
+  expect(await hasAuthToken(page)).toBe(false);
+
+  // Resend works after its 30 second pause and signs up again with the password typed here.
+  await codeForm.getByRole("button", { name: "Resend code", exact: true }).click({ timeout: 45_000 });
+  await expect(codeForm.getByRole("status")).toHaveText("We sent a new code.");
+  await enterCode(page, await readEmailedCode(email));
+  await expectSignedInAs(page, email);
+
+  const refused = await signInFresh(browser, email, otherPassword);
+  await expect(refused.signIn.getByRole("alert")).toBeVisible();
+  await refused.close();
+});
+
+test("a reload at the code step: signing in sends a fresh code, which finishes the sign-up", async ({ page }) => {
+  const email = freshEmail("reload");
+  await submitSignUp(page, email);
+  await expect(page.getByRole("form", { name: "Enter the code" })).toBeVisible();
+  const first = await readEmailedCode(email);
+  await page.reload();
+
+  const signIn = page.getByRole("form", { name: "Sign in with email" });
+  await signIn.getByLabel("Email").fill(email);
+  await signIn.getByLabel("Password").fill(PASSWORD);
+  await signIn.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("form", { name: "Enter the code" })).toBeVisible();
+  const second = await readEmailedCode(email);
+  expect(second).not.toBe(first);
+  await enterCode(page, second);
+  await expectSignedInAs(page, email);
+});
+
 test("a password under 8 characters is blocked in the form and refused by the server with its own error", async ({ page }) => {
   const email = freshEmail("short");
   const signUp = await submitSignUp(page, email, "short");

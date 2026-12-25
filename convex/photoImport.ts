@@ -14,6 +14,7 @@ import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from
 import { logAction } from "./lib/actionLog";
 import { refuseArchived } from "./lib/archived";
 import { apiKey, ClaudeFailure, defaultModel, messagesCreate, SONNET } from "./lib/claude";
+import { enforceClaudeDailyLimit } from "./lib/claudeDailyLimit";
 import { storedSheet } from "./lib/characterSheet";
 import { claimFile, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/files";
 import { gmMutation, gmQuery, keyedGmMutation, userAction } from "./lib/functions";
@@ -292,7 +293,7 @@ async function askClaude(body: string): Promise<string | null> {
  * API can't be reached (PHOTO_IMPORT_UNREACHABLE with a `reason`) they are kept,
  * so Try again calls `read` again on them; `discard` or the cleanup cron removes
  * them otherwise. GM only (FORBIDDEN for players); PHOTO_IMPORT_UNAVAILABLE
- * without `ANTHROPIC_API_KEY`.
+ * without `ANTHROPIC_API_KEY`; CLAUDE_DAILY_LIMIT past the app's shared daily cap (`lib/claudeDailyLimit.ts`).
  */
 export const read = userAction({
   rateLimit: "photoImport",
@@ -310,6 +311,8 @@ export const read = userAction({
         if (blob !== null && blob.size <= PHOTO_MAX_BYTES) images.push({ mediaType: blob.type || "image/jpeg", data: base64(new Uint8Array(await blob.arrayBuffer())) });
       }
       if (images.length === 0) throw appError("PHOTO_IMPORT_RULE", "Upload at least one photo first.");
+      // The app's daily cap on Claude calls, shared with map generation (SW7).
+      await enforceClaudeDailyLimit(ctx);
       const body = requestBody(images, hopeAndFear);
       images.length = 0; // drop the per-photo strings before the request is in flight
       const result = readResultFromReply(await askClaude(body), hopeAndFear);

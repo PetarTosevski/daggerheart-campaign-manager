@@ -134,6 +134,7 @@ import type * as lib_characterLimits from "../lib/characterLimits.js";
 import type * as lib_characterSheet from "../lib/characterSheet.js";
 import type * as lib_classFeatureCost from "../lib/classFeatureCost.js";
 import type * as lib_claude from "../lib/claude.js";
+import type * as lib_claudeDailyLimit from "../lib/claudeDailyLimit.js";
 import type * as lib_cloakPrompts from "../lib/cloakPrompts.js";
 import type * as lib_codex from "../lib/codex.js";
 import type * as lib_combatActions from "../lib/combatActions.js";
@@ -457,6 +458,7 @@ declare const fullApi: ApiFromModules<{
   "lib/characterSheet": typeof lib_characterSheet;
   "lib/classFeatureCost": typeof lib_classFeatureCost;
   "lib/claude": typeof lib_claude;
+  "lib/claudeDailyLimit": typeof lib_claudeDailyLimit;
   "lib/cloakPrompts": typeof lib_cloakPrompts;
   "lib/codex": typeof lib_codex;
   "lib/combatActions": typeof lib_combatActions;
