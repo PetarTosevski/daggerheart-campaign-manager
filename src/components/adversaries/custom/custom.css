@@ -39,6 +39,8 @@
   font-family: var(--adv-font-ui);
   font-size: 14px;
 }
+/* The retry sits on the dark error box, also on a stat block, where the wine ring above would not show. */
+.adx-error .gb:focus-visible { outline-color: var(--adv-error-text); }
 
 /* Editor dialog: parchment form beside a live preview. */
 .adx-dialog { max-width: 1180px; }
