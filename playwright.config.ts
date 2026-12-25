@@ -72,7 +72,11 @@ export default defineConfig({
   // Visual comparison shots (tests/e2e/visual/*, tagged @visual) run only with E2E_VISUAL=1.
   grepInvert: process.env.E2E_VISUAL === "1" ? undefined : /@visual/,
   retries: process.env.CI ? 2 : 0,
-  reporter: "html",
+  // CI runs the suite in shard jobs (.github/workflows/ci.yml). A run with many real failures (each tried 3 times)
+  // stops early, and a run that takes too long ends itself, report included, before the job's 30-minute limit.
+  maxFailures: process.env.CI ? 10 : 0,
+  globalTimeout: process.env.CI ? 22 * 60_000 : 0,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "html",
   use: {
     baseURL,
     trace: "on-first-retry",
@@ -112,7 +116,8 @@ export default defineConfig({
       },
       url: baseURL,
       reuseExistingServer: reuseServers,
-      timeout: 240_000,
+      // Covers `next build` (84 s on a GitHub runner, 2026-12-24); CI allows a much slower runner.
+      timeout: process.env.CI ? 600_000 : 240_000,
     },
   ],
 });

@@ -15,7 +15,8 @@ jobs:
   checks:
     name: Lint, typecheck, unit + Convex tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # About 12 min on 2026-12-24, of which vitest 8.6.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -60,10 +61,29 @@ jobs:
       # command): every core of the runner runs tests.
       - run: pnpm --filter @dualityheart/mobile run check --maxWorkers=100%
 
-  e2e:
-    name: Playwright e2e (local Convex backend)
+  # The whole Playwright suite, split over jobs that each have their own local Convex backend: specs in one run share
+  # one backend and some change app-wide state, so a run keeps one worker and the split is by job. docs/testing.md,
+  # "CI", has the numbers and how to change the shard count.
+  e2e-run:
+    name: e2e ${{ matrix.name }}
     runs-on: ubuntu-latest
+    # Above Playwright's own limit in CI (globalTimeout, 22 min) plus about 3 min of setup, so a run that takes too
+    # long is ended by Playwright, which still writes its report, and not by this limit.
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: shard-1, args: "--project=chromium --no-deps --shard=1/8" }
+          - { name: shard-2, args: "--project=chromium --no-deps --shard=2/8" }
+          - { name: shard-3, args: "--project=chromium --no-deps --shard=3/8" }
+          - { name: shard-4, args: "--project=chromium --no-deps --shard=4/8" }
+          - { name: shard-5, args: "--project=chromium --no-deps --shard=5/8" }
+          - { name: shard-6, args: "--project=chromium --no-deps --shard=6/8" }
+          - { name: shard-7, args: "--project=chromium --no-deps --shard=7/8" }
+          - { name: shard-8, args: "--project=chromium --no-deps --shard=8/8" }
+          # The main project's teardown (--no-deps leaves it out of the shards), once, on a backend of its own.
+          - { name: read-only-mode, args: "--project=read-only" }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -87,14 +107,29 @@ jobs:
       # Creates the throwaway local backend with a freshly generated test
       # secret and JWT key pair; no repository secrets are used.
       - run: pnpm e2e:setup
-      - run: pnpm test:e2e
+      - run: pnpm test:e2e ${{ matrix.args }}
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.name }}
           path: |
             playwright-report/
             test-results/
           retention-days: 14
+
+  # One stable name for "the whole e2e suite passed", whatever the number of shards.
+  e2e:
+    name: Playwright e2e (local Convex backend)
+    needs: e2e-run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every e2e job passed
+        env:
+          RESULT: ${{ needs.e2e-run.result }}
+        run: |
+          echo "e2e jobs: $RESULT"
+          test "$RESULT" = "success"

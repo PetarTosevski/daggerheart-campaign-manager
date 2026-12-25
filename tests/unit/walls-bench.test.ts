@@ -40,42 +40,74 @@ function busyWalls(): WallRun[] {
   return runs;
 }
 
-function median(xs: number[]): number {
-  const s = [...xs].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
+/**
+ * How many `Math.*` calls `run` makes: its work, counted. The same on an idle and on a busy machine, unlike its time
+ * (dcm-a47p).
+ */
+function mathCalls(run: () => void): number {
+  const math = Math as unknown as Record<string, (...args: number[]) => number>;
+  const names = ["floor", "min", "max", "abs", "hypot", "sqrt"];
+  const originals = names.map((name) => math[name]!);
+  let calls = 0;
+  names.forEach((name, i) => {
+    const original = originals[i]!;
+    math[name] = (...args) => {
+      calls++;
+      return original(...args);
+    };
+  });
+  try {
+    run();
+  } finally {
+    names.forEach((name, i) => void (math[name] = originals[i]!));
+  }
+  return calls;
 }
 
+/** The fastest of `runs` runs, in ms: a loaded host only adds time to a run. */
+function bestMs(runs: number, run: () => void): number {
+  let best = Infinity;
+  for (let i = 0; i < runs; i++) {
+    const t0 = performance.now();
+    run();
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+}
+
+// The limits are on counted work, which is the same on every machine; each is 1.3 to 1.6 x today's count. An index that
+// tests every wall, or one more pass over the squares, goes over them. The times are printed, and only a time many times
+// over the plan's 30 ms fails (work the count does not see, such as copying arrays): at a load of twice the
+// cores the best run took 200 ms.
 describe("walls benchmark (ME1)", () => {
   const walls = busyWalls();
   const input = { w: SIZE, h: SIZE, base: "grass", walls };
 
-  it("a 64 x 64 map with 400 runs of 64 points prepares in under 30 ms", () => {
-    prepareMap(input); // warm up the JIT
-    const times: number[] = [];
-    for (let i = 0; i < 7; i++) {
-      const t0 = performance.now();
-      const map = prepareMap(input);
-      times.push(performance.now() - t0);
-      expect(map.walls?.count).toBeGreaterThan(20000);
-    }
-    // The fastest run measures the code; a loaded host (the full suite in parallel) only adds time to every run.
-    const ms = Math.min(...times);
-    console.info(`[ME1 bench] prepareMap 64x64, 400 runs x 64 points: best ${ms.toFixed(2)} ms, median ${median(times).toFixed(2)} ms`);
-    expect(ms).toBeLessThan(30);
+  it("a 64 x 64 map with 400 runs of 64 points prepares with little work per segment (planned: under 30 ms)", () => {
+    const map = prepareMap(input);
+    const segments = map.walls!.count;
+    expect(segments).toBeGreaterThan(20000);
+    // Each segment lies in the few squares it touches (0.5 to 2 squares long).
+    expect(map.walls!.items.length / segments).toBeLessThan(4);
+    expect(mathCalls(() => void prepareMap(input)) / segments).toBeLessThan(65); // 51
+
+    const ms = bestMs(7, () => void prepareMap(input));
+    console.info(`[ME1 bench] prepareMap 64x64, 400 runs x 64 points: best ${ms.toFixed(2)} ms`);
+    expect(ms).toBeLessThan(1500);
   });
 
-  it("the same walls: the movement grid and one viewer's full view stay quick", () => {
-    buildMovementGrid(input);
-    const t0 = performance.now();
-    buildMovementGrid(input);
-    const gridMs = performance.now() - t0;
+  it("the same walls: the movement grid and one viewer's full view test only the walls nearby", () => {
     const map = prepareMap(input);
-    const t1 = performance.now();
-    const view = createView(map, { token: { x: 32, y: 32, size: 1, face: 0, side: "pc", characterId: "c1" }, characterId: "c1", instinct: 8 }, { phase: "High Sun" });
-    visibleSquares(view);
-    const viewMs = performance.now() - t1;
+    const grid = () => void buildMovementGrid(input);
+    const view = () =>
+      void visibleSquares(createView(map, { token: { x: 32, y: 32, size: 1, face: 0, side: "pc", characterId: "c1" }, characterId: "c1", instinct: 8 }, { phase: "High Sun" }));
+    expect(mathCalls(grid)).toBeLessThan(3_000_000); // 1.97 million
+    expect(mathCalls(view)).toBeLessThan(3_000_000); // 1.91 million
+
+    const gridMs = bestMs(3, grid);
+    const viewMs = bestMs(3, view);
     console.info(`[ME1 bench] buildMovementGrid ${gridMs.toFixed(2)} ms; one viewer's visibleSquares ${viewMs.toFixed(2)} ms`);
-    expect(gridMs).toBeLessThan(200);
-    expect(viewMs).toBeLessThan(500);
+    expect(gridMs).toBeLessThan(1500);
+    expect(viewMs).toBeLessThan(1500);
   });
 });

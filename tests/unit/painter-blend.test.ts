@@ -29,6 +29,30 @@ function terrainPixels(paint: (ctx: CanvasRenderingContext2D) => void): Put {
   return puts[0]!;
 }
 
+/**
+ * How many `Math.*` calls `run` makes: its work, counted. The same on an idle and on a busy machine, unlike its time
+ * (dcm-a47p).
+ */
+function mathCalls(run: () => void): number {
+  const math = Math as unknown as Record<string, (...args: number[]) => number>;
+  const names = ["floor", "min", "max", "abs", "hypot", "sqrt"];
+  const originals = names.map((name) => math[name]!);
+  let calls = 0;
+  names.forEach((name, i) => {
+    const original = originals[i]!;
+    math[name] = (...args) => {
+      calls++;
+      return original(...args);
+    };
+  });
+  try {
+    run();
+  } finally {
+    names.forEach((name, i) => void (math[name] = originals[i]!));
+  }
+  return calls;
+}
+
 const OFF: PaintOptions = { grid: false, vignette: false };
 const C = 24;
 
@@ -102,25 +126,21 @@ describe("Classic terrain edges blend (ME9)", () => {
       for (let x = part.x; x < part.x + part.w; x++) expect(rgb(part, x, y)).toEqual(rgb(full, x, y));
   });
 
-  it("costs little: a map that is all edges paints within 1.6 x its time without blending (fastest of 5)", () => {
+  it("costs little: a map that is all edges paints with under 1.4 x the work it takes without blending", () => {
     // Worst case: 1-square patches of grass, dirt and sand, so every pixel is an edge pixel.
     const terrains = ["grass", "dirt", "sand"] as const;
     const areas = [];
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) areas.push({ terrain: terrains[(x * 7 + y * 3) % 3]!, shape: "rect", x, y, w: 1, h: 1 });
-    const spec: PaintSpec = { w: 16, h: 16, seed: 11, base: "grass", areas };
-    const m = prepareMap(spec);
-    const time = (blendEdges: boolean) => {
-      let best = Infinity;
-      for (let i = 0; i < 5; i++) {
-        const t0 = performance.now();
-        terrainPixels((ctx) => paintMapRect(ctx, m, { x: 0, y: 0, w: 16, h: 16 }, { ...OFF, cell: 48, blendEdges }));
-        best = Math.min(best, performance.now() - t0);
-      }
-      return best;
-    };
-    time(true); // warm up
-    const hard = time(false);
-    const blended = time(true);
-    expect(blended).toBeLessThan(hard * 1.6);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) areas.push({ terrain: terrains[(x * 7 + y * 3) % 3]!, shape: "rect", x, y, w: 1, h: 1 });
+    const m = prepareMap({ w: 8, h: 8, seed: 11, base: "grass", areas });
+    // Every noise sample, blend tap and clamp goes through Math.floor / min / max, so more taps or more noise per
+    // pixel raise the count.
+    const work = (blendEdges: boolean) =>
+      mathCalls(() => void terrainPixels((ctx) => paintMapRect(ctx, m, { x: 0, y: 0, w: 8, h: 8 }, { ...OFF, cell: C, blendEdges })));
+    const hard = work(false);
+    const blended = work(true);
+    expect(hard).toBeGreaterThan(8 * C * 8 * C);
+    expect(blended).toBeGreaterThan(hard);
+    // 1.28 x with the four taps of ME9; eight taps, or one noise sample per tap, cost 1.56 x.
+    expect(blended).toBeLessThan(hard * 1.4);
   });
 });

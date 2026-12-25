@@ -69,19 +69,21 @@ class RecordingOffscreenCanvas {
 
 afterEach(() => vi.unstubAllGlobals());
 
-const spec = (): PaintSpec => {
+/** The scene; `size` keeps only its top left corner (fewer pixels). */
+const spec = (size?: { w: number; h: number }): PaintSpec => {
   const layout = generateFallbackLayout("A bandit camp by a river with a stone bridge, tents, a campfire and lava", { seed: 11, w: 14, h: 10 });
-  return { w: layout.w, h: layout.h, seed: layout.seed, base: layout.base, plankV: layout.plankV, areas: layout.areas, objects: layout.objects };
+  return { w: size?.w ?? layout.w, h: size?.h ?? layout.h, seed: layout.seed, base: layout.base, plankV: layout.plankV, areas: layout.areas, objects: layout.objects };
 };
-const painted: PaintedTerrain = { "1,1": "wall", "2,1": "wall", "5,6": "water", "6,6": "deep", "9,2": "stone" };
+const painted: PaintedTerrain = { "1,1": "wall", "2,1": "wall", "2,2": "water", "4,5": "water", "5,5": "deep", "5,2": "stone" };
 
 describe("paint worker: same pixels as the main thread", () => {
-  for (const k of [1, 2]) {
+  // At k = 2 a square has 4 x the pixels, so half the squares each way cost the same as at k = 1 (dcm-a47p).
+  for (const [k, crop] of [[1, { w: 6, h: 6 }], [2, { w: 3, h: 3 }]] as const) {
     it(`paints a map at k = ${k} exactly as paintMap on the page does`, () => {
       vi.stubGlobal("OffscreenCanvas", RecordingOffscreenCanvas);
       const cell = 48 * k;
       // What map-canvas.tsx posts, through the structured clone postMessage applies.
-      const request: PaintRequest = structuredClone({ id: 7, spec: spec(), paint: painted, cell });
+      const request: PaintRequest = structuredClone({ id: 7, spec: spec(crop), paint: painted, cell });
       const responses: { response: PaintResponse; transfer: Transferable[] }[] = [];
       handleRequest(request, (response, transfer) => responses.push({ response, transfer }));
       expect(responses).toHaveLength(1);
@@ -95,7 +97,7 @@ describe("paint worker: same pixels as the main thread", () => {
 
       // The main thread's paint (the fallback, and what every page painted before HD5).
       const main = recordingContext();
-      paintMap(main.ctx, spec(), { cell, paint: painted });
+      paintMap(main.ctx, spec(crop), { cell, paint: painted });
       expect(bitmap.recording!.pixels.length).toBeGreaterThan(0);
       expect(bitmap.recording!.pixels).toEqual(main.recording.pixels);
       expect(bitmap.recording!.calls.length).toBeGreaterThan(100);

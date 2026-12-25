@@ -275,6 +275,11 @@ render only what is tested, and look elements up by label
 over a large tree, which is slow in jsdom (`docs/tasks/TASK-D12-H3.md`). The
 limit is the headroom, not the fix.
 
+A performance test counts work instead of time where it can: a time limit close
+to the real time fails on a busy machine. `tests/unit/walls-bench.test.ts` and
+`tests/unit/painter-blend.test.ts` count the code's `Math.*` calls, and keep at
+most a wide time limit for work the count does not see.
+
 ## Pre-commit hook
 
 `core.hooksPath` points at the tracked `.beads/hooks/` (set by the `prepare`
@@ -294,13 +299,40 @@ note and lets the commit through.
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 
-- **checks**: `pnpm install --frozen-lockfile`, `pnpm lint`,
-  `pnpm typecheck`, `pnpm test`.
-- **e2e**: installs Chromium with its system dependencies, runs
-  `pnpm e2e:setup` (a fresh local backend with generated test secrets; no
-  repository secrets) and `pnpm test:e2e`. On failure it uploads
-  `playwright-report/` and `test-results/` as the `playwright-report`
-  artifact. Playwright retries failed tests twice on CI.
+- **checks**: `pnpm install --frozen-lockfile`, `pnpm lint:web`,
+  `pnpm typecheck:web`, `pnpm test`.
+- **mobile**: the phone app's eslint, tsc and jest.
+- **e2e-run**: the Playwright suite in nine parallel jobs, `e2e shard-1` to
+  `e2e shard-8` (`--project=chromium --no-deps --shard=N/8`) and
+  `e2e read-only-mode` (`--project=read-only`). Each job installs Chromium,
+  runs `pnpm e2e:setup` (a fresh local backend with generated test secrets; no
+  repository secrets), builds the app and runs its share.
+- **e2e**, shown as "Playwright e2e (local Convex backend)": passes only when
+  all nine did. Look at (or require) this one name.
 
-The e2e job downloads the Convex local backend binary on its
-first run; Playwright browsers and that binary are cached afterwards.
+**Why jobs and not workers.** The specs of one run share one backend, and some
+change app-wide state (feature switches, the app owner), so a run keeps
+`workers: 1`. Each job has its own backend.
+
+**Read-only mode in CI.** `read-only-mode.spec.ts` is the teardown of
+`chromium`, and with `--shard` alone every shard would run it. `--no-deps`
+leaves it out of the shards and its own job runs it once.
+
+**Shard count.** On 2026-12-24 one CI job took about 3 minutes to set up and
+build and then 6 to 7 s per test. With about 63 tests a shard that is roughly
+10 minutes, and 19 if every test took 15 s. To change the count, edit the
+`matrix` entries (both numbers in `--shard=N/8`). To check that the jobs still
+cover every test once, compare the totals of each entry's
+`CI=1 pnpm test:e2e <args> --list` with `CI=1 pnpm test:e2e --list`. A new
+Playwright project needs its own matrix entry. Each shard builds the app itself
+(84 s): a shared build would make every shard wait for an extra job first.
+
+**Limits, in CI only** (`playwright.config.ts`): failed tests are retried
+twice; a run stops after 10 tests that failed all three tries (`maxFailures`);
+a run ends itself after 22 minutes (`globalTimeout`), below the job's 30, so it
+still writes its report; the build may take 10 minutes. The log names each test
+as it finishes. A failed job uploads `playwright-report/` and `test-results/`
+as `playwright-report-<job>`, for example `playwright-report-shard-3`.
+
+The e2e jobs download the Convex local backend binary on the first run;
+Playwright browsers and that binary are cached afterwards.

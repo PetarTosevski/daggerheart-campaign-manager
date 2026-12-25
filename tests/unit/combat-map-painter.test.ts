@@ -484,9 +484,11 @@ describe("painter at a HiDPI cell (sharp-4k HD1)", () => {
     };
     // The fixed widths (not the ones that are a share of the cell, like the hull's rail) are those of 48.
     const fixed = (cell: number) => widths(cell).filter((v) => [1, 1.2, 1.3, 1.4, 1.5, 1.6, 2, 2.2, 2.4, 3, 6].includes(v));
-    expect(fixed(48).length).toBeGreaterThan(10);
-    expect(fixed(12)).toEqual(fixed(48).filter((v) => fixed(12).includes(v)));
-    expect(new Set(fixed(24))).toEqual(new Set(fixed(48)));
+    // One paint per cell size: each `fixed` call paints the whole map (dcm-a47p).
+    const at12 = fixed(12), at24 = fixed(24), at48 = fixed(48);
+    expect(at48.length).toBeGreaterThan(10);
+    expect(at12).toEqual(at48.filter((v) => at12.includes(v)));
+    expect(new Set(at24)).toEqual(new Set(at48));
   });
 
   it("objectBounds in squares is the same at 48 and at a HiDPI cell; smaller cells keep their wider margin", () => {
