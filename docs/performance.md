@@ -495,3 +495,56 @@ back to back in the same worktree. Raw / gzip KB of initial JS.
   loads the table as it mounts (the opened stat block, the text search); `components/adversaries/custom/index.tsx`
   loads the custom editor (`next/dynamic`) and `lib/adversaries/custom.ts` (which reads the table) on the click that
   opens the editor (New adversary, Edit, Duplicate & edit).
+
+## SW4: Dashboard names from the server (2026-12-25)
+
+Plan `.omc/plans/solid-website.yaml`, tracer SW4, bead dcm-xgbe. `bundle.mjs` before (master a6719877) and after in the
+same worktree. Raw / gzip KB of initial JS.
+
+| Route | Before | After | Change (raw / gzip) |
+|---|---:|---:|---:|
+| `/campaigns/[id]` (dashboard) | 1,175 / 457 | **1,119 / 439** | −56 / −18 |
+| `/campaigns/[id]/[section]` | 929 / 366 | 907 / 358 | −22 / −8 |
+| `/campaigns/[id]/adversaries` | 1,058 / 407 | 1,036 / 399 | −22 / −8 |
+| `/campaigns/[id]/codex` | 1,076 / 415 | 1,054 / 407 | −22 / −8 |
+| `/campaigns/[id]/combat-map/packs` | 986 / 388 | 965 / 380 | −22 / −8 |
+| `/campaigns/[id]/homebrew` | 1,037 / 397 | 1,015 / 389 | −22 / −8 |
+| `/campaigns/[id]/journal` | 1,081 / 428 | 1,060 / 421 | −22 / −8 |
+| `/campaigns/[id]/lorekeeper` | 973 / 383 | 951 / 375 | −22 / −8 |
+| `/campaigns/[id]/world` | 1,133 / 435 | 1,111 / 427 | −22 / −8 |
+| `/campaigns/[id]/party/[characterId]` | 1,943 / 678 | 1,941 / 677 | −2 / −1 |
+| `/campaigns/[id]/party`, `party/new`, `combat-map` | | | under 0.5 each |
+| every other route | | | ±0 (`/frames/[id]` +157 bytes raw, +4 gzip: minifier output, no new module) |
+
+602 KB raw / 231 KB gzip of the Dashboard is Next.js with React, so about 517 KB raw is everything else.
+
+### What moved
+
+- **Party cards (Dashboard).** `partySummary` sends each card's two text lines (`names`), and the resource tiles live in
+  `components/party/party-display-tiles.ts`, which imports no SRD list. `srd/subclasses.ts` (32 KB), `srd/domains.ts`
+  and `party-display.ts` leave the Dashboard.
+- **Shell avatar (every campaign route).** `party/portrait-source.ts` no longer imports `srd/classes.ts` (21.5 KB) for
+  the initial of a sheet without a name; it reads the class id.
+
+### Load Campaign to Dashboard
+
+`measure.mjs --profile wan`, median of 3 runs, two builds against one backend, in the order before, after, before,
+after. ms, indicative only: the host was shared and its load fell during the series.
+
+| Run (load at start) | Load -> Dashboard `lastData` / `lastUpd` / `quiet` | JS KB | hard load `lastData` / `quiet` | JS KB |
+|---|---:|---:|---:|---:|
+| before 1 (21) | 1,137 / 1,137 / 4,563 | 668 | 1,895 / 4,821 | 1,038 |
+| after 1 (20) | 668 / 668 / 2,934 | 682 | 1,775 / 4,017 | 1,034 |
+| before 2 (13) | 705 / 1,057 / 3,165 | 668 | 1,968 / 4,347 | 1,038 |
+| after 2 (8) | 591 / 591 / 3,091 | 682 | 1,541 / 3,771 | 1,034 |
+
+Both after runs are faster than both before runs in `lastData` and `lastUpd`, but the load also fell, so no figure for
+the gain. The JS fetched in total does not drop (+14 KB on the click, −4 KB on a hard load): the nav prefetches the
+other tabs, and the Party tab still needs the lists. What drops is the JS the Dashboard itself waits for.
+
+### What is left, and why
+
+- `lib/domain/dice/index.ts` -> `srd/heritage.ts` (21 / 7 KB) and `combat-map/hud/feed/model.ts` -> `rules/registry.ts`
+  (16 / 5 KB) are each the only importer on the Dashboard, and outside SW4's owns.
+- The settings panel's shell (`config/shell/panel.tsx`) is 3.0 / 1.2 KB since RD4 made its sections lazy: skipped.
+- Details: `docs/tasks/TASK-SW4.md`.

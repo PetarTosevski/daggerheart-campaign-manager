@@ -1,6 +1,9 @@
 import { convexToJson, type Value } from "convex/values";
 import { describe, expect, it } from "vitest";
 
+import { ancestryLabel } from "@/components/party/party-display";
+import { ANCESTRIES, CLASSES, COMMUNITIES, SUBCLASSES } from "@/lib/srd";
+
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { errorCode, imageBlob, key, useAllowlist } from "./helpers";
@@ -13,7 +16,7 @@ import { makeTest } from "./setup";
 // Measured below (4 level-1 bards, the PF0 bench party), wire JSON bytes / documents read / database queries:
 // - before, the dashboard's `listByCampaign`: 5,902 B / 6 / 3 (GM)
 // - after, `partySummary`:                    1,259 B / 6 / 3 (GM)
-// Full table: docs/tasks/TASK-PF-PF9.md.
+// Full table: docs/tasks/TASK-PF-PF9.md. SW4 adds `names` (the card's text, so the dashboard loads no SRD lists).
 
 const GM = "gm@example.com";
 const PLAYERS = ["p1@example.com", "p2@example.com", "p3@example.com"] as const;
@@ -136,12 +139,47 @@ describe("characters.partySummary", () => {
     const summary = await as("p2").query(api.charactersReads.partySummary, { campaignId });
     expect(summary.map((c) => c._id)).toEqual(full.map((c) => c._id));
     for (const [i, c] of summary.entries()) {
-      expect(Object.keys(c).sort()).toEqual(["_id", "canEdit", "portraitUrl", "sheet", "status"]);
+      expect(Object.keys(c).sort()).toEqual(["_id", "canEdit", "names", "portraitUrl", "sheet", "status"]);
       for (const field of Object.keys(c.sheet)) expect(CARD_SHEET_FIELDS.has(field), field).toBe(true);
       const f = full[i]!;
+      expect(c.names).toEqual({ line: "Elf Bard", sub: "Troubadour · Loreborne" });
       expect(c).toMatchObject({ status: f.status, canEdit: f.canEdit, portraitUrl: f.portraitUrl });
       const { name, level, classId, subclassId, ancestry, communityId, hp, hpMax, stress, stressMax, hope, scars, armorMarked } = f.sheet;
       expect(c.sheet).toEqual({ name, level, classId, subclassId, ancestry, communityId, hp, hpMax, stress, stressMax, hope, scars, armorMarked });
+    }
+  });
+
+  it("names every class, subclass, ancestry and community, as the roster and the sheet write them (SW4)", async () => {
+    const { t, as, campaignId, characters } = await party();
+    type Ancestry = Parameters<typeof ancestryLabel>[0];
+    const ancestries: Ancestry[] = [
+      ...ANCESTRIES.map(({ id }) => ({ kind: "single" as const, id })),
+      { kind: "mixed", first: "elf", second: "human", name: "" },
+      { kind: "mixed", first: "elf", second: "human", name: "Half-elf" },
+      { kind: "shapeshifter", form: "elf", feature: "Quick Reactions" },
+    ];
+    // Row n takes the n-th entry of every list (the shorter ones start over); each query checks a row per character.
+    type Row = { change: { classId: string; subclassId: string; communityId: string; ancestry: Ancestry }; names: { line: string; sub: string } };
+    const rows: Row[] = Array.from({ length: Math.max(CLASSES.length, SUBCLASSES.length, COMMUNITIES.length, ancestries.length) }, (_, n) => {
+      const [cls, subclass, community, ancestry] = [CLASSES[n % CLASSES.length]!, SUBCLASSES[n % SUBCLASSES.length]!, COMMUNITIES[n % COMMUNITIES.length]!, ancestries[n % ancestries.length]!];
+      return {
+        change: { classId: cls.id, subclassId: subclass.id, communityId: community.id, ancestry },
+        names: { line: `${ancestryLabel(ancestry)} ${cls.name}`, sub: `${subclass.name} · ${community.name}` },
+      };
+    });
+    // Unknown ids: the class shows its id, the subclass and community are left out (as the card did before).
+    rows.push({ change: { classId: "gone", subclassId: "gone", communityId: "gone", ancestry: ancestries[0]! }, names: { line: `${ancestryLabel(ancestries[0]!)} gone`, sub: "" } });
+    const ids = Object.values(characters);
+    for (let n = 0; n < rows.length; n += ids.length) {
+      const batch = rows.slice(n, n + ids.length);
+      await t.run(async (ctx) => {
+        for (const [k, { change }] of batch.entries()) {
+          const row = (await ctx.db.get("characters", ids[k]!))!;
+          await ctx.db.patch("characters", row._id, { sheet: { ...(row.sheet as object), ...change } });
+        }
+      });
+      const cards = await as("gm").query(api.charactersReads.partySummary, { campaignId });
+      for (const [k, { names }] of batch.entries()) expect(cards.find((c) => c._id === ids[k])).toMatchObject({ names });
     }
   });
 

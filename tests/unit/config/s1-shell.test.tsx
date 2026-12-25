@@ -144,6 +144,36 @@ describe("Campaign settings panel", () => {
     expect(window.location.search).toBe("");
   });
 
+  it("a section whose chunk fails to load shows an error in the open panel, which keeps focus and its other sections (SW4)", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // A fresh copy of the panel, whose import() of the Lorekeeper section rejects as a failed chunk does. Outside a Next
+    // build `next/dynamic` is the pages router's version, which never throws; the app's build uses app-dynamic.
+    vi.resetModules();
+    vi.doMock("next/dynamic", async () => {
+      const { default: appDynamic } = await import("next/dist/shared/lib/app-dynamic");
+      return { default: (appDynamic as unknown as { default?: unknown }).default ?? appDynamic };
+    });
+    vi.doMock("@/components/config/sections/lorekeeper", () => {
+      throw new Error("ChunkLoadError");
+    });
+    try {
+      const fresh = await import("@/components/config/shell/panel");
+      setUrl(`/campaigns/${CAMPAIGN}?settings=lorekeeper`);
+      render(<fresh.CampaignSettingsPanel campaign={campaign} />);
+      const dialog = screen.getByTestId("campaign-settings");
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("This section could not load.");
+      expect(within(dialog).getByRole("button", { name: "Lorekeeper" })).toHaveFocus();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Players" }));
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+      expect(within(dialog).getByRole("heading", { level: 3, name: "Players" })).toBeInTheDocument();
+    } finally {
+      vi.doUnmock("@/components/config/sections/lorekeeper");
+      vi.doUnmock("next/dynamic");
+      vi.resetModules();
+      quiet.mockRestore();
+    }
+  });
+
   it("each section heading comes first, with its slot after it", () => {
     for (const { id, title } of slots.SETTINGS_SECTIONS) {
       setUrl(`/campaigns/${CAMPAIGN}?settings=${id}`);

@@ -14,7 +14,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 
 import { DeathCardBadge } from "./death";
 import { LevelUpCardBadge } from "./level-up/badge";
-import { applyResourceDelta, classLines, resourceTiles, segments, TILE_ART, tileLook, type Resource, type Tile } from "./party-display";
+import { applyResourceDelta, resourceTiles, segments, TILE_ART, tileLook, type Resource, type Tile } from "./party-display-tiles";
 import { CharacterPortrait } from "./portrait";
 import type { CardCharacter, CardSlotProps } from "./slots";
 import { WitherCardBadge } from "./wither";
@@ -253,7 +253,9 @@ export function PartyCard({
   const { sheet, canEdit } = character;
   const name = sheet.name;
   const dead = character.status === "dead";
-  const { line, sub } = classLines(sheet);
+  // "Dwarf Warrior · Level 1" and "Call of the Brave · Ridgeborne"; the server sends the names (CL9).
+  const line = [character.names?.line, `Level ${sheet.level}`].filter((part) => part !== undefined).join(" · ");
+  const sub = character.names?.sub;
   const slot: CardSlotProps = { campaignId, character, canEdit, isGm, hopeAndFear };
 
   const run = async (op: () => Promise<unknown>) => {

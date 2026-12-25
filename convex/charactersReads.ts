@@ -3,6 +3,9 @@ import { v, type Infer } from "convex/values";
 import { derivedDefense } from "../src/lib/domain/characters/derived";
 import { withEffects } from "../src/lib/domain/characters/effects";
 import { isEmptyOverlay } from "../src/lib/homebrew/overlay";
+import { CLASSES } from "../src/lib/srd/classes";
+import { ANCESTRIES, COMMUNITIES } from "../src/lib/srd/heritage";
+import { SUBCLASSES } from "../src/lib/srd/subclasses";
 import { TRAIT_IDS } from "../src/lib/srd/types";
 import type { CharacterSheet } from "../src/lib/validation/characters";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -162,12 +165,40 @@ export const partyMemberValidator = v.object({
   away: characterViewValidator.fields.away,
   benched: characterViewValidator.fields.benched,
   sheet: partySheetValidator,
+  /**
+   * The card's text with the ids turned into names (SW4), so the dashboard does not load the SRD lists: "Dwarf Warrior"
+   * and "Call of the Brave · Ridgeborne". `partySummary` always sends it; optional because a full `CharacterView`
+   * (which has no names) is a `PartyMember` too.
+   */
+  names: v.optional(v.object({ line: v.string(), sub: v.string() })),
   portraitUrl: v.union(v.string(), v.null()),
   canEdit: v.boolean(),
   corrupt: v.optional(v.literal(true)),
 });
 
 export type PartyMember = Infer<typeof partyMemberValidator>;
+
+const nameIn = (list: readonly { id: string; name: string }[], id: string) => list.find((entry) => entry.id === id)?.name;
+
+/** The ancestry as the roster and the sheet write it (`ancestryLabel`, src/components/party/party-display.ts; tested to agree). */
+function ancestryName(ancestry: CharacterSheet["ancestry"]): string {
+  const name = (id: string) => nameIn(ANCESTRIES, id) ?? id;
+  if (ancestry.kind === "single") return name(ancestry.id);
+  if (ancestry.kind === "mixed") return ancestry.name.trim() || `${name(ancestry.first)} / ${name(ancestry.second)}`;
+  return `Shapeshifter (${name(ancestry.form)} form)`;
+}
+
+/**
+ * The card's two text lines without the level. An unknown ancestry or class shows its id, an unknown subclass or
+ * community is left out. Homebrew cannot change these: it has no classes, subclasses, ancestries or communities, only
+ * cards, features, items and adversaries (src/lib/homebrew/types.ts), and the card names none of those.
+ */
+function cardNames(s: Pick<CharacterSheet, "classId" | "subclassId" | "ancestry" | "communityId">): { line: string; sub: string } {
+  return {
+    line: `${ancestryName(s.ancestry)} ${nameIn(CLASSES, s.classId) ?? s.classId}`,
+    sub: [nameIn(SUBCLASSES, s.subclassId), nameIn(COMMUNITIES, s.communityId)].filter(Boolean).join(" · "),
+  };
+}
 
 /** The card's slice of a view; drops what the card never shows, and the optional fields that show nothing. */
 function partyMember(view: CharacterView): PartyMember {
@@ -200,6 +231,7 @@ function partyMember(view: CharacterView): PartyMember {
       ...(s.journeyEnds ? { journeyEnds: true as const } : {}),
       ...(s.transformationId === undefined ? {} : { transformationId: s.transformationId }),
     },
+    names: cardNames(s),
     portraitUrl: view.portraitUrl,
     canEdit: view.canEdit,
     ...(view.corrupt ? { corrupt: true as const } : {}),

@@ -34,6 +34,14 @@ describe("lazy boundaries (CL8)", () => {
     expect(staticImports(read("src/components/party/level-up/badge.tsx"))).toEqual([]);
   });
 
+  it("the party card takes its tiles from the leaf module and its names from the server (SW4)", () => {
+    const card = staticImports(read("src/components/party/party-card.tsx"));
+    expect(card).toContain("./party-display-tiles");
+    expect(card).not.toContain("./party-display");
+    expect(card.filter((s) => /(^|\/)srd(\/|$)/.test(s))).toEqual([]);
+    expect(staticImports(read("src/components/party/party-display-tiles.ts"))).toEqual(["@/lib/domain/characters"]);
+  });
+
   it("the level-up index still exports the badges from the badge module", () => {
     expect(levelUp.LevelUpCardBadge).toBe(badge.LevelUpCardBadge);
     expect(levelUp.LevelUpRosterBadge).toBe(badge.LevelUpRosterBadge);

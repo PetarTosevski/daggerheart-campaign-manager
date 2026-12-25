@@ -1,26 +1,22 @@
-// Pure display helpers for the Party roster and the dashboard party cards
-// (ported from reference/designs/project/Party.dc.html and CampaignHub.dc.html).
+// Pure display helpers for the Party roster and the character sheet (ported from
+// reference/designs/project/Party.dc.html). The dashboard's party cards read only
+// ./party-display-tiles and take their text from the server (SW4).
 
-import type { CSSProperties } from "react";
-
-import { hopeMax } from "@/lib/domain/characters";
-import { CLASSES } from "@/lib/srd/classes";
 import { DOMAINS } from "@/lib/srd/domains";
 import { ANCESTRIES, COMMUNITIES } from "@/lib/srd/heritage";
-import { SUBCLASSES } from "@/lib/srd/subclasses";
 import type { DomainId } from "@/lib/srd/types";
 import type { CharacterSheet } from "@/lib/validation/characters";
 
 // NB3: the portrait helpers live in ./portrait-source, so the campaign shell's avatar (on every campaign route) loads
 // them without the ancestry, community and subclass lists below. Re-exported here for the existing importers.
 export { fitWithin, portraitAncestryId, portraitSource, type PortraitSource } from "./portrait-source";
+// SW4: the resource tiles live in ./party-display-tiles, so the dashboard loads them without the lists below.
+export { applyResourceDelta, resourceTiles, segments, TILE_ART, tileLook, type Resource, type Tile, type TileKey } from "./party-display-tiles";
 
 // CL9: SRD leaf modules, not the @/lib/srd barrel (its helpers close over every list, domain cards and all tiers).
 const getAncestry = (id: string) => ANCESTRIES.find((a) => a.id === id);
-const getClass = (id: string) => CLASSES.find((c) => c.id === id);
 const getCommunity = (id: string) => COMMUNITIES.find((c) => c.id === id);
 const getDomain = (id: string) => DOMAINS.find((d) => d.id === id);
-const getSubclass = (id: string) => SUBCLASSES.find((s) => s.id === id);
 
 /** Domain emblems from the Party board (`.dom-<domain>` classes), as design asset ids. */
 export const DOMAIN_ICONS: Readonly<Record<string, string>> = {
@@ -35,13 +31,6 @@ export const DOMAIN_ICONS: Readonly<Record<string, string>> = {
   valor: "37376d440b57ebf60e14f9cdc002e754",
   dread: "43e1316c00829c7caebd8ca07c094984",
 };
-
-/** Resource tile art (CampaignHub `.st-hp`, `.st-stress`, `.st-hope`). */
-export const TILE_ART = {
-  hp: "385b2e5dbf2e03d3d350a56249c18af1",
-  stress: "01faedf2925c87a23cab4d30d8272e54",
-  hope: "cb6e4fcec4424c63d8bcd09160fba0c0",
-} as const;
 
 const FALLBACK_BANNER = "#5b2b2b";
 
@@ -60,7 +49,7 @@ export function domainBanner(domains: readonly DomainId[]): string {
 type Heritage = Pick<CharacterSheet, "ancestry" | "communityId">;
 
 /**
- * "Elf", "Elf / Orc" (or the mixed heritage's name), "Shapeshifter (Elf form)": the one ancestry label of the cards,
+ * "Elf", "Elf / Orc" (or the mixed heritage's name), "Shapeshifter (Elf form)": the one ancestry label of
  * the roster and the sheet (dcm-bxp.15; src/app/.../party/[characterId]/sheet-helpers.ts re-exports it).
  */
 export function ancestryLabel(ancestry: CharacterSheet["ancestry"]): string {
@@ -75,17 +64,6 @@ export function heritageLine(sheet: Heritage): string {
   return [ancestryLabel(sheet.ancestry), getCommunity(sheet.communityId)?.name].filter(Boolean).join(" · ");
 }
 
-export type ClassLine = Pick<CharacterSheet, "classId" | "subclassId" | "level" | "ancestry" | "communityId">;
-
-/** Dashboard card lines: "Dwarf Warrior · Level 1" and "Call of the Brave · Ridgeborne". */
-export function classLines(sheet: ClassLine): { line: string; sub: string } {
-  const cls = getClass(sheet.classId)?.name ?? sheet.classId;
-  return {
-    line: `${ancestryLabel(sheet.ancestry)} ${cls} · Level ${sheet.level}`,
-    sub: [getSubclass(sheet.subclassId)?.name, getCommunity(sheet.communityId)?.name].filter(Boolean).join(" · "),
-  };
-}
-
 export type Owner = { ownerId: string; mine: boolean };
 export type Table = { gm: { userId: string; name: string }; players: readonly { userId: string; name: string }[] };
 
@@ -95,92 +73,4 @@ export function ownerLabel(character: Owner, table: Table | undefined): string {
   if (character.mine) return "Yours";
   const player = table?.players.find((p) => p.userId === character.ownerId);
   return player?.name ?? (table ? "Former player" : "…");
-}
-
-export { applyResourceDelta, type Resource } from "@/lib/domain/characters";
-
-export type TileKey = "hp" | "stress" | "hope";
-
-export type Tile = {
-  key: TileKey;
-  label: string;
-  /** Marked HP/Stress slots, or Hope held. */
-  value: number;
-  max: number;
-  /** Scars: Hope slots lost, drawn as broken segments after the max. */
-  broken: number;
-  color: string;
-  hint: string;
-};
-
-/**
- * The three tiles. HP and Stress show marked slots out of the maximum, as the
- * sheet tracks them (the Hub board's convention, used on the roster too); Hope
- * shows Hope held out of 6 (+1 with Light in the Dark) − scars.
- */
-export function resourceTiles(
-  sheet: Pick<CharacterSheet, "hp" | "hpMax" | "stress" | "stressMax" | "hope" | "scars"> & { hopeSlotBonus?: number },
-): Tile[] {
-  const hope = hopeMax(sheet.scars, sheet.hopeSlotBonus ?? 0);
-  return [
-    { key: "hp", label: "HP", value: Math.min(sheet.hp, sheet.hpMax), max: sheet.hpMax, broken: 0, color: "#e0605a", hint: sheet.hp >= sheet.hpMax ? "Down" : "" },
-    {
-      key: "stress",
-      label: "Stress",
-      value: Math.min(sheet.stress, sheet.stressMax),
-      max: sheet.stressMax,
-      broken: 0,
-      color: "#b9a3f5",
-      hint: sheet.stress >= sheet.stressMax ? "Breaking" : "",
-    },
-    {
-      key: "hope",
-      label: "Hope",
-      value: Math.min(sheet.hope, hope),
-      max: hope,
-      broken: sheet.scars,
-      color: "#f0cf8a",
-      hint: sheet.scars ? `${sheet.scars} scar${sheet.scars > 1 ? "s" : ""}` : "",
-    },
-  ];
-}
-
-/** Tile look by fill ratio `t` (0–1): HP drains, Stress glows violet, Hope brightens. */
-export function tileLook(key: TileKey, t: number): { tile: CSSProperties; overlay: CSSProperties } {
-  const f = (n: number) => n.toFixed(2);
-  if (key === "hp") {
-    return {
-      tile: { filter: `saturate(${f(1 - t * 0.7)}) brightness(${f(1 - t * 0.45)})`, boxShadow: `0 0 0 1px rgba(224, 96, 90, ${f(0.3 + t * 0.6)})` },
-      overlay: {
-        left: 0,
-        right: 0,
-        bottom: 0,
-        height: `${Math.round(t * 100)}%`,
-        background: "linear-gradient(0deg, rgba(120, 10, 10, 0.75), rgba(60, 0, 0, 0.35))",
-        mixBlendMode: "multiply",
-        transition: "height .3s",
-      },
-    };
-  }
-  if (key === "stress") {
-    return {
-      tile: {
-        filter: `contrast(${f(1 + t * 0.5)}) hue-rotate(${Math.round(t * 25)}deg) brightness(${f(0.8 + t * 0.3)})`,
-        boxShadow: `0 0 ${Math.round(t * 16)}px rgba(170, 140, 255, ${f(t * 0.8)}), 0 0 0 1px rgba(185, 163, 245, ${f(0.3 + t * 0.6)})`,
-      },
-      overlay: { inset: 0, boxShadow: `inset 0 0 ${Math.round(4 + t * 30)}px rgba(170, 140, 255, ${f(0.15 + t * 0.7)})` },
-    };
-  }
-  return {
-    tile: {
-      filter: `grayscale(${f(1 - t)}) brightness(${f(0.45 + t * 0.65)})`,
-      boxShadow: `0 0 ${Math.round(t * 18)}px rgba(240, 207, 138, ${f(t * 0.7)}), 0 0 0 1px rgba(240, 207, 138, ${f(0.3 + t * 0.6)})`,
-    },
-    overlay: { inset: 0, background: `radial-gradient(circle at 50% 35%, rgba(255, 215, 120, ${f(t * 0.45)}) 0%, transparent 65%)` },
-  };
-}
-
-/** Segment states under a tile: filled, empty, or broken (a scar). */
-export function segments(value: number, max: number, broken = 0): ("on" | "off" | "broken")[] {
-  return Array.from({ length: max + broken }, (_, k) => (k >= max ? "broken" : k < value ? "on" : "off"));
 }

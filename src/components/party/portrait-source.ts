@@ -1,9 +1,8 @@
 // Portrait helpers of the party cards, the roster and the campaign shell's avatar (split out of party-display.ts, NB3).
-// They read only the portrait art and the class list, so the shell (on every campaign route) does not load the
-// ancestry, community and subclass lists that party-display.ts's text lines need.
+// They read only the portrait art, so the shell (on every campaign route) loads no SRD list (SW4 dropped the class list,
+// NB3 the ancestry, community and subclass lists).
 
 import { PORTRAITS } from "@/lib/party/portraits";
-import { CLASSES } from "@/lib/srd/classes";
 import type { PortraitArt } from "@/lib/srd/types";
 import type { CharacterSheet } from "@/lib/validation/characters";
 
@@ -28,7 +27,8 @@ export function portraitSource(sheet: Pick<CharacterSheet, "portrait" | "subclas
   if (sheet.portrait?.kind === "asset") return { kind: "asset", asset: sheet.portrait.asset, position: "center 30%" };
   const art = portraitFor({ subclassId: sheet.subclassId, ancestryId: portraitAncestryId(sheet.ancestry) });
   if (art) return { kind: "asset", asset: art.asset, position: art.position };
-  return { kind: "initial", letter: (sheet.name || CLASSES.find((c) => c.id === sheet.classId)?.name || "?").charAt(0).toUpperCase() };
+  // A stored sheet always has a name; without one, a class id starts with its class name's letter (unit-tested).
+  return { kind: "initial", letter: (sheet.name || sheet.classId || "?").charAt(0).toUpperCase() };
 }
 
 /** Shrinks an image to fit within `max` on its longer side, keeping the aspect ratio. */

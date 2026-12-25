@@ -20,8 +20,8 @@ const staticImports = (source: string) => [...source.matchAll(/^(?:import|export
 const APP = "src/app/(gm)/campaigns/[campaignId]";
 
 describe("the campaign shell's portrait helpers (NB3)", () => {
-  it("portrait-source reads only the portraits and the class list", () => {
-    expect(staticImports(read("src/components/party/portrait-source.ts"))).toEqual(["@/lib/party/portraits", "@/lib/srd/classes"]);
+  it("portrait-source reads only the portraits, no SRD list (SW4)", () => {
+    expect(staticImports(read("src/components/party/portrait-source.ts"))).toEqual(["@/lib/party/portraits"]);
   });
 
   it("the shell's avatar and the players roster take portraitSource from portrait-source, not party-display", () => {

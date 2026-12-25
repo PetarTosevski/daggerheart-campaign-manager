@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyResourceDelta,
-  classLines,
   domainBanner,
   fitWithin,
   heritageLine,
@@ -11,7 +10,7 @@ import {
   resourceTiles,
   segments,
 } from "@/components/party/party-display";
-import { PORTRAITS } from "@/lib/srd";
+import { CLASSES, PORTRAITS } from "@/lib/srd";
 
 const tracks = { hp: 0, hpMax: 6, stress: 0, stressMax: 6, hope: 2, scars: 0 };
 const ident = {
@@ -57,9 +56,8 @@ describe("applyResourceDelta (mirrors adjustResource)", () => {
 });
 
 describe("identity lines", () => {
-  it("builds the heritage and class lines", () => {
+  it("builds the heritage line", () => {
     expect(heritageLine(ident)).toBe("Dwarf · Ridgeborne");
-    expect(classLines(ident)).toEqual({ line: "Dwarf Warrior · Level 1", sub: "Call of the Brave · Ridgeborne" });
   });
 
   it("names a mixed ancestry by its chosen name or both halves", () => {
@@ -83,6 +81,12 @@ describe("portraitSource", () => {
     if (sub) expect(portraitSource(ident)).toMatchObject({ kind: "asset", asset: sub.asset });
     expect(portraitSource({ ...ident, subclassId: "none" })).toMatchObject({ kind: "asset", asset: PORTRAITS["anc-dwarf"].asset });
     expect(portraitSource({ ...ident, subclassId: "none", ancestry: { kind: "single", id: "none" } })).toEqual({ kind: "initial", letter: "B" });
+  });
+
+  it("without a name shows the class's first letter, read from its id (SW4: no class list)", () => {
+    const bare = { ...ident, name: "", subclassId: "none", ancestry: { kind: "single" as const, id: "none" } };
+    for (const { id, name } of CLASSES) expect(portraitSource({ ...bare, classId: id }), id).toEqual({ kind: "initial", letter: name.charAt(0) });
+    expect(portraitSource({ ...bare, classId: "" })).toEqual({ kind: "initial", letter: "?" });
   });
 });
 
