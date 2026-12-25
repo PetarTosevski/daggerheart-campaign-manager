@@ -124,6 +124,38 @@ waves:
           - "A write past the limit is RATE_LIMITED for each homebrew module (convex test); normal editing never reaches it"
           - "With a built-in feature switched off, the website panel, Lunar section and phone offer nothing for it (tests); with no homebrew nothing changes"
           - "All tests/e2e/homebrew-*.spec.ts pass together with --workers=2"
+      - id: SW7
+        beads: []
+        # From the security review of 2026-12-25 (read-only agent). Findings 1 and 2 reproduced by the orchestrator.
+        goal: "The four findings of the security review are closed: a pending sign-up can't be finished with somebody else's password, sign-in never redirects off the site, map generation and photo import share a daily cap, and forged Apple tokens can't lock out real ones."
+        depends_on: []
+        owns:
+          - convex/auth.ts
+          - convex/lib/appleSignInLimit.ts
+          - convex/lib/claudeDailyLimit.ts
+          - convex/combatMapGenerate.ts
+          - convex/photoImport.ts
+          - src/lib/safe-next.ts
+          - src/lib/errors/**
+          - src/app/signin/**
+          - apps/mobile/src/features/auth/**
+          - apps/mobile/test/features/auth/**
+          - tests/unit/safe-next.test.ts
+          - tests/unit/signin-password-form.test.tsx
+          - tests/convex/auth-*.test.ts
+          - tests/convex/apple-native.test.ts
+          - tests/convex/claude-daily-limit.test.ts
+          - tests/convex/signup-mode.test.ts
+          - tests/convex/account-*.test.ts
+          - tests/e2e/signup.spec.ts
+          - tests/e2e/auth.spec.ts
+          - docs/tasks/TASK-SW7.md
+        reads:
+          - convex/lib/users.ts
+          - convex/lib/authRateLimit.ts
+        acceptance:
+          - "Each finding has a test that fails on master and passes here"
+          - "Sign-up, resend, reload at the code step, reset, and a Google user adding a password still work (convex tests and signup/auth e2e specs)"
   - wave: 2
     tracers:
       - id: SW6
