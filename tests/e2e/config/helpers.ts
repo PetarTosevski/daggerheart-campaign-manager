@@ -7,7 +7,7 @@ import { cssBox } from "../css-box";
 export const artHeader = (page: Page) => page.getByRole("region", { name: "Campaign header" });
 
 /** The Combat Map's app bar (tablet and desktop). */
-export const appBar = (page: Page) => page.getByTestId("app-bar");
+export const appBar = (page: Page) => page.getByTestId("app-bar").filter({ visible: true });
 
 /** The gear inside `scope` (art header or app bar). */
 export const gear = (scope: Locator) => scope.getByRole("button", { name: "Campaign settings" });

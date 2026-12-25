@@ -19,7 +19,10 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 // The live map adds a screen-reader "(live)" to Combat Map.
 const NAV_GM = ["Dashboard", "Party", "Codex", "World Map", /^Combat Map \(live\)$/, "Adversaries", "Journal"];
 
-const bar = (page: Page) => page.getByTestId("app-bar");
+/** Every bar in the document: a hard load can briefly hold React's hidden streamed copy too (config-shell.spec.ts). */
+const allBars = (page: Page) => page.getByTestId("app-bar");
+/** The bar on screen. */
+const bar = (page: Page) => allBars(page).filter({ visible: true });
 const nav = (page: Page) => page.getByRole("navigation", { name: "Campaign sections" });
 
 /** The bar's height in CSS px (the screen box over the root zoom, dcm-jkxa). */
@@ -33,7 +36,7 @@ test("the GM's and the player's Combat Map app bar: nav, Lorekeeper, full screen
   try {
     // ---- Another page keeps the tall art header and no bar.
     await expect(gm.getByRole("region", { name: "Campaign header" })).toBeVisible();
-    await expect(bar(gm)).toHaveCount(0);
+    await expect(allBars(gm)).toHaveCount(0);
 
     // ---- GM, desktop 1440 × 900.
     await gm.setViewportSize({ width: 1440, height: 900 });
@@ -75,7 +78,7 @@ test("the GM's and the player's Combat Map app bar: nav, Lorekeeper, full screen
 
     // Full screen hides the bar; the floating button (focused) and Escape bring it back.
     await bar(gm).getByRole("button", { name: "Full screen: hide the app bar" }).click();
-    await expect(bar(gm)).toHaveCount(0);
+    await expect(allBars(gm)).toHaveCount(0);
     const back = gm.getByRole("button", { name: "Show the app bar" });
     await expect(back).toBeFocused();
     await gm.keyboard.press("Escape");
@@ -107,9 +110,9 @@ test("the GM's and the player's Combat Map app bar: nav, Lorekeeper, full screen
     await player.setViewportSize({ width: 1440, height: 900 });
     await player.goto(s.url);
     await expect(player.getByTestId("combat-hud")).toBeVisible();
-    // Exactly one bar once the page has settled (a hard load can briefly hold React's streamed copy as well).
-    await expect(bar(player)).toHaveCount(1);
     await expect(bar(player)).toBeVisible();
+    // The streamed copy, if any, goes away.
+    await expect(allBars(player)).toHaveCount(1);
     await expect(nav(player).getByRole("link")).toHaveText(NAV_GM.filter((label) => label !== "Adversaries"));
     await expect(nav(player).getByRole("link", { name: /^Combat Map/ }).getByTestId("app-bar-live")).toBeVisible();
     await expect(bar(player).getByRole("button", { name: "Campaign settings" })).toHaveCount(0);

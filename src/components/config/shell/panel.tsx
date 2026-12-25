@@ -5,7 +5,7 @@ import "../config.css";
 import { BookOpen, Check, Clock, FlaskConical, Library, ScrollText, Table2, Users, X, type LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { Suspense, useEffect, useId, useRef, type ComponentType } from "react";
+import { Suspense, useEffect, useId, useRef, useState, type ComponentType } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
 import { SlotBoundary } from "@/components/party/session/boundary";
@@ -32,17 +32,29 @@ function SectionLoading() {
   );
 }
 
+type SectionSlot = ComponentType<SettingsSectionProps>;
+
 /**
  * Each section's slot (../slots.ts): the tracer that owns the file fills it. Each loads with `next/dynamic` when the GM
- * opens it (dcm-xgbe): the shell mounts this panel on every campaign route, closed.
+ * opens it (dcm-xgbe): the shell mounts this panel on every campaign route, closed. React keeps a rejected import for
+ * good, so these are functions: "Try again" makes a new `dynamic`, whose `import()` asks for the chunk again (SW8).
  */
-const SECTION_SLOT: Record<SettingsSection, ComponentType<SettingsSectionProps>> = {
-  table: dynamic(() => import("../sections/table").then((m) => m.TableSection), { loading: SectionLoading }),
-  rules: dynamic(() => import("../sections/rules").then((m) => m.HouseRulesSection), { loading: SectionLoading }),
-  expansions: dynamic(() => import("../sections/expansions").then((m) => m.ExpansionsSection), { loading: SectionLoading }),
-  players: dynamic(() => import("../sections/players").then((m) => m.PlayersSection), { loading: SectionLoading }),
-  lorekeeper: dynamic(() => import("../sections/lorekeeper").then((m) => m.LorekeeperSection), { loading: SectionLoading }),
-  sessions: dynamic(() => import("../sections/sessions").then((m) => m.SessionsSection), { loading: SectionLoading }),
+const LAZY_SECTION: Record<SettingsSection, () => SectionSlot> = {
+  table: () => dynamic(() => import("../sections/table").then((m) => m.TableSection), { loading: SectionLoading }),
+  rules: () => dynamic(() => import("../sections/rules").then((m) => m.HouseRulesSection), { loading: SectionLoading }),
+  expansions: () => dynamic(() => import("../sections/expansions").then((m) => m.ExpansionsSection), { loading: SectionLoading }),
+  players: () => dynamic(() => import("../sections/players").then((m) => m.PlayersSection), { loading: SectionLoading }),
+  lorekeeper: () => dynamic(() => import("../sections/lorekeeper").then((m) => m.LorekeeperSection), { loading: SectionLoading }),
+  sessions: () => dynamic(() => import("../sections/sessions").then((m) => m.SessionsSection), { loading: SectionLoading }),
+};
+
+const SECTION_SLOT: Record<SettingsSection, SectionSlot> = {
+  table: LAZY_SECTION.table(),
+  rules: LAZY_SECTION.rules(),
+  expansions: LAZY_SECTION.expansions(),
+  players: LAZY_SECTION.players(),
+  lorekeeper: LAZY_SECTION.lorekeeper(),
+  sessions: LAZY_SECTION.sessions(),
 };
 
 /**
@@ -59,11 +71,26 @@ export function CampaignSettingsPanel({ campaign }: { campaign: CampaignSummary 
   );
 }
 
+/** The current section's nav item: focus starts there, and returns there when "Try again" goes away. */
+function focusCurrentSection(dialog: HTMLDialogElement | null) {
+  dialog?.querySelector<HTMLElement>('[data-settings-nav] [aria-current="true"]')?.focus();
+}
+
 function Panel({ campaign }: { campaign: CampaignSummary }) {
   const section = useSettingsSection();
   const open = section !== null;
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // Held here, not in the section, so a section loaded by "Try again" stays loaded while the GM moves around.
+  const [slots, setSlots] = useState(SECTION_SLOT);
+  const [attempt, setAttempt] = useState(0);
+
+  function retry(failed: SettingsSection) {
+    focusCurrentSection(ref.current);
+    const slot = LAZY_SECTION[failed]();
+    setSlots((current) => ({ ...current, [failed]: slot }));
+    setAttempt((n) => n + 1);
+  }
 
   // Keeps the native dialog in step with the URL (a DOM sync, as brand/modal.tsx does; no state is copied).
   useEffect(() => {
@@ -72,7 +99,7 @@ function Panel({ campaign }: { campaign: CampaignSummary }) {
     if (open && !dialog.open) {
       dialog.showModal();
       // Start on the current section's nav item, not the ✕.
-      dialog.querySelector<HTMLElement>('[data-settings-nav] [aria-current="true"]')?.focus();
+      focusCurrentSection(dialog);
     }
     if (!open && dialog.open) dialog.close();
   }, [open]);
@@ -124,7 +151,13 @@ function Panel({ campaign }: { campaign: CampaignSummary }) {
                 Homebrew
               </Link>
             </nav>
-            <SectionView section={section} campaign={campaign} />
+            <SectionView
+              key={`${section}:${attempt}`}
+              section={section}
+              Slot={slots[section]}
+              campaign={campaign}
+              onRetry={() => retry(section)}
+            />
           </div>
           <div className="cfg-setp-f">
             <Check size={16} strokeWidth={2} aria-hidden="true" />
@@ -136,22 +169,26 @@ function Panel({ campaign }: { campaign: CampaignSummary }) {
   );
 }
 
-function SectionView({ section, campaign }: { section: SettingsSection; campaign: CampaignSummary }) {
+type SectionViewProps = { section: SettingsSection; Slot: SectionSlot; campaign: CampaignSummary; onRetry: () => void };
+
+/** Keyed by the section and the attempt (not live content), so a failed section's boundary resets on both. */
+function SectionView({ section, Slot, campaign, onRetry }: SectionViewProps) {
   const headingId = useId();
   const { title } = SETTINGS_SECTIONS.find((s) => s.id === section)!;
-  const Slot = SECTION_SLOT[section];
   return (
     <section className="cfg-secs" aria-labelledby={headingId} data-section={section}>
       <h3 id={headingId} className="cfg-sec-title">
         {title}
       </h3>
-      {/* One boundary per section (CL1); keyed by the section id (not live content) so a failed one resets on switch. */}
+      {/* One boundary per section (CL1). */}
       <SlotBoundary
-        key={section}
         fallback={
-          <p role="alert" className="cfg-muted">
-            This section could not load. Close the settings and open them again.
-          </p>
+          <div role="alert" className="cfg-muted">
+            <p className="m-0">This section could not load.</p>
+            <BrandButton variant="neutral" size="sm" className="mt-2" onClick={onRetry}>
+              Try again
+            </BrandButton>
+          </div>
         }
       >
         <Slot campaign={campaign} />

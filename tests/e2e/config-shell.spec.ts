@@ -1,9 +1,11 @@
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 
+import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations, expectTouchTargets } from "./a11y";
-import { appBar, artHeader, avatar, boxSize, gear, gotoSettings, openCampaignSettings, preferences, sectionNav, settingsPanel } from "./config/helpers";
+import { appBar as allBars, artHeader, avatar, boxSize, gear, gotoSettings, openCampaignSettings, preferences, sectionNav, settingsPanel } from "./config/helpers";
+import { signInAsTestGm } from "./fixtures";
 import { gmAndPlayer } from "./live";
-import { expectNoHorizontalScroll } from "./visual/helpers";
+import { convexAs, expectNoHorizontalScroll } from "./visual/helpers";
 import { emulateTouch } from "./zoom";
 
 // Plan config S1 (design reference/designs/config/Settings.dc.html): the gear (GM and co-GM) and the avatar (everyone)
@@ -20,6 +22,26 @@ async function expectInViewport(locator: Locator, width: number) {
   const box = (await locator.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
+}
+
+/**
+ * The app bar on screen. For up to about 400 ms of a hard load the document can hold a second copy of the shell: the
+ * server's HTML in React's streaming container (`<div hidden id="S:0">`), which React drops when the client rendered
+ * the shell first (docs/tasks/TASK-SW8.md). Nobody can see it; a plain test id locator matches both.
+ */
+const appBar = (page: Page) => allBars(page).filter({ visible: true });
+
+/** A GM signed in on `page` with a new campaign; returns the campaign's path. */
+async function signedInCampaign(page: Page): Promise<string> {
+  await signInAsTestGm(page);
+  await expect(page).toHaveURL("/");
+  const client = await convexAs(page);
+  const { campaignId } = await client.mutation(api.campaigns.create, {
+    frameId: "witherwild",
+    name: `Shell ${crypto.randomUUID().slice(0, 8)}`,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  return `/campaigns/${campaignId}`;
 }
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/config-s1/${name}.png`, animations: "disabled" });
@@ -119,9 +141,9 @@ test("Campaign settings and Preferences from the art header and the Combat Map a
     // ---- GM, Combat Map app bar at 1440 and 1024: the same two buttons, 44 px targets on tablet.
     await gm.goto(combatMap);
     const bar = appBar(gm);
-    // Exactly one bar once the page has settled (a hard load can briefly hold React's streamed copy as well).
-    await expect(bar).toHaveCount(1);
     await expect(bar).toBeVisible();
+    // The streamed copy, if any, goes away.
+    await expect(allBars(gm)).toHaveCount(1);
     await openCampaignSettings(gm, bar);
     await expectNoSeriousA11yViolations(gm, { include: "[data-testid=campaign-settings]" });
     await shot(gm, "gm-combat-settings-1440");
@@ -162,8 +184,8 @@ test("Campaign settings and Preferences from the art header and the Combat Map a
     await shot(gm, "gm-preferences-390");
     await gm.keyboard.press("Escape");
     await gm.goto(combatMap);
-    await expect(appBar(gm)).toBeHidden();
     await expect(gear(artHeader(gm))).toBeVisible();
+    await expect(appBar(gm)).toHaveCount(0);
 
     // ---- Player: no gear anywhere, a ?settings= link opens nothing; the avatar opens Preferences.
     await player.setViewportSize({ width: 1440, height: 900 });
@@ -184,8 +206,8 @@ test("Campaign settings and Preferences from the art header and the Combat Map a
     await player.keyboard.press("Escape");
 
     await player.goto(combatMap);
-    await expect(appBar(player)).toHaveCount(1);
     await expect(appBar(player)).toBeVisible();
+    await expect(allBars(player)).toHaveCount(1);
     await expect(gear(appBar(player))).toHaveCount(0);
     await avatar(appBar(player)).click();
     await expect(preferences(player).getByRole("button", { name: "Sign out" })).toBeVisible();
@@ -205,4 +227,69 @@ test("Campaign settings and Preferences from the art header and the Combat Map a
   } finally {
     await table.close();
   }
+});
+
+test("a hard load never shows two shells: a second copy is only React's hidden streaming container", async ({ page }) => {
+  const path = await signedInCampaign(page);
+  // Every DOM change of every load: the shells a person could see, and the copies outside a hidden container.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __shells: { visible: number; loose: number } };
+    w.__shells = { visible: 0, loose: 0 };
+    new MutationObserver(() => {
+      for (const selector of ["[data-testid=app-bar]", "[aria-label='Campaign header']"]) {
+        const shells = [...document.querySelectorAll(selector)];
+        w.__shells.visible = Math.max(w.__shells.visible, shells.filter((el) => el.checkVisibility()).length);
+        w.__shells.loose = Math.max(w.__shells.loose, shells.filter((el) => !el.closest("div[hidden]")).length);
+      }
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  });
+  for (let load = 0; load < 5; load++) {
+    for (const [url, shell] of [
+      [`${path}/combat-map`, appBar(page)],
+      [path, artHeader(page)],
+    ] as const) {
+      await page.goto(url);
+      await expect(avatar(shell)).toBeVisible();
+      await expect(page.locator("div[hidden][id^='S:']")).toHaveCount(0);
+      const shells = await page.evaluate(() => (window as unknown as { __shells: unknown }).__shells);
+      expect(shells, url).toEqual({ visible: 1, loose: 1 });
+    }
+  }
+});
+
+test("a settings section whose chunk failed loads with Try again, and focus stays in the panel", async ({ page }) => {
+  const path = await signedInCampaign(page);
+  await page.goto(path);
+  const panel = await openCampaignSettings(page, artHeader(page));
+  await expect(panel.getByRole("status")).toHaveCount(0);
+
+  // From here on every new script fails, as after a deploy or on a dropped connection.
+  const chunks = "**/_next/static/**/*.js*";
+  let refused = 0;
+  await page.route(chunks, (route) => {
+    refused += 1;
+    return route.abort();
+  });
+  await sectionNav(page, "Sessions").click();
+  const error = panel.getByRole("alert");
+  await expect(error).toContainText("This section could not load.");
+  const before = refused;
+  expect(before).toBeGreaterThan(0);
+
+  // Still failing: the browser is asked again, and the error comes back.
+  await error.getByRole("button", { name: "Try again" }).press("Enter");
+  await expect.poll(() => refused).toBeGreaterThan(before);
+  await expect(error).toBeVisible();
+  await expect(sectionNav(page, "Sessions")).toBeFocused();
+
+  // Closing and reopening keeps the way out; Try again then loads the section.
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await openCampaignSettings(page, artHeader(page));
+  await sectionNav(page, "Sessions").click();
+  await page.unroute(chunks);
+  await error.getByRole("button", { name: "Try again" }).press("Enter");
+  await expect(panel.getByTestId("settings-sessions")).toBeVisible();
+  await expect(error).toHaveCount(0);
+  await expect(sectionNav(page, "Sessions")).toBeFocused();
 });
