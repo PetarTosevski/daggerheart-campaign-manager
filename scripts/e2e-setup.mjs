@@ -71,7 +71,8 @@ for (let attempt = 1; ; attempt++) {
   }
 }
 
-const existing = convex(["env", "list"]);
+// `--include-values`: since convex 1.48 the CLI lists names only for agents, and this script always runs as one.
+const existing = convex(["env", "list", "--include-values"]);
 const vars = {
   // Only OAuth redirects use it; the e2e tests sign in with the test form.
   SITE_URL: `http://localhost:${e2ePorts().next}`,
