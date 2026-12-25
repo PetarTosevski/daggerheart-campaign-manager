@@ -57,8 +57,19 @@ writeFileSync(
   ].join("\n"),
 );
 
-// Push functions once so the deployment exists and the URL is known.
-convex(["dev", "--once", "--typecheck=disable", "--tail-logs", "disable"]);
+// Push functions once so the deployment exists and the URL is known. The first push looks up the latest local backend
+// version online, which fails now and then when several setups start together (CI's shard jobs, worktrees): try again.
+for (let attempt = 1; ; attempt++) {
+  try {
+    convex(["dev", "--once", "--typecheck=disable", "--tail-logs", "disable"]);
+    break;
+  } catch (error) {
+    const network = /Failed to fetch latest backend version|Failed to download|fetch failed|ETIMEDOUT|ECONNRESET/.test(String(error.stderr ?? error));
+    if (!network || attempt === 4) throw error;
+    console.warn(`e2e-setup: the Convex CLI could not reach its download server; attempt ${attempt + 1} of 4 in ${attempt * 10} s.`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 10_000);
+  }
+}
 
 const existing = convex(["env", "list"]);
 const vars = {

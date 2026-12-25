@@ -74,6 +74,9 @@ export async function signInAsTestGm(page: Page, email = E2E_GM_EMAIL) {
   for (const change of uiDefaults) {
     if (JSON.stringify(uiState[change.key]) !== JSON.stringify(change.value)) await client.mutation(api.uiState.set, { change });
   }
+  // Leaving the sign-in page is a navigation of its own and can take longer than an assertion's 5 s on a busy machine.
+  // Specs assert where they land themselves, so a page that stays here fails there.
+  await page.waitForURL((url) => url.pathname !== "/signin", { timeout: 30_000 }).catch(() => undefined);
 }
 
 /** Signed-in home is the title menu; the account lives in its Settings dialog. */

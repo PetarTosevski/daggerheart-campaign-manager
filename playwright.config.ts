@@ -77,6 +77,8 @@ export default defineConfig({
   maxFailures: process.env.CI ? 10 : 0,
   globalTimeout: process.env.CI ? 22 * 60_000 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "html",
+  // The default 5 s is short for a page that loads from the one backend all specs share, on a busy machine or runner.
+  expect: { timeout: 10_000 },
   use: {
     baseURL,
     trace: "on-first-retry",
