@@ -129,6 +129,34 @@ describe("HomebrewLibrary", () => {
     expect(within(editor).getByRole("button", { name: "Restore version 2" })).toBeInTheDocument();
   });
 
+  it("opens an item's editor; the item forms show only for items, and the read-only view has neither them nor writes (SW5)", () => {
+    const item = { _id: "item1", _creationTime: 1, key: "gambeson-armor", mode: "replace", basedOn: "gambeson-armor", schemaVersion: 1, version: 2, kind: "armor", name: "Gambeson Armor", tier: 1, baseThresholds: { major: 5, severe: 11 }, baseScore: 5, feature: null, createdAt: 1, updatedAt: 1 };
+    const withItem = () => {
+      answer({ enabled: true, entries: [...LIBRARY.entries, entry({ type: "item", entryId: "item1", key: "gambeson-armor", name: "Gambeson Armor", mode: "replace", basedOn: "gambeson-armor", detail: "Tier 1 armor" })] });
+      Object.assign(answers, { "homebrewItems:list": { enabled: true, items: [item] }, "homebrewItems:holders": [], "homebrewItems:revisions": [] });
+    };
+    withItem();
+    const { unmount } = render(<HomebrewLibrary campaignId={campaignId} readOnly={false} />);
+    expect(screen.queryByRole("heading", { name: "Copy an item" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Items (1)" }));
+    expect(screen.getByRole("heading", { name: "Copy an item" })).toBeInTheDocument();
+    expect(screen.queryByText(/comes in a later update/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Gambeson Armor/ }));
+    const editor = screen.getByTestId("homebrew-item-editor");
+    expect(editor).toHaveTextContent("Replaces the original · Version 2");
+    expect(within(editor).getByLabelText("Base Armor Score")).toHaveValue(5);
+    // Another type closes it.
+    fireEvent.click(screen.getByRole("button", { name: "Domain cards (3)" }));
+    expect(screen.queryByTestId("homebrew-item-editor")).toBeNull();
+    unmount();
+
+    render(<HomebrewLibrary campaignId={campaignId} readOnly />);
+    fireEvent.click(screen.getByRole("button", { name: "Items (1)" }));
+    expect(screen.queryByRole("heading", { name: "Copy an item" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Gambeson Armor/ }));
+    expect(within(screen.getByTestId("homebrew-item-editor")).queryByRole("button", { name: /Save|Archive/ })).toBeNull();
+  });
+
   it("the new card form needs every field before Create", () => {
     answer();
     render(<HomebrewLibrary campaignId={campaignId} readOnly={false} />);

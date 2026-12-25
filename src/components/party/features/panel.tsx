@@ -5,9 +5,11 @@ import "./features.css";
 import { useMutation, useQuery } from "convex/react";
 import { useId, useMemo, useRef, useState } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { EffectRow, Label, paperField, Pill, Small } from "@/components/party/sheet-ui";
 import { errorMessage } from "@/lib/convex-errors";
 import { unconsciousBlocksActing } from "@/lib/domain/characters";
+import { builtInKeyOff } from "@/lib/domain/class-features/built-in-off";
 import { rallyDieStress } from "@/lib/domain/class-features/held-dice";
 import { classActions, hopeFeature } from "@/lib/domain/class-features/hooks";
 import { CLASS_FEATURES, CLASS_STATE_LABELS, classFeaturesAvailable } from "@/lib/domain/class-features/index";
@@ -15,6 +17,7 @@ import { rogue, ROGUES_DODGE_BACK, roguesDodgeActive } from "@/lib/domain/class-
 import { hexDropOptions } from "@/lib/domain/class-features/classes/witch";
 import type { FeatureInput, FeatureMeta } from "@/lib/domain/class-features/types";
 import { currentPhase, holdsSlayer, holdsTide, slayerCapacity, slayerDice, tideCapacity, tideTokens } from "@/lib/domain/session-features";
+import type { HomebrewOverlay } from "@/lib/homebrew/overlay";
 import { costLabel, inputMissing } from "@/lib/party/features";
 import { characterSheetSchema } from "@/lib/validation/characters";
 
@@ -350,16 +353,17 @@ function stateEntries(sheet: Sheet): [string, string][] {
 
 /**
  * Session-feature chips (plan session-features U7), each only for its holder: the Slayer pool and the Know the Tide
- * tokens while any are held, the moon die while one is placed (Lunar Phases only with Hope & Fear on).
+ * tokens while any are held, the moon die while one is placed (Lunar Phases only with Hope & Fear on, and only while
+ * the campaign's homebrew leaves its built-in part on).
  */
-function sessionChips(sheet: Sheet, hopeAndFear: boolean): { key: string; text: string }[] {
+function sessionChips(sheet: Sheet, hopeAndFear: boolean, overlay: HomebrewOverlay): { key: string; text: string }[] {
   const chips: { key: string; text: string }[] = [];
   const slayer = slayerDice(sheet);
   if (holdsSlayer(sheet) && slayer > 0) chips.push({ key: "slayer", text: `Slayer Dice ${slayer}/${slayerCapacity(sheet)}` });
   const tide = tideTokens(sheet);
   if (holdsTide(sheet) && tide > 0) chips.push({ key: "tide", text: `Tide tokens ${tide}/${tideCapacity(sheet)}` });
   const die = sheet.sessionFeatures?.moonDie;
-  const phase = currentPhase(sheet, { hopeAndFear, ikonis: false });
+  const phase = currentPhase(sheet, { hopeAndFear, ikonis: false, overlay });
   if (die !== undefined && phase) chips.push({ key: "moon", text: `Moon die ${die}: ${phase.name}` });
   return chips;
 }
@@ -377,11 +381,17 @@ function useBlockedReason(props: SlotProps): string | null {
   return null;
 }
 
-/** The Hope box's hf block: the class Hope feature's pickers, Use pill and status, then the active effects. */
+/**
+ * The Hope box's hf block: the class Hope feature's pickers, Use pill and status, then the active effects. A built-in
+ * feature whose campaign copy has its own steps is not offered (`builtInKeyOff`; the server refuses it): the feature
+ * drawer runs the copy.
+ */
 export function HopeFeatureBlock(props: SlotProps) {
   const blocked = useBlockedReason(props);
+  const overlay = useHomebrewOverlay();
   const sheet = props.character.sheet;
-  const hope = classFeaturesAvailable(sheet.classId, props.hopeAndFear) ? hopeFeature(sheet) : undefined;
+  const classHope = classFeaturesAvailable(sheet.classId, props.hopeAndFear) ? hopeFeature(sheet) : undefined;
+  const hope = classHope && !builtInKeyOff(overlay, classHope.key) ? classHope : undefined;
   const showHope = hope !== undefined && props.canEdit && hope.use !== undefined;
   if (!showHope && (sheet.effects ?? []).length === 0) return null;
   return (
@@ -395,18 +405,21 @@ export function HopeFeatureBlock(props: SlotProps) {
 /** The Class Features box's cf rows: class actions, then held dice and conditions as chips and the class counters. */
 export function FeaturesBox(props: SlotProps) {
   const blocked = useBlockedReason(props);
+  const overlay = useHomebrewOverlay();
   const sheet = props.character.sheet;
   const held = sheet.heldDice ?? [];
   // Class actions of the class and the multiclass, each offered only if its class is (Hope & Fear option);
   // a Rally Die comes from a Bard, so its action is offered to any class, but only while one is held.
-  const actions = classActions(sheet).filter((f) =>
+  // Plan homebrew HB17: a built-in action the campaign's copy switched off is not offered (held state still ends here).
+  const offered = classActions(sheet).filter((f) => !builtInKeyOff(overlay, f.key));
+  const actions = offered.filter((f) =>
     f.key === rallyDieStress.key
       ? held.some((d) => d.kind === "rally")
       : [sheet.classId, sheet.multiclass?.classId].some((id) => id !== undefined && classFeaturesAvailable(id, props.hopeAndFear) && CLASS_FEATURES[id]?.classActions?.includes(f)),
   );
   const conditions = sheet.conditions ?? [];
   const state = stateEntries(sheet);
-  const session = sessionChips(sheet, props.hopeAndFear);
+  const session = sessionChips(sheet, props.hopeAndFear, overlay);
   if (actions.length === 0 && conditions.length === 0 && held.length === 0 && session.length === 0 && state.length === 0) return null;
 
   return (

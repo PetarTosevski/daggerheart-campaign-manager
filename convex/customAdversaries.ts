@@ -7,13 +7,14 @@ import { validateEffect } from "../src/lib/homebrew/effect-schema/validate";
 import { homebrewKeyFor, isHomebrewId } from "../src/lib/homebrew/ids";
 import { NO_HOMEBREW } from "../src/lib/homebrew/overlay";
 import { resolveAdversary } from "../src/lib/homebrew/resolve/adversary";
+import { HOMEBREW_LIMITS } from "../src/lib/homebrew/limits";
 import { HOMEBREW_SCHEMA_VERSION } from "../src/lib/homebrew/types";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { MAX_CUSTOM, MAX_INSTANCES } from "./lib/encounters";
 import { featureOn } from "./lib/features";
 import { gmMutation, gmQuery, keyedGmMutation } from "./lib/functions";
-import { assertEffectsRoom, assertOneLiveReplace, assertVersion, insertHomebrew, saveRevision } from "./lib/homebrew";
+import { assertEffectsRoom, assertOneLiveReplace, assertVersion, homebrewCountsOf, insertHomebrew, saveRevision } from "./lib/homebrew";
 import { homebrewModeValidator } from "./lib/validators/homebrew";
 import { customAdversaryFields, resistanceValidator } from "./lib/validators/encounters";
 
@@ -132,6 +133,17 @@ async function keepRevision(ctx: MutationCtx & { user: Doc<"users"> }, row: Doc<
   return version + 1;
 }
 
+/** After a homebrew block is deleted: takes it off `campaigns.homebrewCounts` (`insertHomebrew` counted it) and deletes its versions (at most `revisionsPerEntry` are kept, `saveRevision`). */
+async function forgetHomebrew(ctx: MutationCtx & { campaign: Doc<"campaigns"> }, entryId: Id<"customAdversaries">): Promise<void> {
+  const counts = homebrewCountsOf(ctx.campaign);
+  await ctx.db.patch("campaigns", ctx.campaign._id, { homebrewCounts: { ...counts, adversaries: Math.max(0, counts.adversaries - 1) } });
+  const revisions = await ctx.db
+    .query("homebrewRevisions")
+    .withIndex("by_entry_version", (q) => q.eq("entryId", entryId))
+    .take(HOMEBREW_LIMITS.revisionsPerEntry + 5);
+  for (const r of revisions) await ctx.db.delete("homebrewRevisions", r._id);
+}
+
 /** The campaign's homebrew block based on `version`: NOT_FOUND as `loadCustom`, INVALID for a block made before homebrew, FEATURE_OFF while the switch is off. */
 async function loadHomebrew(ctx: QueryCtx & { campaign: Doc<"campaigns"> }, customId: string, version: number): Promise<Doc<"customAdversaries">> {
   const row = await loadCustom(ctx, ctx.campaign._id, customId);
@@ -159,6 +171,7 @@ export const list = gmQuery({
  * at the row cap). `mode` with the switch off is FEATURE_OFF; without the switch `effects` is not kept.
  */
 export const create = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { adversary: customInputValidator, basedOn: v.optional(v.string()), mode: v.optional(homebrewModeValidator) },
   returns: v.object({ customId: v.id("customAdversaries") }),
   handler: async (ctx, { adversary, basedOn, mode }) =>
@@ -200,6 +213,7 @@ export const create = keyedGmMutation({
  * null to clear) only on a homebrew block, with the switch on.
  */
 export const update = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { customId: v.string(), patch: customPatchValidator, version: v.optional(v.number()) },
   returns: v.null(),
   handler: async (ctx, { customId, patch, version }) => {
@@ -236,6 +250,7 @@ export const update = gmMutation({
  * `replace` refuses HOMEBREW_REPLACED when another block replaces it; INVALID for a block made from scratch.
  */
 export const setMode = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { customId: v.string(), version: v.number(), mode: homebrewModeValidator },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { customId, version, mode }) => {
@@ -252,6 +267,7 @@ export const setMode = gmMutation({
 
 /** Plan homebrew HB5: archives a homebrew block ("delete"): out of the pickers, encounters keep it; an archived replacing block gives the original back. */
 export const archive = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { customId: v.string(), version: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { customId, version }) => {
@@ -265,6 +281,7 @@ export const archive = gmMutation({
 
 /** Plan homebrew HB5: brings an archived homebrew block back; a replacing one refuses HOMEBREW_REPLACED while another live block replaces its original. */
 export const restore = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { customId: v.string(), version: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { customId, version }) => {
@@ -279,9 +296,11 @@ export const restore = gmMutation({
 
 /**
  * Deletes a custom adversary. Refused (ENCOUNTER_RULE) while the running encounter uses it; draft and ended encounters
- * keep their instances' snapshots, which then show as a deleted custom adversary.
+ * keep their instances' snapshots, which then show as a deleted custom adversary. A homebrew block's place in the row cap
+ * and its older versions go with it.
  */
 export const remove = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { customId: v.string() },
   returns: v.null(),
   handler: async (ctx, { customId }) => {
@@ -300,6 +319,7 @@ export const remove = gmMutation({
       }
     }
     await ctx.db.delete("customAdversaries", custom._id);
+    if (custom.mode !== undefined) await forgetHomebrew(ctx, custom._id);
     return null;
   },
 });

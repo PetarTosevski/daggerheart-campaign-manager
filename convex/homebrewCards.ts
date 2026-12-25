@@ -131,6 +131,7 @@ async function writeNext(ctx: MutationCtx & { user: Doc<"users"> }, row: Doc<"ho
  * HOMEBREW_LIMIT at the row cap.
  */
 export const create = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { basedOn: v.string(), mode: homebrewModeValidator },
   returns: v.object({ entryId: v.id("homebrewCards"), key: v.string() }),
   handler: async (ctx, args) =>
@@ -184,6 +185,7 @@ const changeValidator = v.union(
  * whatever its new level or domain (the sheet keeps the id; plan homebrew HB6).
  */
 export const update = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewCards"), version: v.number(), change: changeValidator },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, change }) => {
@@ -214,6 +216,7 @@ export const update = gmMutation({
 
 /** Replaces the original in the campaign, or sits beside it. A live switch to `replace` refuses HOMEBREW_REPLACED when another copy replaces it. */
 export const setMode = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewCards"), version: v.number(), mode: homebrewModeValidator },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, mode }) => {
@@ -229,6 +232,7 @@ export const setMode = gmMutation({
 
 /** Archives a card ("delete"): holders keep it; an archived replacing copy gives the original back. */
 export const archive = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewCards"), version: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version }) => {
@@ -241,6 +245,7 @@ export const archive = gmMutation({
 
 /** Brings an archived card back. A replacing copy refuses HOMEBREW_REPLACED while another live copy replaces its original. */
 export const restore = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewCards"), version: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version }) => {
@@ -257,6 +262,7 @@ export const restore = gmMutation({
  * (it shows its text and counts as out of combat until the GM gives it effects). HOMEBREW_LIMIT at the row cap.
  */
 export const createNew = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { name: v.string(), domain: cardDomainValidator, level: v.number(), type: cardTypeValidator, recallCost: v.number(), text: v.string() },
   returns: v.object({ entryId: v.id("homebrewCards"), key: v.string() }),
   handler: async (ctx, args) =>
@@ -343,6 +349,7 @@ export const revisions = gmQuery({
  * current version (HOMEBREW_CHANGED when it moved); `revision` names the older version (HOMEBREW_UNKNOWN when it is not kept).
  */
 export const restoreVersion = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewCards"), version: v.number(), revision: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, revision }) => {

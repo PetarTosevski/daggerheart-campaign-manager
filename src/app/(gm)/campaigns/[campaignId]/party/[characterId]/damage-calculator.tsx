@@ -4,6 +4,7 @@ import "@/components/party/lunar/lunar.css";
 
 import { useId, useState } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { Label, PaperInput, Pill, Small } from "@/components/party/sheet-ui";
 import type { Thresholds } from "@/lib/domain/characters";
 import { currentPhase } from "@/lib/domain/session-features";
@@ -31,6 +32,7 @@ function witherLine(w: WitherResult): string {
 export function DamageCalculator({ thresholds, armorFree }: { thresholds: Thresholds; armorFree: number }) {
   const { applyDamage, character, sheet, hopeAndFear } = useSheet();
   const campaign = useCampaign();
+  const overlay = useHomebrewOverlay();
   // tests/unit/sheet-render.test.ts mocks a campaign without `frameId`.
   const witherwild = frameHasMechanic(campaign.frameId, "witherTokens");
   // Keyed (review L2): one idempotency key per click.
@@ -45,7 +47,8 @@ export function DamageCalculator({ thresholds, armorFree }: { thresholds: Thresh
   const damage = Number.parseInt(raw, 10);
   const valid = Number.isFinite(damage) && damage > 0;
   const plan = valid ? planDamage(damage, thresholds, useArmor, armorFree) : null;
-  const newMoon = currentPhase(sheet, { hopeAndFear, ikonis: false })?.key === "new";
+  // Homebrew that gives Lunar Phases its own steps switches the built-in negate off (HB17).
+  const newMoon = currentPhase(sheet, { hopeAndFear, ikonis: false, overlay })?.key === "new";
   const canNegate = newMoon && plan?.severity === "minor";
   const noHope = sheet.hope < 1;
 

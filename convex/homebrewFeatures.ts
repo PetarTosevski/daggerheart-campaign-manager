@@ -163,6 +163,7 @@ async function freeKey(ctx: QueryCtx & { campaign: Doc<"campaigns"> }, source: H
  * HOMEBREW_LIMIT at the row cap.
  */
 export const create = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { basedOn: v.string(), mode: homebrewModeValidator },
   returns: v.object({ entryId: v.id("homebrewFeatures"), key: v.string() }),
   handler: async (ctx, args) =>
@@ -200,6 +201,7 @@ export const create = keyedGmMutation({
  * The GM gives it to characters with `give`.
  */
 export const createNew = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { source: besideSourceValidator, name: v.string(), text: v.string() },
   returns: v.object({ entryId: v.id("homebrewFeatures"), key: v.string() }),
   handler: async (ctx, args) =>
@@ -238,6 +240,7 @@ const changeValidator = v.union(
  * session too (Q3 a); a queued prompt that names a use the edit removed refuses with HOMEBREW_CHANGED (HB9).
  */
 export const update = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewFeatures"), version: v.number(), change: changeValidator },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, change }) => {
@@ -263,6 +266,7 @@ export const update = gmMutation({
  * another live copy replaces it; INVALID for a feature from scratch (no original) and for a Hope feature to `beside`.
  */
 export const setMode = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewFeatures"), version: v.number(), mode: homebrewModeValidator },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, mode }) => {
@@ -280,6 +284,7 @@ export const setMode = gmMutation({
 
 /** Archives a feature ("delete"): characters it was given keep it; an archived replacing copy gives the original back. */
 export const archive = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewFeatures"), version: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version }) => {
@@ -292,6 +297,7 @@ export const archive = gmMutation({
 
 /** Brings an archived feature back. A replacing copy refuses HOMEBREW_REPLACED while another live copy replaces its original. */
 export const restore = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewFeatures"), version: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version }) => {
@@ -344,6 +350,7 @@ export const revisions = gmQuery({
  * revision is not kept.
  */
 export const restoreVersion = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewFeatures"), version: v.number(), revision: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, revision }) => {
@@ -413,6 +420,7 @@ async function campaignCharacter(ctx: QueryCtx & { campaign: Doc<"campaigns"> },
  * holders on its own), an archived one, or a sheet already at HOMEBREW_FEATURES_MAX; giving one already given is a no-op.
  */
 export const give = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { characterId: v.id("characters"), featureId: v.string() },
   returns: v.null(),
   handler: async (ctx, args) =>
@@ -455,6 +463,7 @@ export const give = keyedGmMutation({
  * back too). A GM intent with one public, undoable action-log row; taking back one the sheet does not hold is a no-op.
  */
 export const take = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { characterId: v.id("characters"), featureId: v.string() },
   returns: v.null(),
   handler: async (ctx, args) =>

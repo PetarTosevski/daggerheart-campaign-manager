@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../convex/_generated/api";
-import type { FeatureMode } from "../../src/lib/admin/config";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { signInAsTestGm } from "./fixtures";
 import { gmAndPlayer } from "./live";
@@ -12,8 +10,8 @@ import { convexAs } from "./visual/helpers";
 // Plan homebrew HB6 (docs/tasks/TASK-HB6.md): the GM opens Homebrew from Campaign settings, makes a Grace card from
 // scratch, changes its level and brings the first version back; the library lists it with a search; the player's
 // Domain Deck shows it marked Homebrew and takes it, and the card lists the player's character as a holder. Axe at
-// 768x1024 and 1024x768. The `homebrew` switch starts at Only me: the shared e2e owner turns it on for everyone and puts
-// it back in `finally` (tests/e2e/owner.ts).
+// 768x1024 and 1024x768. The `homebrew` switch starts at Only me: the shared e2e owner turns it on for everyone and leaves
+// it on for the other homebrew specs.
 
 test.use({ actionTimeout: 30_000 });
 
@@ -22,16 +20,13 @@ const NAME = "Songweaver's Gift";
 test("the GM makes a card from scratch in the library, edits and restores it; the player's deck takes it", async ({ browser }) => {
   test.setTimeout(240_000);
   const ownerContext = await browser.newContext();
-  let ownerClient: ConvexHttpClient | null = null;
-  let before: FeatureMode = "owner";
   const table = await gmAndPlayer(browser);
   try {
     const owner = await ownerContext.newPage();
     await signInAsTestGm(owner, E2E_OWNER_EMAIL);
     setAppOwner();
-    ownerClient = await convexAs(owner);
-    before = (await ownerClient.query(api.features.list, {})).find((f) => f.key === "homebrew")!.mode;
-    await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
+    // On for everyone and left on: the other homebrew specs may be running and need it (choosing it again changes nothing).
+    await (await convexAs(owner)).mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
 
     const { gm, player, campaignId, characterId, characterName, client } = table;
     // Level 2: one pick left in the Domain Deck.
@@ -94,7 +89,6 @@ test("the GM makes a card from scratch in the library, edits and restores it; th
     // The editor names the holder.
     await expect(editor.getByTestId("homebrew-card-holders")).toHaveText(`Held by ${characterName}.`);
   } finally {
-    if (ownerClient) await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: before });
     await ownerContext.close();
     await table.close();
   }

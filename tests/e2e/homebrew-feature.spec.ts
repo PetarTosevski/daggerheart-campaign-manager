@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../convex/_generated/api";
-import type { FeatureMode } from "../../src/lib/admin/config";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { signInAsTestGm } from "./fixtures";
 import { gmAndPlayer } from "./live";
@@ -15,7 +13,7 @@ import { bardDraft, convexAs } from "./visual/helpers";
 // that sheet and in that character's drawer only (the GM's own character has none), and the GM takes it back. The
 // Homebrew page's library is not this tracer's (it opens the feature editor once its owner adds the line, Open
 // questions 1), so the copy, the edit and the new feature are made through the GM's client. The `homebrew` switch starts
-// at Only me: the shared e2e owner turns it on for everyone and puts it back in `finally` (tests/e2e/owner.ts).
+// at Only me: the shared e2e owner turns it on for everyone and leaves it on for the other homebrew specs.
 
 test.use({ actionTimeout: 30_000 });
 
@@ -25,16 +23,13 @@ const NEW_TEXT = "Homebrew: gain a permanent +2 bonus to your Evasion.";
 test("an edited ancestry feature changes Evasion on an open sheet; a given feature shows on one sheet and drawer and is taken back", async ({ browser }) => {
   test.setTimeout(240_000);
   const ownerContext = await browser.newContext();
-  let ownerClient: ConvexHttpClient | null = null;
-  let before: FeatureMode = "owner";
   const table = await gmAndPlayer(browser, { draft: { ancestry: { kind: "single", id: "simiah" } } });
   try {
     const owner = await ownerContext.newPage();
     await signInAsTestGm(owner, E2E_OWNER_EMAIL);
     setAppOwner();
-    ownerClient = await convexAs(owner);
-    before = (await ownerClient.query(api.features.list, {})).find((f) => f.key === "homebrew")!.mode;
-    await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
+    // On for everyone and left on: the other homebrew specs may be running and need it (choosing it again changes nothing).
+    await (await convexAs(owner)).mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
 
     const { gm, player, campaignId, characterId, characterName, client, playerClient } = table;
     // The player's sheet is open before the GM changes anything.
@@ -95,7 +90,6 @@ test("an edited ancestry feature changes Evasion on an open sheet; a given featu
     await gmBox.getByRole("button", { name: "Take back Tide Reader" }).click();
     await expect(playerBox).toHaveCount(0);
   } finally {
-    if (ownerClient) await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: before });
     await ownerContext.close();
     await table.close();
   }

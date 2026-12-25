@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../convex/_generated/api";
-import type { FeatureMode } from "../../src/lib/admin/config";
 import { expectFitsViewport, expectNoSeriousA11yViolations, expectTouchTargets } from "./a11y";
 import { signInAsTestGm } from "./fixtures";
 import { gmAndPlayer } from "./live";
@@ -14,8 +12,8 @@ import { emulateTouch } from "./zoom";
 // Homebrew page, adds a Reaction from the starting points, changes its trigger, gives the damage step a second "only
 // when" condition and moves it first, test-runs the effect with sample dice (the words say what the engine does and
 // what stays with the GM), and saves. Axe finds nothing serious, the page does not scroll sideways and the editor's
-// controls are 44 px. The `homebrew` switch starts at Only me: the shared e2e owner turns it on for everyone and puts
-// it back in `finally` (tests/e2e/owner.ts).
+// controls are 44 px. The `homebrew` switch starts at Only me: the shared e2e owner turns it on for everyone and leaves
+// it on for the other homebrew specs.
 
 test.use({ actionTimeout: 30_000 });
 
@@ -24,16 +22,13 @@ const CARD = "Vicious Entangle";
 test("the GM builds triggers and conditions, test-runs the effect and saves it on a tablet", async ({ browser }) => {
   test.setTimeout(300_000);
   const ownerContext = await browser.newContext();
-  let ownerClient: ConvexHttpClient | null = null;
-  let before: FeatureMode = "owner";
   const table = await gmAndPlayer(browser);
   try {
     const owner = await ownerContext.newPage();
     await signInAsTestGm(owner, E2E_OWNER_EMAIL);
     setAppOwner();
-    ownerClient = await convexAs(owner);
-    before = (await ownerClient.query(api.features.list, {})).find((f) => f.key === "homebrew")!.mode;
-    await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
+    // On for everyone and left on: the other homebrew specs may be running and need it (choosing it again changes nothing).
+    await (await convexAs(owner)).mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
 
     const { gm, campaignId } = table;
     await emulateTouch(gm);
@@ -94,7 +89,6 @@ test("the GM builds triggers and conditions, test-runs the effect and saves it o
     await expect(editor).toContainText("Use 2: Reaction");
     await expect(damage).toContainText("with Hope and on a hit");
   } finally {
-    if (ownerClient) await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: before });
     await ownerContext.close();
     await table.close();
   }

@@ -1,8 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../convex/_generated/api";
-import type { FeatureMode } from "../../src/lib/admin/config";
 import { cardEffect } from "../../src/lib/srd/card-effects";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { signInAsTestGm } from "./fixtures";
@@ -13,7 +11,7 @@ import { convexAs } from "./visual/helpers";
 // Plan homebrew HB15 (docs/tasks/TASK-HB15.md): the player's Combat Map is open with Vicious Entangle in the hand. The GM
 // copies the card (replacing the original), changes its text and gives its use a choice before it runs. Without a reload
 // the hand's face shows the campaign's text and the Homebrew mark, and Use asks the new choice in the picking panel.
-// The `homebrew` switch starts at Only me: the shared e2e owner turns it on for everyone and puts it back in `finally`.
+// The `homebrew` switch starts at Only me: the shared e2e owner turns it on for everyone and leaves it on for the other homebrew specs.
 
 test.use({ actionTimeout: 30_000 });
 
@@ -27,16 +25,13 @@ const fanCard = (page: Page) => hand(page).getByTestId("hud-hand-card").filter({
 test("a copied card with an added choice: the open hand changes live, marked Homebrew, and Use asks the choice", async ({ browser }) => {
   test.setTimeout(300_000);
   const ownerContext = await browser.newContext();
-  let ownerClient: ConvexHttpClient | null = null;
-  let before: FeatureMode = "owner";
   const s = await hudScene(browser);
   try {
     const owner = await ownerContext.newPage();
     await signInAsTestGm(owner, E2E_OWNER_EMAIL);
     setAppOwner();
-    ownerClient = await convexAs(owner);
-    before = (await ownerClient.query(api.features.list, {})).find((f) => f.key === "homebrew")!.mode;
-    await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
+    // On for everyone and left on: the other homebrew specs may be running and need it (choosing it again changes nothing).
+    await (await convexAs(owner)).mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
 
     const { player, campaignId, client } = s;
     await player.setViewportSize({ width: 1440, height: 900 });
@@ -74,7 +69,6 @@ test("a copied card with an added choice: the open hand changes live, marked Hom
     await player.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
   } finally {
-    if (ownerClient) await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: before });
     await ownerContext.close();
     await s.close();
   }

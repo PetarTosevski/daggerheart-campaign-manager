@@ -36,13 +36,21 @@ const readToken = () => {
 export async function signInAsTestGm(page: Page, email = E2E_GM_EMAIL) {
   await page.goto("/signin");
   const form = page.getByRole("form", { name: "Test sign-in" });
-  await form.getByLabel("Email").fill(email);
-  await form.getByLabel("Secret").fill(process.env.E2E_AUTH_SECRET ?? "");
+  // The password form focuses its first field as the page hydrates; in the middle of a `fill` that sends the text to
+  // the wrong form. Fill again until both fields hold what they should.
+  await expect(async () => {
+    await form.getByLabel("Email").fill(email);
+    await form.getByLabel("Secret").fill(process.env.E2E_AUTH_SECRET ?? "");
+    await expect(form.getByLabel("Email")).toHaveValue(email, { timeout: 500 });
+    await expect(form.getByLabel("Secret")).toHaveValue(process.env.E2E_AUTH_SECRET ?? "", { timeout: 500 });
+  }).toPass({ timeout: 30_000 });
   await form.getByRole("button", { name: "Test sign-in" }).click();
   const token = await Promise.race([
     page.waitForFunction(readToken, null, { timeout: 30_000 }).then((handle) => handle.jsonValue()),
     form.getByRole("alert").waitFor({ timeout: 30_000 }).then(() => null),
-  ]).catch(() => null);
+  ]).catch(() => {
+    throw new Error(`Test sign-in as ${email}: neither a token nor an error within 30 s.`);
+  });
   if (!token) return;
   const client = new ConvexHttpClient(process.env.E2E_CONVEX_URL!);
   client.setAuth(token);

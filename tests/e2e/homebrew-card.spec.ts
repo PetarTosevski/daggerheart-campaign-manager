@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../convex/_generated/api";
-import type { FeatureMode } from "../../src/lib/admin/config";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { signInAsTestGm } from "./fixtures";
 import { hudScene } from "./hud/helpers";
@@ -12,7 +10,7 @@ import { convexAs } from "./visual/helpers";
 // Plan homebrew HB3 (docs/tasks/TASK-HB3.md): the GM opens Homebrew, copies Vicious Entangle (1d8+1 physical, Far)
 // replacing the original, changes its text and its damage die to a d12 and saves; the player's open sheet shows the new
 // text without a reload, and a use from the Hand rolls the d12. The `homebrew` switch starts at Only me: the shared e2e
-// owner turns it on for everyone and puts it back in `finally` (tests/e2e/owner.ts).
+// owner turns it on for everyone and leaves it on for the other homebrew specs.
 
 test.use({ actionTimeout: 30_000 });
 
@@ -22,16 +20,13 @@ const NEW_TEXT = "Homebrew: thorned vines lash a target within Far range for 1d1
 test("the GM copies a card and changes its dice; the player's open sheet changes live and the use rolls the new dice", async ({ browser }) => {
   test.setTimeout(300_000);
   const ownerContext = await browser.newContext();
-  let ownerClient: ConvexHttpClient | null = null;
-  let before: FeatureMode = "owner";
   const s = await hudScene(browser);
   try {
     const owner = await ownerContext.newPage();
     await signInAsTestGm(owner, E2E_OWNER_EMAIL);
     setAppOwner();
-    ownerClient = await convexAs(owner);
-    before = (await ownerClient.query(api.features.list, {})).find((f) => f.key === "homebrew")!.mode;
-    await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
+    // On for everyone and left on: the other homebrew specs may be running and need it (choosing it again changes nothing).
+    await (await convexAs(owner)).mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
 
     const { gm, player, campaignId, characterId, playerClient } = s;
     // The player's sheet is open on the Domains tab before the GM changes anything.
@@ -89,7 +84,6 @@ test("the GM copies a card and changes its dice; the player's open sheet changes
     const feed = await s.client.query(api.feed.list, { campaignId, paginationOpts: { numItems: 30, cursor: null } });
     expect(feed.page.some((r) => r.summary.startsWith(`Moss uses ${CARD}`))).toBe(true);
   } finally {
-    if (ownerClient) await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: before });
     await ownerContext.close();
     await s.close();
   }

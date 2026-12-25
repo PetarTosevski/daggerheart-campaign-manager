@@ -5,10 +5,12 @@ import "./lunar.css";
 import { useMutation } from "convex/react";
 import { useRef, useState } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { SheetBox, Small } from "@/components/party/sheet-ui";
 import { errorMessage } from "@/lib/convex-errors";
 import type { FeatureScope } from "@/lib/domain/class-features/types";
 import { bumpMoonDie, currentPhase, holdsLunarPhases, MOON_PHASES, moonDie, type MoonPhase } from "@/lib/domain/session-features";
+import type { HomebrewOverlay } from "@/lib/homebrew/overlay";
 import { bumpBlocked } from "@/lib/party/features";
 import type { CharacterSheet } from "@/lib/validation/characters";
 
@@ -22,9 +24,9 @@ import { MoonArt } from "./moon-art";
 
 type Sheet = SlotProps["character"]["sheet"];
 
-/** The campaign scope the sheet knows: Lunar Phases answers only with Hope & Fear on. */
-export function scopeOf(hopeAndFear: boolean): FeatureScope {
-  return { hopeAndFear, ikonis: false };
+/** The campaign scope the sheet knows: Lunar Phases answers only with Hope & Fear on and its built-in part not switched off by homebrew. */
+export function scopeOf(hopeAndFear: boolean, overlay: HomebrewOverlay): FeatureScope {
+  return { hopeAndFear, ikonis: false, overlay };
 }
 
 /** F0's pure bump on the view's sheet (optional arrays filled), or null when it would be refused. */
@@ -41,10 +43,10 @@ function range(p: MoonPhase): string {
   return p.min === p.max ? `${p.min}` : `${p.min}–${p.max}`;
 }
 
-/** The Lunar Phases box, or nothing for a sheet without the mastery (or with Hope & Fear off). */
+/** The Lunar Phases box, or nothing for a sheet without the mastery (or with Hope & Fear off, or homebrew steps of its own). */
 export function LunarPhasesSection({ character, canEdit, hopeAndFear }: SlotProps) {
   const sheet = character.sheet;
-  const scope = scopeOf(hopeAndFear);
+  const scope = scopeOf(hopeAndFear, useHomebrewOverlay());
   const characterId = character._id;
   const bump = useMutation(api.sessionFeatures.bumpMoonDie).withOptimisticUpdate((store, args) => {
     const view = store.getQuery(api.charactersReads.get, { characterId: args.characterId });

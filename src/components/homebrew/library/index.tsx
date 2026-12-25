@@ -1,9 +1,9 @@
 "use client";
 
 // The Homebrew page's library (plan homebrew HB6): every homebrew entry of the campaign by type (domain cards,
-// features, items, adversaries) with a name search, from `homebrew.library`. Domain cards open their editor
-// (../cards); the other types are listed here and get their editors from their own tracers (HB12 features, HB13 items,
-// HB16 adversaries). GM and co-GM only (the server refuses players); the owner's read-only view hides every write.
+// features, items, adversaries) with a name search, from `homebrew.library`. Domain cards and
+// items open their editors (../cards, ../items); features and adversaries are listed here and get theirs from their
+// own tracers (HB12b, HB16). GM and co-GM only (the server refuses players); the owner's read-only view hides every write.
 
 import { useQuery } from "convex/react";
 import { useState } from "react";
@@ -14,6 +14,7 @@ import { SlotBoundary } from "@/components/party/session/boundary";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { CardEditor, CopyCard, MODE_LABEL, NewCard, field, panel } from "../cards";
+import { CopyItem, ItemEditor, NewItem } from "../items";
 
 export type LibraryType = "card" | "feature" | "item" | "adversary";
 
@@ -57,7 +58,9 @@ function Library({ campaignId, readOnly }: { campaignId: Id<"campaigns">; readOn
   const ofType = data.entries.filter((e) => e.type === type);
   const shown = ofType.filter((e) => q === "" || e.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
   const current = LIBRARY_TYPES.find((t) => t.id === type)!;
-  const open = type === "card" && selected !== null && data.entries.some((e) => e.entryId === selected) ? (selected as Id<"homebrewCards">) : null;
+  const openEntry = selected === null ? undefined : data.entries.find((e) => e.entryId === selected && e.type === type);
+  const open = openEntry?.type === "card" ? (selected as Id<"homebrewCards">) : null;
+  const openItem = openEntry?.type === "item" ? (selected as Id<"homebrewItems">) : null;
   const pick = (id: string) => setSelected(id);
 
   return (
@@ -79,6 +82,12 @@ function Library({ campaignId, readOnly }: { campaignId: Id<"campaigns">; readOn
             <NewCard campaignId={campaignId} onCreated={pick} />
           </>
         ) : null}
+        {type === "item" && !readOnly ? (
+          <>
+            <CopyItem campaignId={campaignId} onCopied={pick} />
+            <NewItem campaignId={campaignId} onCreated={pick} />
+          </>
+        ) : null}
         <section className={panel} aria-labelledby="hb-list-title">
           <h2 id="hb-list-title" className="m-0 text-[18px] font-semibold text-parchment">
             {current.label}
@@ -97,8 +106,8 @@ function Library({ campaignId, readOnly }: { campaignId: Id<"campaigns">; readOn
                 const status = e.archived ? "Archived" : e.basedOn === undefined ? "New" : MODE_LABEL[e.mode];
                 return (
                   <li key={e.entryId}>
-                    {type === "card" ? (
-                      <BrandButton variant="neutral" size="sm" className="w-full" aria-pressed={e.entryId === open} onClick={() => pick(e.entryId)}>
+                    {type === "card" || type === "item" ? (
+                      <BrandButton variant="neutral" size="sm" className="w-full" aria-pressed={e.entryId === (open ?? openItem)} onClick={() => pick(e.entryId)}>
                         {e.name}
                         <span className="text-[12px] opacity-80">
                           {" "}
@@ -119,10 +128,11 @@ function Library({ campaignId, readOnly }: { campaignId: Id<"campaigns">; readOn
               })}
             </ul>
           )}
-          {type !== "card" && ofType.length > 0 ? <p className="m-0 text-[13px] text-[#9fb0ab]">Editing {current.label.toLowerCase()} here comes in a later update.</p> : null}
+          {type !== "card" && type !== "item" && ofType.length > 0 ? <p className="m-0 text-[13px] text-[#9fb0ab]">Editing {current.label.toLowerCase()} here comes in a later update.</p> : null}
         </section>
       </div>
       {open !== null ? <CardEditor key={open} campaignId={campaignId} entryId={open} readOnly={readOnly} /> : null}
+      {openItem !== null ? <ItemEditor key={openItem} campaignId={campaignId} entryId={openItem} readOnly={readOnly} /> : null}
     </div>
   );
 }

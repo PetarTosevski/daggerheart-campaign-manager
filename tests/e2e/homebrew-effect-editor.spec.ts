@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../convex/_generated/api";
-import type { FeatureMode } from "../../src/lib/admin/config";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { signInAsTestGm } from "./fixtures";
 import { hudScene } from "./hud/helpers";
@@ -13,7 +11,7 @@ import { convexAs } from "./visual/helpers";
 // page; the effect editor loads with the card and shows its use and steps as forms with summaries (axe clean). The GM
 // picks a d12 for the damage, moves a step with the keyboard and back, sees a refused value keep Save off with a
 // message, then saves; a use from the Hand rolls the d12. The `homebrew` switch starts at Only me: the shared e2e owner
-// turns it on for everyone and puts it back in `finally` (tests/e2e/owner.ts).
+// turns it on for everyone and leaves it on for the other homebrew specs.
 
 test.use({ actionTimeout: 30_000 });
 
@@ -22,16 +20,13 @@ const CARD = "Vicious Entangle";
 test("the GM edits a card's effect in forms and the use rolls the new die", async ({ browser }) => {
   test.setTimeout(300_000);
   const ownerContext = await browser.newContext();
-  let ownerClient: ConvexHttpClient | null = null;
-  let before: FeatureMode = "owner";
   const s = await hudScene(browser);
   try {
     const owner = await ownerContext.newPage();
     await signInAsTestGm(owner, E2E_OWNER_EMAIL);
     setAppOwner();
-    ownerClient = await convexAs(owner);
-    before = (await ownerClient.query(api.features.list, {})).find((f) => f.key === "homebrew")!.mode;
-    await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
+    // On for everyone and left on: the other homebrew specs may be running and need it (choosing it again changes nothing).
+    await (await convexAs(owner)).mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
 
     const { gm, campaignId, characterId, playerClient } = s;
     await gm.setViewportSize({ width: 1280, height: 900 });
@@ -95,7 +90,6 @@ test("the GM edits a card's effect in forms and the use rolls the new die", asyn
     }
     expect(sides).toEqual([12]);
   } finally {
-    if (ownerClient) await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: before });
     await ownerContext.close();
     await s.close();
   }

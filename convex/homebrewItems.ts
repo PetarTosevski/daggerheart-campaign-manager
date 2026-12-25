@@ -238,6 +238,7 @@ async function insertItem(
  * kind; HOMEBREW_REPLACED when a live copy already replaces it; HOMEBREW_LIMIT at the row cap.
  */
 export const create = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { kind: kindValidator, basedOn: v.string(), mode: homebrewModeValidator },
   returns: v.object({ entryId: v.id("homebrewItems"), key: v.string() }),
   handler: async (ctx, args) =>
@@ -251,6 +252,7 @@ export const create = keyedGmMutation({
 
 /** An item from scratch: every printed field of its kind; it sits beside the book (no original) and has no effects. */
 export const createNew = keyedGmMutation({
+  rateLimit: "homebrewEdit",
   args: { item: newItemValidator },
   returns: v.object({ entryId: v.id("homebrewItems"), key: v.string() }),
   handler: async (ctx, args) =>
@@ -307,6 +309,7 @@ const FIELD_KINDS: Record<Exclude<Change["field"], "name" | "effects">, readonly
  * not have or a value out of range. Characters who equip or carry it see the change at once and keep it equipped.
  */
 export const update = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewItems"), version: v.number(), change: changeValidator },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, change }) => {
@@ -345,6 +348,7 @@ export const update = gmMutation({
 
 /** Replaces the original in the campaign, or sits beside it. A live switch to `replace` refuses HOMEBREW_REPLACED when another copy replaces it. */
 export const setMode = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewItems"), version: v.number(), mode: homebrewModeValidator },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, mode }) => {
@@ -360,6 +364,7 @@ export const setMode = gmMutation({
 
 /** Archives an item ("delete"): out of every picker; characters who hold it keep it; an archived replacing copy gives the original back. */
 export const archive = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewItems"), version: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version }) => {
@@ -372,6 +377,7 @@ export const archive = gmMutation({
 
 /** Brings an archived item back. A replacing copy refuses HOMEBREW_REPLACED while another live copy replaces its original. */
 export const restore = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewItems"), version: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version }) => {
@@ -444,6 +450,7 @@ export const revisions = gmQuery({
  * revisions too). The mode and the archive state stay. HOMEBREW_UNKNOWN when the revision is not kept.
  */
 export const restoreVersion = gmMutation({
+  rateLimit: "homebrewEdit",
   args: { entryId: v.id("homebrewItems"), version: v.number(), revision: v.number() },
   returns: v.object({ version: v.number() }),
   handler: async (ctx, { entryId, version, revision }) => {

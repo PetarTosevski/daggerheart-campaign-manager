@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../../convex/_generated/api";
-import type { FeatureMode } from "../../src/lib/admin/config";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { signInAsTestGm } from "./fixtures";
 import { gmAndPlayer } from "./live";
@@ -13,23 +11,20 @@ import { convexAs } from "./visual/helpers";
 // book's), raises its base Armor Score from 3 to 5 and saves; the player equips it on the sheet, where it is marked
 // Homebrew and shows the campaign's score; archiving the copy gives the book's armor back while the character keeps
 // it equipped. A copied LT1 consumable is prefilled with its name and text. Axe at 1024x768 and 768x1024. The
-// `homebrew` switch starts at Only me: the shared e2e owner turns it on for everyone and puts it back in `finally`.
+// `homebrew` switch starts at Only me: the shared e2e owner turns it on for everyone and leaves it on for the other homebrew specs.
 
 test.use({ actionTimeout: 30_000 });
 
 test("the GM copies and edits an armor; the player equips it; an archive gives the book back", async ({ browser }) => {
   test.setTimeout(240_000);
   const ownerContext = await browser.newContext();
-  let ownerClient: ConvexHttpClient | null = null;
-  let before: FeatureMode = "owner";
   const table = await gmAndPlayer(browser);
   try {
     const owner = await ownerContext.newPage();
     await signInAsTestGm(owner, E2E_OWNER_EMAIL);
     setAppOwner();
-    ownerClient = await convexAs(owner);
-    before = (await ownerClient.query(api.features.list, {})).find((f) => f.key === "homebrew")!.mode;
-    await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
+    // On for everyone and left on: the other homebrew specs may be running and need it (choosing it again changes nothing).
+    await (await convexAs(owner)).mutation(api.features.setMode, { key: "homebrew", mode: "everyone" });
 
     const { gm, player, campaignId, characterId } = table;
     await gm.setViewportSize({ width: 1024, height: 768 });
@@ -78,7 +73,6 @@ test("the GM copies and edits an armor; the player equips it; an archive gives t
     await gm.setViewportSize({ width: 768, height: 1024 });
     await expectNoSeriousA11yViolations(gm);
   } finally {
-    if (ownerClient) await ownerClient.mutation(api.features.setMode, { key: "homebrew", mode: before });
     await ownerContext.close();
     await table.close();
   }

@@ -10,7 +10,7 @@ import { expect, type Page } from "@playwright/test";
  * admin-shell's 'Not allowed') hold whatever ran before.
  *
  * A spec that changes an app-wide setting as the owner (read-only mode, caps, Lorekeeper limits, feature switches)
- * restores it in `finally`.
+ * restores it in `finally` (except `homebrew`: its specs switch it on and leave it on, so they can run side by side).
  */
 export const E2E_OWNER_EMAIL = "e2e-owner@example.test";
 
