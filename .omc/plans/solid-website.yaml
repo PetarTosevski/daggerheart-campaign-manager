@@ -1,0 +1,143 @@
+# Solid website milestone (2026-12-25). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-12-25): "work on solid website, take as long as needed and feel free to run as many subagents as
+# possible to get it done". Scope agreed the same day: browser tests that finish in CI, package security updates,
+# stat block contrast, slow-loading pages.
+# SW0 (orchestrator, no code): the whole e2e suite on master 'f41c194680' in shards, one worktree each; the failures that
+# also fail alone are split into the SW8+ tracers of wave 3.
+# Agents: vitest --maxWorkers=2 on touched tests only; the orchestrator runs the full suites after merges. Never push.
+title: Solid website
+plan: solid-website
+waves:
+  - wave: 1
+    tracers:
+      - id: SW1
+        beads: [dcm-a47p]
+        goal: "CI finishes and tells the truth: the Playwright suite runs in parallel shard jobs well inside their time limit, read-only-mode.spec.ts runs in its own job, a failed shard leaves its report, and the timing-sensitive unit tests no longer fail on a busy machine."
+        depends_on: []
+        owns:
+          - .github/workflows/ci.yml
+          - playwright.config.ts
+          - vitest.config.ts
+          - docs/testing.md
+          - tests/unit/combat-map-painter.test.ts
+          - tests/unit/painter-blend.test.ts
+          - tests/unit/combat-map-paint-worker.test.ts
+          - tests/unit/walls-bench.test.ts
+          - docs/tasks/TASK-SW1.md
+        reads:
+          - scripts/e2e-setup.mjs
+          - scripts/e2e-next.mjs
+          - tests/e2e/global-setup.ts
+        acceptance:
+          - "Every e2e test runs in exactly one job (shown with playwright --list per shard); local 'pnpm test:e2e' behaves as before"
+          - "The timing tests still catch a real regression (say how) and pass three times in a row while the machine is loaded"
+      - id: SW2
+        beads: []
+        goal: "Packages with published security advisories move to fixed versions, website first, with no behaviour change."
+        depends_on: []
+        owns:
+          - package.json
+          - apps/mobile/package.json
+          - pnpm-lock.yaml
+          - pnpm-workspace.yaml
+          - tests/unit/dependency-*.test.ts
+          - docs/tasks/TASK-SW2.md
+        reads:
+          - docs/best-practices.md
+        acceptance:
+          - "pnpm audit --prod lists no critical or high advisory that reaches the website's running code; whatever stays is listed with the reason"
+          - "@convex-dev/auth stays 0.0.100 (user decision 2026-12-24: 0.0.101 swaps the password hashing library)"
+          - "pnpm lint, pnpm typecheck, the full vitest suite, the phone check and pnpm build pass"
+      - id: SW3
+        beads: [dcm-yyb0, dcm-1awr]
+        goal: "The Combat Map stat block passes axe color-contrast on desktop and phone, and a failed load of the adversary editor shows an error with Retry."
+        depends_on: []
+        owns:
+          - src/components/combat-map/hud/ui/ui.css
+          - src/components/combat-map/hud/statblock/**
+          - src/components/adversaries/custom/**
+          - tests/unit/adversar*-chunk*.test.tsx
+          - tests/e2e/adversary-actions-a11y.spec.ts
+          - docs/tasks/TASK-SW3.md
+        reads:
+          - src/components/adversaries/catalogue/**
+        acceptance:
+          - "tests/e2e/adversary-actions-a11y.spec.ts passes at 1440 and 390 px three times in a row, with no axe rule switched off"
+          - "New, Edit and Duplicate & edit show an error with Retry when the chunk fails, and Retry works (unit test)"
+      - id: SW4
+        beads: [dcm-xgbe]
+        goal: "The Dashboard, the page every session opens on, loads clearly less JavaScript, and Load Campaign to Dashboard is re-measured."
+        depends_on: []
+        owns:
+          - src/components/party/party-card.tsx
+          - src/components/party/party-display*.ts
+          - src/components/party/portrait-source.ts
+          - src/app/(gm)/campaigns/[campaignId]/party/roster.tsx
+          - src/app/(gm)/campaigns/[campaignId]/campaign-shell.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sheet-helpers.ts
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/header.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/domains.tsx
+          - src/components/config/shell/**
+          - convex/charactersReads.ts
+          - convex/lib/validators/charactersSummary.ts
+          - tests/convex/characters-summary.test.ts
+          - tests/unit/config/s1-shell.test.tsx
+          - tests/unit/party-display*.test.ts*
+          - tests/unit/lazy-boundaries-2.test.ts
+          - tests/unit/party/lazy-boundaries-nb3.test.ts
+          - docs/performance.md
+          - docs/tasks/TASK-SW4.md
+        reads:
+          - docs/tasks/TASK-RD4.md
+          - docs/tasks/TASK-RD4b.md
+          - scripts/perf/**
+        acceptance:
+          - "bundle.mjs before and after: the Dashboard's initial JS drops, no other route grows"
+          - "The settings panel still opens with keyboard focus inside it, and a failed chunk shows an error, not nothing"
+      - id: SW5
+        beads: [dcm-jh6d.73.1, dcm-jh6d.73.2, dcm-jh6d.73.3]
+        goal: "Homebrew loose ends: writes are rate limited, the website and phone stop offering built-in buttons that are switched off, the item editor opens from the library, and the homebrew e2e specs pass side by side."
+        depends_on: []
+        owns:
+          - convex/lib/functions.ts
+          - convex/homebrewCards.ts
+          - convex/homebrewFeatures.ts
+          - convex/homebrewItems.ts
+          - convex/customAdversaries.ts
+          - src/components/homebrew/library/**
+          - src/components/party/features/**
+          - src/components/party/lunar/**
+          - apps/mobile/src/features/sheet/dice/**
+          - apps/mobile/src/features/sheet/class-features*
+          - apps/mobile/test/features/sheet-features/**
+          - tests/convex/homebrew-rate-limit.test.ts
+          - tests/unit/homebrew/library*.test.tsx
+          - tests/unit/homebrew/built-in-panel.test.tsx
+          - tests/e2e/homebrew-*.spec.ts
+          - docs/tasks/TASK-SW5.md
+        reads:
+          - docs/tasks/TASK-HB13.md
+          - docs/tasks/TASK-HB17.md
+          - docs/tasks/patches/HB13-library.diff
+        acceptance:
+          - "A write past the limit is RATE_LIMITED for each homebrew module (convex test); normal editing never reaches it"
+          - "With a built-in feature switched off, the website panel, Lunar section and phone offer nothing for it (tests); with no homebrew nothing changes"
+          - "All tests/e2e/homebrew-*.spec.ts pass together with --workers=2"
+  - wave: 2
+    tracers:
+      - id: SW6
+        beads: [dcm-xgbe]
+        goal: "The Combat Map loads clearly less JavaScript before it can be used, with no change in what it does."
+        depends_on: [SW3]
+        owns:
+          - src/components/combat-map/**
+          - src/lib/combat-map/**
+          - tests/unit/combat-map-lazy*.test.ts*
+          - docs/tasks/TASK-SW6.md
+        reads:
+          - docs/performance.md
+          - scripts/perf/**
+        acceptance:
+          - "bundle.mjs before and after: the Combat Map's initial JS drops, no other route grows; a map still paints without a flash of missing art"
+          - "Every lazy part shows a loading state and an error with Retry; the Combat Map e2e specs pass"
