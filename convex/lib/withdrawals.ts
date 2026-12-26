@@ -1,4 +1,4 @@
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { resolveCard } from "../../src/lib/homebrew/resolve/card";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -19,7 +19,7 @@ export function withdrawable(payload: Doc<"combatRequests">["payload"]): { chara
  * The use's name for the feed line and the GM's toast: the card's or feature's printed name, "a Charge", or "an attack".
  * Plan homebrew HB7: the name the campaign gives it (`overlay`).
  */
-export function withdrawalUseName(action: SanctionAction | "charge", sheet: CharacterSheet | null, campaign: Pick<Doc<"campaigns">, "frameId" | "options">, overlay: HomebrewOverlay = NO_HOMEBREW): string {
+export function withdrawalUseName(action: SanctionAction | "charge", sheet: CharacterSheet | null, campaign: Pick<Doc<"campaigns">, "frameId" | "options">, overlay: HomebrewOverlay): string {
   if (action === "charge") return "a Charge";
   switch (action.kind) {
     case "attack":

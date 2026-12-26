@@ -45,6 +45,7 @@
  * offers Undo only while the rest's log rows are still undoable (the 30-day
  * snapshot strip, dcm-c26).
  */
+import { contentOf } from "./lib/homebrew";
 import { v, type Infer } from "convex/values";
 
 import { applyCountdownAction, CountdownRangeError, CountdownRuleError, MAX_COUNTDOWN_START } from "../src/lib/domain/countdowns/index";
@@ -93,7 +94,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { logAction, newGroupId, undoEntry } from "./lib/actionLog";
 import { partyMembers } from "./lib/adversaryHits";
-import { liftTargetTags } from "./lib/cardRows";
+import { liftTargetTags, usesLookup } from "./lib/cardRows";
 import { restTickLabel, tickCountdownsOnRest } from "./countdownTracks";
 import { runRestTiming } from "./lib/cardHand";
 import { assertCanAct, loadCharacter, readSheet, saveSheet } from "./lib/characterSheet";
@@ -211,7 +212,9 @@ async function applyRest(ctx: MutationCtx & { user: Doc<"users">; campaign: Doc<
   const pcs = await restingParty(ctx, campaign._id);
   const before = new Map<Id<"characters">, CharacterSheet>(pcs.map((c) => [c._id, readSheet(c.sheet)]));
 
-  const features = new Map<Id<"characters">, RestFeatures>(pcs.map((c) => [c._id, featuresOf(campaign, before.get(c._id)!)]));
+  // Plan homebrew HB21: the rest reads the campaign's version of the features it applies and the timing uses it runs.
+  const overlay = await contentOf(ctx, campaign);
+  const features = new Map<Id<"characters">, RestFeatures>(pcs.map((c) => [c._id, featuresOf(campaign, before.get(c._id)!, overlay)]));
   const allChoices = await choicesOf(ctx, rest._id);
   // Moves count only for PCs who can still act (not knocked out since choosing; C4 Manual: unconscious PCs act).
   const choices = allChoices
@@ -258,7 +261,7 @@ async function applyRest(ctx: MutationCtx & { user: Doc<"users">; campaign: Doc<
   const wakeNotes: { characterId: Id<"characters">; summary: string }[] = [];
   for (const pc of pcs) {
     const sheet = moved.sheets[pc._id] ?? before.get(pc._id)!;
-    const timed = runRestTiming(sheet, pc._id, "afterRest", rollDie, modes.multiclassSpellcast);
+    const timed = runRestTiming(sheet, pc._id, "afterRest", rollDie, modes.multiclassSpellcast, overlay);
     let rested = restedSheet(timed.sheet, kind, undefined, modes.unconscious);
     const lines = [...timed.lines];
     // Hardy (HF 29): "When you take a rest, you clear a Hit Point." Any rest; an interrupted long rest is a short one.
@@ -266,7 +269,7 @@ async function applyRest(ctx: MutationCtx & { user: Doc<"users">; campaign: Doc<
     rested = hardy.sheet;
     if (hardy.line !== null) lines.push(hardy.line);
     if (kind === "long") {
-      const long = runRestTiming(rested, pc._id, "afterLongRest", rollDie, modes.multiclassSpellcast);
+      const long = runRestTiming(rested, pc._id, "afterLongRest", rollDie, modes.multiclassSpellcast, overlay);
       rested = long.sheet;
       lines.push(...long.lines);
     }
@@ -370,7 +373,7 @@ async function applyRest(ctx: MutationCtx & { user: Doc<"users">; campaign: Doc<
   });
   if (restEnded.length > 0) {
     const others = (await partyMembers(ctx, campaign._id)).filter((m) => !sheets.has(m.character._id)).map((m) => m.sheet);
-    await liftTargetTags(ctx, { campaignId: campaign._id, ended: restEnded, still: [...sheets.values(), ...others], groupId, actorId: ctx.user._id });
+    await liftTargetTags(ctx, { campaignId: campaign._id, ended: restEnded, still: [...sheets.values(), ...others], groupId, actorId: ctx.user._id, lookup: usesLookup(overlay) });
   }
   const campaignRowId = await logAction(ctx, {
     campaignId: campaign._id,
@@ -690,7 +693,7 @@ export const choose = keyedUserMutation({
       if (character.status !== "active") throw appError("CHARACTER_UNAVAILABLE");
       const rest = await loadOpenRest(ctx, campaign._id, restId);
       const rules = restMovesFor(campaign, sheet, { martialPreparation: await partyHasMartialPreparation(ctx, campaign._id) });
-      const features = featuresOf(campaign, sheet);
+      const features = featuresOf(campaign, sheet, await contentOf(ctx, campaign));
       const base = allowedMoves(rest.kind, rules.extra, rules.forbidden);
       // Efficient's long rest moves only when the player uses it, so a Clank's short rest otherwise checks as anyone's.
       const efficient = useEfficient === true ? efficientMoves(rest.kind, features, base, rules.forbidden) : [];

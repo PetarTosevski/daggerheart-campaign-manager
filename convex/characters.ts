@@ -34,12 +34,11 @@ import {
   getAncestry,
   getClass,
   getCommunity,
-  getDomainCard,
   getSubclass,
 } from "../src/lib/srd/index";
 import { homebrewId } from "../src/lib/homebrew/ids";
 import { homebrewCounts } from "../src/lib/domain/feature-effects/owned";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
 import { resolveArmor } from "../src/lib/homebrew/resolve/armor";
 import { resolveCard } from "../src/lib/homebrew/resolve/card";
 import { resolveWeapon } from "../src/lib/homebrew/resolve/weapon";
@@ -106,8 +105,8 @@ export async function assertCardsUnshared(
   campaign: Doc<"campaigns">,
   cardIds: readonly string[],
   code: "INVALID" | "LEVEL_UP_RULE",
-  exceptId?: Id<"characters">,
-  overlay?: HomebrewOverlay,
+  exceptId: Id<"characters"> | undefined,
+  overlay: HomebrewOverlay,
 ): Promise<void> {
   const mode = ruleMode(campaign, "sharedDomainCards");
   const wanted = cardIds.filter((id) => id !== "");
@@ -122,7 +121,7 @@ export async function assertCardsUnshared(
     }
     party.push({ id: c._id, name: sheet.name, cards: [...sheet.domainCards.owned, ...sheet.domainCards.loadout] });
   }
-  const problem = sharedCardRefusal(mode, cardHolders(party, exceptId), wanted, (id) => (overlay ? resolveCard(overlay, id) : getDomainCard(id))?.name ?? id);
+  const problem = sharedCardRefusal(mode, cardHolders(party, exceptId), wanted, (id) => resolveCard(overlay, id)?.name ?? id);
   if (problem !== null) throw appError(code, problem);
 }
 
@@ -137,7 +136,7 @@ function unpickable(row: HomebrewBase | undefined, id: string): boolean {
  * Builds the stored sheet from a validated wizard draft (Core ch. 1). `ikonis`: a Motherboard campaign (CB 301).
  * `overlay` (plan homebrew HB18): the campaign's cards, weapons and armor in the book's place, plus live beside ones.
  */
-export function sheetFromDraft(draft: CharacterDraft, allowExpansion: boolean, ikonis = false, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheetInput {
+export function sheetFromDraft(draft: CharacterDraft, allowExpansion: boolean, ikonis = false, overlay: HomebrewOverlay): CharacterSheetInput {
   const cls = getClass(draft.classId);
   if (!cls) throw new RuleError("INVALID", "Unknown class.");
   assertSource(cls.source, allowExpansion, cls.name);
@@ -726,10 +725,11 @@ export const toggleCondition = userMutation({
   args: { characterId: v.id("characters"), condition: conditionValidator },
   returns: v.object({ conditions: v.array(conditionValidator) }),
   handler: async (ctx, { characterId, condition }) => {
-    const { character, sheet: s } = await editable(ctx, ctx.user, characterId);
+    const { campaign, character, sheet: s } = await editable(ctx, ctx.user, characterId);
+    const overlay = await contentOf(ctx, campaign);
     const on = !s.conditions.includes(condition);
-    let next: CharacterSheet = on ? { ...s, conditions: [...s.conditions, condition] } : withoutCondition(s, condition);
-    if (on && condition === "unconscious") next = withoutCondition(next, "cloaked");
+    let next: CharacterSheet = on ? { ...s, conditions: [...s.conditions, condition] } : withoutCondition(s, condition, overlay);
+    if (on && condition === "unconscious") next = withoutCondition(next, "cloaked", overlay);
     await saveSheet(ctx, character._id, next);
     return { conditions: next.conditions };
   },

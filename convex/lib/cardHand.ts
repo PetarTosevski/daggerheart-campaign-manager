@@ -14,10 +14,10 @@ import type { MulticlassSpellcastMode } from "../../src/lib/domain/characters/sp
 import type { Rng } from "../../src/lib/domain/dice/index";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { runFeature } from "../../src/lib/domain/feature-effects/run";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
-import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
 import { loadoutMax } from "../../src/lib/domain/transformations/index";
 import { appError } from "../../src/lib/errors/app-error";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
@@ -118,7 +118,7 @@ export async function moveCardFor(
     }
     if (!resting && recall > 0) {
       // DA10: Unshakable (CB p.59) rolls a d6 for each Stress of the Recall Cost; a 6 skips that one.
-      const marked = markStressOn(next, recall);
+      const marked = markStressOn(next, recall, overlay);
       next = marked.sheet;
       unshakable = marked.roll;
       paid = recall;
@@ -158,7 +158,7 @@ export function recallReductions(
   campaign: Pick<Doc<"campaigns">, "frameId" | "options" | "ruleModes">,
   cost: number,
   riders: readonly string[],
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): { sheet: CharacterSheet; cost: number; names: string[] } {
   if (riders.length > MAX_RECALL_RIDERS) throw appError("INVALID", "Too many recall riders.");
   const spellcastMode = ruleMode(campaign, "multiclassSpellcast");
@@ -188,8 +188,8 @@ export function recallReductions(
       if (kind !== null && left > 0) apply(kind, use.name, run(effect, { actor: cardActor("self", next, id, undefined, spellcastMode, overlay), gmFear: 0, useId: use.id, targets: [], rng: () => 1 }), use);
     }
   }
-  for (const held of owned(sheet, { hopeAndFear: resolveOptions(campaign.frameId, campaign.options).hopeAndFear })) {
-    const entry = resolveFeatureEffect(overlay, held.featureId);
+  for (const held of owned(sheet, { hopeAndFear: resolveOptions(campaign.frameId, campaign.options).hopeAndFear, overlay })) {
+    const entry = featureEffectIn(overlay, held.featureId);
     if (entry === undefined) continue;
     for (const use of entry.uses) {
       const kind = takes(held.featureId, use);
@@ -214,7 +214,7 @@ export type RestTiming = "afterRest" | "afterLongRest";
  * Wild Surge without its effect). Returns the sheet after them and one line per use that changed it, for the PC's rest
  * row. Pure: the caller saves the sheet and logs it in the rest's group (so the rest's undo takes it back).
  * `spellcastMode`: the campaign's `multiclassSpellcast` house rule (dcm-jh6d.72). `overlay`: the campaign's homebrew
- * (plan homebrew HB3; the rest flow passes it in wave 4).
+ * (plan homebrew HB3).
  */
 export function runRestTiming(
   sheet: CharacterSheet,
@@ -222,7 +222,7 @@ export function runRestTiming(
   at: RestTiming,
   rng: Rng,
   spellcastMode: MulticlassSpellcastMode,
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
@@ -259,8 +259,8 @@ export function runRestTiming(
 function runFeatureTokenTiming(sheet: CharacterSheet, actorId: string, at: RestTiming, rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
-  for (const held of owned(sheet)) {
-    const entry = resolveFeatureEffect(overlay, held.featureId);
+  for (const held of owned(sheet, { overlay })) {
+    const entry = featureEffectIn(overlay, held.featureId);
     if (entry === undefined) continue;
     for (const use of entry.uses) {
       const trigger = use.activation.kind === "auto" ? use.activation.trigger : undefined;

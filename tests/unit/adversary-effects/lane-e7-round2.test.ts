@@ -8,6 +8,7 @@ import type { Combatant } from "@/lib/domain/combat-actions";
 import { queueRng } from "@/lib/domain/dice";
 
 import { evolvedBlock, mapCreatures, type Block } from "../../../convex/lib/adversaryFeatures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // Plan lanes-2, tracer E7 (docs/tasks/TASK-LN2-E7.md): round 2 of the adversary engine. Fixture entries only.
 
@@ -173,7 +174,7 @@ describe("dcm-e16o: mapCreatures", () => {
   ];
 
   it("without a map: the party as enemies, undefeated instances as self / allies", () => {
-    const out = mapCreatures("adv-1", instances as never, [{ character: { _id: "mira" } }], null);
+    const out = mapCreatures("adv-1", instances as never, [{ character: { _id: "mira" } }], null, NO_HOMEBREW);
     expect(out.map((c) => [c.id, c.side, c.pc])).toEqual([
       ["mira", "enemy", true],
       ["adv-1", "self", false],

@@ -10,6 +10,7 @@ import { applyRollOptions } from "@/lib/domain/dice/index";
 import type { RollRecord } from "@/lib/domain/duality";
 import { RuleError } from "@/lib/errors/app-error";
 import type { CharacterSheet } from "@/lib/validation/characters";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 function sheetOf(classId: string, patch: Partial<CharacterSheet> = {}): CharacterSheet {
   const sheet = readSheet({
@@ -61,7 +62,7 @@ type Input = { params?: FeatureParams; others?: OtherSheet[]; roll?: RollRecord;
 function act(sheet: CharacterSheet, key: string, input: Input = {}): FeatureUseResult {
   const feature = findFeature(sheet, key);
   if (!feature?.use) throw new Error(`no usable ${key} for ${sheet.classId}`);
-  return feature.use({ sheet, params: input.params ?? {}, rng: input.rng ?? dice(), others: input.others ?? [], ...(input.roll ? { roll: input.roll } : {}) });
+  return feature.use({ sheet, params: input.params ?? {}, rng: input.rng ?? dice(), others: input.others ?? [], ...(input.roll ? { roll: input.roll } : {}), overlay: NO_HOMEBREW });
 }
 
 function refusal(run: () => unknown): string | undefined {
@@ -318,23 +319,23 @@ describe("Druid (CB 30)", () => {
 describe("integration (D5 TI-a)", () => {
   it("Combat Training is not offered in Motherboard, where Ikonis Training replaces it (CB 295)", () => {
     const warrior = sheetOf("warrior", { level: 3 });
-    expect(rollOptions(warrior, "damage", undefined, { hopeAndFear: true, ikonis: true }).map((o) => o.key)).not.toContain("combatTraining");
-    expect(rollOptions(warrior, "damage", undefined, { hopeAndFear: false, ikonis: false }).map((o) => o.key)).toContain("combatTraining");
+    expect(rollOptions(warrior, "damage", undefined, { hopeAndFear: true, ikonis: true, overlay: NO_HOMEBREW }).map((o) => o.key)).not.toContain("combatTraining");
+    expect(rollOptions(warrior, "damage", undefined, { hopeAndFear: false, ikonis: false, overlay: NO_HOMEBREW }).map((o) => o.key)).toContain("combatTraining");
   });
 
   it("panel inputs: Strange Patterns' number, Channel Raw Power's cards, Beastform's forms, Evolution's traits, Ranger's Focus target, Prayer Dice", () => {
     expect(findFeature(sheetOf("wizard"), "strangePatterns")?.inputs).toEqual([{ kind: "number", param: "amount", label: "Number (1-12)", min: 1, max: 12 }]);
     const sorcerer = sheetOf("sorcerer", { domainCards: { owned: ["a-soldier-s-bond"], loadout: ["a-soldier-s-bond"] } });
     const [channel] = findFeature(sorcerer, "channelRawPower")!.inputs!;
-    expect(channel?.kind === "select" && channel.options(sorcerer).map((o) => o.value)).toEqual(["hope:a-soldier-s-bond", "damage:a-soldier-s-bond"]);
+    expect(channel?.kind === "select" && channel.options(sorcerer, NO_HOMEBREW).map((o) => o.value)).toEqual(["hope:a-soldier-s-bond", "damage:a-soldier-s-bond"]);
     const druid = sheetOf("druid", { level: 1 });
     const [form] = findFeature(druid, "beastform")!.inputs!;
-    const forms = form?.kind === "select" ? form.options(druid) : [];
+    const forms = form?.kind === "select" ? form.options(druid, NO_HOMEBREW) : [];
     expect(forms.length).toBeGreaterThan(0);
     // A form from the list is accepted by Beastform.
     expect(act(druid, "beastform", { params: { choice: forms[0]!.value } }).sheet.effects[0]?.id).toBe("beastform");
     const [trait] = findFeature(druid, "evolution")!.inputs!;
-    expect(trait?.kind === "select" && trait.options(druid).map((o) => o.value)).toEqual(["agility", "strength", "finesse", "instinct", "presence", "knowledge"]);
+    expect(trait?.kind === "select" && trait.options(druid, NO_HOMEBREW).map((o) => o.value)).toEqual(["agility", "strength", "finesse", "instinct", "presence", "knowledge"]);
     expect(findFeature(sheetOf("ranger"), "rangersFocus")?.inputs?.[0]).toMatchObject({ kind: "text", param: "choice" });
     const seraph = sheetOf("seraph");
     expect(findFeature(seraph, "prayerHope")?.inputs?.map((i) => i.kind)).toEqual(["heldDice", "ally"]);

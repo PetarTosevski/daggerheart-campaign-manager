@@ -7,7 +7,6 @@ import { resolveFeature } from "@/lib/homebrew/resolve/feature";
 import {
   getAncestry,
   getCommunity,
-  getDomainCard,
   getTransformation,
   PORTRAITS,
   TRANSFORMATION_ART,
@@ -63,13 +62,6 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 export function vaultCardIds(sheet: Pick<CharacterSheet, "domainCards">): string[] {
   const loadout = new Set(sheet.domainCards.loadout);
   return sheet.domainCards.owned.filter((id) => !loadout.has(id));
-}
-
-export function resolveCards(ids: readonly string[]): DomainCard[] {
-  return ids.flatMap((id) => {
-    const card = getDomainCard(id);
-    return card ? [card] : [];
-  });
 }
 
 /** Why a vault card can't move into the loadout right now, or null when it can. */

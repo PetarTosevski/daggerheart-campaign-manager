@@ -5,6 +5,7 @@ import { CLASSES } from "@/lib/srd/classes";
 import { FEATURE_CLASSIFICATION } from "@/lib/srd/feature-effects/classification";
 import { SUBCLASSES } from "@/lib/srd/subclasses";
 import { sheetOf } from "./fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // Plan sheet-drawer, SD1: which features a sheet holds. Book: CB p.110-111 (subclass cards by rank; multiclass: "gain
 // access to their class feature … choose a foundation card from a subclass of your choice"; no second Hope feature),
@@ -100,8 +101,8 @@ describe("Beastform (Q10) and stances (Q5)", () => {
     expect(ids(owned(transformed))).toEqual(expect.arrayContaining(["beastform:agile-scout:agile", "beastform:agile-scout:fragile"]));
     expect(activeBeastformId(sheetOf("druid", "warden-of-the-elements"))).toBeNull();
     // The scope overrides the sheet.
-    expect(ids(owned(transformed, { beastformId: null })).some((id) => id.startsWith("beastform:"))).toBe(false);
-    expect(ids(owned(sheetOf("druid", "warden-of-the-elements"), { beastformId: "household-friend" }))).toContain("beastform:household-friend:companion");
+    expect(ids(owned(transformed, { beastformId: null, overlay: NO_HOMEBREW })).some((id) => id.startsWith("beastform:"))).toBe(false);
+    expect(ids(owned(sheetOf("druid", "warden-of-the-elements"), { beastformId: "household-friend", overlay: NO_HOMEBREW }))).toContain("beastform:household-friend:companion");
   });
 
   it("the known stances, as stance features (HF p.12)", () => {
@@ -120,10 +121,10 @@ describe("Hope & Fear content only with the campaign's option", () => {
       transformationId: "vampire",
       classState: { martial: { known: ["quick"], focus: 0 } },
     });
-    expect(owned(sheet, { hopeAndFear: false })).toEqual([]);
+    expect(owned(sheet, { hopeAndFear: false, overlay: NO_HOMEBREW })).toEqual([]);
     expect(owned(sheet).length).toBeGreaterThan(5);
     // Core content stays.
-    expect(ids(owned(sheetOf("guardian", "stalwart"), { hopeAndFear: false }))).toContain("hope:guardian");
+    expect(ids(owned(sheetOf("guardian", "stalwart"), { hopeAndFear: false, overlay: NO_HOMEBREW }))).toContain("hope:guardian");
   });
 });
 

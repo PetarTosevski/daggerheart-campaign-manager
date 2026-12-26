@@ -28,6 +28,7 @@ import { lineOfSight } from "../../src/lib/domain/combat-actions/index";
 import { areaExpires, blocksBetween, circle, inArea, memberSideFits, moveEvents, placementHolds, wall } from "../../src/lib/domain/feature-effects/areas";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 // ---------------------------------------------------------------- fixtures (no SRD entry uses these pieces yet)
 
@@ -202,7 +203,7 @@ async function arena() {
     });
   const move = (tokenId: Id<"combatTokens">, x: number, y: number) => (tokenId === ids.ash ? player : gm).mutation(api.combatTokens.move, { campaignId, tokenId, x, y });
   const rows = () => t.run((ctx) => ctx.db.query("actionLog").collect());
-  const areas = () => t.run((ctx) => activeAreasOnMap(ctx, mapId));
+  const areas = () => t.run((ctx) => activeAreasOnMap(ctx, mapId, NO_HOMEBREW));
   /** buildRun with the real scene for Ash's fixture use. */
   const build = (u: CardUse, targetTokenIds: string[], choices = parseChoices([])) =>
     t.run(async (ctx) => {
@@ -269,7 +270,7 @@ describe("live areas on the map (combatAreas.ts, combatTokens.move)", () => {
     const facts2 = await a.t.run(async (ctx) => {
       const tokens = await ctx.db.query("combatTokens").collect();
       const far = { ...tokens.find((t) => t._id === a.ash)!, x: 20 };
-      return areaFactsFor(await activeAreasOnMap(ctx, a.mapId), tokens, far, a.w.characterA);
+      return areaFactsFor(await activeAreasOnMap(ctx, a.mapId, NO_HOMEBREW), tokens, far, a.w.characterA);
     });
     expect(facts2).toEqual([]);
   });

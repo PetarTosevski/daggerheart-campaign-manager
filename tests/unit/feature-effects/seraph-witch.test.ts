@@ -14,7 +14,7 @@ import { actorOf, adversary, sheetOf } from "./engine/fixtures";
 import { endEffects, payMaintain } from "@/lib/domain/characters/expiry";
 import { LUNAR_BUMP_KEY } from "@/lib/domain/session-features/lunar";
 import type { Effect } from "@/lib/validation/characters";
-import { stepEnds } from "../../../convex/lib/cardRows";
+import { srdUses, stepEnds } from "../../../convex/lib/cardRows";
 import { rollResultHolds } from "../../../convex/lib/rolls";
 
 // Plan sheet-drawer, tracer FE-seraph-witch: every Seraph and Witch feature classified combat or passive, run through
@@ -380,7 +380,7 @@ describe("Night's Glamour (HF p.17)", () => {
     const uses = entry("subclass:moon:nights-glamour").uses;
     expect(uses.map((u) => u.id)).toEqual(["main", "appearance"]);
     // Marking a Hit Point (or dealing damage) ends the Glamour unless the Stress is paid; paid, it stays.
-    const ends = stepEnds("subclass:moon:nights-glamour", "Glamoured")!.ends;
+    const ends = stepEnds("subclass:moon:nights-glamour", "Glamoured", srdUses)!.ends;
     expect(ends.maintain).toEqual({ costs: [{ kind: "stress", amount: { kind: "fixed", value: 1 } }] });
     const effect = { id: "feat:glamour:1", text: "Glamoured", until: "manual", mods: {} } as unknown as Effect;
     const endsOf = () => ends;

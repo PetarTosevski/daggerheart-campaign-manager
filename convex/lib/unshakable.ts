@@ -20,6 +20,7 @@ import type { RunPlan } from "../../src/lib/domain/card-effects/run";
 import type { Rng } from "../../src/lib/domain/class-features/types";
 import { markStress } from "../../src/lib/domain/characters/index";
 import { owned, type OwnedSheet } from "../../src/lib/domain/feature-effects/owned";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { logAction } from "./actionLog";
@@ -35,9 +36,9 @@ export type UnshakableRoll = { rolls: number[]; skipped: number };
 
 type Tracks = { stress: number; stressMax: number; hp: number; hpMax: number };
 
-/** Whether the sheet holds Unshakable (a Firbolg, or a mixed ancestry that took it). */
-export function holdsUnshakable(sheet: OwnedSheet): boolean {
-  return owned(sheet).some((f) => f.featureId === UNSHAKABLE_ID);
+/** Whether the sheet holds Unshakable (a Firbolg, or a mixed ancestry that took it), unless a given homebrew feature takes its place. */
+export function holdsUnshakable(sheet: OwnedSheet, overlay: HomebrewOverlay): boolean {
+  return owned(sheet, { overlay }).some((f) => f.featureId === UNSHAKABLE_ID);
 }
 
 /** One d6 per Stress (at most `MAX_ROLLS`); each 6 skips that Stress. */
@@ -61,15 +62,15 @@ export function unmarkSkipped<S extends { stress: number; hp: number }>(from: Tr
  * For a write that marked `count` Stress on a PC (`before` → `after`): rolls Unshakable when the PC holds it and takes the
  * skipped marks back. `roll` is null when nothing was rolled (no Unshakable, no Stress).
  */
-export function unshake<S extends OwnedSheet & Tracks>(before: S, after: S, count: number, rng: Rng = rollDie): { sheet: S; roll: UnshakableRoll | null } {
-  if (count <= 0 || !holdsUnshakable(before)) return { sheet: after, roll: null };
+export function unshake<S extends OwnedSheet & Tracks>(before: S, after: S, count: number, overlay: HomebrewOverlay, rng: Rng = rollDie): { sheet: S; roll: UnshakableRoll | null } {
+  if (count <= 0 || !holdsUnshakable(before, overlay)) return { sheet: after, roll: null };
   const roll = rollUnshakable(count, rng);
   return { sheet: unmarkSkipped(before, after, count, roll.skipped), roll };
 }
 
 /** A direct mark of `amount` Stress (CB p.92 overflow), each rolled for Unshakable. */
-export function markStressOn<S extends OwnedSheet & Tracks>(sheet: S, amount: number, rng: Rng = rollDie): { sheet: S; roll: UnshakableRoll | null; marked: number } {
-  const roll = amount > 0 && holdsUnshakable(sheet) ? rollUnshakable(amount, rng) : null;
+export function markStressOn<S extends OwnedSheet & Tracks>(sheet: S, amount: number, overlay: HomebrewOverlay, rng: Rng = rollDie): { sheet: S; roll: UnshakableRoll | null; marked: number } {
+  const roll = amount > 0 && holdsUnshakable(sheet, overlay) ? rollUnshakable(amount, rng) : null;
   const marked = Math.max(0, amount - (roll?.skipped ?? 0));
   const next = marked > 0 ? markStress(sheet, marked) : { stress: sheet.stress, hp: sheet.hp };
   return { sheet: { ...sheet, stress: next.stress, hp: next.hp }, roll, marked };
@@ -86,8 +87,8 @@ export function stressMarksIn(plan: Pick<RunPlan, "steps">, who: string, isActor
 }
 
 /** `unshake` for the Stress a card or feature plan marked on `who` (`start` → `after`). */
-export function unshakePlan<S extends OwnedSheet & Tracks>(start: S, after: S, plan: Pick<RunPlan, "steps">, who: string, isActor: boolean, rng: Rng = rollDie) {
-  return unshake(start, after, stressMarksIn(plan, who, isActor), rng);
+export function unshakePlan<S extends OwnedSheet & Tracks>(start: S, after: S, plan: Pick<RunPlan, "steps">, who: string, isActor: boolean, overlay: HomebrewOverlay, rng: Rng = rollDie) {
+  return unshake(start, after, stressMarksIn(plan, who, isActor), overlay, rng);
 }
 
 /** The feed words: "Unshakable d6: 3, 6 (1 Stress not marked)". */

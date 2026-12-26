@@ -229,6 +229,7 @@ function FeatureCard({
   party: PartyMember[] | undefined;
   variant: "hope" | "row";
 }) {
+  const overlay = useHomebrewOverlay();
   const applyFeature = useMutation(api.classFeatures.use);
   const { run, busy, error } = useFeatureIntent();
   const [target, setTarget] = useState<Id<"characters"> | "">("");
@@ -290,7 +291,7 @@ function FeatureCard({
           </View>
         );
       case "select": {
-        const options = input.options(parsed);
+        const options = input.options(parsed, overlay);
         return (
           <View key={key} style={styles.pickerField}>
             <FeatureLabel>{input.label}</FeatureLabel>

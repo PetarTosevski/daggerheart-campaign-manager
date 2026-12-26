@@ -509,3 +509,5 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 18. PH3: should Experiences, a feature's Fear cost and the Evolution kind be editable on the phone too? Default: website only.
 19. PH3: a new adversary copy starts as "beside" (website and phone); the phone's cards, features and items start as "replaces". Match them? Default: as built.
 20. PH2: should "new entry" forms also ask before leaving, and removing a use or step ask first? Default: no.
+21. HB21: Unshakable, Hardy, Efficient, Celestial Trance and Oasis run in code but are not among the 13 built-in features. Should a copy with its own steps switch that code off? Default: the coded part keeps running.
+22. HB21: if the GM replaces the weapon "Brawler's Strike", should I Am the Weapon use its dice? Default: the book's.

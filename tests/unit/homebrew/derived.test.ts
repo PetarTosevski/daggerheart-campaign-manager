@@ -63,7 +63,7 @@ const scope = (overlay = NO_HOMEBREW): FeatureScope => ({ hopeAndFear: true, iko
 
 describe("derived stats with an overlay", () => {
   it("an empty overlay changes nothing", () => {
-    expect(derivedDefense(guardian, [], scope())).toEqual(derivedDefense(guardian, [], { hopeAndFear: true, ikonis: false }));
+    expect(derivedDefense(guardian, [], scope())).toEqual(derivedDefense(guardian, [], { hopeAndFear: true, ikonis: false, overlay: NO_HOMEBREW }));
     expect(derivedThresholds(guardian, scope())).toEqual(derivedThresholds(guardian));
     expect(derivedThresholds(guardian)).toEqual({ major: 13, severe: 21 });
   });

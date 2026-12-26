@@ -29,6 +29,7 @@ import type { RollRecord } from "../../src/lib/domain/duality";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld, type Client } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 afterEach(() => vi.restoreAllMocks());
@@ -67,15 +68,15 @@ describe("a condition records its source on the sheet (dcm-bxp.99.19.52)", () =>
       { kind: "condition", targetId: "self", condition: { kind: "standard", condition: "cloaked" }, duration: "rest", endsOn: ["rollWithFear"] },
       { kind: "clearCondition", targetId: "self", condition: { kind: "standard", condition: "restrained" } },
     ];
-    const after = writeSheetChanges({ ...sheet, conditions: ["restrained"] }, steps, "self", VANISHING_ACT, "Vanishing Act", false, true);
+    const after = writeSheetChanges({ ...sheet, conditions: ["restrained"] }, steps, "self", VANISHING_ACT, "Vanishing Act", false, true, NO_HOMEBREW);
     expect(after.conditions).toEqual(["cloaked"]);
     expect(after.effects).toEqual([MARKER]);
-    expect(conditionSources(after, "cloaked")).toEqual([VANISHING_ACT]);
+    expect(conditionSources(after, "cloaked", NO_HOMEBREW)).toEqual([VANISHING_ACT]);
     // A second use replaces the marker, never stacks it.
-    expect(writeSheetChanges(after, steps, "self", VANISHING_ACT, "Vanishing Act", false, true).effects).toEqual([MARKER]);
-    expect(conditionSources({ ...base, conditions: ["cloaked"] }, "cloaked")).toEqual([]);
+    expect(writeSheetChanges(after, steps, "self", VANISHING_ACT, "Vanishing Act", false, true, NO_HOMEBREW).effects).toEqual([MARKER]);
+    expect(conditionSources({ ...base, conditions: ["cloaked"] }, "cloaked", NO_HOMEBREW)).toEqual([]);
     // A condition without events of its own (a card's plain Hidden) writes no marker.
-    const plain = writeSheetChanges(sheet, [{ kind: "condition", targetId: "self", condition: { kind: "standard", condition: "hidden" }, duration: "temporary" }], "self", "card-x", "Card X", false, true);
+    const plain = writeSheetChanges(sheet, [{ kind: "condition", targetId: "self", condition: { kind: "standard", condition: "hidden" }, duration: "temporary" }], "self", "card-x", "Card X", false, true, NO_HOMEBREW);
     expect(plain.effects).toEqual(sheet.effects);
   });
 
@@ -83,26 +84,26 @@ describe("a condition records its source on the sheet (dcm-bxp.99.19.52)", () =>
     const sheet = { conditions: ["cloaked"] as CharacterSheet["conditions"], effects: [MARKER] };
     for (const kind of ["action", "reaction"] as const) {
       for (const outcome of ["successFear", "failFear"] as const) {
-        const out = endConditionsOnRoll(sheet, record(kind, outcome));
+        const out = endConditionsOnRoll(sheet, record(kind, outcome), undefined, NO_HOMEBREW);
         expect(out.sheet).toEqual({ conditions: [], effects: [] });
         expect(out.ended).toEqual([{ condition: "cloaked", source: "Vanishing Act" }]);
       }
     }
-    for (const outcome of ["successHope", "failHope", "critical"] as const) expect(endConditionsOnRoll(sheet, record("action", outcome)).sheet).toBe(sheet);
-    expect(endConditionsOnRoll(sheet, record("damage", "none")).sheet).toBe(sheet);
+    for (const outcome of ["successHope", "failHope", "critical"] as const) expect(endConditionsOnRoll(sheet, record("action", outcome), undefined, NO_HOMEBREW).sheet).toBe(sheet);
+    expect(endConditionsOnRoll(sheet, record("damage", "none"), undefined, NO_HOMEBREW).sheet).toBe(sheet);
   });
 
   it("the next rest's expiry takes the marker, and the condition goes with it; a bare Cloaked stays", () => {
     const sheet = { conditions: ["cloaked"] as CharacterSheet["conditions"], effects: [MARKER] };
     const rested = expire(sheet, "shortRest");
     expect(rested.effects).toEqual([]);
-    expect(lapsedConditions(sheet, rested)).toEqual({ sheet: { ...rested, conditions: [] }, ended: [{ condition: "cloaked", source: "Vanishing Act" }] });
+    expect(lapsedConditions(sheet, rested, NO_HOMEBREW)).toEqual({ sheet: { ...rested, conditions: [] }, ended: [{ condition: "cloaked", source: "Vanishing Act" }] });
     const bare = { conditions: ["cloaked"] as CharacterSheet["conditions"], effects: [] as Effect[] };
-    expect(lapsedConditions(bare, expire(bare, "shortRest")).sheet.conditions).toEqual(["cloaked"]);
+    expect(lapsedConditions(bare, expire(bare, "shortRest"), NO_HOMEBREW).sheet.conditions).toEqual(["cloaked"]);
   });
 
   it("withoutCondition drops the condition and its marker", () => {
-    expect(withoutCondition({ conditions: ["cloaked", "vulnerable"] as CharacterSheet["conditions"], effects: [MARKER] }, "cloaked")).toEqual({ conditions: ["vulnerable"], effects: [] });
+    expect(withoutCondition({ conditions: ["cloaked", "vulnerable"] as CharacterSheet["conditions"], effects: [MARKER] }, "cloaked", NO_HOMEBREW)).toEqual({ conditions: ["vulnerable"], effects: [] });
   });
 });
 
@@ -166,7 +167,7 @@ describe("attacks and Vanishing Act's Cloaked (R5)", () => {
     await a.player.mutation(api.combatFeatures.useFeature, { campaignId: a.campaignId, characterId: a.w.characterA, featureId: VANISHING_ACT, targetTokenIds: [], choices: [], idempotencyKey: key() } as never);
     const used = await a.sheet();
     expect(used.conditions).toContain("cloaked");
-    expect(conditionSources(used, "cloaked")).toEqual([VANISHING_ACT]);
+    expect(conditionSources(used, "cloaked", NO_HOMEBREW)).toEqual([VANISHING_ACT]);
     const bandit = await a.enemy(6, 10);
     serverDice(9, 2); // Hope 9, Fear 2: with Hope, a hit against Difficulty 1
     const r = await a.attack(a.player, [bandit]);
@@ -186,7 +187,7 @@ describe("attacks and Vanishing Act's Cloaked (R5)", () => {
     const row = (await a.rows()).find((r) => r.summary.includes("Cloaked ends (Vanishing Act)"))!;
     expect(row).toMatchObject({ visibility: "public", undoable: true, characterId: a.w.characterA });
     await a.gm.mutation(api.actionLog.undo, { entryId: row._id, idempotencyKey: key() });
-    expect(conditionSources(await a.sheet(), "cloaked")).toEqual([VANISHING_ACT]);
+    expect(conditionSources(await a.sheet(), "cloaked", NO_HOMEBREW)).toEqual([VANISHING_ACT]);
   });
 
   it("an ordinary Cloaked still ends after an attack, with Hope too (CB p.42)", async () => {

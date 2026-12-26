@@ -236,7 +236,7 @@ describe("homebrew wiring (plan homebrew HBW)", { timeout: 60_000 }, () => {
     // Ash holds no homebrew card or feature: the campaign's automatic riders on that roll are the book's.
     const campaign = await a.t.run(async (ctx) => (await ctx.db.get("campaigns", a.campaignId))!);
     const host = (await hostWith(await a.overlayOf(a.campaignId)))!;
-    expect(autoUsesOn(await a.sheet(), campaign, host, await a.overlayOf(a.campaignId))).toEqual(autoUsesOn(await a.sheet(), campaign, host));
+    expect(autoUsesOn(await a.sheet(), campaign, host, await a.overlayOf(a.campaignId))).toEqual(autoUsesOn(await a.sheet(), campaign, host, NO_HOMEBREW));
   });
 
   describe("areas read the campaign's card", () => {
@@ -378,6 +378,6 @@ describe("homebrew wiring (plan homebrew HBW)", { timeout: 60_000 }, () => {
     const sheet = { effects: [{ id: "card:hb-marker/Mark Prey:1", source: "Marker", text: "Marked", until: "manual" as const }] };
     expect(attackedRidersOn(sheet, "hb-marker", await a.overlayOf(a.campaignId))).toEqual([rider]);
     expect(attackedRidersOn(sheet, "hb-marker", await a.overlayOf(a.otherCampaign))).toEqual([]);
-    expect(attackedRidersOn(sheet, "hb-marker")).toEqual([]);
+    expect(attackedRidersOn(sheet, "hb-marker", NO_HOMEBREW)).toEqual([]);
   });
 });

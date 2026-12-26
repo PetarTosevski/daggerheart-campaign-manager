@@ -548,3 +548,27 @@ other tabs, and the Party tab still needs the lists. What drops is the JS the Da
   (16 / 5 KB) are each the only importer on the Dashboard, and outside SW4's owns.
 - The settings panel's shell (`config/shell/panel.tsx`) is 3.0 / 1.2 KB since RD4 made its sections lazy: skipped.
 - Details: `docs/tasks/TASK-SW4.md`.
+
+## HB21: homebrew closed (plan homebrew)
+
+<!-- HB21-NUMBERS: the orchestrator fills both tables from `bundle.mjs` and `convex-bundles.mjs` on the merged branch. -->
+
+**To fill in.** Not measured in the tracer (no build on the shared laptop). "Before" is the plan's start, "after" the
+integration branch with HB21 and its patches. The bar: no route except `/campaigns/[id]/homebrew` grew by more than its
+tracer allowed (each tracer's own numbers: `docs/tasks/TASK-HB3.md`, `-HB11`, `-HB15`, `-HB18`).
+
+### Client JS per route (`node scripts/perf/bundle.mjs`, raw / gzip KB of initial JS)
+
+| Route | Before | After | Change |
+|---|---:|---:|---:|
+| every route `bundle.mjs` prints | | | |
+
+### Convex functions (`node scripts/perf/convex-bundles.mjs`)
+
+| Function group | Before | After | Change |
+|---|---:|---:|---:|
+| every group the script prints | | | |
+
+What HB21 itself can move: `class-features/classes/brawler.ts` and `sorcerer.ts` read the resolver leaves (`resolve/weapon`,
+`resolve/card`) where they read the same lists directly, and `level-up/card-choices.ts` no longer imports the card effect
+tables. `convex/lib/tagRiders.ts` holds one table where two modules built one each.

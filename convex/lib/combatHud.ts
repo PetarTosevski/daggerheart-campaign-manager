@@ -11,7 +11,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { readSheet } from "./characterSheet";
 import { featureScope } from "./featureScope";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { actionTokensOf } from "./actionTokens";
 import { ruleMode } from "./ruleModes";
 
@@ -99,7 +99,7 @@ export async function partyMemberOf(
   gm: boolean,
   tokenId: Id<"combatTokens">,
   characterId: Id<"characters">,
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): Promise<HudPartyMember | null> {
   const character = await ctx.db.get("characters", characterId);
   if (character === null || character.campaignId !== campaign._id) return null;

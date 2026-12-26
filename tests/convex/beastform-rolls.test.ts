@@ -12,6 +12,7 @@ import { prepareDuality } from "../../convex/lib/rolls";
 import { ANCESTRIES, ARMOR, COMMUNITIES, cardsForDomains, getClass, WEAPONS } from "../../src/lib/srd/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { key, setupWithCampaign, useAllowlist } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 function draft(name: string) {
   const cls = getClass("druid")!;
@@ -62,7 +63,7 @@ async function setup(change: Partial<CharacterSheet>) {
   return { t, gm, id, sheet, campaign, transform, drawer, agilityRoll };
 }
 
-const SCOPE = { hopeAndFear: false, ikonis: false };
+const SCOPE = { hopeAndFear: false, ikonis: false, overlay: NO_HOMEBREW };
 const agilityArgs = { kind: "action" as const, trait: "agility" as const, modifier: 0, experienceIds: [], advantage: 0, disadvantage: 0, help: 0, attack: true, options: [] };
 
 describe("DA19: a Beastform's trait bonus reaches the rolls", { timeout: 60_000 }, () => {
@@ -80,8 +81,8 @@ describe("DA19: a Beastform's trait bonus reaches the rolls", { timeout: 60_000 
     // The map attack goes through prepareDuality too (combatActions.attack).
     expect(prepareDuality(after, agilityArgs, SCOPE, null).input.trait).toBe(before.traits.agility + 1);
     // The drawer's form attack and every card / feature run read cardActor.
-    expect(cardActor("pc", after, "", undefined, "book").traits.agility).toBe(before.traits.agility + 1);
-    expect(cardActor("pc", before, "", undefined, "book").traits.agility).toBe(before.traits.agility);
+    expect(cardActor("pc", after, "", undefined, "book", NO_HOMEBREW).traits.agility).toBe(before.traits.agility + 1);
+    expect(cardActor("pc", before, "", undefined, "book", NO_HOMEBREW).traits.agility).toBe(before.traits.agility);
 
     // Dropping out takes the bonus with it.
     await env.gm.mutation(api.classFeatures.endEffect, { characterId: env.id, effectId: "beastform", idempotencyKey: key() });
@@ -95,7 +96,7 @@ describe("DA19: a Beastform's trait bonus reaches the rolls", { timeout: 60_000 
       const s = readSheet((await ctx.db.get("characters", env.id))!.sheet);
       await saveSheet(ctx, env.id, { ...s, effects: [{ id: "beastform", source: "Beastform", text: "Agile Scout: +2 Evasion, +1 agility.", until: "manual", mods: { evasion: 2, trait: { id: "agility", delta: 1 } } }] });
     });
-    expect(cardActor("pc", await env.sheet(), "", undefined, "book").traits.agility).toBe(base + 1);
+    expect(cardActor("pc", await env.sheet(), "", undefined, "book", NO_HOMEBREW).traits.agility).toBe(base + 1);
   });
 
   it("Legendary Beast on Agile Scout: Agility +2; the drawer lists and the runner accepts only the Agile Scout uses", async () => {
@@ -103,7 +104,7 @@ describe("DA19: a Beastform's trait bonus reaches the rolls", { timeout: 60_000 
     const base = (await env.sheet()).traits.agility;
     await env.transform("legendary-beast/agile-scout");
     const sheet = await env.sheet();
-    expect(cardActor("pc", sheet, "", undefined, "book").traits.agility).toBe(base + 2);
+    expect(cardActor("pc", sheet, "", undefined, "book", NO_HOMEBREW).traits.agility).toBe(base + 2);
 
     const features = (await env.drawer()).features;
     const attack = features.find((f) => f.featureId === "beastform:legendary-beast:attack")!;
@@ -115,7 +116,7 @@ describe("DA19: a Beastform's trait bonus reaches the rolls", { timeout: 60_000 
     expect(baseLine.uses.map((u) => u.useId).sort()).toEqual(["advantage", "form"]);
 
     const campaign = await env.campaign();
-    const pick = (useId: string | undefined) => pickFeature({ sheet, campaign, featureId: "beastform:legendary-beast:attack", useId, times: 1, rollUsedExperience: false, party: [] });
+    const pick = (useId: string | undefined) => pickFeature({ sheet, campaign, featureId: "beastform:legendary-beast:attack", useId, times: 1, rollUsedExperience: false, party: [], overlay: NO_HOMEBREW });
     expect(pick("agile-scout").featureId).toBe("beastform:legendary-beast:attack");
     expect(pick(undefined).use.id).toBe("agile-scout");
     expect(() => pick("armored-sentry")).toThrowError(expect.objectContaining({ data: expect.objectContaining({ code: "INVALID" }) }));

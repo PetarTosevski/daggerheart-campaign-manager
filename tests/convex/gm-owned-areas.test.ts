@@ -15,6 +15,7 @@ import { HAND_FEATURE } from "../../convex/combatAreaEdits";
 import { activeAreasOnMap } from "../../convex/lib/combatAreas";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { errorCode, key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 const RUNE = "subclass:fixture:rune-circle";
 const WALL = "subclass:fixture:thorn-wall";
@@ -80,7 +81,7 @@ async function arena() {
     );
   const move = (x: number, y: number) => gm.mutation(api.combatTokens.move, { campaignId, tokenId: bryn, x, y });
   const rows = () => t.run((ctx) => ctx.db.query("actionLog").collect());
-  const areas = () => t.run((ctx) => activeAreasOnMap(ctx, mapId));
+  const areas = () => t.run((ctx) => activeAreasOnMap(ctx, mapId, NO_HOMEBREW));
   const draw = (at = { x: 3, y: 3 }) => gm.mutation(api.combatAreaEdits.draw, { campaignId, mapId, label: "Toxic Fog", shape: "circle", at, radius: "melee" });
   return { w, t, campaignId, mapId, bryn, gmArea, move, rows, areas, draw };
 }

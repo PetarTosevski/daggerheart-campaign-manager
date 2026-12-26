@@ -31,6 +31,7 @@ import type { CardUse, Step } from "../../src/lib/domain/card-effects/types";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { errorCode, key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -82,9 +83,9 @@ describe("adversary-given condition markers (pure, dcm-46q4)", () => {
     const m = mark(restrained);
     const sheet = sheetOf([m], ["restrained"]);
     const severe = { kind: "damageTaken" as const, severity: "severe" as const, hpMarked: 3, lastHp: false };
-    expect(endAdversaryConditions(sheet, { ...severe, severity: "major", hpMarked: 2 }, { role: "caster", casterId: SHARK }).ended).toEqual([]);
-    expect(endAdversaryConditions(sheet, severe, { role: "caster", casterId: "other" }).ended).toEqual([]);
-    const out = endAdversaryConditions(sheet, severe, { role: "caster", casterId: SHARK });
+    expect(endAdversaryConditions(sheet, { ...severe, severity: "major", hpMarked: 2 }, { role: "caster", casterId: SHARK, overlay: NO_HOMEBREW }).ended).toEqual([]);
+    expect(endAdversaryConditions(sheet, severe, { role: "caster", casterId: "other", overlay: NO_HOMEBREW }).ended).toEqual([]);
+    const out = endAdversaryConditions(sheet, severe, { role: "caster", casterId: SHARK, overlay: NO_HOMEBREW });
     expect(out.sheet.conditions).toEqual([]);
     expect(out.sheet.effects).toEqual([]);
     expect(out.lines).toEqual(["Mira: Restrained ends (Envelop)"]);
@@ -93,7 +94,7 @@ describe("adversary-given condition markers (pure, dcm-46q4)", () => {
   it("a second marker for the same condition keeps it", () => {
     const a = mark(restrained);
     const b = mark(restrained, [a], "k17otherotherotherotherotherother");
-    const out = endAdversaryConditions(sheetOf([a, b], ["restrained"]), { kind: "damageTaken", severity: "severe", hpMarked: 3, lastHp: false }, { role: "caster", casterId: SHARK });
+    const out = endAdversaryConditions(sheetOf([a, b], ["restrained"]), { kind: "damageTaken", severity: "severe", hpMarked: 3, lastHp: false }, { role: "caster", casterId: SHARK, overlay: NO_HOMEBREW });
     expect(out.sheet.conditions).toEqual(["restrained"]);
     expect(out.sheet.effects.map((e) => e.id)).toEqual([b.id]);
   });
@@ -102,9 +103,9 @@ describe("adversary-given condition markers (pure, dcm-46q4)", () => {
     const m = mark(rattled);
     const tagEffect: Effect = { id: `${effectKeyOf("shark/Envelop")}:1`, source: "Envelop", text: "Rattled", until: "manual" };
     const sheet = sheetOf([tagEffect, m]);
-    expect(endAdversaryConditionsOnRoll(sheet, { kind: "action", outcome: "successFear" }).ended).toEqual([]);
-    expect(endAdversaryConditionsOnRoll(sheet, { kind: "damage", outcome: undefined } as never).ended).toEqual([]);
-    const out = endAdversaryConditionsOnRoll(sheet, { kind: "action", outcome: "failHope" });
+    expect(endAdversaryConditionsOnRoll(sheet, { kind: "action", outcome: "successFear" }, undefined, NO_HOMEBREW).ended).toEqual([]);
+    expect(endAdversaryConditionsOnRoll(sheet, { kind: "damage", outcome: undefined } as never, undefined, NO_HOMEBREW).ended).toEqual([]);
+    const out = endAdversaryConditionsOnRoll(sheet, { kind: "action", outcome: "failHope" }, undefined, NO_HOMEBREW);
     expect(out.sheet.effects).toEqual([]);
   });
 });
@@ -225,7 +226,7 @@ describe("combatEffects (dcm-kmr, dcm-6y00 (1))", () => {
     const plain = adversaryConditionMarker([], { casterId, casterName: "Bear", cardId: "bear/Hold", featureName: "Hold", detail: restrained })!;
     await a.edit(() => ({ conditions: ["restrained"], effects: [plain] }));
     const lines = await a.t.run((ctx) =>
-      endAdversaryConditionsForCaster(ctx as never, { campaignId: a.campaignId, casterId, occ: { kind: "damageTaken", severity: "severe", hpMarked: 3, lastHp: false }, groupId: "g1", actorId: a.w.users.gm }),
+      endAdversaryConditionsForCaster(ctx as never, { campaignId: a.campaignId, casterId, occ: { kind: "damageTaken", severity: "severe", hpMarked: 3, lastHp: false }, groupId: "g1", actorId: a.w.users.gm, overlay: NO_HOMEBREW }),
     );
     expect(lines.lines).toHaveLength(1);
     expect((await a.sheet()).conditions).toEqual([]);

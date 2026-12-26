@@ -19,6 +19,7 @@ import { lastingModsOf } from "../../src/lib/domain/adversary-effects/run";
 import { adversaryEffects } from "../../src/lib/srd/adversary-effects";
 import { buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 async function arena(adversaryId: string, stats: { difficulty: number; major: number; severe: number; hpMax: number; stressMax: number }) {
   const w = await buildWorld();
@@ -88,7 +89,7 @@ describe("S4 dcm-fbsr: Unstuck's mods sit on the condition the PC carries", () =
     const w = await buildWorld();
     const s = await w.t.run(async (ctx) => readSheet((await ctx.db.get("characters", w.characterA))!.sheet));
     const unstuck = { id: "card:outer-realms-abomination/Reality Quake:1", source: "Reality Quake", text: "Unstuck", until: "manual" as const };
-    expect(pcDamageMods({ ...s, effects: [unstuck], domainCards: { owned: [], loadout: [] } }, true)).toEqual({
+    expect(pcDamageMods({ ...s, effects: [unstuck], domainCards: { owned: [], loadout: [] } }, true, NO_HOMEBREW)).toEqual({
       marksMultiplier: { factor: 2, of: expect.arrayContaining(["hope", "armor", "hp", "stress"]) },
     });
   });

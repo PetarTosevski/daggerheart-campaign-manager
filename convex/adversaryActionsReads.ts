@@ -8,6 +8,7 @@ import { isPreRollRow, type PreRollRow } from "./lib/adversaryActions";
 import { answeringFeatures, hopeAndFearOf } from "./lib/adversaryHits";
 import { loadCharacter } from "./lib/characterSheet";
 import { encounterRunning, openRequests } from "./lib/combatRequests";
+import { adversaryOverlay } from "./lib/encounters";
 import { campaignQuery, gmQuery } from "./lib/functions";
 import { featureView, groupUndone, hitView, isHitRow, isPcAttacker, memberId, partyMembers, rebuildWindow, type HitRow, type HitView } from "./lib/incomingHits";
 
@@ -53,11 +54,12 @@ async function preRollView(ctx: QueryCtx, row: PreRollRow, characterId: Id<"char
   const me = party.find((m) => m.character._id === characterId);
   if (!me) return null;
   const hopeAndFear = await hopeAndFearOf(ctx, row.campaignId);
-  const effects = answeringFeatures(me.sheet, hopeAndFear);
+  const overlay = await adversaryOverlay(ctx, row.campaignId);
+  const effects = answeringFeatures(me.sheet, hopeAndFear, overlay);
   const features = responder.featureIds.flatMap((id) => {
     const effect = effects.find((f) => f.featureId === id);
     const use = effect?.uses.find((u) => u.activation.kind === "reaction");
-    return effect && use ? [featureView(effect, use.id, me.sheet, hopeAndFear)] : [];
+    return effect && use ? [featureView(effect, use.id, me.sheet, hopeAndFear, overlay)] : [];
   });
   const targets = p.attack.targetCharacterIds;
   const names = targets.map((id) => party.find((m) => m.character._id === id)?.sheet.name ?? "Unknown");

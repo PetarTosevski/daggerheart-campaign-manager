@@ -3,6 +3,8 @@
  * reads) share. Split out of `convex/rests.ts` by dcm-uh6r so the rest reads load without the rest hooks and the card
  * runner the rest mutations need.
  */
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { contentOf } from "./homebrew";
 import { allowedMoves } from "../../src/lib/domain/rest/index";
 import { efficientMoves, extraMoveGrants, NO_REST_FEATURES, oasisPool, restFeaturesOf, restMoveSlots, type RestFeatures } from "../../src/lib/domain/rest/feature-moves";
 import { holdsMartialPreparation } from "../../src/lib/domain/session-features/holders";
@@ -52,11 +54,12 @@ export async function pickableMoves(
     .query("characters")
     .withIndex("by_campaign", (q) => q.eq("campaignId", campaign._id))
     .take(MAX_CHARACTERS_PER_CAMPAIGN);
+  const overlay = await contentOf(ctx, campaign);
   const pcs = party.filter(resting).map((c) => ({ c, sheet: sheetOrNull(c) }));
   const martialPreparation = pcs.some(({ sheet }) => sheet !== null && holdsMartialPreparation(sheet));
   return pcs.map(({ c, sheet }) => {
     const rules = restMovesFor(campaign, sheet ?? { classId: "" }, { martialPreparation });
-    const features = featuresOf(campaign, sheet);
+    const features = featuresOf(campaign, sheet, overlay);
     const base = allowedMoves(kind, rules.extra, rules.forbidden);
     // dcm-bxp.99.19.2: extra moves granted for this rest (Eloquent, CB 29).
     const extraMoves = sheet === null ? 0 : extraMoveGrants(sheet);
@@ -73,9 +76,9 @@ export async function pickableMoves(
   });
 }
 
-/** The rest-time heritage features the sheet holds (Hardy, Efficient, Celestial Trance, Oasis; SD-R), none for an unreadable sheet. */
-export function featuresOf(campaign: Doc<"campaigns">, sheet: CharacterSheet | null): RestFeatures {
-  return sheet === null ? NO_REST_FEATURES : restFeaturesOf(sheet, { hopeAndFear: featureScope(campaign).hopeAndFear });
+/** The rest-time heritage features the sheet holds (Hardy, Efficient, Celestial Trance, Oasis; SD-R) in the campaign's version, none for an unreadable sheet. */
+export function featuresOf(campaign: Doc<"campaigns">, sheet: CharacterSheet | null, overlay: HomebrewOverlay): RestFeatures {
+  return sheet === null ? NO_REST_FEATURES : restFeaturesOf(sheet, featureScope(campaign, overlay));
 }
 
 /** The character's sheet, or null when it fails to read. */

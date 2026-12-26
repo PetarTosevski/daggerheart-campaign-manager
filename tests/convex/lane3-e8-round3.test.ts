@@ -30,6 +30,7 @@ import { MOVE_LABELS } from "../../src/lib/domain/rest/moves";
 import { actorOf, sheetOf } from "../unit/feature-effects/engine/fixtures";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -77,7 +78,7 @@ describe("dcm-atiu / dcm-nw7h: Otherworldly Ire pays its Favor at the roll", () 
       const character = (await ctx.db.get("characters", w.characterA))!;
       const sheet = { ...readSheet(character.sheet), classState: { favor: 4 } };
       await saveSheet(ctx, w.characterA, sheet);
-      const rolled = await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book" });
+      const rolled = await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book", overlay: NO_HOMEBREW });
       const after = readSheet((await ctx.db.get("characters", w.characterA))!.sheet);
       const rows = await ctx.db
         .query("actionLog")
@@ -100,7 +101,7 @@ describe("dcm-atiu / dcm-nw7h: Otherworldly Ire pays its Favor at the roll", () 
       const character = (await ctx.db.get("characters", w.characterA))!;
       const sheet = { ...readSheet(character.sheet), classState: { favor: 1 } };
       try {
-        await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book" });
+        await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book", overlay: NO_HOMEBREW });
       } catch (e) {
         return (e as { data?: { code?: string } }).data?.code;
       }

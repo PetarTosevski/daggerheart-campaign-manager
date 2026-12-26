@@ -39,6 +39,7 @@ import type { FeatureEffect } from "../../src/lib/domain/feature-effects/types";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { errorCode, key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 const injected = vi.hoisted(() => ({ cards: new Map<string, unknown>(), features: new Map<string, unknown>() }));
 
@@ -52,7 +53,7 @@ vi.mock("../../src/lib/srd/feature-effects/index", async (importOriginal) => {
 });
 
 const n = (value: number) => ({ kind: "fixed" as const, value });
-const NO_HF = { hopeAndFear: false };
+const NO_HF = { hopeAndFear: false, overlay: NO_HOMEBREW };
 
 // ---------------------------------------------------------------- fixtures
 
@@ -318,11 +319,11 @@ describe("E1: recall riders (Perfect Recall, dcm-bxp.99.19.1)", () => {
 
   it("a rider the player took lowers the cost once per rest", () => {
     const s = sheetOf();
-    expect(recallReductions(s, campaign, 2, [])).toMatchObject({ cost: 2, names: [] });
-    const once = recallReductions(s, campaign, 2, [PERFECT_RECALL.featureId]);
+    expect(recallReductions(s, campaign, 2, [], NO_HOMEBREW)).toMatchObject({ cost: 2, names: [] });
+    const once = recallReductions(s, campaign, 2, [PERFECT_RECALL.featureId], NO_HOMEBREW);
     expect(once).toMatchObject({ cost: 1, names: ["Perfect Recall"] });
     // The once-per-rest limit is used: a second recall refuses the rider.
-    expect(() => recallReductions(once.sheet, campaign, 2, [PERFECT_RECALL.featureId])).toThrow();
+    expect(() => recallReductions(once.sheet, campaign, 2, [PERFECT_RECALL.featureId], NO_HOMEBREW)).toThrow();
   });
 });
 

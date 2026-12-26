@@ -58,8 +58,8 @@ export const FEATURES: readonly FeatureInfo[] = [
     note: "Not built yet.",
   },
   {
-    // Plan homebrew (HB1, architecture 7): Only me until HB21, so half-converted paths are never live. Read for the
-    // campaign's GM (convex/lib/homebrew.ts), never for a player.
+    // Plan homebrew (HB1, architecture 7): Only me until the user opens it to everyone (HB21 closed the last gaps). Read
+    // for the campaign's GM (convex/lib/homebrew.ts), never for a player.
     key: "homebrew",
     name: "Homebrew",
     description: "GMs copy, edit and make their own cards, features, items and adversaries per campaign.",

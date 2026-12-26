@@ -48,6 +48,7 @@ import {
   writeInstances,
   type InstanceWrite,
   type ResolvedCard,
+  type SourceLookup,
 } from "./lib/cardRows";
 import { actorSheetAfter, buildRun, conditionMarkerOf, difficultyOf, isFeatureUseId, pickCard, planHandoff, planHopePaid, replaying, ruleNotesOfUse, runCard, writeSheetChanges, type BuiltRun, type CardPick, type HostRoll, type RunOutcome, type UsePick } from "./lib/cardRunner";
 import { assertCanAct, loadCharacter, noteHopeSpent, readSheet, saveSheet } from "./lib/characterSheet";
@@ -515,7 +516,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
     let after = writeSheetChanges(c.sheet, plan.steps, c.tokenId, plan.cardId, pick.name, plan.exclusive, false, built.overlay);
     if (changedTo) after = { ...after, hp: Math.min(c.sheet.hpMax, changedTo.hp), stress: Math.min(c.sheet.stressMax, changedTo.stress), armorMarked: Math.max(0, changedTo.armor ?? c.sheet.armorMarked) };
     // DA10: an Unshakable ally rolls on the Stress the card marks on them (CB p.59).
-    const u = unshakePlan(c.sheet, after, plan, c.tokenId, false);
+    const u = unshakePlan(c.sheet, after, plan, c.tokenId, false, built.overlay);
     if (u.roll) unshaken.push({ characterId: c.character._id, name: c.sheet.name, roll: u.roll });
     after = giveTo(u.sheet, gifts.byTarget.get(c.tokenId) ?? []);
     after = stampCaster(c.sheet, after, character._id);
@@ -526,7 +527,7 @@ async function resolveUse(ctx: MutationCtx, req: UseRequest, built: BuiltRun, pl
   const modes = ruleModesOf(campaign);
   const writes = castWrites(instanceWrites(plan, built.creatures, pick.name, usesLookup(built.overlay), modes), plan, built, character._id, pick.name);
   await writeInstances(ctx, writes);
-  const casterEnds = endRoll !== null && endRoll.kind === "action" ? await endForCasterOnInstances(ctx, campaign._id, actorToken, { kind: "roll", roll: endRoll }) : { before: [], lines: [] };
+  const casterEnds = endRoll !== null && endRoll.kind === "action" ? await endForCasterOnInstances(ctx, campaign._id, actorToken, { kind: "roll", roll: endRoll }, usesLookup(built.overlay)) : { before: [], lines: [] };
   const fearDelta = await applyFear(ctx, campaign._id, plan.gmFearDelta);
   // dcm-z9rz.23: the Hope the use paid (its Experiences and its costs, even one the roll's own Hope paid, R8) counts as
   // spent whatever it gained back; an ally counts the costs it paid for the use.
@@ -709,7 +710,7 @@ export type RiderSheets = { before: CharacterSheet; next: CharacterSheet; names:
  * (`cardDomain`: Fane of the Wilds, dcm-z1a), whether it makes a damage roll (Twilight Toll's `noDamageRoll`, dcm-94h), and
  * a trait roll that is its own weapon (`asWeapon`, dcm-gvr). Plan lanes-2 E1.3a (dcm-1kvg): a feature's use too.
  */
-export function rollHost(sheet: CharacterSheet, use: CardUse, roll: CardRoll, weaponChoice: "primary" | "secondary" | undefined, fromUse: { id: string; useId: string }, domain?: Host["cardDomain"], overlay?: HomebrewOverlay): Host | null {
+export function rollHost(sheet: CharacterSheet, use: CardUse, roll: CardRoll, weaponChoice: "primary" | "secondary" | undefined, fromUse: { id: string; useId: string }, domain: Host["cardDomain"] | undefined, overlay: HomebrewOverlay): Host | null {
   const spec = use.roll;
   if (spec === undefined || spec.kind === "adversaryAttack" || spec.kind === "reaction") return null;
   const slot = spec.kind === "attack" ? (spec.weapon === "either" ? (weaponChoice ?? "primary") : spec.weapon) : undefined;
@@ -752,7 +753,7 @@ export function makesDamageRoll(steps: readonly Step[]): boolean {
  * trigger fits it: Fane of the Wilds' token on a critical Spellcast Roll for a Sage spell, CB p.339, dcm-z1a), before or
  * after the roll. Damage-phase ones stay with the weapon attack.
  */
-export function autoUsesOn(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay?: HomebrewOverlay): PickedRider[] {
+export function autoUsesOn(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay): PickedRider[] {
   return autoRiders(sheet, campaign, host, overlay).filter((r) => r.phase !== "damage");
 }
 
@@ -1122,7 +1123,7 @@ export function isAttackUse(use: CardUse, built: BuiltRun): boolean {
  * the instances a use's writes defeated end every party member's `targetDefeated` effects tagged on them, each sheet
  * saved and logged in `groupId`. Returns the feed lines.
  */
-export async function endDefeatedOnParty(ctx: MutationCtx, input: { campaignId: Id<"campaigns">; writes: readonly InstanceWrite[]; groupId: string; actorId: Id<"users"> }): Promise<string[]> {
+export async function endDefeatedOnParty(ctx: MutationCtx, input: { campaignId: Id<"campaigns">; writes: readonly InstanceWrite[]; groupId: string; actorId: Id<"users">; lookup: SourceLookup }): Promise<string[]> {
   const defeated = input.writes.filter((w) => w.patch.defeated && !w.creature.instance.defeated).map((w) => w.creature.instance);
   if (defeated.length === 0) return [];
   const lines: string[] = [];
@@ -1130,7 +1131,7 @@ export async function endDefeatedOnParty(ctx: MutationCtx, input: { campaignId: 
     let sheet = m.sheet;
     const ended: string[] = [];
     for (const instance of defeated) {
-      const out = endOnDefeat(sheet, instance);
+      const out = endOnDefeat(sheet, instance, input.lookup);
       sheet = out.sheet;
       ended.push(...out.lines);
     }
@@ -1263,7 +1264,7 @@ async function endAdversaryGiven(ctx: MutationCtx, input: AfterUse, groupId: str
   for (const [instanceId, hit] of damagedInstances(plan, built)) {
     const instance = await ctx.db.get("encounterAdversaries", instanceId);
     const lastHp = instance !== null && instance.hp >= instance.stats.hpMax;
-    const out = await endAdversaryConditionsForCaster(ctx, { campaignId: campaign._id, casterId: instanceId, occ: { kind: "damageTaken", severity: hit.severity, hpMarked: hit.hpMarked, lastHp }, groupId, actorId: input.actorId });
+    const out = await endAdversaryConditionsForCaster(ctx, { campaignId: campaign._id, casterId: instanceId, occ: { kind: "damageTaken", severity: hit.severity, hpMarked: hit.hpMarked, lastHp }, groupId, actorId: input.actorId, overlay: built.overlay });
     lines.push(...out.lines);
   }
   if (plan.roll) {
@@ -1338,7 +1339,7 @@ export async function afterUse(ctx: MutationCtx, input: AfterUse): Promise<{ lin
       lines.push(...cast.lines);
     }
   }
-  if (input.writes) lines.push(...(await endDefeatedOnParty(ctx, { campaignId: campaign._id, writes: input.writes, groupId, actorId: input.actorId })));
+  if (input.writes) lines.push(...(await endDefeatedOnParty(ctx, { campaignId: campaign._id, writes: input.writes, groupId, actorId: input.actorId, lookup: usesLookup(built.overlay) })));
   if (isAttackUse(input.use, built) && (await uncloakAfterAttack(ctx, campaign, character._id, input.actorId, input.name, { groupId }))) lines.push(`${input.before.name} is no longer Cloaked`);
   // Plan lanes-2 E1.4a: the adversary-given conditions the use's damage or roll ends, the Cloaked prompt, the GM's lines of
   // the adversary uses on its roll, then the hand-offs (a forced attack runs last: its rows are a group of their own).

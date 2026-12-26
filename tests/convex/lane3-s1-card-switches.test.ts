@@ -22,6 +22,7 @@ import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 /** The server's dice: each queued value is the next die (as lane-e1-round2.test.ts); the real generator after. */
 function serverDice(...values: number[]) {
@@ -186,9 +187,9 @@ describe("S1: Rejuvenation Barrier's resistance is only from outside the barrier
     expect(r.success).toBe(true);
     const s = await a.sheet();
     expect(s.effects.filter((e) => e.source === "Rejuvenation Barrier")).toHaveLength(1);
-    expect(pcResistance(s, { hopeAndFear: false })).toEqual({ physical: "resistant", magic: "none" });
-    expect(pcResistance(s, { hopeAndFear: false, attackerAreas: [] })).toEqual({ physical: "resistant", magic: "none" });
-    expect(pcResistance(s, { hopeAndFear: false, attackerAreas: ["rejuvenation-barrier"] })).toBeUndefined();
+    expect(pcResistance(s, { hopeAndFear: false, overlay: NO_HOMEBREW })).toEqual({ physical: "resistant", magic: "none" });
+    expect(pcResistance(s, { hopeAndFear: false, attackerAreas: [], overlay: NO_HOMEBREW })).toEqual({ physical: "resistant", magic: "none" });
+    expect(pcResistance(s, { hopeAndFear: false, attackerAreas: ["rejuvenation-barrier"], overlay: NO_HOMEBREW })).toBeUndefined();
   });
 });
 

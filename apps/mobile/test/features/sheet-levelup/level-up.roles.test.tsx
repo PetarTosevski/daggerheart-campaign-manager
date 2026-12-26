@@ -10,6 +10,7 @@ import { resetMotionTest } from "../../theme/mock-reanimated";
 import { api, type Id } from "../../../src/convex";
 import { readSheet } from "../../../../../convex/lib/characterSheet";
 import { applyLevelUp } from "../../../../../src/lib/domain/level-up";
+import { NO_HOMEBREW } from "../../../../../src/lib/homebrew/overlay";
 import { LevelUpSlot } from "../../../src/features/sheet/level-up";
 import type { SheetCharacter } from "../../../src/features/sheet/types";
 
@@ -96,7 +97,7 @@ function leveledCharacter(): SheetCharacter {
     ],
     experienceName: "Gate Watcher",
     cardId: "get-back-up",
-  }, { allowExpansion: true, newId: () => "exp-new", at: 1000 });
+  }, { allowExpansion: true, newId: () => "exp-new", at: 1000, overlay: NO_HOMEBREW });
   return { ...base, sheet: sheet as unknown as SheetCharacter["sheet"] };
 }
 

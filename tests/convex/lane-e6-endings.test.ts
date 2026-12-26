@@ -56,6 +56,7 @@ import type { CharacterSheet, Effect } from "../../src/lib/validation/characters
 import type { InstanceEffect } from "../../convex/lib/validators/encounters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -93,7 +94,7 @@ const FIXTURES: Record<string, readonly CardUse[]> = {
   stanced: [fixtureUse("main", [{ kind: "effect", to: "self", label: "Braced", mods: [], duration: "manual", endsOn: ["stanceDrops"] }])],
 };
 const lookup: SourceLookup = (id) => FIXTURES[id];
-const endsOf: EndsOf = (e) => effectEndsOf(e, lookup);
+const endsOf: EndsOf = (e) => effectEndsOf(e, lookup, NO_HOMEBREW);
 
 // ---------------------------------------------------------------- the pure engine (expiry.ts)
 
@@ -227,9 +228,9 @@ describe("the entry lookup", () => {
   it("finds a nested lasting step by its label; a sheet effect and an instance modifier name their entry", () => {
     expect(stepEnds("slumber", "Asleep", lookup)).toEqual({ kind: "condition", label: "Asleep", ends: { duration: "manual", endsOn: ["takeDamage", "gmSpendsFear"] }, flags: [] });
     expect(stepEnds("slumber", "Awake", lookup)).toBeUndefined();
-    expect(effectSource(effect(`${effectKeyOf("transform")}:3`, "Transformed; ends when you take damage"))).toEqual({ sourceId: "transform", label: "Transformed" });
-    expect(effectSource({ id: "marked-for-death", text: "Bear: +1d4 damage" })).toEqual({ sourceId: "class:assassin:marked-for-death", label: "Marked for Death" });
-    expect(effectSource(effect("beastform", "Wolf"))).toBeNull();
+    expect(effectSource(effect(`${effectKeyOf("transform")}:3`, "Transformed; ends when you take damage"), NO_HOMEBREW)).toEqual({ sourceId: "transform", label: "Transformed" });
+    expect(effectSource({ id: "marked-for-death", text: "Bear: +1d4 damage" }, NO_HOMEBREW)).toEqual({ sourceId: "class:assassin:marked-for-death", label: "Marked for Death" });
+    expect(effectSource(effect("beastform", "Wolf"), NO_HOMEBREW)).toBeNull();
     expect(instanceEffectSource({ id: "feat:class:assassin:x:2~tok1", label: "L" })).toEqual({ sourceId: "class:assassin:x", label: "L", caster: "tok1" });
     expect(instanceEffectSource({ id: "card:slumber:1", label: "Asleep" })).toEqual({ sourceId: "slumber", label: "Asleep" });
   });

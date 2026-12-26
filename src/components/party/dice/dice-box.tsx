@@ -22,6 +22,7 @@ import type { RollRecord } from "@/lib/domain/duality";
 import { holdsSlayer, holdsTide, SLAYER_STORE_PROMPT, slayerDice, tideTokens } from "@/lib/domain/session-features";
 import { TRAIT_LABEL } from "@/lib/frames/extras/common";
 import { consequence, earlierText, outcomeText, outcomeTone, partsText, poolLabel, signed } from "@/lib/party/roll-copy";
+import { homebrewCounts } from "@/lib/domain/feature-effects/owned";
 import { resolveWeapon } from "@/lib/homebrew/resolve/weapon";
 import { TRAIT_IDS, type TraitId } from "@/lib/srd/types";
 import { useIntent } from "@/lib/use-intent";
@@ -126,8 +127,13 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
   // One subscription with the ruleModes read below (Convex dedupes the same query and args).
   const unconsciousMode = useQuery(api.ruleSettings.get, { campaignId })?.modes.unconscious;
   const unavailable = isUnavailable(character, unconsciousMode);
-  // dcm-hnbk: the traits with effects and passive bonuses (Beastform, CB p.30/32), as the Attack bar reads them.
-  const traits = useMemo(() => (sheet ? derivedTraits(withEffects(sheet)) : view.traits), [sheet, view.traits]);
+  const overlay = useHomebrewOverlay();
+  // dcm-hnbk: the traits with effects and passive bonuses (Beastform, CB p.30/32), as the Attack bar and the server's roll
+  // read them: in the campaign's version while it has homebrew (HB21).
+  const traits = useMemo(
+    () => (sheet ? derivedTraits(withEffects(sheet), homebrewCounts(sheet, overlay) ? { hopeAndFear, ikonis: false, overlay } : undefined) : view.traits),
+    [sheet, overlay, hopeAndFear, view.traits],
+  );
 
   const [mode, setMode] = useState<Mode>("action");
   const [trait, setTrait] = useState<TraitId>("agility");
@@ -189,7 +195,6 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
   const pickedHelpers = helpers.filter((id) => helperChoices.some((h) => h.characterId === id));
   const motherboard = extras?.motherboard ?? null;
   // Plan homebrew HB18: the campaign's weapons, features and effects (its version in the book's place).
-  const overlay = useHomebrewOverlay();
   const scope: FeatureScope = { hopeAndFear, ikonis: motherboard !== null, overlay };
   const ikonis = motherboard && sheet ? ikonisWeapon(motherboard.ikonis, motherboard.installed, sheet.level, sheet.proficiency) : null;
   const overrides = sheet ? weaponOverrides(sheet, CLASS_FEATURES, scope) : [];

@@ -14,6 +14,7 @@ import {
 } from "@/lib/domain/level-up";
 import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
 import { characterSheetSchema, type CharacterSheet } from "@/lib/validation/characters";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 /** A level-1 Warrior (Blade & Bone) holding two level-1 cards, flagged to level up. */
 const BASE: CharacterSheet = readSheet({
@@ -60,13 +61,13 @@ function cardOf(spec: string): string {
   return card.id;
 }
 
-const CTX = { allowExpansion: false };
+const CTX = { allowExpansion: false, overlay: NO_HOMEBREW };
 let ids = 0;
-const apply = (sheet: CharacterSheet, choice: LevelUpChoice) => applyLevelUp(sheet, choice, { ...CTX, newId: () => `new-${++ids}` });
+const apply = (sheet: CharacterSheet, choice: LevelUpChoice) => applyLevelUp(sheet, choice, { ...CTX, newId: () => `new-${++ids}`, overlay: NO_HOMEBREW });
 
 /** A valid card of `level` or lower the sheet doesn't own (Blade first). */
 function freshCard(sheet: CharacterSheet, level: number, not: string[] = []): string {
-  const card = cardsWithin(sheet, level, level, ["core"]).find((c) => !not.includes(c.id));
+  const card = cardsWithin(sheet, level, level, ["core"], undefined, NO_HOMEBREW).find((c) => !not.includes(c.id));
   if (!card) throw new Error("no fresh card");
   return card.id;
 }
@@ -120,7 +121,7 @@ describe("achievements (CB 109)", () => {
 
   it("SS3: the entry carries the caller's `at` when given, and revert drops it with the entry", () => {
     const card = freshCard(BASE, 2);
-    const stamped = applyLevelUp(BASE, { picks: [hp, stress], cardId: card, experienceName: "Exp 2" }, { ...CTX, newId: () => "x", at: 1234 });
+    const stamped = applyLevelUp(BASE, { picks: [hp, stress], cardId: card, experienceName: "Exp 2" }, { ...CTX, newId: () => "x", at: 1234, overlay: NO_HOMEBREW });
     expect(stamped.advancements.at(-1)?.at).toBe(1234);
     expect(characterSheetSchema.parse(stamped).advancements.at(-1)?.at).toBe(1234);
     expect(up(BASE, [hp, stress]).advancements.at(-1)).not.toHaveProperty("at");
@@ -379,7 +380,7 @@ describe("multiclass Spellcast trait (SS2, CB 111)", () => {
     const checkIn = (mode: "book" | "anyTrait" | "anyTraitHalved", sheet: CharacterSheet, multiclass: LevelUpChoice["multiclass"]) =>
       validateLevelUp(sheet, { picks: pick, cardId: freshCard(sheet, 5), experienceName: "x", multiclass }, ruled(mode));
     const applyIn = (mode: "anyTrait" | "anyTraitHalved", sheet: CharacterSheet, multiclass: LevelUpChoice["multiclass"]) =>
-      applyLevelUp(sheet, { picks: pick, cardId: freshCard(sheet, 5), experienceName: "x", ...(multiclass ? { multiclass } : {}) }, { ...ruled(mode), newId: () => `new-${++ids}` });
+      applyLevelUp(sheet, { picks: pick, cardId: freshCard(sheet, 5), experienceName: "x", ...(multiclass ? { multiclass } : {}) }, { ...ruled(mode), newId: () => `new-${++ids}`, overlay: NO_HOMEBREW });
 
     it("Any trait and Any trait, halved accept any of the six traits; Book still refuses one", () => {
       const at4 = climb(BASE, 4);

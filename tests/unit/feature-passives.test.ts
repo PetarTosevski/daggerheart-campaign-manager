@@ -27,6 +27,7 @@ import { queueRng } from "@/lib/domain/dice/index";
 import { effectHash, passiveMods, sheetFacts, versusMods } from "@/lib/domain/feature-effects/passives";
 import type { CharacterSheet } from "@/lib/validation/characters";
 import { sheetOf } from "./feature-effects/engine/fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 const ELEMENTAL_INCARNATION = "subclass:warden-of-the-elements:elemental-incarnation";
 
@@ -63,7 +64,7 @@ describe("passiveMods: always-on passives", () => {
     const earthkin = armored("bard", "troubadour", { ancestry: { kind: "single", id: "earthkin" } });
     expect(derivedDefense(earthkin).armorScore).toBe(5);
     expect(derivedThresholds(earthkin)).toEqual({ major: 9, severe: 17 });
-    const coreOnly = { hopeAndFear: false, ikonis: false };
+    const coreOnly = { hopeAndFear: false, ikonis: false, overlay: NO_HOMEBREW };
     expect(derivedDefense(earthkin, [], coreOnly).armorScore).toBe(4);
     expect(derivedThresholds(earthkin, coreOnly)).toEqual({ major: 8, severe: 16 });
   });
@@ -110,7 +111,7 @@ describe("passiveMods: state-gated passives", () => {
 
   it("Elemental Dominion while Channeling: Fire +1 Proficiency, Air +1 Evasion (CB p.30)", () => {
     const druid = (effects: CharacterSheet["effects"]) => sheetOf("druid", "warden-of-the-elements", { subclassRank: "mastery", effects });
-    expect(sheetFacts(druid([channeling("fire")])).featureEffects).toEqual([{ featureId: ELEMENTAL_INCARNATION, option: "fire" }]);
+    expect(sheetFacts(druid([channeling("fire")]), NO_HOMEBREW).featureEffects).toEqual([{ featureId: ELEMENTAL_INCARNATION, option: "fire" }]);
     expect(passiveMods(druid([channeling("fire")])).proficiency).toBe(1);
     expect(passiveMods(druid([channeling("fire")])).evasion).toBe(0);
     expect(passiveMods(druid([channeling("air")])).evasion).toBe(1);
@@ -139,39 +140,39 @@ describe("passives in the adversary attack roll (NV9)", () => {
     expect(versusMods(orc(5), "attacksByThem", {}).disadvantage).toBe(1);
     expect(versusMods(orc(4), "attacksByThem", {}).disadvantage).toBe(0);
     // d20 + 2 against Evasion 10: 15 and 4 with disadvantage keep the 4 (6, a miss); without Sturdy the 15 hits.
-    const sturdy = adversaryAttack(2, {}, 0, [pcTarget("orc", orc(5), 10, {})], queueRng([15, 4]));
+    const sturdy = adversaryAttack(2, {}, 0, [pcTarget("orc", orc(5), 10, {}, {}, NO_HOMEBREW)], queueRng([15, 4]));
     expect(sturdy.total).toBe(6);
     expect(sturdy.hits[0]?.hit).toBe(false);
-    const healthy = adversaryAttack(2, {}, 0, [pcTarget("orc", orc(4), 10, {})], queueRng([15]));
+    const healthy = adversaryAttack(2, {}, 0, [pcTarget("orc", orc(4), 10, {}, {}, NO_HOMEBREW)], queueRng([15]));
     expect(healthy.total).toBe(17);
     expect(healthy.hits[0]?.hit).toBe(true);
   });
 
   it("Sturdy's disadvantage cancels the adversary's advantage (CB p.161: one d20 each way)", () => {
-    const r = adversaryAttack(2, { advantage: 1 }, 0, [pcTarget("orc", orc(5), 10, {})], queueRng([9]));
+    const r = adversaryAttack(2, { advantage: 1 }, 0, [pcTarget("orc", orc(5), 10, {}, {}, NO_HOMEBREW)], queueRng([9]));
     expect(r.total).toBe(11);
   });
 
   it("Elusive Predator: +2 Evasion against the Ranger's Focus only (CB p.39)", () => {
     const ranger = sheetOf("ranger", "wayfinder", { subclassRank: "specialization" });
-    expect(pcTarget("pc", ranger, 12, { tags: ["Ranger's Focus"] }).evasion).toBe(14);
-    expect(pcTarget("pc", ranger, 12, { tags: [] }).evasion).toBe(12);
+    expect(pcTarget("pc", ranger, 12, { tags: ["Ranger's Focus"] }, {}, NO_HOMEBREW).evasion).toBe(14);
+    expect(pcTarget("pc", ranger, 12, { tags: [] }, {}, NO_HOMEBREW).evasion).toBe(12);
     // d20 13 + 0 against 12 hits; against the Focus's 14 it misses.
-    expect(adversaryAttack(0, {}, 0, [pcTarget("pc", ranger, 12, { tags: ["Ranger's Focus"] })], queueRng([13])).hits[0]?.hit).toBe(false);
-    expect(adversaryAttack(0, {}, 0, [pcTarget("pc", ranger, 12, {})], queueRng([13])).hits[0]?.hit).toBe(true);
+    expect(adversaryAttack(0, {}, 0, [pcTarget("pc", ranger, 12, { tags: ["Ranger's Focus"] }, {}, NO_HOMEBREW)], queueRng([13])).hits[0]?.hit).toBe(false);
+    expect(adversaryAttack(0, {}, 0, [pcTarget("pc", ranger, 12, {}, {}, NO_HOMEBREW)], queueRng([13])).hits[0]?.hit).toBe(true);
   });
 
   it("Battle-Bonded: +2 Evasion against an adversary within the companion's Melee range (CB p.38)", () => {
     const ranger = sheetOf("ranger", "beastbound", { subclassRank: "specialization" });
-    expect(pcTarget("pc", ranger, 11, { inCompanionReach: true }).evasion).toBe(13);
-    expect(pcTarget("pc", ranger, 11, { inCompanionReach: false }).evasion).toBe(11);
-    expect(pcTarget("pc", { ...ranger, subclassRank: "foundation" }, 11, { inCompanionReach: true }).evasion).toBe(11);
+    expect(pcTarget("pc", ranger, 11, { inCompanionReach: true }, {}, NO_HOMEBREW).evasion).toBe(13);
+    expect(pcTarget("pc", ranger, 11, { inCompanionReach: false }, {}, NO_HOMEBREW).evasion).toBe(11);
+    expect(pcTarget("pc", { ...ranger, subclassRank: "foundation" }, 11, { inCompanionReach: true }, {}, NO_HOMEBREW).evasion).toBe(11);
   });
 
   it("Scorpion's Poise: +2 Evasion against a creature Marked for Death (HF p.8)", () => {
     const assassin = sheetOf("assassin", "executioners-guild", { subclassRank: "specialization" });
-    expect(pcTarget("pc", assassin, 10, { tags: ["Marked for Death"] }).evasion).toBe(12);
-    expect(pcTarget("pc", assassin, 10, { tags: ["Ranger's Focus"] }).evasion).toBe(10);
+    expect(pcTarget("pc", assassin, 10, { tags: ["Marked for Death"] }, {}, NO_HOMEBREW).evasion).toBe(12);
+    expect(pcTarget("pc", assassin, 10, { tags: ["Ranger's Focus"] }, {}, NO_HOMEBREW).evasion).toBe(10);
   });
 
   it("Vexing Malison: advantage on the PC's attacks against a Hexed creature, nothing on attacks against the PC (HF p.16)", () => {
@@ -183,7 +184,7 @@ describe("passives in the adversary attack roll (NV9)", () => {
   });
 
   it("a multi-target attack makes one roll (CB p.161): a Sturdy target's disadvantage counts once", () => {
-    const targets = [pcTarget("a", orc(5), 10, {}), pcTarget("b", orc(5), 10, {}), pcTarget("c", orc(0), 10, {})];
+    const targets = [pcTarget("a", orc(5), 10, {}, {}, NO_HOMEBREW), pcTarget("b", orc(5), 10, {}, {}, NO_HOMEBREW), pcTarget("c", orc(0), 10, {}, {}, NO_HOMEBREW)];
     const r = adversaryAttack(2, {}, 0, targets, queueRng([15, 4]));
     expect(r.record.dice.filter((d) => d.sides === 20)).toHaveLength(2);
     expect(r.total).toBe(6);

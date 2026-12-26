@@ -11,7 +11,6 @@
 // ```
 
 import type { CardEffect, CardUse, Step } from "../card-effects/types";
-import { cardEffect } from "../../srd/card-effects/index";
 
 /** One `choose` step of a gained card's choosing use the player answers. */
 export type CardChoiceAsk = {
@@ -36,8 +35,8 @@ function chooseSteps(steps: readonly Step[]): Extract<Step, { kind: "choose" }>[
   return steps.flatMap((s) => (s.kind === "choose" ? [s] : []));
 }
 
-/** What the level-up must ask for the cards it gains, in card order. `lookup` defaults to the SRD card effects. */
-export function cardChoiceAsks(cardIds: readonly string[], lookup: (cardId: string) => Pick<CardEffect, "uses"> | undefined = cardEffect): CardChoiceAsk[] {
+/** What the level-up must ask for the cards it gains, in card order. `lookup`: the campaign's card effects (`resolveCardEffect`). */
+export function cardChoiceAsks(cardIds: readonly string[], lookup: (cardId: string) => Pick<CardEffect, "uses"> | undefined): CardChoiceAsk[] {
   const out: CardChoiceAsk[] = [];
   for (const cardId of new Set(cardIds)) {
     if (cardId === "") continue;

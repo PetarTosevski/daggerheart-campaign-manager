@@ -16,6 +16,7 @@ import { objectTraits } from "../../convex/lib/spriteSources";
 import { ANCESTRIES, ARMOR, COMMUNITIES, cardsForDomains, getClass, subclassesForClass, WEAPONS } from "../../src/lib/srd/index";
 import { buildWorld } from "./authz/world";
 import { errorCode, key, publishingDrafts, setupWithCampaign } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 /** The real Circle of Power entry (src/lib/srd/feature-effects/seraph-witch.ts): `endsOn: ["tokensGone", "ownerLeavesArea"]`. */
 const CIRCLE = "subclass:hedge:circle-of-power";
@@ -48,8 +49,8 @@ async function circleArena(tokens = 2) {
   const setTokens = (count: number) =>
     t.run(async (ctx) => {
       const sheet = readSheet((await ctx.db.get("characters", w.characterA))!.sheet);
-      const others = (sheet.cardTokens ?? []).filter((x) => x.cardId !== areaTokenKey(CIRCLE));
-      await saveSheet(ctx, w.characterA, { ...sheet, cardTokens: count > 0 ? [...others, { cardId: areaTokenKey(CIRCLE), count }] : others });
+      const others = (sheet.cardTokens ?? []).filter((x) => x.cardId !== areaTokenKey(CIRCLE, NO_HOMEBREW));
+      await saveSheet(ctx, w.characterA, { ...sheet, cardTokens: count > 0 ? [...others, { cardId: areaTokenKey(CIRCLE, NO_HOMEBREW), count }] : others });
     });
   await setTokens(tokens);
   const areaId = await t.run(async (ctx) => {
@@ -57,7 +58,7 @@ async function circleArena(tokens = 2) {
     const spec = { label: "Circle of Power", centre: "point" as const, radius: "veryClose" as const, side: "selfAndAllies" as const, duration: "manual" as const, endsOn: ["tokensGone", "ownerLeavesArea"] as const };
     return placeArea(ctx, { campaignId, map, characterId: w.characterA, sourceId: CIRCLE, useId: "main", spec: { ...spec, endsOn: [...spec.endsOn] }, centre: { kind: "square", x: 10, y: 10 }, ownerToken: await ctx.db.get("combatTokens", ids.ash) });
   });
-  const live = () => t.run(async (ctx) => (await activeAreasOnMap(ctx, mapId)).map((a) => a.label));
+  const live = () => t.run(async (ctx) => (await activeAreasOnMap(ctx, mapId, NO_HOMEBREW)).map((a) => a.label));
   const row = () => t.run((ctx) => ctx.db.get("combatAreas", areaId));
   const listed = async () => (await gm.query(api.combatAreas.list, { campaignId, mapId })).map((a) => a.label);
   const feed = () => t.run(async (ctx) => (await ctx.db.query("actionLog").collect()).map((r) => r.summary));
@@ -94,8 +95,8 @@ describe("dcm-ii4: Circle of Power ends with its last token (HF p.16)", () => {
   });
 
   it("the token key is the card id for a card and feat:<id> for a feature", () => {
-    expect(areaTokenKey(CIRCLE)).toBe(`feat:${CIRCLE}`);
-    expect(areaTokenKey("invisibility")).toBe("invisibility");
+    expect(areaTokenKey(CIRCLE, NO_HOMEBREW)).toBe(`feat:${CIRCLE}`);
+    expect(areaTokenKey("invisibility", NO_HOMEBREW)).toBe("invisibility");
   });
 });
 

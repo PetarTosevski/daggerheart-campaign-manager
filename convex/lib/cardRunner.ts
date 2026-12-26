@@ -60,13 +60,13 @@ import { appError } from "../../src/lib/errors/app-error";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
 import { homebrewCounts } from "../../src/lib/domain/feature-effects/owned";
 import { runsAtSessionStart } from "../../src/lib/domain/session-features/start-uses";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { homebrewId } from "../../src/lib/homebrew/ids";
 import { resolveAdversary } from "../../src/lib/homebrew/resolve/adversary";
 import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
 import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
-import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
 import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
 import type { DomainId, TraitId, Weapon } from "../../src/lib/srd/types";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
@@ -155,7 +155,7 @@ const invalid = (what: string) => appError("INVALID", what);
  * an out-of-combat card (CA0 classification), a card without an entry, or a passive use (always on: nothing to use).
  * `overlay`: the campaign's homebrew (plan homebrew HB3; `contentOf`), whose version of the card wins.
  */
-export function pickCard(sheet: CharacterSheet, cardId: string, spell: string | undefined, overlay: HomebrewOverlay = NO_HOMEBREW): CardPick {
+export function pickCard(sheet: CharacterSheet, cardId: string, spell: string | undefined, overlay: HomebrewOverlay): CardPick {
   if (!sheet.domainCards.loadout.includes(cardId)) throw appError("CARD_NOT_IN_LOADOUT");
   const card = resolveCard(overlay, cardId);
   const effect = resolveCardEffect(overlay, cardId);
@@ -184,7 +184,7 @@ function weaponInfo(weapon: Weapon | undefined, trait: TraitId | undefined): Wea
  * `overlay` (plan homebrew HB3, HBW): the campaign's homebrew, whose weapons and armor give Evasion, the Armor Score and
  * the thresholds (as `numbersScope`: Hope & Fear content on, no Ikonis). Without homebrew: no scope, as before.
  */
-export function pcCombatant(id: string, sheet: CharacterSheet, overlay: HomebrewOverlay = NO_HOMEBREW): Combatant & { armor: number; armorMax: number } {
+export function pcCombatant(id: string, sheet: CharacterSheet, overlay: HomebrewOverlay): Combatant & { armor: number; armorMax: number } {
   const scope = homebrewCounts(sheet, overlay) ? { hopeAndFear: true, ikonis: false, overlay } : undefined;
   const live = withEffects(sheet);
   const defense = derivedDefense(live, [], scope);
@@ -212,7 +212,7 @@ export function pcCombatant(id: string, sheet: CharacterSheet, overlay: Homebrew
  * reads for the Spellcast value (dcm-jh6d.72). `overlay`: the campaign's homebrew (plan homebrew HB3), whose cards' domains
  * count.
  */
-export function cardActor(id: string, sheet: CharacterSheet, cardId: string, trait: TraitId | undefined, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): ActorState {
+export function cardActor(id: string, sheet: CharacterSheet, cardId: string, trait: TraitId | undefined, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay): ActorState {
   // DA19 (B1, dcm-bxp.99.19.19): traits with the passive features' bonuses (a Beastform's statistics, CB p.30).
   // Plan homebrew HBW: the campaign's features' trait bonuses too (no scope without homebrew, as before).
   const live = withPassiveTraits(withEffects(sheet), homebrewCounts(sheet, overlay) ? { hopeAndFear: true, ikonis: false, overlay } : undefined);
@@ -349,7 +349,7 @@ export class Creatures {
     readonly actorSheet: CharacterSheet,
     private readonly sightMode: SightMode = "book",
     /** Plan homebrew HB5: the campaign's homebrew (`contentOf`), whose adversaries' blocks win. */
-    private readonly overlay: HomebrewOverlay = NO_HOMEBREW,
+    private readonly overlay: HomebrewOverlay,
   ) {}
 
   /** The live map (SD3: a feature used without one has none; asking for it is FEATURE_NEEDS_MAP). */
@@ -516,7 +516,7 @@ export type BuiltRun = {
    */
   help?: HelpPlan;
   /** Plan homebrew HB3: the campaign's homebrew the run read (`contentOf`); the use's writes look entries up through it. */
-  overlay?: HomebrewOverlay;
+  overlay: HomebrewOverlay;
 };
 
 const SECOND_WIND_SITUATION = "The attack succeeded with Hope";
@@ -561,7 +561,7 @@ export function paysHope(use: Pick<CardUse, "costs" | "steps">): boolean {
  * "PCs can't spend Hope to use features against the Zombie"), read from its adversary effect entries. Plan homebrew HB5:
  * the campaign's version (`overlay`): a replacing copy under the SRD slug, a homebrew custom block under `hb-<key>`.
  */
-export async function barsHopeFeatures(ctx: QueryCtx, instance: Doc<"encounterAdversaries">, overlay: HomebrewOverlay = NO_HOMEBREW): Promise<boolean> {
+export async function barsHopeFeatures(ctx: QueryCtx, instance: Doc<"encounterAdversaries">, overlay: HomebrewOverlay): Promise<boolean> {
   let id: string;
   if (instance.source.kind === "srd") id = instance.source.adversaryId;
   else {
@@ -593,14 +593,14 @@ const SOURCED_INSTANCE_EFFECT = /^(?:card|feat):(.+):\d+(?:~.+)?$/;
  */
 function entryStepsOf(source: { adversaryId: string; feature: string } | { sourceId: string }, overlay: HomebrewOverlay): readonly unknown[] {
   if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature, overlay);
-  return (resolveCardEffect(overlay, source.sourceId)?.uses ?? resolveFeatureEffect(overlay, source.sourceId)?.uses ?? []).map((u) => u.steps);
+  return (resolveCardEffect(overlay, source.sourceId)?.uses ?? featureEffectIn(overlay, source.sourceId)?.uses ?? []).map((u) => u.steps);
 }
 
 /**
  * The lasting mods a PC carries (dcm-fbsr, dcm-5kxg): each sheet effect's entry mods, found by its label. `overlay`: the
  * campaign's homebrew (plan homebrew HB3), whose cards' and features' entries win.
  */
-export function sheetModsOn(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): Mod[] {
+export function sheetModsOn(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay): Mod[] {
   const out: Mod[] = [];
   for (const e of sheet.effects) {
     const adv = ADVERSARY_SHEET_EFFECT.exec(e.id);
@@ -612,7 +612,7 @@ export function sheetModsOn(sheet: Pick<CharacterSheet, "effects">, overlay: Hom
 }
 
 /** The lasting mods an adversary instance carries: each modifier's entry mods (an adversary feature's or a card's). */
-export function instanceModsOn(instance: Pick<Doc<"encounterAdversaries">, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): Mod[] {
+export function instanceModsOn(instance: Pick<Doc<"encounterAdversaries">, "effects">, overlay: HomebrewOverlay): Mod[] {
   const out: Mod[] = [];
   for (const e of instance.effects ?? []) {
     const adv = ADVERSARY_INSTANCE_EFFECT.exec(e.id);
@@ -1355,7 +1355,7 @@ export function planHandoff(built: BuiltRun, plan: RunPlan): PlanHandoff {
     else if (s.kind === "changeForm") {
       const tokenId = tokenIdsOf(built, [s.targetId])[0];
       if (tokenId !== undefined) out.changeForms.push({ tokenId, adversaryId: s.adversaryId });
-      out.notes.push(`${runnerName(built, s.targetId)} changes form (${resolveAdversary(built.overlay ?? NO_HOMEBREW, s.adversaryId)?.name ?? s.adversaryId})`);
+      out.notes.push(`${runnerName(built, s.targetId)} changes form (${resolveAdversary(built.overlay, s.adversaryId)?.name ?? s.adversaryId})`);
     } else if (s.kind === "forcedAttack") {
       out.forcedAttacks.push({ attackerTokenIds: tokenIdsOf(built, s.attackerIds), againstTokenIds: tokenIdsOf(built, s.againstIds) });
       const against = s.againstIds.length > 0 ? s.againstIds.map((id) => runnerName(built, id)).join(", ") : "a creature the GM picks";
@@ -1437,7 +1437,7 @@ function addEffect(effects: Effect[], cardId: string, source: string, label: str
  * removed. Tracks (HP, Stress, Armor) come from the caller. `overlay` (plan homebrew HBW): the campaign's homebrew, whose
  * entries' condition steps decide the source markers.
  */
-export function writeSheetChanges(sheet: CharacterSheet, steps: readonly PlanStep[], who: string, cardId: string, cardName: string, exclusive: boolean, isActor: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
+export function writeSheetChanges(sheet: CharacterSheet, steps: readonly PlanStep[], who: string, cardId: string, cardName: string, exclusive: boolean, isActor: boolean, overlay: HomebrewOverlay): CharacterSheet {
   let effects = exclusive ? sheet.effects.filter((e) => !ownsEffect(e, cardId)) : [...sheet.effects];
   let conditions = [...sheet.conditions];
   let hope = sheet.hope;
@@ -1526,14 +1526,14 @@ function capSlots(sheet: Pick<CharacterSheet, "hpMax" | "stressMax">, c: SlotCou
  * Stress costs and Stress steps; `convex/lib/unshakable.ts`) and a 6 skips that Stress. The roll goes to
  * `unshakable.out` for the caller's log; `unshakable.rng` replaces the server's dice (rests pass theirs).
  */
-export function actorSheetAfter(paidSheet: CharacterSheet, plan: RunPlan, actorId: string, cardName: string, unshakable: { rng?: Rng; out?: UnshakableRoll[]; overlay?: HomebrewOverlay } = {}): CharacterSheet {
+export function actorSheetAfter(paidSheet: CharacterSheet, plan: RunPlan, actorId: string, cardName: string, unshakable: { rng?: Rng; out?: UnshakableRoll[]; overlay: HomebrewOverlay }): CharacterSheet {
   const sheet = sheetAfterPlan(paidSheet, plan, actorId, cardName, unshakable.overlay);
-  const u = unshakePlan(paidSheet, sheet, plan, actorId, true, unshakable.rng);
+  const u = unshakePlan(paidSheet, sheet, plan, actorId, true, unshakable.overlay, unshakable.rng);
   if (u.roll) unshakable.out?.push(u.roll);
   return u.sheet;
 }
 
-function sheetAfterPlan(paidSheet: CharacterSheet, plan: RunPlan, actorId: string, cardName: string, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
+function sheetAfterPlan(paidSheet: CharacterSheet, plan: RunPlan, actorId: string, cardName: string, overlay: HomebrewOverlay): CharacterSheet {
   const after = plan.actor.after;
   // Lane C2: the use's own roll ends the actor's sourced conditions first (Vanishing Act: "until you roll with Fear"), so
   // a condition the use itself gives is not ended by the roll that gave it.
@@ -1580,7 +1580,7 @@ function sheetAfterPlan(paidSheet: CharacterSheet, plan: RunPlan, actorId: strin
  * `after` without the conditions whose markers were on `before` and are gone from `after` (an `expire` took them: a
  * rest; or `endConditionsOnRoll`), unless another marker still holds the condition. The same sheet when none lapsed.
  */
-export function lapsedConditions<T extends Pick<CharacterSheet, "conditions" | "effects">>(before: Pick<CharacterSheet, "effects">, after: T, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: T; ended: EndedCondition[] } {
+export function lapsedConditions<T extends Pick<CharacterSheet, "conditions" | "effects">>(before: Pick<CharacterSheet, "effects">, after: T, overlay: HomebrewOverlay): { sheet: T; ended: EndedCondition[] } {
   const kept = new Set(after.effects.map((e) => e.id));
   const ended: EndedCondition[] = [];
   let sheet = after;
@@ -1611,8 +1611,8 @@ export function endRollOf(record: Pick<RollRecord, "kind" | "outcome">, attack?:
 export function endConditionsOnRoll<T extends Pick<CharacterSheet, "conditions" | "effects">>(
   sheet: T,
   record: Pick<RollRecord, "kind" | "outcome">,
-  attack?: EndRoll["attack"],
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  attack: EndRoll["attack"] | undefined,
+  overlay: HomebrewOverlay,
 ): { sheet: T; ended: EndedCondition[] } {
   const roll = endRollOf(record, attack);
   if (roll === null) return { sheet, ended: [] };

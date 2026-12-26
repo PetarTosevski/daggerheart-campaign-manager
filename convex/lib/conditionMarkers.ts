@@ -12,9 +12,8 @@ import type { EffectEnds } from "../../src/lib/domain/characters/expiry";
 import type { Step } from "../../src/lib/domain/card-effects/types";
 import { featureKey, overlayFeatureIds, parseHeldFeatureId } from "../../src/lib/domain/feature-effects/ids";
 import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
-import { entryEffectsOf } from "../../src/lib/homebrew/resolve/effects";
-import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
 import { FEATURE_CLASSIFICATION } from "../../src/lib/srd/feature-effects/classification";
 import type { CharacterSheet, Condition, Effect } from "../../src/lib/validation/characters";
 import { CONDITIONS } from "../../src/lib/validation/character-constants";
@@ -72,27 +71,20 @@ export function ownsEffect(effect: Pick<Effect, "id">, id: string): boolean {
 }
 
 /** The feature id of a sheet effect written by a feature use, or null (NV7 `featureEffect` facts read it); HB4: the overlay's ids too. */
-export function featureIdOfEffect(effect: Pick<Effect, "id">, overlay: HomebrewOverlay = NO_HOMEBREW): string | null {
+export function featureIdOfEffect(effect: Pick<Effect, "id">, overlay: HomebrewOverlay): string | null {
   const m = /^(feat:[a-z0-9]+):\d+$/.exec(effect.id);
   if (!m) return null;
   return featureByHashMap().get(m[1]!) ?? overlayFeatureIds(overlay).find((id) => effectKeyOf(id) === m[1]) ?? null;
 }
 
-/** HB4: the uses of a card or feature (an equipped homebrew item's too) as this campaign has them. */
+/** HB4: the uses of a card or feature (a homebrew item's too) as this campaign has them. */
 function usesIn(overlay: HomebrewOverlay, sourceId: string): readonly unknown[] {
-  const parts = parseHeldFeatureId(sourceId);
-  if (parts?.source === "item") {
-    const row = overlay.weapons.get(parts.owner) ?? overlay.armor.get(parts.owner);
-    return ((row === undefined ? null : entryEffectsOf(row))?.uses as readonly unknown[] | undefined) ?? [];
-  }
-  return resolveCardEffect(overlay, sourceId)?.uses ?? resolveFeatureEffect(overlay, sourceId)?.uses ?? [];
+  return resolveCardEffect(overlay, sourceId)?.uses ?? featureEffectIn(overlay, sourceId)?.uses ?? [];
 }
 
 /** Whether the overlay answers for this card or feature id (its steps are then never cached). */
 function homebrewSource(overlay: HomebrewOverlay, sourceId: string): boolean {
-  if (overlay.cards.has(sourceId) || overlay.features.has(sourceId)) return true;
-  const parts = parseHeldFeatureId(sourceId);
-  return parts?.source === "item" && (overlay.weapons.has(parts.owner) || overlay.armor.has(parts.owner));
+  return overlay.cards.has(sourceId) || overlay.features.has(sourceId) || parseHeldFeatureId(sourceId)?.source === "item";
 }
 
 /** The condition steps of an entry, by condition name (first one wins), with their ends. Cached per entry. */
@@ -123,7 +115,7 @@ function conditionSteps(value: unknown, out: Map<string, EffectEnds>): Map<strin
  * The ends of a card's or feature's standard condition step when they hold an event of their own (an `endsOn` other than
  * the stance drop DA10 handles, an `endsOnRoll`); undefined otherwise (the condition stays a bare name).
  */
-export function sourceEnds(sourceId: string, condition: string, overlay: HomebrewOverlay = NO_HOMEBREW): EffectEnds | undefined {
+export function sourceEnds(sourceId: string, condition: string, overlay: HomebrewOverlay): EffectEnds | undefined {
   let steps = homebrewSource(overlay, sourceId) ? conditionSteps(usesIn(overlay, sourceId), new Map()) : SOURCE_STEPS.get(sourceId);
   if (steps === undefined) {
     steps = conditionSteps(usesIn(NO_HOMEBREW, sourceId), new Map());
@@ -136,7 +128,7 @@ export function sourceEnds(sourceId: string, condition: string, overlay: Homebre
 }
 
 /** A sheet effect that records a condition's source: the entry and the condition, or null. */
-export function conditionMarkerOf(effect: Effect, overlay: HomebrewOverlay = NO_HOMEBREW): { sourceId: string; condition: Condition } | null {
+export function conditionMarkerOf(effect: Effect, overlay: HomebrewOverlay): { sourceId: string; condition: Condition } | null {
   const sourceId = cardIdOfEffect(effect) ?? featureIdOfEffect(effect, overlay);
   if (sourceId === null) return null;
   const label = effect.text.split("; ")[0] ?? "";
@@ -144,13 +136,13 @@ export function conditionMarkerOf(effect: Effect, overlay: HomebrewOverlay = NO_
   return { sourceId, condition: label as Condition };
 }
 
-export function isMarker(effect: Effect, sourceId: string, condition: Condition, overlay: HomebrewOverlay = NO_HOMEBREW): boolean {
+export function isMarker(effect: Effect, sourceId: string, condition: Condition, overlay: HomebrewOverlay): boolean {
   const m = conditionMarkerOf(effect, overlay);
   return m !== null && m.sourceId === sourceId && m.condition === condition;
 }
 
 /** The entries a held condition comes from (their markers); empty when the condition is bare or not held. */
-export function conditionSources(sheet: Pick<CharacterSheet, "conditions" | "effects">, condition: Condition, overlay: HomebrewOverlay = NO_HOMEBREW): string[] {
+export function conditionSources(sheet: Pick<CharacterSheet, "conditions" | "effects">, condition: Condition, overlay: HomebrewOverlay): string[] {
   if (!sheet.conditions.includes(condition)) return [];
   return sheet.effects.flatMap((e) => {
     const m = conditionMarkerOf(e, overlay);
@@ -159,7 +151,7 @@ export function conditionSources(sheet: Pick<CharacterSheet, "conditions" | "eff
 }
 
 /** The sheet without the condition and every marker for it; the same sheet when neither is there. */
-export function withoutCondition<T extends Pick<CharacterSheet, "conditions" | "effects">>(sheet: T, condition: Condition, overlay: HomebrewOverlay = NO_HOMEBREW): T {
+export function withoutCondition<T extends Pick<CharacterSheet, "conditions" | "effects">>(sheet: T, condition: Condition, overlay: HomebrewOverlay): T {
   const markers = sheet.effects.some((e) => conditionMarkerOf(e, overlay)?.condition === condition);
   if (!sheet.conditions.includes(condition) && !markers) return sheet;
   return {

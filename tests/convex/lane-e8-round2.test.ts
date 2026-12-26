@@ -16,6 +16,7 @@ import type { RollRecord } from "../../src/lib/domain/duality";
 import { missedFor } from "../../src/lib/domain/feature-effects/delegate";
 import { bindSheetNumbers, onChooseUse, runOnChoose, sheetNumbers } from "../../src/lib/domain/feature-effects/run";
 import { actorOf, sheetOf } from "../unit/feature-effects/engine/fixtures";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 const plan = (steps: RunPlan["steps"]): RunPlan => ({ steps }) as unknown as RunPlan;
 const errorCode = (fn: () => unknown): string | undefined => {
@@ -52,7 +53,7 @@ describe("dcm-me3 / dcm-rm9 / dcm-78x / dcm-bxp.99.19.4: the sheet's own numbers
 
   it("ownFacts: the feature's own tokens, the moon die and the items carried", () => {
     const s = { ...sheet, cardTokens: [{ cardId: "feat:feed", count: 2 }], sessionFeatures: { moonDie: 5 }, inventory: [{ id: "i", name: "Rope" }] } as never;
-    const facts = ownFacts(s, "feed");
+    const facts = ownFacts(s, "feed", NO_HOMEBREW);
     expect(facts.moonPhase).toBe(5);
     expect(facts.items).toEqual(["Rope"]);
     expect(typeof facts.cardTokens).toBe("number");

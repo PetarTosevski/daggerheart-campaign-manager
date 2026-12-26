@@ -1,3 +1,5 @@
+import { contentOf } from "./homebrew";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { decodeCells } from "../../src/components/combat-map/map-view/cells";
 import { buildMovementGrid, type MovementGrid, type MovementObject } from "../../src/lib/domain/combat-map/movement";
 import { spriteMove } from "../../src/lib/sprite-packs/index";
@@ -219,12 +221,12 @@ async function enemyStates(
  * (`conditionSources`, convex/lib/cardRunner.ts). Such a Cloaked ends only by its own endings (a roll with Fear, the next
  * rest), never by a move or an attack; unconscious or dead still drops it.
  */
-export function sourcedCloak(sheet: Pick<CharacterSheet, "conditions" | "effects">): boolean {
-  return conditionSources(sheet, "cloaked").length > 0;
+export function sourcedCloak(sheet: Pick<CharacterSheet, "conditions" | "effects">, overlay: HomebrewOverlay): boolean {
+  return conditionSources(sheet, "cloaked", overlay).length > 0;
 }
 
 /** The sheet without Cloaked (and without any source marker for it). */
-const uncloaked = (s: CharacterSheet): CharacterSheet => withoutCondition(s, "cloaked");
+const uncloaked = (s: CharacterSheet, overlay: HomebrewOverlay): CharacterSheet => withoutCondition(s, "cloaked", overlay);
 
 /** Hidden and Cloaked: the conditions C2 `hiddenEnds` ends (CB p.102, CB p.42). */
 type Hide = "hidden" | "cloaked";
@@ -235,15 +237,15 @@ type Hide = "hidden" | "cloaked";
  * you make an attack, you are no longer Hidden." CB p.42 (Cloaked) says the same for Cloaked. A condition with a source
  * of its own (Vanishing Act's Cloaked, a card's Hidden; `conditionSources`) ends by its own endings and is left out.
  */
-export function endableHides(sheet: Pick<CharacterSheet, "conditions" | "effects">): Hide[] {
-  return (["hidden", "cloaked"] as const).filter((c) => sheet.conditions.includes(c) && conditionSources(sheet, c).length === 0);
+export function endableHides(sheet: Pick<CharacterSheet, "conditions" | "effects">, overlay: HomebrewOverlay): Hide[] {
+  return (["hidden", "cloaked"] as const).filter((c) => sheet.conditions.includes(c) && conditionSources(sheet, c, overlay).length === 0);
 }
 
 /** "Hidden", "Cloaked" or "Hidden and Cloaked". */
 const hidesLabel = (names: readonly Hide[]): string => names.map((c) => (c === "hidden" ? "Hidden" : "Cloaked")).join(" and ");
 
 /** The sheet without the conditions `names` (and their source markers). */
-const withoutHides = (s: CharacterSheet, names: readonly Hide[]): CharacterSheet => names.reduce((acc, c) => withoutCondition(acc, c), s);
+const withoutHides = (s: CharacterSheet, names: readonly Hide[], overlay: HomebrewOverlay): CharacterSheet => names.reduce((acc, c) => withoutCondition(acc, c, overlay), s);
 
 // ---------------------------------------------------------------- C2 Manual (plan rule-switches RM)
 
@@ -257,8 +259,8 @@ export function hiddenEndsManual(campaign: Pick<Doc<"campaigns">, "frameId" | "r
  * "Hidden and Cloaked"), or null. A condition with a source of its own (Vanishing Act's Cloaked, a card's Hidden) ends by
  * its own endings and is left out.
  */
-export function hiddenLabel(sheet: Pick<CharacterSheet, "conditions" | "effects">): string | null {
-  const names = endableHides(sheet);
+export function hiddenLabel(sheet: Pick<CharacterSheet, "conditions" | "effects">, overlay: HomebrewOverlay): string | null {
+  const names = endableHides(sheet, overlay);
   return names.length === 0 ? null : hidesLabel(names);
 }
 
@@ -295,14 +297,15 @@ export async function uncloakAfterAttack(ctx: MutationCtx, campaign: Doc<"campai
   const character = await ctx.db.get("characters", characterId);
   if (character === null || character.campaignId !== campaign._id) return false;
   const sheet = readSheet(character.sheet);
+  const overlay = await contentOf(ctx, campaign);
   if (hiddenEndsManual(campaign)) {
-    const label = hiddenLabel(sheet);
+    const label = hiddenLabel(sheet, overlay);
     if (label !== null) await postRuleNote(ctx, campaign, { ruleId: "hiddenEnds", summary: hiddenAttackNote(sheet.name, use, label), groupId: options.groupId ?? newGroupId(), actorId });
     return false;
   }
-  const names = endableHides(sheet);
+  const names = endableHides(sheet, overlay);
   if (names.length === 0) return false;
-  await saveSheet(ctx, character._id, withoutHides(sheet, names));
+  await saveSheet(ctx, character._id, withoutHides(sheet, names, overlay));
   await logAction(ctx, {
     campaignId: campaign._id,
     characterId: character._id,
@@ -366,7 +369,8 @@ export async function uncloakAfterMove(
   const cloaked = sheet.conditions.includes("cloaked");
   // C2 (plan rule-switches RM, RFA): a Hidden PC's move is checked too (Book ends it, Manual notes it).
   const manual = hiddenEndsManual(campaign);
-  const names = endableHides(sheet);
+  const overlay = await contentOf(ctx, campaign);
+  const names = endableHides(sheet, overlay);
   const label = names.length === 0 ? null : hidesLabel(names);
   if (!cloaked && label === null) return false;
   const groupId = options.groupId ?? newGroupId();
@@ -377,7 +381,7 @@ export async function uncloakAfterMove(
   };
   // Not C2 (dcm-bxp.99.19.62 (2)): an unconscious or dead rogue drops Cloaked in every mode.
   if (character.status === "dead" || sheet.conditions.includes("unconscious")) {
-    return cloaked ? drop(`${sheet.name} is ${character.status === "dead" ? "dead" : "unconscious"} and no longer Cloaked`, uncloaked(sheet)) : false;
+    return cloaked ? drop(`${sheet.name} is ${character.status === "dead" ? "dead" : "unconscious"} and no longer Cloaked`, uncloaked(sheet, overlay)) : false;
   }
   if (options.byGm === true && character.ownerId !== actorId) return false;
   const scene = await loadScene(ctx, campaign, map);
@@ -396,7 +400,7 @@ export async function uncloakAfterMove(
   // Vanishing Act's Cloaked (and a sourced Hidden) stays.
   if (label === null) return false;
   if (!sight.clear) return cloakRoll(ctx, { campaign, character, sheet, gm: false }, { map, token: moved, seers: sight.dim, difficulties: enemies.difficulty }, actorId, groupId);
-  return drop(`${sheet.name} ends a move in sight of an adversary and is no longer ${label}`, withoutHides(sheet, names));
+  return drop(`${sheet.name} ends a move in sight of an adversary and is no longer ${label}`, withoutHides(sheet, names, overlay));
 }
 
 /**
@@ -416,13 +420,14 @@ export async function uncloakAfterMove(
  */
 export async function unhideAfterEnemyMove(ctx: MutationCtx, campaign: Doc<"campaigns">, map: Doc<"combatMaps">, token: Doc<"combatTokens">, actorId: Id<"users">, options: { groupId?: string } = {}): Promise<void> {
   if (token.side !== "enemy" || !map.live) return;
+  const overlay = await contentOf(ctx, campaign);
   const hiddenPcs: { token: Doc<"combatTokens">; character: Doc<"characters">; sheet: CharacterSheet }[] = [];
   for (const t of await tokensOnMap(ctx, map._id)) {
     if (t.ref.kind !== "pc") continue;
     const character = await ctx.db.get("characters", t.ref.characterId);
     if (character === null || character.campaignId !== campaign._id || character.status === "dead") continue;
     const sheet = readSheet(character.sheet);
-    if (sheet.conditions.includes("cloaked") || !endableHides(sheet).includes("hidden")) continue;
+    if (sheet.conditions.includes("cloaked") || !endableHides(sheet, overlay).includes("hidden")) continue;
     hiddenPcs.push({ token: t, character, sheet });
   }
   if (hiddenPcs.length === 0) return;
@@ -446,7 +451,7 @@ export async function unhideAfterEnemyMove(ctx: MutationCtx, campaign: Doc<"camp
       await cloakRoll(ctx, { campaign, character: pc.character, sheet: pc.sheet, gm: false }, { map, token: at, seers: [enemy], difficulties: enemies.difficulty }, actorId, groupId, `is seen in dim light by ${seer}`);
       continue;
     }
-    await saveSheet(ctx, pc.character._id, withoutCondition(pc.sheet, "hidden"));
+    await saveSheet(ctx, pc.character._id, withoutCondition(pc.sheet, "hidden", overlay));
     await logAction(ctx, { campaignId: campaign._id, characterId: pc.character._id, actorId, kind: "feature", visibility: "public", summary: `${seer} moves to where it sees ${pc.sheet.name}: no longer Hidden`, before: pc.sheet, groupId, undoable: true });
   }
 }
@@ -523,7 +528,7 @@ export async function answerCloakDifficulty(
   if (character === null || character.campaignId !== campaign._id || token === null || token.campaignId !== campaign._id || map === null || !map.live) return stale();
   if (token.mapId !== map._id || token.x !== ask.at.x || token.y !== ask.at.y) return stale();
   const sheet = readSheet(character.sheet);
-  if (endableHides(sheet).length === 0 || character.status !== "active" || sheet.conditions.includes("unconscious")) return stale();
+  if (endableHides(sheet, await contentOf(ctx, campaign)).length === 0 || character.status !== "active" || sheet.conditions.includes("unconscious")) return stale();
   // An undone group (the Charge that made the move) would leave these rows stuck in an undone group.
   const undone = await ctx.db
     .query("actionLog")
@@ -549,7 +554,7 @@ const GROUP_SCAN = 50;
  */
 async function rollCloak(ctx: MutationCtx, loaded: Loaded, highest: Difficulty, actorId: Id<"users">, groupId: string, seenHow = "ends a move in dim light in sight of an adversary"): Promise<boolean> {
   const { campaign, character, sheet } = loaded;
-  const names = endableHides(sheet);
+  const names = endableHides(sheet, await contentOf(ctx, campaign));
   const label = hidesLabel(names);
   // R3 Manual (plan rule-switches RA): `resolveDuality` gains neither the Hope nor the Fear; the aftermath notes the Fear.
   // Plan rule-switches ODR3 (OE2's note): the roll is an action roll with a Difficulty made in dim light, so M3's variant
@@ -560,7 +565,7 @@ async function rollCloak(ctx: MutationCtx, loaded: Loaded, highest: Difficulty, 
   const difficulty = highest.value + dark.difficulty;
   const success = roll.outcome === "critical" || roll.outcome === "successHope" || roll.outcome === "successFear";
   // Lane C2: the roll ends the rogue's other sourced conditions it ends (a roll with Fear), as any roll does.
-  const after = endConditionsOnRoll(success ? next : withoutHides(next, names), roll, undefined, overlay).sheet;
+  const after = endConditionsOnRoll(success ? next : withoutHides(next, names, overlay), roll, undefined, overlay).sheet;
   const { gained } = effects.fear > 0 ? await gainFear(ctx, campaign._id, effects.fear) : { gained: 0 };
   const sheetChanged = changed(sheet, after);
   if (sheetChanged) await saveSheet(ctx, character._id, after);

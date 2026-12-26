@@ -626,7 +626,7 @@ export const shiftStance = keyedCampaignMutation({
       if (payWith === "stress") {
         if (!held.some((f) => f.featureId === FLOW_STATE)) throw appError("FEATURE_NOT_OWNED");
         // DA10: Unshakable (CB p.59) rolls its d6 on this Stress too.
-        const marked = markStressOn(sheet, 1);
+        const marked = markStressOn(sheet, 1, overlay);
         unshakable = marked.roll;
         paid = marked.sheet;
       } else {

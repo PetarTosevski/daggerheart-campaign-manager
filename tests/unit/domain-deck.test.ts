@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { addCard, cardsAllowed, cardTakeProblem, deckDomains, sourcesFor, unlockLevel } from "../../src/lib/domain/level-up/index";
 import { DOMAIN_CARDS } from "../../src/lib/srd/domain-cards";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 // The Domain Deck rules (DD1) shared by convex/characters.ts takeCard and the sheet's deck.
 
@@ -33,19 +34,19 @@ describe("domain deck rules", () => {
 
   it("gives one reason per refusal, and null for a takeable card", () => {
     const owned = [card("blade", 1).id, card("bone", 1).id];
-    expect(cardTakeProblem(sheet(1, owned), card("blade", 2).id, CORE)?.reason).toBe("locked");
-    expect(cardTakeProblem(sheet(1, owned), owned[0]!, CORE)?.reason).toBe("owned");
-    expect(cardTakeProblem(sheet(1, owned), "nope", CORE)?.reason).toBe("unknown");
-    expect(cardTakeProblem(sheet(1, owned), DOMAIN_CARDS.find((c) => c.level === 1 && c.domain === "blade" && c.id !== owned[0])!.id, CORE)?.reason).toBe("full");
-    expect(cardTakeProblem(sheet(2, owned), card("blade", 2).id, CORE)).toBeNull();
-    expect(cardTakeProblem(sheet(2, owned), card("grace", 1).id, CORE)?.reason).toBe("locked");
+    expect(cardTakeProblem(sheet(1, owned), card("blade", 2).id, CORE, undefined, NO_HOMEBREW)?.reason).toBe("locked");
+    expect(cardTakeProblem(sheet(1, owned), owned[0]!, CORE, undefined, NO_HOMEBREW)?.reason).toBe("owned");
+    expect(cardTakeProblem(sheet(1, owned), "nope", CORE, undefined, NO_HOMEBREW)?.reason).toBe("unknown");
+    expect(cardTakeProblem(sheet(1, owned), DOMAIN_CARDS.find((c) => c.level === 1 && c.domain === "blade" && c.id !== owned[0])!.id, CORE, undefined, NO_HOMEBREW)?.reason).toBe("full");
+    expect(cardTakeProblem(sheet(2, owned), card("blade", 2).id, CORE, undefined, NO_HOMEBREW)).toBeNull();
+    expect(cardTakeProblem(sheet(2, owned), card("grace", 1).id, CORE, undefined, NO_HOMEBREW)?.reason).toBe("locked");
   });
 
   it("treats a card from a source the campaign doesn't use as unknown", () => {
     const dread = DOMAIN_CARDS.find((c) => c.domain === "dread" && c.level === 1)!;
     const mc = sheet(5, [], { multiclass: { classId: "x", domainId: "dread", subclassId: "y" } });
-    expect(cardTakeProblem(mc, dread.id, CORE)?.reason).toBe("unknown");
-    expect(cardTakeProblem(mc, dread.id, ALL)).toBeNull();
+    expect(cardTakeProblem(mc, dread.id, CORE, undefined, NO_HOMEBREW)?.reason).toBe("unknown");
+    expect(cardTakeProblem(mc, dread.id, ALL, undefined, NO_HOMEBREW)).toBeNull();
   });
 
   it("adds into the loadout while it has room, else into the vault", () => {

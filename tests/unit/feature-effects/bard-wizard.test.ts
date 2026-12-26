@@ -16,6 +16,7 @@ import type { CharacterSheet } from "@/lib/validation/characters";
 import { recallReductions } from "../../../convex/lib/cardHand";
 import { extraMoveGrantsOf } from "../../../convex/lib/featureRunner";
 import { actorOf, adversary, sheetOf } from "./engine/fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // Plan sheet-drawer, tracer FE-bard-wizard: every Bard and Wizard feature usable in combat (or passive) runs through
 // runFeature with fixed dice. Expected values come from the book texts by hand (CB p.28-29 Bard, CB p.50-51 Wizard).
@@ -365,10 +366,10 @@ describe("Perfect Recall (CB p.50)", () => {
 
   it("the server's recall takes 1 off when the player takes the rider, once per rest (the real entry)", () => {
     const campaign = { frameId: "witherwild", options: {} } as never;
-    expect(recallReductions(sheet, campaign, 2, [])).toMatchObject({ cost: 2, names: [] });
-    const once = recallReductions(sheet, campaign, 2, [fe.featureId]);
+    expect(recallReductions(sheet, campaign, 2, [], NO_HOMEBREW)).toMatchObject({ cost: 2, names: [] });
+    const once = recallReductions(sheet, campaign, 2, [fe.featureId], NO_HOMEBREW);
     expect(once).toMatchObject({ cost: 1, names: ["Perfect Recall"] });
-    expect(() => recallReductions(once.sheet, campaign, 2, [fe.featureId])).toThrow();
+    expect(() => recallReductions(once.sheet, campaign, 2, [fe.featureId], NO_HOMEBREW)).toThrow();
   });
 });
 

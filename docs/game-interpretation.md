@@ -473,6 +473,79 @@ is the section above.
 - The Encounter tab has one way to attack: the targeted Attack (the old untargeted "Roll attack" / "Roll damage" are
   gone).
 
+## Homebrew content per campaign
+
+Plan `.omc/plans/homebrew.yaml`; user decisions 2026-12-12, answers 2026-12-13, 2026-12-24 and 2026-12-26. The plan
+names CB p.7 and p.165 as the book pages behind a GM changing the game's content; their wording is not recorded in this
+repository, so it is not quoted here. Everything below is the application's rule, decided by the user, not the book's.
+
+The GM and the co-GMs can copy a domain card, a class, subclass, ancestry, community or Hope feature, a weapon, an armor,
+a loot item or consumable, or an adversary, and edit the copy, or make a new one. Whole new classes, subclasses, ancestries
+and communities, environments, Beastforms, transformations and martial stances are not part of it.
+
+### Replace or beside
+
+- A copy that **replaces** its original is what the original's id means in that campaign, everywhere: sheets, the hand,
+  the drawer, rolls, rests, level-up, fights, the wizard, the photo import and the Lorekeeper. Characters who already hold
+  the original get the campaign's version at once, also in a live session (Q3 a). One live copy replaces an original.
+- A copy that sits **beside** it, and an entry made from scratch, is an entry of its own. Cards and items are picked like
+  the book's. A feature is given by the GM to chosen characters (Q1 a), and can take the place of one feature they have:
+  while the given one is held, the replaced one does not count or run.
+- "Delete" archives: the entry leaves every picker, those who hold it keep it, and an archived replacing copy gives the
+  original back.
+- A homebrew entry is marked Homebrew wherever its name shows.
+- While homebrew is switched off for the campaign's GM, every original is back, a feature that a given one replaced
+  included.
+- A question already on a screen that names a use the GM removed refuses that use and can be passed or dismissed; nothing
+  is paid (Q3 a).
+
+### Item features
+
+- An item prints at most one feature (CB p.124). A homebrew weapon's or armor's effects are a feature its bearer holds while it is
+  equipped; a loot item's or consumable's while the inventory carries it from the list.
+- An item whose effects include a passive bonus gets no bonus from its printed line, so a bonus written in both counts
+  once.
+- A lowered Armor Score never erases marked Armor Slots: at most the new score counts as marked.
+
+### Features that run on built-in code
+
+Thirteen book features run on code of their own: Rally, Strange Patterns, Evolution, Beastform, Channel Raw Power,
+Unstoppable, Rogue's Dodge, Hex, Lunar Phases, Marked for Death, Combo Strikes, Luckbringer and Know the Tide (Q4 a).
+
+- A replacing copy whose name or text alone changed keeps the built-in behaviour.
+- A replacing copy with steps of its own switches the built-in part off in that campaign, and the new steps run instead.
+  What the built-in part already left on a sheet (a held die, tokens, an effect) stays until its normal end.
+- Archiving the copy, putting it beside the original or giving it the book's steps back switches the built-in part on again.
+
+### Session-start effects
+
+User 2026-12-24: effects that can run without a decision run by themselves, for active characters only, with a House rules
+switch. When the GM starts a session, a held feature's, loadout card's or item's use that triggers at the start of a
+session runs by itself, after the class features and the built-in session features. It waits for its player when it has:
+
+| It has | Example |
+|---|---|
+| a cost | Hope, Stress, an optional part with a cost |
+| a choice | an option of several, a number, something to divide |
+| several possible targets | one ally of two or more |
+| a reaction, an action or reaction roll, or damage to Armor Slots | the player decides these |
+| something only the table knows | a confirmed situation, an enemy, a map area, a move |
+
+- A waiting use is named in the session log and the player can use it from the feature drawer or the hand. One that ran by
+  itself can't also be used by hand.
+- The party counts as together at a session's start, so ranges are not measured.
+- House rules' "Session-start effects" on Manual changes no sheet, Luckbringer's built-in Hope included, and leaves the GM a
+  note per effect. Prayer Dice, Rally Dice and the moon die are not covered by the switch.
+
+### Adversaries in a running encounter
+
+- An edit to an adversary's attack or features counts in a running encounter at once. Its Hit Points, Stress, Difficulty and
+  thresholds stay as they were when it joined, until the GM presses "Update numbers" on the tracker (Q7 a). Marks stay.
+- A new block starts from the book's improvised statistics by tier (CB p.208). The defeat rule (CB p.208: "When an adversary
+  marks their last Hit Point, they are defeated") reads the instance's own numbers, so an edit never defeats an adversary
+  by itself.
+- An adversary's stat block is the GM's only, homebrew or not. Players see a revealed adversary's name, as for any other.
+
 ## Corrections and undo
 
 A correction adds a compensating event to repair incorrect state.

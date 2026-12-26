@@ -13,6 +13,7 @@ import { TRANSFORMATION_EFFECTS } from "@/lib/srd/feature-effects/transformation
 import { TRANSFORMATIONS } from "@/lib/srd/heritage";
 import { hostMatches, riderPhase, type Host } from "../../../convex/lib/combatActions";
 import { actorOf, adversary, sheetOf } from "./engine/fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // Plan sheet-drawer, tracer FE-transformations (Q11 a): every transformation feature classified combat or passive runs
 // through runFeature with fixed dice. Expected numbers are worked out by hand from the feature text (HF p.35-40). RNG
@@ -66,7 +67,7 @@ describe("the transformations table (Q11)", () => {
 
   it("a vampire sheet holds Fangs and Feed, and both run", () => {
     const vampire = sheetOf("warrior", "call-of-the-brave", { transformationId: "vampire" });
-    const held = owned(vampire, { hopeAndFear: true }).map((f) => f.featureId);
+    const held = owned(vampire, { hopeAndFear: true, overlay: NO_HOMEBREW }).map((f) => f.featureId);
     expect(held).toEqual(expect.arrayContaining([FANGS, FEED]));
     for (const id of held.filter((h) => h.startsWith("transformation:"))) expect(FEATURE_EFFECTS.get(id)).toBeDefined();
   });

@@ -13,6 +13,7 @@ import { HAND_FEATURE, MAX_LIVE_AREAS } from "../../convex/combatAreaEdits";
 import { activeAreasOnMap, endAreasOwnerLeft, sightBlockers } from "../../convex/lib/combatAreas";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 async function arena() {
   const w = await buildWorld();
@@ -25,7 +26,7 @@ async function arena() {
     await ctx.db.patch("combatMaps", mapId, { live: true });
     await ctx.db.patch("combatMaps", other.mapId, { live: false });
   });
-  const areas = () => t.run((ctx) => activeAreasOnMap(ctx, mapId));
+  const areas = () => t.run((ctx) => activeAreasOnMap(ctx, mapId, NO_HOMEBREW));
   return { w, t, campaignId, mapId, otherMapId: other.mapId, gm, player, areas };
 }
 
@@ -52,7 +53,7 @@ describe("GM area edits (combatAreaEdits.ts)", () => {
     expect(row).toMatchObject({ _id: id, featureId: HAND_FEATURE, label: "Dark Cloud", shape: "circle", centre: { kind: "square", x: 6, y: 10 }, radius: "close", blocksSight: true, expires: "scene", characterId: a.w.characterA });
     // Close = 6 squares (CB p.103); the disc reaches half a square past it (stored divided by the vision engine's 0.55 factor).
     const tokens = await a.t.run((ctx) => ctx.db.query("combatTokens").collect());
-    expect(sightBlockers(await a.areas(), tokens)).toEqual([{ kind: "area", x: 6.5, y: 10.5, r: 6.5 / 0.55, sight: "block" }]);
+    expect(sightBlockers(await a.areas(), tokens, NO_HOMEBREW)).toEqual([{ kind: "area", x: 6.5, y: 10.5, r: 6.5 / 0.55, sight: "block" }]);
     const seen = await a.player.query(api.combatAreas.list, { campaignId: a.campaignId, mapId: a.mapId });
     expect(seen).toMatchObject([{ _id: id, label: "Dark Cloud", radius: "close" }]);
   });

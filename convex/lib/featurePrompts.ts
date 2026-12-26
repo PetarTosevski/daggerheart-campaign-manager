@@ -26,7 +26,7 @@ import type { CardUse, Cost, Step } from "../../src/lib/domain/card-effects/type
 import { actorExtras, asCardEffect, featureCostShort, featureCostShortfalls } from "../../src/lib/domain/feature-effects/run";
 import { appError } from "../../src/lib/errors/app-error";
 import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -98,7 +98,7 @@ export async function liveTargetCount(
  * The feature's `rolledFirst` use (default its first action use), or INVALID. FEATURE_NOT_COMBAT without an entry.
  * `overlay` (plan homebrew HB9): the campaign's version of the feature.
  */
-export function rolledFirstUse(featureId: string, useId: string | undefined, overlay: HomebrewOverlay = NO_HOMEBREW): CardUse {
+export function rolledFirstUse(featureId: string, useId: string | undefined, overlay: HomebrewOverlay): CardUse {
   const entry = featureEffectIn(overlay, featureId);
   if (entry === undefined) throw appError("FEATURE_NOT_COMBAT");
   const use = pickUse(asCardEffect(entry), useId);
@@ -126,7 +126,7 @@ export async function rollAndStoreCount(
     /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72): a count can read the Spellcast value. */
     spellcastMode: MulticlassSpellcastMode;
     /** Plan homebrew HB9: the campaign's homebrew (its cards' domains for the actor). */
-    overlay?: HomebrewOverlay;
+    overlay: HomebrewOverlay;
   },
 ): Promise<{ requestId: Id<"combatRequests">; count: number }> {
   for (const row of await countRows(ctx, input.campaignId, input.character._id, input.featureId, input.use.id)) {
@@ -440,6 +440,6 @@ export async function characterName(ctx: QueryCtx, campaignId: Id<"campaigns">, 
 }
 
 /** The feature's first use's name (`overlay`, plan homebrew HB9: the campaign's version), else its id. */
-export function featureName(featureId: string, overlay: HomebrewOverlay = NO_HOMEBREW): string {
+export function featureName(featureId: string, overlay: HomebrewOverlay): string {
   return featureEffectIn(overlay, featureId)?.uses[0]?.name ?? featureId;
 }

@@ -396,7 +396,7 @@ export const holders = gmQuery({
     const row = await loadRow(ctx, entryId);
     const own = ownFeatureId(row);
     const original = row.mode === "replace" && row.archivedAt === undefined ? row.basedOn : undefined;
-    const overlay = original === undefined ? undefined : await contentOf(ctx, ctx.campaign);
+    const overlay = original === undefined ? NO_HOMEBREW : await contentOf(ctx, ctx.campaign);
     const out: { characterId: Id<"characters">; name: string; given: boolean }[] = [];
     for (const c of await partyOf(ctx, ctx.campaign._id)) {
       const sheet = sheetOrNull(c.sheet);

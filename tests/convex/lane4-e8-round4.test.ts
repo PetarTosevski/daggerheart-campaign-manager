@@ -26,6 +26,7 @@ import { featureEffect } from "../../src/lib/srd/feature-effects/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { actorOf, sheetOf } from "../unit/feature-effects/engine/fixtures";
 import { allowWorldEmails, buildWorld } from "./authz/world";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -59,7 +60,7 @@ describe("dcm-szfg: Otherworldly Ire pays every cost at the roll", () => {
       const character = (await ctx.db.get("characters", w.characterA))!;
       const sheet = { ...readSheet(character.sheet), hope: 2, classState: { favor: 4 } };
       await saveSheet(ctx, w.characterA, sheet);
-      const rolled = await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book" });
+      const rolled = await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book", overlay: NO_HOMEBREW });
       const after = readSheet((await ctx.db.get("characters", w.characterA))!.sheet);
       const rows = await ctx.db
         .query("actionLog")
@@ -82,7 +83,7 @@ describe("dcm-szfg: Otherworldly Ire pays every cost at the roll", () => {
       await saveSheet(ctx, w.characterA, sheet);
       let code = "none";
       try {
-        await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book" });
+        await rollAndStoreCount(ctx, { campaignId: w.campaignId, character, sheet, featureId: "test:ire", use: ire, userId: w.users.player, choices: { favor: 3 }, spellcastMode: "book", overlay: NO_HOMEBREW });
       } catch (e) {
         code = (e as { data?: { code?: string } }).data?.code ?? "thrown";
       }

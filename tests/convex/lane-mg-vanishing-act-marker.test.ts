@@ -17,6 +17,7 @@ import type { ActionKind } from "../../convex/lib/validators/actionLog";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 beforeEach(() => vi.useFakeTimers());
@@ -60,9 +61,9 @@ async function usedBeforeDeploy(r: Rogue): Promise<Effect[]> {
   await r.w.as("player").mutation(api.combatFeatures.useFeature, { campaignId: r.w.campaignId, characterId: r.w.characterA, featureId: VANISHING_ACT, targetTokenIds: [], choices: [], idempotencyKey: key() } as never);
   const used = await r.sheet();
   expect(used.conditions).toContain("cloaked");
-  expect(conditionSources(used, "cloaked")).toEqual([VANISHING_ACT]);
+  expect(conditionSources(used, "cloaked", NO_HOMEBREW)).toEqual([VANISHING_ACT]);
   await r.edit((s) => ({ effects: s.effects.filter((e) => e.text !== "cloaked") }));
-  expect(conditionSources(await r.sheet(), "cloaked")).toEqual([]);
+  expect(conditionSources(await r.sheet(), "cloaked", NO_HOMEBREW)).toEqual([]);
   // Plan lanes-2 E8.4 (dcm-lztq): a use now records its caster; a use from before the deploy did not (the migration
   // writes the marker without one, E6.4's sheetEffectCaster backfill adds it).
   return used.effects.map(({ casterId: _casterId, ...e }) => {
@@ -92,7 +93,7 @@ describe("migrations/vanishingActMarker:addMarker (dcm-3ias)", () => {
     await r.run();
     const after = await r.sheet();
     expect(after.effects).toEqual(expected);
-    expect(conditionSources(after, "cloaked")).toEqual([VANISHING_ACT]);
+    expect(conditionSources(after, "cloaked", NO_HOMEBREW)).toEqual([VANISHING_ACT]);
     // Nothing else on the sheet moved.
     expect({ ...after, effects: [] }).toEqual({ ...readSheet(before), effects: [] });
   });
@@ -143,7 +144,7 @@ describe("migrations/vanishingActMarker:addMarker (dcm-3ias)", () => {
     // dcm-3wt4 (user answer): one public feed row says why the Cloaked is gone.
     const ended = await endRows();
     expect(ended.map((row) => [row.summary, row.visibility, row.undoable])).toEqual([[`${after.name}: Cloaked ends (Vanishing Act)`, "public", false]]);
-    expect(conditionSources(after, "cloaked")).toEqual([]);
+    expect(conditionSources(after, "cloaked", NO_HOMEBREW)).toEqual([]);
     // Nothing else on the sheet moved.
     const was = readSheet(before);
     expect({ ...after, conditions: [] }).toEqual({ ...was, conditions: [] });

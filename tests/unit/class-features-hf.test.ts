@@ -12,6 +12,7 @@ import { applyRollOptions, rollDamage } from "@/lib/domain/dice/index";
 import type { RollRecord } from "@/lib/domain/duality";
 import { RuleError } from "@/lib/errors/app-error";
 import type { CharacterSheet } from "@/lib/validation/characters";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 const SUBCLASS: Record<string, string> = { assassin: "poisoners-guild", brawler: "juggernaut", warlock: "pact-of-the-endless", witch: "hedge" };
 
@@ -64,7 +65,7 @@ const dice = (...values: number[]) => {
 function act(sheet: CharacterSheet, key: string, input: Partial<FeatureUseInput> = {}): FeatureUseResult {
   const feature = findFeature(sheet, key);
   if (!feature?.use) throw new Error(`no ${key}`);
-  return feature.use({ sheet, params: {}, rng: dice(), others: [], ...input });
+  return feature.use({ sheet, params: {}, rng: dice(), others: [], ...input, overlay: NO_HOMEBREW });
 }
 
 const ruleMessage = (run: () => unknown): string => {
@@ -291,7 +292,7 @@ describe("integration (D5 TI-a)", () => {
   });
 
   it("a FeatureScope without hopeAndFear drops a Hope & Fear class's options, overrides and prompts, but not held Rally Dice", () => {
-    const off = { hopeAndFear: false, ikonis: false };
+    const off = { hopeAndFear: false, ikonis: false, overlay: NO_HOMEBREW };
     const bare = sheetOf("brawler", { primaryWeaponId: BRAWLERS_STRIKE, heldDice: [{ id: "rally-1", kind: "rally", sides: 6, until: "session" }] });
     expect(weaponOverrides(bare, undefined, off)).toEqual([]);
     expect(weaponOverrides(bare).map((o) => o.key)).toEqual(["brawlersStrike"]);

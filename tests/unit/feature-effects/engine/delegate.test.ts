@@ -6,6 +6,7 @@ import { featureAvailability, runFeature } from "@/lib/domain/feature-effects/ru
 import type { FeatureEffect } from "@/lib/domain/feature-effects/types";
 import { queueRng } from "@/lib/domain/dice";
 import { actorOf, fixed, sheetOf } from "./fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // Plan sheet-drawer, SD1 (NV2): D5 features run inside the feature's plan, so D5's classState, held dice and once-per
 // keys stay the one record. Book: Rally (CB p.28: "Once per session, … give yourself and each of your allies a Rally Die.
@@ -128,7 +129,7 @@ describe("resources pass both ways", () => {
 
   it("a delegator alone: unknown keys refuse, the sheet and the changed others are kept", () => {
     const sheet = sheetOf("guardian", "stalwart");
-    const d = createDelegator({ sheet, rng: queueRng([]) });
+    const d = createDelegator({ sheet, rng: queueRng([]), overlay: NO_HOMEBREW });
     expect(d.handler({ feature: "rally", params: {}, actor: { hope: 3, stress: 1, hp: 2, armor: 0, heldDice: [], featureUses: [] } })).toEqual({ ok: false, detail: 'No automated feature "rally".' });
     expect(d.sheet()).toBe(sheet);
     expect(d.others()).toEqual([]);

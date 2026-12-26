@@ -268,7 +268,7 @@ export const chargeOptions = campaignQuery({
     const size = sizeOf(attacker);
     const ranges = ruleMode(campaign, "definedRanges");
     const out: Infer<typeof chargeTarget>[] = [];
-    for (const enemy of await new Creatures(ctx, campaign._id, scene, sheet).visibleEnemies()) {
+    for (const enemy of await new Creatures(ctx, campaign._id, scene, sheet, undefined, await contentOf(ctx, campaign)).visibleEnemies()) {
       const target = enemy.token;
       if (!chargeable(attacker, target, ranges)) continue;
       const ts = sizeOf(target);

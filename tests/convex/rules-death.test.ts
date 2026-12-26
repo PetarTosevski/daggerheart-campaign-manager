@@ -13,6 +13,7 @@ import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { errorCode, key, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 function draft(name: string) {
   const cls = getClass("warrior")!;
@@ -224,7 +225,7 @@ describe("RX: X1 Death move prompt", () => {
       f.t.run(async (ctx) => {
         const campaign = (await ctx.db.get("campaigns", f.campaignId))!;
         const user = (await ctx.db.query("users").collect()).find((u) => u.email === (gm ? "gm@example.com" : "p1@example.com"))!;
-        return partyMemberOf(ctx, campaign, user, gm, "token" as Id<"combatTokens">, f.a);
+        return partyMemberOf(ctx, campaign, user, gm, "token" as Id<"combatTokens">, f.a, NO_HOMEBREW);
       });
     expect(await member(false)).toMatchObject({ down: true, deathMoveDue: true });
     await f.gm.mutation(api.ruleSettings.set, { campaignId: f.campaignId, change: { key: "deathMovePrompt", value: "manual" } });

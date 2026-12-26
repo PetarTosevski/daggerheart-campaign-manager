@@ -42,7 +42,7 @@ import { FRAME_OF } from "../../src/lib/frames/extras/common";
 import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { parseHeldFeatureId } from "../../src/lib/domain/feature-effects/ids";
 import { homebrewMessages } from "../../src/lib/errors/homebrew";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
 import type { FeatureEffect } from "../../src/lib/domain/feature-effects/types";
 import { applyUpgrades } from "../../src/lib/domain/feature-effects/upgrades";
@@ -174,7 +174,7 @@ export const homebrewChanged = () => appError("HOMEBREW_CHANGED", homebrewMessag
  * (`cardTokens` under `feat:<featureId>`; Feed, dcm-2g9), the Lunar Phases moon die (`moonPhase`, HF p.17), the items
  * carried (`holdsItem`) and the weapons' ranges (`weaponRange`).
  */
-export function ownFacts(sheet: CharacterSheet, featureId: string, overlay: HomebrewOverlay = NO_HOMEBREW): NonNullable<ActorState["facts"]> {
+export function ownFacts(sheet: CharacterSheet, featureId: string, overlay: HomebrewOverlay): NonNullable<ActorState["facts"]> {
   const key = tokenKeyOf(featureId);
   const rangeOf = (id: string | undefined) => {
     const w = id ? resolveWeapon(overlay, id) : undefined;
@@ -228,7 +228,7 @@ export function expandedLimitKey(key: string, targetIds: readonly string[]): str
 }
 
 /** The facts NV7 requirements read from the sheet (Q16 Flying, Q10 Beastform, Q5 stance, feature effects, conditions). */
-export function factsOf(sheet: CharacterSheet, rollUsedExperience: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): NonNullable<ActorState["facts"]> {
+export function factsOf(sheet: CharacterSheet, rollUsedExperience: boolean, overlay: HomebrewOverlay): NonNullable<ActorState["facts"]> {
   return {
     conditions: sheet.conditions,
     tags: sheet.effects.map((e) => e.text.split("; ")[0] ?? ""),
@@ -315,12 +315,11 @@ export function pickFeature(input: {
   delegateRoll?: RollRecord;
   /**
    * Plan homebrew HB9: the campaign's homebrew (`contentOf`): the held features (granted and item ones too), their entries
-   * and the sheet's numbers are the campaign's. Absent: none (the SRD's).
+   * and the sheet's numbers are the campaign's.
    */
-  overlay?: HomebrewOverlay;
+  overlay: HomebrewOverlay;
 }): FeaturePick {
-  const { sheet, featureId } = input;
-  const overlay = input.overlay ?? NO_HOMEBREW;
+  const { sheet, featureId, overlay } = input;
   const held = ownedHere(sheet, input.campaign, overlay);
   const feature = held.find((f) => f.featureId === featureId);
   if (feature === undefined) throw appError("FEATURE_NOT_OWNED");
@@ -381,6 +380,7 @@ export function pickFeature(input: {
       ...rolledCount,
       actor,
       sheet,
+      overlay,
       others,
       holdings,
       times: input.times,
@@ -460,7 +460,7 @@ export async function withCreatureAreas<F extends object>(
   token: Doc<"combatTokens">,
   facts: F,
   characterId: Id<"characters"> | null = null,
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): Promise<F & { areas: { featureId: string; own: boolean }[] }> {
   const areas = areaFactsFor(await activeAreasOnMap(ctx, scene.scene.map._id, overlay), scene.scene.tokens, token, characterId);
   return { ...facts, areas };
@@ -912,7 +912,7 @@ export async function resolveFeatureUse(
     let after = writeSheetChanges(base, plan.steps, c.tokenId, plan.cardId, pick.name, plan.exclusive, false, built.overlay);
     if (changedTo) after = { ...after, hp: Math.min(c.sheet.hpMax, changedTo.hp), stress: Math.min(c.sheet.stressMax, changedTo.stress), armorMarked: Math.max(0, changedTo.armor ?? base.armorMarked) };
     // DA10: an Unshakable ally rolls on the Stress the use marks on them (CB p.59).
-    const u = unshakePlan(base, after, plan, c.tokenId, false);
+    const u = unshakePlan(base, after, plan, c.tokenId, false, built.overlay);
     if (u.roll) notes.push(`${c.sheet.name}: ${unshakableText(u.roll)}`);
     after = u.sheet;
     for (let i = 0; i < (grants.get(c.tokenId) ?? 0); i++) after = grantExtraMove(after);

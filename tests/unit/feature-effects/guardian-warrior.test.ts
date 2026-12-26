@@ -15,6 +15,7 @@ import { FEATURE_CLASSIFICATION } from "@/lib/srd/feature-effects/classification
 import { GUARDIAN_WARRIOR_EFFECTS } from "@/lib/srd/feature-effects/guardian-warrior";
 import { SUBCLASSES } from "@/lib/srd/subclasses";
 import { actorOf, sheetOf } from "./engine/fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // Plan sheet-drawer, tracer FE-guardian-warrior: every Guardian and Warrior feature classified combat or passive runs
 // through runFeature with fixed dice. Expected numbers are worked out by hand from the book (Guardian CB p.36, Warrior
@@ -349,11 +350,11 @@ describe("Call of the Brave (CB p.48)", () => {
     const sheet = sheetOf("warrior", "call-of-the-brave", { hope: 2 });
     const record = (outcome: RollRecord["outcome"]): RollRecord => ({ kind: "action", manual: false, dice: [], modifier: 0, total: 5, outcome, difficulty: 15 });
     const args = { kind: "action" as const, trait: "strength" as const, attack: false };
-    const fearFail = plainRollAutos(sheet, args, record("failFear"), { hopeAndFear: false }, 0, () => 1, "book");
+    const fearFail = plainRollAutos(sheet, args, record("failFear"), { hopeAndFear: false, overlay: NO_HOMEBREW }, 0, () => 1, "book");
     expect(fearFail.names).toEqual(["Courage"]);
     expect(fearFail.sheet.hope).toBe(3);
-    expect(plainRollAutos(sheet, args, record("failHope"), { hopeAndFear: false }, 0, () => 1, "book").names).toEqual([]);
-    expect(plainRollAutos(sheet, args, record("successFear"), { hopeAndFear: false }, 0, () => 1, "book").names).toEqual([]);
+    expect(plainRollAutos(sheet, args, record("failHope"), { hopeAndFear: false, overlay: NO_HOMEBREW }, 0, () => 1, "book").names).toEqual([]);
+    expect(plainRollAutos(sheet, args, record("successFear"), { hopeAndFear: false, overlay: NO_HOMEBREW }, 0, () => 1, "book").names).toEqual([]);
   });
 
   it("Battle Ritual: once per long rest, confirmed: clear 2 Stress and gain 2 Hope", () => {

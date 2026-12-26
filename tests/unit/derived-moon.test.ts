@@ -2,12 +2,13 @@
 import { describe, expect, it } from "vitest";
 
 import { derivedDefense, derivedThresholds } from "@/lib/domain/characters/derived";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // Chainmail Armor: base thresholds 7 / 15 (CB 126). A Moon Witch at level 8 with the mastery.
 const witch = { level: 8, armorId: "chainmail-armor", subclassId: "moon", subclassRank: "mastery" as const, evasion: 10, primaryWeaponId: "dagger" };
 const at = (moonDie: number) => ({ ...witch, sessionFeatures: { moonDie } });
 const BASE = { major: 15, severe: 23 };
-const NO_HF = { hopeAndFear: false, ikonis: false };
+const NO_HF = { hopeAndFear: false, ikonis: false, overlay: NO_HOMEBREW };
 // Chainmail is Heavy (-1 to Evasion): the base derived Evasion is 9.
 const EVASION = 9;
 

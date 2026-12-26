@@ -1,3 +1,4 @@
+import { contentOf } from "./lib/homebrew";
 import { v } from "convex/values";
 
 import { tierForLevel } from "../src/lib/domain/characters/index";
@@ -6,7 +7,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { logAction, newGroupId } from "./lib/actionLog";
 import { partyMembers } from "./lib/adversaryHits";
-import { adversaryBefore, endInstanceEffectByGmFear, endSheetEffectByGmFear, fearEndsOnInstance, fearEndsOnSheet, liftTargetTags, type FearEnd } from "./lib/cardRows";
+import { adversaryBefore, endInstanceEffectByGmFear, endSheetEffectByGmFear, fearEndsOnInstance, fearEndsOnSheet, liftTargetTags, usesLookup, type FearEnd, type SourceLookup } from "./lib/cardRows";
 import { readSheet, saveSheet } from "./lib/characterSheet";
 import { spendFear } from "./lib/fear";
 import { gmQuery, keyedGmMutation } from "./lib/functions";
@@ -62,16 +63,16 @@ async function casterTiers(ctx: QueryCtx, campaignId: Doc<"campaigns">["_id"], i
   return (tokenId) => (tokenId === undefined ? 1 : (tiers.get(tokenId) ?? 1));
 }
 
-async function fearEndsOf(ctx: QueryCtx, campaignId: Doc<"campaigns">["_id"], target: Target): Promise<FearEnd[]> {
-  if (target.kind === "character") return fearEndsOnSheet(readSheet((await loadCharacterHere(ctx, campaignId, target.characterId)).sheet));
+async function fearEndsOf(ctx: QueryCtx, campaignId: Doc<"campaigns">["_id"], target: Target, lookup: SourceLookup): Promise<FearEnd[]> {
+  if (target.kind === "character") return fearEndsOnSheet(readSheet((await loadCharacterHere(ctx, campaignId, target.characterId)).sheet), lookup);
   const instance = await loadInstanceHere(ctx, campaignId, target.instanceId);
-  return fearEndsOnInstance(instance, await casterTiers(ctx, campaignId, instance));
+  return fearEndsOnInstance(instance, await casterTiers(ctx, campaignId, instance), lookup);
 }
 
 export const fearEnds = gmQuery({
   args: { target: targetValidator },
   returns: v.array(fearEndValidator),
-  handler: async (ctx, { target }) => fearEndsOf(ctx, ctx.campaign._id, target),
+  handler: async (ctx, { target }) => fearEndsOf(ctx, ctx.campaign._id, target, usesLookup(await contentOf(ctx, ctx.campaign))),
 });
 
 export const endByFear = keyedGmMutation({
@@ -80,7 +81,8 @@ export const endByFear = keyedGmMutation({
   handler: async (ctx, { target, effectId, fear }) =>
     ctx.once("combat_effects_end_by_fear", { target, effectId, fear }, async () => {
       const campaignId = ctx.campaign._id;
-      const cost = (await fearEndsOf(ctx, campaignId, target)).find((e) => e.effectId === effectId)?.fear;
+      const lookup = usesLookup(await contentOf(ctx, ctx.campaign));
+      const cost = (await fearEndsOf(ctx, campaignId, target, lookup)).find((e) => e.effectId === effectId)?.fear;
       if (cost === undefined) throw appError("INVALID", "A Fear spend doesn't end that effect.");
       if (cost !== fear) throw appError("INVALID", `Ending that effect costs ${cost} Fear.`);
       if (cost > 0) await spendFear(ctx, campaignId, cost, "move");
@@ -89,7 +91,7 @@ export const endByFear = keyedGmMutation({
       if (target.kind === "character") {
         const character = await loadCharacterHere(ctx, campaignId, target.characterId);
         const sheet = readSheet(character.sheet);
-        const out = endSheetEffectByGmFear(sheet, effectId);
+        const out = endSheetEffectByGmFear(sheet, effectId, lookup);
         if (out === null) throw appError("INVALID", "A Fear spend doesn't end that effect.");
         await saveSheet(ctx, character._id, out.sheet);
         await logAction(ctx, {
@@ -108,11 +110,11 @@ export const endByFear = keyedGmMutation({
         // there (HF p.8: "the GM spends a number of Fear equal to your tier to clear it"), in the same undo group.
         const ended = sheet.effects.filter((e) => e.id === effectId);
         const still = [out.sheet, ...(await partyMembers(ctx, campaignId)).filter((m) => m.character._id !== character._id).map((m) => m.sheet)];
-        const lifted = await liftTargetTags(ctx, { campaignId, ended, still, groupId, actorId: ctx.user._id });
+        const lifted = await liftTargetTags(ctx, { campaignId, ended, still, groupId, actorId: ctx.user._id, lookup });
         return { spent: cost, lines: [...out.lines, ...lifted] };
       }
       const instance = await loadInstanceHere(ctx, campaignId, target.instanceId);
-      const out = endInstanceEffectByGmFear(instance, effectId);
+      const out = endInstanceEffectByGmFear(instance, effectId, lookup);
       if (out === null) throw appError("INVALID", "A Fear spend doesn't end that effect.");
       await ctx.db.patch("encounterAdversaries", instance._id, { ...out.patch, updatedAt: Date.now() });
       // The instance's row is the GM's (U1: a player never reads an enemy's modifiers).

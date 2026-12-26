@@ -422,9 +422,9 @@ class Work {
     readonly encounterInstances: readonly Doc<"encounterAdversaries">[],
     readonly encounter: Doc<"encounters">,
     /** AA2c: the live session (`campaignState.sessionStartedAt`); session-limited uses of it still count. */
-    readonly session?: number,
+    readonly session: number | undefined,
     /** Plan homebrew HB8: the campaign's homebrew (a Transform's form, the stat block maximums it brings). */
-    readonly overlay: HomebrewOverlay = NO_HOMEBREW,
+    readonly overlay: HomebrewOverlay,
   ) {
     this.selfAfter = selfCombatant(instance, block, overlay);
     this.tokensAfter = instance.tokens ?? 0;
@@ -471,7 +471,7 @@ class Work {
       for (const member of this.party) {
         const id = member.character._id as string;
         const sheet = this.sheets.get(id)?.after ?? member.sheet;
-        const r = endAdversaryConditions(sheet, occ, { role: "caster", casterId });
+        const r = endAdversaryConditions(sheet, occ, { role: "caster", casterId, overlay: this.overlay });
         if (r.ended.length === 0) continue;
         this.sheets.set(id, { member, after: r.sheet });
         this.gm.push(...r.lines);
@@ -861,7 +861,7 @@ async function commit(ctx: MutationCtx, w: Work, log: { campaignId: Id<"campaign
   }
   for (const { member, after: written } of w.sheets.values()) {
     // DA10: Unshakable (CB p.59) on the Stress the feature marked without a hit (a hit's Stress rides with it).
-    const shaken = unshake(member.sheet, written, Math.max(0, written.stress - member.sheet.stress));
+    const shaken = unshake(member.sheet, written, Math.max(0, written.stress - member.sheet.stress), w.overlay);
     const after = shaken.sheet;
     await saveSheet(ctx, member.character._id, after);
     await logUnshakable(ctx, { campaignId: log.campaignId, characterId: member.character._id, actorId: log.actorId, name: member.sheet.name, groupId: log.groupId, kind: "adversary" }, shaken.roll);
@@ -1018,7 +1018,8 @@ function targetDisadvantage(
   instance: Doc<"encounterAdversaries">,
   gated: { selfToken?: Doc<"combatTokens">; paidOff: readonly string[]; offers: BuyOffer[] },
   /** Rule switches RC2, C1 (CB p.102): Manual = Hidden / Cloaked give no disadvantage by themselves (the GM gets a note). */
-  conditionDice: ModeOf<"conditionDice"> = "book",
+  conditionDice: ModeOf<"conditionDice">,
+  overlay: HomebrewOverlay,
 ): number {
   if (p.kind !== "pc") return 0;
   const hidden = conditionDice === "manual" ? 0 : hiddenAgainst(p.member.sheet.conditions);
@@ -1027,10 +1028,10 @@ function targetDisadvantage(
   const distance = gated.selfToken && p.token ? tokenDistance(gated.selfToken, p.token) : undefined;
   const info = { tags: instance.tags ?? [], ...(distance !== undefined ? { distance } : {}) };
   // Every buy-off on offer (none paid), then the disadvantage left after the paid ones.
-  for (const b of pcTarget(p.member.character._id, p.member.sheet, 0, info).buyOff ?? []) {
+  for (const b of pcTarget(p.member.character._id, p.member.sheet, 0, info, {}, overlay).buyOff ?? []) {
     gated.offers.push({ characterId: p.member.character._id, featureId: b.featureId, costs: b.costs, paid: gated.paidOff.includes(b.featureId) });
   }
-  return hidden + (pcTarget(p.member.character._id, p.member.sheet, 0, { ...info, paidOff: gated.paidOff }).disadvantage ?? 0);
+  return hidden + (pcTarget(p.member.character._id, p.member.sheet, 0, { ...info, paidOff: gated.paidOff }, {}, overlay).disadvantage ?? 0);
 }
 
 /**
@@ -1341,7 +1342,7 @@ export async function adversaryAction(
   const conditionDice = ruleMode(campaign, "conditionDice");
   // RFA (C1 Book, CB p.102): a Vulnerable PC target gives advantage against that target; a signed residual per target.
   const own = attack
-    ? targets.picks.map((p) => ({ id: p.combatant.id, disadvantage: targetDisadvantage(p, instance, gated, conditionDice) + (p.kind === "pc" ? (replay?.disadvantageAgainst[p.member.character._id] ?? 0) : 0), advantage: targetAdvantage(p, conditionDice) }))
+    ? targets.picks.map((p) => ({ id: p.combatant.id, disadvantage: targetDisadvantage(p, instance, gated, conditionDice, scene.overlay) + (p.kind === "pc" ? (replay?.disadvantageAgainst[p.member.character._id] ?? 0) : 0), advantage: targetAdvantage(p, conditionDice) }))
     : [];
   const { advantage: commonAdvantage, disadvantage: common, residual } = splitTargetEdge(own);
   const advantage = ownAdvantage + commonAdvantage;

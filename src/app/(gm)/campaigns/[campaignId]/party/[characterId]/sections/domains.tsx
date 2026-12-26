@@ -29,6 +29,7 @@ import {
   type Tier,
 } from "@/lib/domain/level-up";
 import { loadoutMax } from "@/lib/domain/transformations";
+import type { HomebrewOverlay } from "@/lib/homebrew/overlay";
 import { resolveCard, type ResolvedCard } from "@/lib/homebrew/resolve/card";
 import { DOMAIN_CARD_ART, getDomain, type ClassDef, type DomainCard } from "@/lib/srd";
 import type { AdvancementOption } from "@/lib/validation/characters";
@@ -65,8 +66,8 @@ function usedLabel(sheet: Parameters<typeof cardAvailability>[0], cardId: string
 }
 
 /** A grimoire's used spells, one line each (G3); other cards have none. */
-function usedSpells(sheet: Parameters<typeof usedSpellLines>[0], card: DomainCard): string[] {
-  return card.type === "grimoire" ? usedSpellLines(sheet, card.id) : [];
+function usedSpells(sheet: Parameters<typeof usedSpellLines>[0], card: DomainCard, overlay: HomebrewOverlay): string[] {
+  return card.type === "grimoire" ? usedSpellLines(sheet, card.id, overlay) : [];
 }
 
 /**
@@ -276,7 +277,7 @@ export function DomainCardsSection({ cls }: { cls: ClassDef | undefined }) {
                   const used = usedLabel(sheet, card.id);
                   return (
                     <div role="listitem" key={card.id} className="dk-hand-card" style={fan(i, loadout.length, used !== null)}>
-                      <CardFace card={card} focusable used={used} spells={usedSpells(sheet, card)}>
+                      <CardFace card={card} focusable used={used} spells={usedSpells(sheet, card, overlay)}>
                         {canEdit ? (
                           <button type="button" className="dk-btn" disabled={busy !== null} onClick={() => void move(card, "vault")}>
                             Move to vault
@@ -321,7 +322,7 @@ export function DomainCardsSection({ cls }: { cls: ClassDef | undefined }) {
                   const cost = (duringRest && restOpen) || card.recallCost === 0 ? "free" : `${card.recallCost} Stress`;
                   return (
                     <div role="listitem" key={card.id} className="dk-spread-card" style={{ "--d": `${i * 55}ms` } as CSSProperties}>
-                      <CardFace card={card} used={usedLabel(sheet, card.id)} spells={usedSpells(sheet, card)}>
+                      <CardFace card={card} used={usedLabel(sheet, card.id)} spells={usedSpells(sheet, card, overlay)}>
                         {canEdit ? (
                           block ? (
                             <span className="dk-block">{block}</span>
@@ -534,6 +535,7 @@ function DeckCard({
   onTake: () => void;
   levelUp?: ReactNode;
 }) {
+  const overlay = useHomebrewOverlay();
   const { sheet } = useSheet();
   const [flipped, setFlipped] = useState(false);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -579,7 +581,7 @@ function DeckCard({
         {locked ? <span className="dkc-lock">{unlocks ? `Unlocks at level ${unlocks}` : "Out of reach"}</span> : null}
         {above && !locked && !owned ? <span className="dkc-lock">Above level</span> : null}
         <footer className="dkc-foot">
-          <CardMore card={card} used={usedLabel(sheet, card.id)} spells={usedSpells(sheet, card)} className="dkc-more" />
+          <CardMore card={card} used={usedLabel(sheet, card.id)} spells={usedSpells(sheet, card, overlay)} className="dkc-more" />
           <span className="flex-1" />
           {owned ? <span className="dkc-badge">{sheet.domainCards.loadout.includes(card.id) ? "In loadout" : "In vault"}</span> : null}
           {locked ? (

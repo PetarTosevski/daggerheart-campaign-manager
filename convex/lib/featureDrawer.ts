@@ -25,7 +25,7 @@ import { asCardEffect, featureAvailability } from "../../src/lib/domain/feature-
 import { offeredActivation } from "../../src/lib/domain/session-features/start-uses";
 import { activeUpgrades, applyUpgrades } from "../../src/lib/domain/feature-effects/upgrades";
 import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { FEATURE_CLASSIFICATION } from "../../src/lib/srd/feature-effects/classification";
 import { RANGER_ROGUE_IDS } from "../../src/lib/srd/feature-effects/ranger-rogue";
 import { HEX_DROP_CHOICE } from "../../src/lib/srd/feature-effects/seraph-witch";
@@ -171,7 +171,7 @@ export function drawerOf(
   sheet: CharacterSheet,
   campaign: Pick<Doc<"campaigns">, "frameId" | "options" | "ruleModes">,
   augments: readonly string[] = [],
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): Drawer {
   const held = ownedHere(sheet, campaign, overlay);
   // HB13: the features of homebrew items (source `item`, HB4: equipped weapons and armor, carried loot) are listed under

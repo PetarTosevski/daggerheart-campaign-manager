@@ -196,7 +196,7 @@ export function beastformEnds(sheet: CharacterSheet, hit: { lastHp: boolean; sev
  * (`draft`), an ask already answered by it (no `answeredBy`: the data's, not the GM's); otherwise an open ask the GM
  * answers. Null when nothing needs asking.
  */
-export function openingKeywordAsk(info: KeywordInfo, draft: DamageKeyword | undefined, target: PartyMember | undefined, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): KeywordAsk | null {
+export function openingKeywordAsk(info: KeywordInfo, draft: DamageKeyword | undefined, target: PartyMember | undefined, hopeAndFear: boolean, overlay: HomebrewOverlay): KeywordAsk | null {
   if (info.known || target === undefined) return null;
   const guard = keywordGuards(target.sheet, hopeAndFear, overlay)[0];
   if (!guard) return null;
@@ -466,7 +466,7 @@ export async function respondToHit(ctx: MutationCtx, input: RespondInput): Promi
     folds = run.folds;
     const cardName = resolveCard(overlay, card.cardId)?.name ?? card.cardId;
     // DA10: Unshakable (CB p.59) on the card's Stress cost.
-    const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, run.result.plan, characterId, cardName, overlay), run.result.plan, characterId, true);
+    const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, run.result.plan, characterId, cardName, overlay), run.result.plan, characterId, true, overlay);
     if (u.roll) unshaken.push(u.roll);
     // Plan lanes-2, E2.3 (TASK-LN2-R1's finding): the card's manual words go on its line, as a feature answer's do.
     // Plan lanes-2, E2.4 (dcm-8fc2): what the card's own roll ended on the responder (Vanishing Act's Cloaked) is named.
@@ -676,7 +676,7 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     // DA10 (CB p.59 Unshakable, user 2026-10-30): a d6 for each Stress the hit (marked instead of HP) and its riders
     // would mark; a 6 skips that one. Counted before the after-hit uses, so "when you mark a Stress" reads the result.
     const riderStress = !res.missed ? (p.riders ?? []).reduce((n, r) => n + (r.kind === "stress" ? Math.max(0, Math.trunc(r.amount)) : 0), 0) : 0;
-    const shaken = unshake(sheet, next, result.stressMarked + (result.overflow ? 1 : 0) + riderStress);
+    const shaken = unshake(sheet, next, result.stressMarked + (result.overflow ? 1 : 0) + riderStress, rebuilt.overlay);
     next = shaken.sheet;
     const hpMarked = Math.max(0, next.hp - sheet.hp);
     deathMove = next.hpMax > 0 && sheet.hp < next.hpMax && next.hp >= next.hpMax;
@@ -705,7 +705,7 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     for (const [i, u] of uses.auto.entries()) {
       const ran = runAfterHitCard(target, next, u.cardId, u.useId, { amount: result.taken, ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}) }, `${row._id}:after:${i}`, rebuilt.spellcastMode, rebuilt.overlay);
       if ("ok" in ran) continue;
-      const shook = unshakePlan(next, sheetAfterCard(next, ran.plan, target.character._id, ran.cardName, rebuilt.overlay), ran.plan, target.character._id, true);
+      const shook = unshakePlan(next, sheetAfterCard(next, ran.plan, target.character._id, ran.cardName, rebuilt.overlay), ran.plan, target.character._id, true, rebuilt.overlay);
       if (shook.roll) laterRolls.push(shook.roll);
       next = shook.sheet;
       autos.push(ran.cardName);
@@ -713,7 +713,7 @@ export async function resolveIncomingHit(ctx: MutationCtx, input: { row: HitRow;
     // SD4: after-hit feature uses: autos run now (Unshakable, Elemental Incarnation's Fire); reactions are offered.
     const scope = { hopeAndFear: await hopeAndFearOf(ctx, row.campaignId), toAttacker: await attackerBandsOnMap(ctx, row.mapId, p.attacker) };
     const toAttacker = scope.toAttacker(target.character._id);
-    const pcNow = windowPcOf({ character: target.character, sheet: next }, undefined, { hopeAndFear: scope.hopeAndFear, spellcastMode: rebuilt.spellcastMode, ...(toAttacker !== undefined ? { bandToAttacker: toAttacker } : {}), overlay: rebuilt.overlay });
+    const pcNow = windowPcOf({ character: target.character, sheet: next }, undefined, { hopeAndFear: scope.hopeAndFear, spellcastMode: rebuilt.spellcastMode, ...(toAttacker !== undefined ? { bandToAttacker: toAttacker } : {}), overlay: rebuilt.overlay }, rebuilt.overlay);
     const featureUses = afterHitFeatures(pcNow, facts, { ...(pcNow.actor ? { subject: pcNow.actor } : {}), ...(rebuilt.attacker ? { source: rebuilt.attacker.combatant } : {}), taken: result.taken });
     for (const [i, u] of featureUses.auto.entries()) {
       // DA10: Unshakable already rolled on each Stress above (`unshake`).
@@ -916,7 +916,7 @@ export type HitEnds = {
  * with two holders of the card it is left to the GM, E6 Q3). A hit reduced to no Hit Points is skipped (the window's
  * `endedOnNoHp` decides `reducedToNoHp`, dcm-sim).
  */
-export function hitEndEvents(sheet: CharacterSheet, occ: Extract<EndOccurrence, { kind: "damageTaken" }>, targetId: Id<"characters">, party: readonly PartyMember[], overlay: HomebrewOverlay = NO_HOMEBREW): HitEnds {
+export function hitEndEvents(sheet: CharacterSheet, occ: Extract<EndOccurrence, { kind: "damageTaken" }>, targetId: Id<"characters">, party: readonly PartyMember[], overlay: HomebrewOverlay): HitEnds {
   const none: HitEnds = { sheet, names: [], lines: [], maintain: [], others: [] };
   if (occ.severity === "none" && occ.hpMarked === 0) return none;
   // Plan homebrew HB8: the ends of the campaign's version of each effect's card or feature.
@@ -959,12 +959,12 @@ export async function hitCasterEnds(
   row: HitRow,
   characterId: Id<"characters">,
   occ: Extract<EndOccurrence, { kind: "damageTaken" }>,
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): Promise<{ before: AdversaryBefore[]; lines: string[]; areas: string[] }> {
   if (occ.severity === "none" && occ.hpMarked === 0) return { before: [], lines: [], areas: [] };
   const tokenId = await pcTokenOf(ctx, row, characterId);
   const inst = tokenId !== null ? await endForCasterOnInstances(ctx, row.campaignId, tokenId, occ, usesLookup(overlay)) : { before: [], lines: [] };
-  const areas = await endCasterAreas(ctx, row.campaignId, characterId, occ);
+  const areas = await endCasterAreas(ctx, row.campaignId, characterId, occ, undefined, overlay);
   return { before: inst.before, lines: [...inst.lines, ...areas.map((a) => `${a} ends (its caster took ${SEVERITY_WORD[occ.severity]} damage)`)], areas };
 }
 
@@ -1064,8 +1064,8 @@ export function runAfterHitFeature(
   seed: string,
   choices: readonly CardChoice[],
   spellcastMode: MulticlassSpellcastMode,
-  unshaken?: UnshakableRoll[],
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  unshaken: UnshakableRoll[] | undefined,
+  overlay: HomebrewOverlay,
 ): ({ ok: true; plan: RunPlan; sheet: CharacterSheet }) | RunRefusal {
   const use = featureUse(effect, useId);
   if (!use) return { ok: false, reason: "noUse", detail: effect.featureId };
@@ -1136,7 +1136,7 @@ export async function respondAfterHit(ctx: MutationCtx, input: RespondInput & { 
   if (choice.kind === "card") {
     const ran = runAfterHitCard(member, member.sheet, choice.cardId, choice.useId, { amount: offer.hpMarked }, `${row._id}:afterHit`, spellcastMode, overlay);
     if ("ok" in ran) throw offerGone(overlay, choice.cardId, ran) ? appError("HOMEBREW_CHANGED") : cardRefusal(ran);
-    const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, ran.plan, characterId, ran.cardName, overlay), ran.plan, characterId, true);
+    const u = unshakePlan(member.sheet, sheetAfterCard(member.sheet, ran.plan, characterId, ran.cardName, overlay), ran.plan, characterId, true, overlay);
     if (u.roll) unshaken.push(u.roll);
     next = u.sheet;
     name = ran.cardName;
@@ -1207,7 +1207,7 @@ async function payToMaintain(
   const paid = payMaintain(member.sheet, maintain);
   if (paid === null) throw appError("CARD_COST_UNPAID", "stress");
   const stress = Math.max(0, paid.stress - member.sheet.stress) + Math.max(0, paid.hp - member.sheet.hp);
-  const shaken = unshake(member.sheet, paid, stress);
+  const shaken = unshake(member.sheet, paid, stress, overlay);
   const next: CharacterSheet = { ...shaken.sheet, effects: [...shaken.sheet.effects, effect].slice(-20) };
   const label = effect.text.split("; ")[0] ?? effect.source;
   await saveSheet(ctx, characterId, next);
@@ -1271,7 +1271,7 @@ export type FeatureView = {
 };
 
 /** The prompt's view of one feature use (SD4). */
-export function featureView(effect: FeatureEffect, useId: string, sheet: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): FeatureView {
+export function featureView(effect: FeatureEffect, useId: string, sheet: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay): FeatureView {
   const use = featureUse(effect, useId);
   const held = owned(sheet, { hopeAndFear, overlay }).find((f) => f.featureId === effect.featureId);
   return {

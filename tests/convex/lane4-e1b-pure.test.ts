@@ -20,6 +20,7 @@ import type { RollRecord } from "../../src/lib/domain/duality";
 import type { AttackedRider, Step } from "../../src/lib/domain/card-effects/types";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -119,7 +120,7 @@ describe("dcm-kso9 / dcm-j5aw: Lead by Example's benefit (CB p.342)", () => {
 
   it("clearing a Stress runs on the attacker", async () => {
     const sheet = { ...(await aSheet()), stress: 2 };
-    const out = attackerStepsRun(sheet, "Lead by Example", benefitSteps([choose], "stress")!, () => 1, "book");
+    const out = attackerStepsRun(sheet, "Lead by Example", benefitSteps([choose], "stress")!, () => 1, "book", NO_HOMEBREW);
     expect(out.sheet.stress).toBe(1);
     expect(out.line).toBe("Lead by Example: clears 1 Stress");
   });
@@ -130,14 +131,14 @@ describe("dcm-kso9 / dcm-j5aw: Lead by Example's benefit (CB p.342)", () => {
     const instance = (caster?: string) =>
       ({ tags: ["Breaking Blow"], conditions: [], effects: caster ? [{ id: `card:breaking-blow:1~${caster}`, source: "Breaking Blow", label: "Breaking Blow", until: "manual" }] : [] }) as unknown as Pick<Doc<"encounterAdversaries">, "effects" | "tags" | "conditions">;
     // Recorded caster: another holder of the card still gets the rider; the caster doesn't.
-    expect(instanceAttackedRiders(instance("tok-caster"), withCard, { tokenId: "tok-other", characterId: "char-other" }).map((r) => r.label)).toEqual(["Breaking Blow"]);
-    expect(instanceAttackedRiders(instance("tok-caster"), withCard, { tokenId: "tok-caster", characterId: "char-caster" })).toEqual([]);
+    expect(instanceAttackedRiders(instance("tok-caster"), withCard, { tokenId: "tok-other", characterId: "char-other" }, NO_HOMEBREW).map((r) => r.label)).toEqual(["Breaking Blow"]);
+    expect(instanceAttackedRiders(instance("tok-caster"), withCard, { tokenId: "tok-caster", characterId: "char-caster" }, NO_HOMEBREW)).toEqual([]);
     // No caster recorded: the old holder rule.
-    expect(instanceAttackedRiders(instance(), withCard, { tokenId: "tok-other", characterId: "char-other" })).toEqual([]);
+    expect(instanceAttackedRiders(instance(), withCard, { tokenId: "tok-other", characterId: "char-other" }, NO_HOMEBREW)).toEqual([]);
     // Orchestrator (merge with E1.4a): the marker's stored `casterId` (E1.4a's `castWrites`) names the caster too.
     const stored = { tags: ["Breaking Blow"], conditions: [], effects: [{ id: "card:breaking-blow:1", source: "Breaking Blow", label: "Breaking Blow", until: "manual", casterId: "char-caster" }] } as unknown as Pick<Doc<"encounterAdversaries">, "effects" | "tags" | "conditions">;
-    expect(instanceAttackedRiders(stored, withCard, { tokenId: "tok-other", characterId: "char-other" }).map((r) => r.label)).toEqual(["Breaking Blow"]);
-    expect(instanceAttackedRiders(stored, withCard, { tokenId: "tok-caster", characterId: "char-caster" })).toEqual([]);
+    expect(instanceAttackedRiders(stored, withCard, { tokenId: "tok-other", characterId: "char-other" }, NO_HOMEBREW).map((r) => r.label)).toEqual(["Breaking Blow"]);
+    expect(instanceAttackedRiders(stored, withCard, { tokenId: "tok-caster", characterId: "char-caster" }, NO_HOMEBREW)).toEqual([]);
   });
 });
 
@@ -146,8 +147,8 @@ describe("dcm-lbai: a reach picked with the attack (Manipulate Magic, CB p.47)",
   const rider = (option: string): PickedRider => ({ source: "feature", id: mm, useId: "main", name: "Manipulate Magic", trigger: { kind: "afterYouRoll", roll: "any" }, phase: "after", choices: [{ id: "opt:option", value: [option] }], auto: false });
 
   it("counts the reach option only when it is picked", () => {
-    expect(setupReach([rider("reach")])).toBe(1);
-    expect(setupReach([rider("roll")])).toBe(0);
-    expect(setupReach([])).toBe(0);
+    expect(setupReach([rider("reach")], NO_HOMEBREW)).toBe(1);
+    expect(setupReach([rider("roll")], NO_HOMEBREW)).toBe(0);
+    expect(setupReach([], NO_HOMEBREW)).toBe(0);
   });
 });

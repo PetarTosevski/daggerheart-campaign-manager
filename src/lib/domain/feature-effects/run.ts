@@ -43,6 +43,7 @@ import { unstoppableMax } from "../class-features/classes/guardian";
 import { favorOf, patronDie } from "../class-features/classes/warlock";
 import type { Registry } from "../class-features/index";
 import type { OtherSheet } from "../class-features/types";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../homebrew/overlay";
 import type { Shortfall } from "../../errors/app-error";
 import type { CharacterSheet, FeatureUse } from "../../validation/characters";
 import { createDelegator, delegatedExhaustion, heldDiceState } from "./delegate";
@@ -87,6 +88,8 @@ export interface FeatureRunContext extends Omit<RunContext, "useId" | "limitKeys
   /** The roll a delegated D5 feature acts on (Volatile Magic, Patron's Boon). */
   delegateRoll?: RollRecord;
   registry?: Registry;
+  /** Plan homebrew HB21: the campaign's homebrew a delegated D5 feature reads (with `sheet`; absent: none). */
+  overlay?: HomebrewOverlay;
 }
 
 export type FeatureRunResult =
@@ -125,7 +128,7 @@ export function runFeature(effect: FeatureEffect, useId: string | undefined, con
   const card = asCardEffect(upgraded);
   const use = pickUse(card, useId);
   if (!use) return refuse("noUse", `No use "${useId ?? ""}" on ${effect.featureId}.`);
-  const { sheet, others, holdings, times = 1, delegateRoll, registry, ...rest } = context;
+  const { sheet, others, holdings, times = 1, delegateRoll, registry, overlay = NO_HOMEBREW, ...rest } = context;
 
   if (sheet) {
     const d5 = delegatedExhaustion(sheet, use, registry);
@@ -136,7 +139,7 @@ export function runFeature(effect: FeatureEffect, useId: string | undefined, con
 
   const dieSides = holdings ? upgradedDieSides(effect, use.id, holdings) : undefined;
   const delegator = sheet
-    ? createDelegator({ sheet, ...(others ? { others } : {}), rng: context.rng, ...(delegateRoll ? { roll: delegateRoll } : {}), ...(dieSides ? { dieSides } : {}), ...(registry ? { registry } : {}) })
+    ? createDelegator({ sheet, overlay, ...(others ? { others } : {}), rng: context.rng, ...(delegateRoll ? { roll: delegateRoll } : {}), ...(dieSides ? { dieSides } : {}), ...(registry ? { registry } : {}) })
     : undefined;
   const runnable: CardEffect = { ...card, uses: card.uses.map((u) => (u.id === use.id ? repeated(u, times) : u)) };
   const result = run(runnable, {

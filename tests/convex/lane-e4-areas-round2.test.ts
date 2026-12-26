@@ -30,6 +30,7 @@ import type { AreaSpec } from "../../src/lib/domain/card-effects/types";
 import { areaHpMarked, carriedTo, moveBreaks, rangesCrossed, reduceRange, seesThrough, wall, wallBetween } from "../../src/lib/domain/feature-effects/areas";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 // ---------------------------------------------------------------- fixtures
 
@@ -151,7 +152,7 @@ async function arena() {
     });
   const move = (tokenId: Id<"combatTokens">, x: number, y: number, carry?: string[]) => (tokenId === ids.ash ? player : gm).mutation(api.combatTokens.move, { campaignId, tokenId, x, y, ...(carry ? { carry } : {}) });
   const rows = () => t.run((ctx) => ctx.db.query("actionLog").collect());
-  const areas = () => t.run((ctx) => activeAreasOnMap(ctx, mapId));
+  const areas = () => t.run((ctx) => activeAreasOnMap(ctx, mapId, NO_HOMEBREW));
   const token = (id: Id<"combatTokens">) => t.run(async (ctx) => (await ctx.db.get("combatTokens", id))!);
   return { w, t, campaignId, mapId, gm, player, ...ids, enemy, place, move, rows, areas, token };
 }
@@ -187,7 +188,7 @@ describe("live areas, round 2 (combatAreas.ts, combatTokens.move, combatVision.t
       return {
         ash: lineOfSight(preparedFor(scene, a.w.characterA), ash, at(guard.tokenId), scene.visionObjects).lineOfSight,
         bryn: lineOfSight(preparedFor(scene, a.w.characterB), bryn, ash, scene.visionObjects).lineOfSight,
-        hidden: observerConditions(await activeAreasOnMap(ctx, a.mapId), scene.tokens, ash, at(guard.tokenId)),
+        hidden: observerConditions(await activeAreasOnMap(ctx, a.mapId, NO_HOMEBREW), scene.tokens, ash, at(guard.tokenId), NO_HOMEBREW),
       };
     });
     expect(sight.ash).toBe(true);

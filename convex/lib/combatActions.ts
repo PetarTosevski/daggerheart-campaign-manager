@@ -27,22 +27,19 @@
  *
  * Plan homebrew HB7 (docs/tasks/TASK-HB7.md): every card, feature, weapon and adversary lookup goes through the campaign's
  * overlay (`contentOf`, read once per call and passed down; `RiderEnv.overlay`), so riders, weapons, a target's tags and
- * conditions and ally uses are the campaign's version. Exported helpers take it as an optional last argument (default
- * `NO_HOMEBREW`, the SRD) while their other callers are converted.
+ * conditions and ally uses are the campaign's version. Exported helpers require it (HB21).
  */
 import { ConvexError, v, type Infer } from "convex/values";
 
 import { featureUseKey, keyAvailability, requirementMet, stateCheckMet, type CreatureFacts } from "../../src/lib/domain/card-effects/availability";
 import { rollMatches, run as runCardUse, type PlanStep, type RunPlan } from "../../src/lib/domain/card-effects/run";
 import { rangeAsk } from "../../src/lib/domain/card-effects/rule-notes";
-import type { AttackedRider, CardUse, CreatureKey, DamageKeyword, DamageType, Mod, Range, RollFilter, RollResult, RollSpec, Step, TargetSpec, Trigger } from "../../src/lib/domain/card-effects/types";
+import type { AttackedRider, CardUse, CreatureKey, DamageKeyword, DamageType, Range, RollFilter, RollResult, RollSpec, Step, TargetSpec, Trigger } from "../../src/lib/domain/card-effects/types";
 import { adversaryNumberEnv, passiveSummary, type PassiveSummary } from "../../src/lib/domain/adversary-actions/index";
-import { conditionName, conditionStepsOf, lastingModsOf } from "../../src/lib/domain/adversary-effects/run";
+import { conditionName, lastingModsOf } from "../../src/lib/domain/adversary-effects/run";
 import { resolveNumber } from "../../src/lib/domain/combat-actions/numbers";
-import { allAdversaryEffects } from "../../src/lib/srd/adversary-effects/index";
-import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { resolveAdversary } from "../../src/lib/homebrew/resolve/adversary";
-import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
 import { resolveCard } from "../../src/lib/homebrew/resolve/card";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
@@ -69,8 +66,6 @@ import { appError } from "../../src/lib/errors/app-error";
 import { homebrewMessages } from "../../src/lib/errors/homebrew";
 import { TRAIT_LABEL } from "../../src/lib/frames/extras/common";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
-import { allCardEffects } from "../../src/lib/srd/card-effects/index";
-import { allFeatureEffects } from "../../src/lib/srd/feature-effects/index";
 import type { DomainId, TraitId, Weapon } from "../../src/lib/srd/types";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import type { EndRoll, EndSeverity } from "../../src/lib/domain/characters/expiry";
@@ -83,6 +78,7 @@ import { adversaryBefore, cardPromptValidator, endAdversaryConditionsForCaster, 
 import { adversaryState, blockOf as adversaryBlockOf, entrySteps, homebrewResistance, riderStepsText } from "./adversaryFeatures";
 import { usageOf } from "./cardHandView";
 import { contentOf } from "./homebrew";
+import { tagRiders, type TagRiderSource } from "./tagRiders";
 import { activeAreasOnMap, memberConditionsFor, observerConditions } from "./combatAreas";
 import {
   actorSheetAfter,
@@ -339,7 +335,7 @@ function sightTo(s: AttackScene, token: Doc<"combatTokens">): SightResult {
 }
 
 /** The weapon in the slot as the campaign has it (plan homebrew HB7: `overlay`, a replacing or beside copy). */
-export function weaponIn(sheet: CharacterSheet, slot: WeaponSlot, overlay: HomebrewOverlay = NO_HOMEBREW): Weapon | undefined {
+export function weaponIn(sheet: CharacterSheet, slot: WeaponSlot, overlay: HomebrewOverlay): Weapon | undefined {
   const id = slot === "primary" ? sheet.primaryWeaponId : sheet.secondaryWeaponId;
   return id ? resolveWeapon(overlay, id) : undefined;
 }
@@ -494,7 +490,7 @@ async function checkAll(
  * attack's target range"): the range steps the riders taken with the attack add (`modifyRoll` `reach`; Manipulate Magic,
  * CB p.47: "Extend the spell or attack's reach by one range"), counting a `choose` step's options the player picked.
  */
-export function setupReach(picked: readonly PickedRider[], overlay: HomebrewOverlay = NO_HOMEBREW): number {
+export function setupReach(picked: readonly PickedRider[], overlay: HomebrewOverlay): number {
   let reach = 0;
   for (const r of picked) {
     const uses: readonly CardUse[] = r.source === "card" ? (resolveCardEffect(overlay, r.id)?.uses ?? []) : (featureEffectIn(overlay, r.id)?.uses ?? []);
@@ -557,7 +553,7 @@ export function weaponTraitFor(mods: readonly LiveMod[], slot: WeaponSlot, chose
 }
 
 /** The weapon in the slot (as the campaign has it, `overlay`), or DICE_RULE (as `damageRoll`) when none is equipped. */
-export function equippedWeapon(sheet: CharacterSheet, slot: WeaponSlot, overlay: HomebrewOverlay = NO_HOMEBREW): Weapon {
+export function equippedWeapon(sheet: CharacterSheet, slot: WeaponSlot, overlay: HomebrewOverlay): Weapon {
   const weapon = weaponIn(sheet, slot, overlay);
   if (!weapon) throw appError("DICE_RULE", `No ${slot} weapon is equipped.`);
   return weapon;
@@ -951,7 +947,7 @@ function heldEntries(sheet: CharacterSheet, campaign: Doc<"campaigns">, overlay:
  * FEATURE_NOT_OWNED), a use with activation `rider` whose trigger rides on this attack (INVALID otherwise), each once
  * (CB p.107: "you can't spend Hope or mark Stress multiple times on the same feature … on the same roll").
  */
-export function pickRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, riders: readonly Rider[], overlay: HomebrewOverlay = NO_HOMEBREW): PickedRider[] {
+export function pickRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, riders: readonly Rider[], overlay: HomebrewOverlay): PickedRider[] {
   if (riders.length > MAX_RIDERS_PER_ATTACK) throw appError("INVALID", `At most ${MAX_RIDERS_PER_ATTACK} riders.`);
   const seen = new Set<string>();
   const out: PickedRider[] = [];
@@ -1019,7 +1015,7 @@ export function postOrder<R extends Pick<PickedRider, "source" | "id" | "auto">>
  * Plan lanes, E1: a loadout card's automatic use too (Eclipse's "succeeds with Hope", CB p.337; Fane of the Wilds' token
  * on a critical Spellcast Roll for a Sage spell, CB p.339, dcm-z1a); it is skipped quietly when it can't run.
  */
-export function autoRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay = NO_HOMEBREW): PickedRider[] {
+export function autoRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay): PickedRider[] {
   const out: PickedRider[] = [];
   for (const cardId of sheet.domainCards.loadout) {
     const effect = resolveCardEffect(overlay, cardId);
@@ -1055,7 +1051,7 @@ function sheetState(sheet: CharacterSheet, overlay: HomebrewOverlay) {
  * The default-on riders that apply to this roll now (their requirements met), unless the player turned them off
  * (`off`) or already sent them. Run as automatic uses: one that can't run just doesn't happen.
  */
-export function defaultOnRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, off: boolean, already: readonly PickedRider[], overlay: HomebrewOverlay = NO_HOMEBREW): PickedRider[] {
+export function defaultOnRiders(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, off: boolean, already: readonly PickedRider[], overlay: HomebrewOverlay): PickedRider[] {
   if (off) return [];
   const out: PickedRider[] = [];
   const state = sheetState(sheet, overlay);
@@ -1162,7 +1158,7 @@ function optionOf(source: "card" | "feature", id: string, name: string, use: Car
  * The riders the Attack bar lists for an attack (`host`): the rider uses of the loadout's cards (Rage Up) and of the
  * features the sheet holds (Hold Them Off, Kick, Elementalist...), whose trigger rides on this attack.
  */
-export function riderOptions(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay = NO_HOMEBREW): RiderOption[] {
+export function riderOptions(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay): RiderOption[] {
   const out: RiderOption[] = [];
   for (const cardId of sheet.domainCards.loadout) {
     const effect = resolveCardEffect(overlay, cardId);
@@ -1761,7 +1757,7 @@ export function endedByAttack(sheet: CharacterSheet, mods: readonly LiveMod[]): 
  * does not end Vanishing Act's Cloaked (a sourced Cloaked, `conditionSources`); that one ends on a roll with Fear or the
  * next rest (CB p.42: "You remain Cloaked in this way until you roll with Fear or until your next rest").
  */
-export function uncloakedByAttack(sheet: CharacterSheet, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
+export function uncloakedByAttack(sheet: CharacterSheet, overlay: HomebrewOverlay): CharacterSheet {
   // C2 Book (plan rule-switches RFA, user 2026-11-06; CB p.102 "or you make an attack, you are no longer Hidden"): an
   // ordinary Hidden (no source of its own) ends too.
   let out = sheet;
@@ -1824,7 +1820,7 @@ function ownRollTrigger(trigger: Trigger, host: Host): boolean {
  * on a 1 on the Hope Die, Luckbender, Prayer Dice, Adaptability when an Experience was used, Ranger's Focus against the
  * Focus). `sheet` is the sheet after the roll's gains: the Hope this roll gave can pay a Hope feature (CB p.90).
  */
-export function afterRollOffers(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, roll: RollRecord, hostRoll: HostRoll, target: CheckedTarget | undefined, rollUsedExperience: boolean, from?: Doc<"combatTokens">, scene?: AttackScene, overlay: HomebrewOverlay = NO_HOMEBREW): AfterRollOffer[] {
+export function afterRollOffers(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, roll: RollRecord, hostRoll: HostRoll, target: CheckedTarget | undefined, rollUsedExperience: boolean, from: Doc<"combatTokens"> | undefined, scene: AttackScene | undefined, overlay: HomebrewOverlay): AfterRollOffer[] {
   const offers: AfterRollOffer[] = [];
   const hopeDie = roll.dice.find((d) => d.role === "hope")?.value ?? 0;
   const actor = { ...cardActor("self", sheet, "", undefined, ruleMode(campaign, "multiclassSpellcast"), overlay), ...actorExtras(sheet) };
@@ -1974,7 +1970,7 @@ export async function endsFromAttack(
   record: RollRecord,
   at: { slot: WeaponSlot; trait: TraitId | undefined; results: readonly TargetResult[]; alreadyDefeated: ReadonlySet<string> },
   /** Plan homebrew HB7: the campaign's homebrew, whose entries say how their effects end. */
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): Promise<{ sheet: CharacterSheet; lines: string[]; gmLines: string[]; touched: string[]; casterBefore: AdversaryBefore[]; endRoll: EndRoll | null; worst: EndSeverity }> {
   let sheet = sheet0;
   const lines: string[] = [];
@@ -2058,69 +2054,16 @@ export function conditionNotes(label: string, conditions: Iterable<string>, mode
 
 const ADV_INSTANCE_EFFECT = /^adv:([^/:]+)\/(.+):\d+$/;
 
-type TagRiderSource = { kind: "pc"; sourceId: string } | { kind: "adversary" };
-type TagRider = { source: TagRiderSource; mods: readonly Mod[] };
-/** Which overlay list would replace an SRD entry (plan homebrew HB7), and the entry's id there. */
-type TagRiderFrom = TagRider & { list: "cards" | "features" | "adversaries"; id: string };
-/** SRD entries only (plan homebrew: a module-level map never holds campaign rows): every entry per tag, in SRD order. */
-let TAG_RIDERS: Map<string, TagRiderFrom[]> | null = null;
-
-/** Adds each tag or condition with mods the uses give, once per tag (the first one wins). */
-function addTagRiders<T extends TagRider>(map: Map<string, T>, uses: readonly { steps: readonly unknown[] }[], make: (mods: readonly Mod[]) => T): void {
-  for (const [name, step] of conditionStepsOf(uses.map((u) => u.steps))) {
-    if (step.mods && step.mods.length > 0 && !map.has(name)) map.set(name, make(step.mods));
-  }
-}
-
-function srdTagRiders(): Map<string, TagRiderFrom[]> {
-  if (TAG_RIDERS === null) {
-    const map = new Map<string, TagRiderFrom[]>();
-    const add = (list: TagRiderFrom["list"], id: string, source: TagRiderSource, uses: readonly { steps: readonly unknown[] }[]) => {
-      const own = new Map<string, TagRiderFrom>();
-      addTagRiders(own, uses, (mods) => ({ source, mods, list, id }));
-      for (const [name, entry] of own) map.set(name, [...(map.get(name) ?? []), entry]);
-    };
-    for (const e of allCardEffects().values()) add("cards", e.cardId, { kind: "pc", sourceId: e.cardId }, e.uses);
-    for (const e of allFeatureEffects().values()) add("features", e.featureId, { kind: "pc", sourceId: e.featureId }, e.uses);
-    for (const [id, list] of allAdversaryEffects()) for (const e of list) add("adversaries", id, { kind: "adversary" }, e.uses);
-    TAG_RIDERS = map;
-  }
-  return TAG_RIDERS;
-}
-
-/**
- * Plan homebrew HB7: the tags and conditions with mods the campaign's own cards, features and adversaries give (read per
- * call, never cached). A live replacing row counts under its original's id (the id its holders hold).
- */
-function overlayTagRiders(overlay: HomebrewOverlay): Map<string, TagRider> {
-  const map = new Map<string, TagRider>();
-  const own = (id: string, row: { mode: string; archivedAt?: number; basedOn?: string }) => !(row.mode === "replace" && row.archivedAt === undefined && row.basedOn !== undefined && row.basedOn !== id);
-  for (const [id, row] of overlay.cards) if (own(id, row)) addTagRiders(map, resolveCardEffect(overlay, id)?.uses ?? [], (mods) => ({ source: { kind: "pc", sourceId: id }, mods }));
-  for (const [id, row] of overlay.features) if (own(id, row)) addTagRiders(map, featureEffectIn(overlay, id)?.uses ?? [], (mods) => ({ source: { kind: "pc", sourceId: id }, mods }));
-  for (const id of overlay.adversaries.keys()) for (const e of resolveAdversaryEffects(overlay, id)) addTagRiders(map, e.uses, (mods) => ({ source: { kind: "adversary" }, mods }));
-  return map;
-}
-
-/**
- * The first entry (card, PC feature, adversary feature) giving a tag or condition of this name with mods. Plan homebrew
- * HB7: the campaign's own entries first (`own`, `overlayTagRiders`), then the SRD's, skipping one the campaign replaces.
- */
-function tagRiderEntry(tag: string, overlay: HomebrewOverlay, own: ReadonlyMap<string, TagRider> | null): TagRider | undefined {
-  const mine = own?.get(tag);
-  if (mine !== undefined) return mine;
-  return srdTagRiders().get(tag)?.find((e) => !overlay[e.list].has(e.id));
-}
-
 /**
  * Whether an `attackedRider`'s `by` holds for a PC's attack. `anyone` and `pcs` always; `caster`: the PC holds the card or
  * feature that made it (an adversary's own rider never); `others`: the PC doesn't (Breaking Blow, Chokehold: the caster's
  * own attacks add the extra damage through their own `auto` use, so it is never added twice).
  */
-function attackedByHolds(rider: AttackedRider, source: TagRiderSource, attacker: CharacterSheet, caster?: string, me?: AttackerIds): boolean {
+function attackedByHolds(rider: AttackedRider, source: TagRiderSource, attacker: CharacterSheet, caster: string | undefined, me: AttackerIds | undefined, overlay: HomebrewOverlay): boolean {
   if (rider.by === "anyone" || rider.by === "pcs") return true;
   // E1.4b (dcm-j5aw, user answer 2026-10-31): the placing PC recorded on the instance (its marker's caster) is excluded,
   // not every holder of the card; without a recorded caster, the old holder rule.
-  const mine = caster !== undefined && me !== undefined ? caster === me.tokenId || caster === me.characterId : source.kind === "pc" && holdsSource(attacker, source.sourceId);
+  const mine = caster !== undefined && me !== undefined ? caster === me.tokenId || caster === me.characterId : source.kind === "pc" && holdsSource(attacker, source.sourceId, overlay);
   return rider.by === "caster" ? mine : !mine;
 }
 
@@ -2132,7 +2075,7 @@ export type AttackerIds = { tokenId: string; characterId: string };
  * what it carries (E7's `adv:` instance modifiers, a card's or feature's `card:` / `feat:` modifier, and a bare tag or
  * condition a card left: Breaking Blow, CB p.331; Chokehold, CB p.336).
  */
-export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries">, "effects" | "tags" | "conditions">, attacker: CharacterSheet, me?: AttackerIds, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; rider: AttackedRider }[] {
+export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries">, "effects" | "tags" | "conditions">, attacker: CharacterSheet, me: AttackerIds | undefined, overlay: HomebrewOverlay): { label: string; rider: AttackedRider }[] {
   const out: { label: string; rider: AttackedRider }[] = [];
   const seen = new Set<string>();
   // E1.4b (dcm-j5aw): the caster a marker of this label records (a tag's caster lives on its marker).
@@ -2152,16 +2095,15 @@ export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries"
     if (adv === null && src === null) continue;
     seen.add(e.label);
     const steps = adv ? entrySteps({ adversaryId: adv[1]!, feature: adv[2]! }, overlay) : entrySteps({ sourceId: src!.sourceId }, overlay);
-    const source: TagRiderSource = adv ? { kind: "adversary" } : { kind: "pc", sourceId: src!.sourceId };
-    for (const m of lastingModsOf(steps, e.label)) if (m.kind === "attackedRider" && attackedByHolds(m.rider, source, attacker, src === null ? undefined : casterIn(e, src), me)) out.push({ label: e.label, rider: m.rider });
+    const source: TagRiderSource = adv ? { kind: "adversary", feature: adv[2]! } : { kind: "pc", sourceId: src!.sourceId };
+    for (const m of lastingModsOf(steps, e.label)) if (m.kind === "attackedRider" && attackedByHolds(m.rider, source, attacker, src === null ? undefined : casterIn(e, src), me, overlay)) out.push({ label: e.label, rider: m.rider });
   }
-  let own: ReadonlyMap<string, TagRider> | null | undefined;
+  const tagRider = tagRiders(overlay);
   for (const tag of [...(instance.tags ?? []), ...instance.conditions]) {
     if (seen.has(tag)) continue;
     seen.add(tag);
-    own ??= isEmptyOverlay(overlay) ? null : overlayTagRiders(overlay);
-    const found = tagRiderEntry(tag, overlay, own);
-    if (found) for (const m of found.mods) if (m.kind === "attackedRider" && attackedByHolds(m.rider, found.source, attacker, casterOf(tag), me)) out.push({ label: tag, rider: m.rider });
+    const found = tagRider(tag);
+    if (found) for (const m of found.mods) if (m.kind === "attackedRider" && attackedByHolds(m.rider, found.source, attacker, casterOf(tag), me, overlay)) out.push({ label: tag, rider: m.rider });
   }
   return out;
 }
@@ -2170,7 +2112,7 @@ export function instanceAttackedRiders(instance: Pick<Doc<"encounterAdversaries"
  * E1.4b (dcm-kso9): runs a rider benefit's steps on the attacker (`self`), as a card use would, with the attack's dice.
  * `line` names what changed ("Lead by Example: clears 1 Stress").
  */
-export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: readonly Step[], rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: CharacterSheet; line: string } {
+export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: readonly Step[], rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay): { sheet: CharacterSheet; line: string } {
   const use: CardUse = { id: "benefit", name: label, activation: { kind: "action" }, steps };
   const result = runCardUse({ cardId: `benefit-${label}`, uses: [use] } as never, { actor: cardActor("self", sheet, "", undefined, spellcastMode, overlay), gmFear: 0, useId: "benefit", targets: [], rng });
   if (!result.ok) return { sheet, line: `${label}: ${riderStepsText(steps)} (not automated)` };
@@ -2184,7 +2126,7 @@ export function attackerStepsRun(sheet: CharacterSheet, label: string, steps: re
 }
 
 /** E1.4b (dcm-b41o): the rules flags on a payer's sheet: its live mods and what it carries (adversary-applied effects too). */
-export function payerFlags(sheet: CharacterSheet, campaign: Doc<"campaigns">, overlay: HomebrewOverlay = NO_HOMEBREW): string[] {
+export function payerFlags(sheet: CharacterSheet, campaign: Doc<"campaigns">, overlay: HomebrewOverlay): string[] {
   return flagsOf([...liveMods(sheet, featureScope(campaign, overlay)).map((m) => m.mod), ...sheetCarriedMods(sheet, overlay).map((m) => m.mod)]);
 }
 
@@ -2227,13 +2169,13 @@ export type TargetFacts = {
  * inside the area; `memberConditionsFor`), dcm-bhp (a sight-blocking area between the two: `observerConditions`),
  * dcm-yd5h (instance riders): the target as the attack reads it.
  */
-export async function targetFacts(ctx: QueryCtx, s: AttackScene, areas: readonly Doc<"combatAreas">[], target: Pick<CheckedTarget, "instance" | "token">, attacker: CharacterSheet, me?: AttackerIds, overlay?: HomebrewOverlay): Promise<TargetFacts> {
+export async function targetFacts(ctx: QueryCtx, s: AttackScene, areas: readonly Doc<"combatAreas">[], target: Pick<CheckedTarget, "instance" | "token">, attacker: CharacterSheet, me: AttackerIds | undefined, overlay: HomebrewOverlay): Promise<TargetFacts> {
   const block = await adversaryBlockOf(ctx, target.instance, overlay);
   const passives = block === null ? null : passiveSummary(block.effects, { ...adversaryState(target.instance), situations: [] }, block.tier);
   const conditions = new Set<string>([...target.instance.conditions, ...(target.instance.tags ?? [])]);
   for (const c of passives?.selfConditions ?? []) conditions.add(conditionName(c));
-  for (const m of memberConditionsFor(areas, s.scene.tokens, target.token)) conditions.add(conditionName(m.condition));
-  for (const o of observerConditions(areas, s.scene.tokens, target.token, s.attacker)) conditions.add(o.condition);
+  for (const m of memberConditionsFor(areas, s.scene.tokens, target.token, overlay)) conditions.add(conditionName(m.condition));
+  for (const o of observerConditions(areas, s.scene.tokens, target.token, s.attacker, overlay)) conditions.add(o.condition);
   return { passives, conditions: [...conditions], riders: instanceAttackedRiders(target.instance, attacker, me, overlay) };
 }
 
@@ -2379,7 +2321,7 @@ export const SACRED_RESONANCE = "subclass:divine-wielder:sacred-resonance";
  * adversary within range with the same attack roll." User answer (dcm-xbtw): a per-attack check box; ticked, with such a
  * weapon and the feature held, the attack reaches Close and may take one more target for a Stress.
  */
-export function spiritWeaponOn(sheet: CharacterSheet, campaign: Doc<"campaigns">, weapon: Weapon, roll: Pick<AttackRoll, "spiritWeapon">, overlay: HomebrewOverlay = NO_HOMEBREW): boolean {
+export function spiritWeaponOn(sheet: CharacterSheet, campaign: Doc<"campaigns">, weapon: Weapon, roll: Pick<AttackRoll, "spiritWeapon">, overlay: HomebrewOverlay): boolean {
   if (roll.spiritWeapon !== true) return false;
   const range = rangeFromWeapon(weapon.range);
   if (range !== "melee" && range !== "veryClose") return false;
@@ -2412,7 +2354,7 @@ export function partyEndsFromAttack<K>(
   endRoll: EndRoll | null,
   worst: EndSeverity,
   defeated: readonly Pick<Doc<"encounterAdversaries">, "tags">[],
-  lookup?: SourceLookup,
+  lookup: SourceLookup,
   /** dcm-wf5j: the attacker's character id, so a stored caster decides even when the attacker is not in `party`. */
   casterId?: string,
 ): { key: K; sheet: CharacterSheet; lines: string[] }[] {
@@ -2520,7 +2462,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   }
 
   // ---- E1.3b: what the targets bring (dcm-c09o passives, dcm-wuu / dcm-bhp area conditions, dcm-yd5h instance riders)
-  const areas = await activeAreasOnMap(ctx, req.scene.map._id);
+  const areas = await activeAreasOnMap(ctx, req.scene.map._id, overlay);
   const facts = new Map<string, TargetFacts>();
   const factsOf = async (t: CheckedTarget) => {
     const known = facts.get(t.token._id);
@@ -2992,7 +2934,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   // Rule switches (RM's C2 `hiddenEnds`, wired here by RC1): Manual keeps the Cloaked / Hidden and tells the GM instead.
   if (hiddenEndsManual(campaign)) {
     sheet = advRollEnds.sheet;
-    const hidden = hiddenLabel(sheet);
+    const hidden = hiddenLabel(sheet, overlay);
     if (hidden !== null) ruleNotes.push({ ruleId: "hiddenEnds", summary: hiddenAttackNote(sheet0.name, weapon.name, hidden) });
   } else sheet = uncloakedByAttack(advRollEnds.sheet, overlay);
   // Plan lanes, E1 (dcm-y3e): an effect that gave this attack its extra target ends with it (Parallela, CB p.332: "The next
@@ -3169,7 +3111,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   for (const r of results) {
     if (!r.hit || (r.hpMarked <= 0 && r.severity === "none")) continue;
     const severity: EndSeverity = r.severity === "defeat" ? "minor" : r.severity;
-    await endAdversaryConditionsForCaster(ctx, { campaignId: campaign._id, casterId: r.target.instance._id, occ: { kind: "damageTaken", severity, hpMarked: Math.max(0, r.hpMarked), lastHp: r.defeated && !wasDefeated.has(r.target.instance._id) }, groupId, actorId: req.actorId });
+    await endAdversaryConditionsForCaster(ctx, { campaignId: campaign._id, casterId: r.target.instance._id, occ: { kind: "damageTaken", severity, hpMarked: Math.max(0, r.hpMarked), lastHp: r.defeated && !wasDefeated.has(r.target.instance._id) }, groupId, actorId: req.actorId, overlay });
   }
 
   // Armed countdowns tick right after the attack roll, as for `actionRoll` (countdowns-advanced K1, CB p.162).
@@ -3258,7 +3200,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
  * DA2: the damage-phase rider uses the attacker holds and can use now (a loadout card's or a held feature's `rider` use
  * whose trigger is the damage it deals: Death Strike, HF p.8). Each becomes a Use / Pass prompt after the damage.
  */
-export function damagePrompts(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay = NO_HOMEBREW): PickedRider[] {
+export function damagePrompts(sheet: CharacterSheet, campaign: Doc<"campaigns">, host: Host, overlay: HomebrewOverlay): PickedRider[] {
   const out: PickedRider[] = [];
   for (const cardId of sheet.domainCards.loadout) {
     const effect = resolveCardEffect(overlay, cardId);

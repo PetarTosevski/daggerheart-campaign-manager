@@ -203,7 +203,7 @@ const OPTION_PREFIX = "option: ";
 const FLYING_EFFECT_ID = "flying";
 
 /** The facts the sheet itself holds (as `factsOf` in convex/lib/featureRunner.ts reads them): conditions, tags, flying, feature effects, Beastform, stance. */
-export function sheetFacts(sheet: PassiveSheet, overlay: HomebrewOverlay = NO_HOMEBREW): StateFacts {
+export function sheetFacts(sheet: PassiveSheet, overlay: HomebrewOverlay): StateFacts {
   const effects = sheet.effects ?? [];
   return {
     conditions: sheet.conditions ?? [],
@@ -278,7 +278,7 @@ export function passiveAmount(source: NumberSource, sheet: { proficiency?: numbe
 export function activePassives(
   sheet: PassiveSheet,
   state: PassiveState = {},
-  scope: OwnedScope = {},
+  scope?: OwnedScope,
   kind: "passive" | "rider" = "passive",
 ): { feature: OwnedFeature; use: CardUse }[] {
   // A partial sheet holds what it names; a missing rank is the foundation card (as the derived stats always read it).
@@ -292,7 +292,7 @@ export function activePassives(
     subclassRank: sheet.subclassRank ?? "foundation",
   } as unknown as OwnedSheet & { level: number };
   const held = owned(full, scope);
-  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const overlay = scope?.overlay ?? NO_HOMEBREW;
   const req = requirementState(sheet, state, overlay);
   const out: { feature: OwnedFeature; use: CardUse }[] = [];
   for (const feature of held) {
@@ -337,7 +337,7 @@ const matches = (key: CreatureKey, creature: CreatureInfo): boolean => {
  * Sums the passive entries a sheet holds. `only` narrows the features (the Subclass line of the Hit Points section).
  * `versus` mods are not in the totals: they hold against one creature (`versusMods`).
  */
-export function passiveMods(sheet: PassiveSheet, state: PassiveState = {}, scope: OwnedScope = {}, only?: (feature: OwnedFeature) => boolean): PassiveMods {
+export function passiveMods(sheet: PassiveSheet, state: PassiveState = {}, scope?: OwnedScope, only?: (feature: OwnedFeature) => boolean): PassiveMods {
   const totals: StatTotals = { ...EMPTY_STATS };
   const result: PassiveMods = { ...totals, traits: {}, advantage: [], disadvantageAgainst: [], guarded: [], flags: [], versus: [], sources: [], rollOptions: [], slots: { hp: 0, stress: 0 } };
   const amountSheet = { proficiency: sheet.proficiency, level: sheet.level };
@@ -452,7 +452,7 @@ const attackRoll = (on: RollFilter) => on === "any" || on === "attack" || on ===
  * Predator, Scorpion's Poise, Battle-Bonded: Evasion; Sturdy: disadvantage, which has no `versus`), `attacksAgainstThem` the
  * bearer attacking the creature (Vexing Malison: advantage). Unkeyed advantage / disadvantage mods count on the matching side.
  */
-export function versusMods(sheet: PassiveSheet, side: "attacksByThem" | "attacksAgainstThem", creature: CreatureInfo, state: PassiveState = {}, scope: OwnedScope = {}): VersusTotals {
+export function versusMods(sheet: PassiveSheet, side: "attacksByThem" | "attacksAgainstThem", creature: CreatureInfo, state: PassiveState = {}, scope?: OwnedScope): VersusTotals {
   const mods = passiveMods(sheet, state, scope);
   const total: VersusTotals = { evasion: 0, advantage: 0, disadvantage: 0 };
   const disadvantage = (g: DisadvantageGates & { featureId: string; on: RollFilter }) => {

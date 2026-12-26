@@ -12,7 +12,7 @@
  *
  * Rules (printed pages): CB p.153-154, p.194 spotlight and Fear; CB p.160 an Experience for a Fear; CB p.195 reactions.
  */
-import { adversaryFeatureId, adversaryFeatureUseKey, askedEitherCosts, conditionStepsOf, lastingModsOf, pickAdversaryUse, run, upfrontFear, type AdversaryPlan, type AdversaryRunContext, type InstanceModifiers, type StandardAttack } from "../../src/lib/domain/adversary-effects/run";
+import { adversaryFeatureId, adversaryFeatureUseKey, askedEitherCosts, lastingModsOf, pickAdversaryUse, run, upfrontFear, type AdversaryPlan, type AdversaryRunContext, type InstanceModifiers, type StandardAttack } from "../../src/lib/domain/adversary-effects/run";
 import type { AdversaryCost, AdversaryFeatureEffect, AdversaryFeatureUse, AdversaryRequirement, AdversaryStep } from "../../src/lib/domain/adversary-effects/types";
 import { passiveSummary, spotlightCost, triggeredUses, unmetAdversaryRequirements, type AdversaryEvent, type AdversaryState, type PassiveSummary, type TriggeredUse } from "../../src/lib/domain/adversary-actions/index";
 import { featureFearCost, hordeDamage, relentlessValue } from "../../src/lib/domain/adversaries/index";
@@ -24,9 +24,6 @@ import type { MapCreature } from "../../src/lib/domain/combat-actions/numbers";
 import { turnSpotlights } from "../../src/lib/domain/encounters/spotlight";
 import { appError } from "../../src/lib/errors/app-error";
 import { adversaryTable } from "../../src/lib/srd/adversaries";
-import { allAdversaryEffects } from "../../src/lib/srd/adversary-effects/index";
-import { allCardEffects } from "../../src/lib/srd/card-effects/index";
-import { allFeatureEffects } from "../../src/lib/srd/feature-effects/index";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
 import type { AdversaryDef } from "../../src/lib/srd/types";
 import type { CharacterSheet, FeatureUse } from "../../src/lib/validation/characters";
@@ -34,6 +31,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { adversaryOverlay, assertRunning, loadEncounter, loadInstance, MAX_INSTANCES } from "./encounters";
 import { campaignFearState } from "./fear";
+import { tagRiders } from "./tagRiders";
 import { rules } from "./rolls";
 import { adversaryDefeated } from "./spotlight";
 import { ruleMode } from "./ruleModes";
@@ -42,7 +40,7 @@ import type { AdversaryBefore } from "./validators/actionLog";
 import type { HitRider } from "./validators/combatRequests";
 import { MAX_INSTANCE_FEATURE_USES, type InstanceEffect, type InstanceFeatureUse } from "./validators/encounters";
 import { adversaryMarkerOf, effectSource, instanceEffectSource, usesLookup } from "./cardRows";
-import { type HomebrewOverlay, NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { homebrewId } from "../../src/lib/homebrew/ids";
 import { resolveAdversary, type ResolvedAdversary } from "../../src/lib/homebrew/resolve/adversary";
 import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
@@ -166,7 +164,7 @@ async function printedBlockOf(ctx: QueryCtx, instance: Doc<"encounterAdversaries
 }
 
 /** The instance as the engine reads it (side "adversary"). */
-export function selfCombatant(instance: Doc<"encounterAdversaries">, block: Block, overlay: HomebrewOverlay = NO_HOMEBREW): Combatant {
+export function selfCombatant(instance: Doc<"encounterAdversaries">, block: Block, overlay: HomebrewOverlay): Combatant {
   // Lane E7 round 3: a Transform's form brings its own numbers (`instanceStatsOf`); plan homebrew HBW2: a homebrew form's.
   const stats = instanceStatsOf(instance, overlay);
   return {
@@ -915,7 +913,7 @@ export function adversaryEndRoll(input: { attack: boolean; success: boolean }): 
  * Lane E7 round 3 (dcm-3ag5, Transform, HF p.142-143): the `changeForm` modifier: the instance now uses the SRD stat
  * block `adversaryId` (its marked HP and Stress stay). Replaces an earlier form modifier.
  */
-export function formInstanceEffect(existing: readonly InstanceEffect[], adversaryId: string, feature: string, overlay: HomebrewOverlay = NO_HOMEBREW): InstanceEffect[] {
+export function formInstanceEffect(existing: readonly InstanceEffect[], adversaryId: string, feature: string, overlay: HomebrewOverlay): InstanceEffect[] {
   const def = resolveAdversary(overlay, adversaryId);
   const kept = existing.filter((e) => e.form === undefined);
   const effect: InstanceEffect = { id: nextEffectId(kept, `form:${feature}`.slice(0, 80)), source: feature.slice(0, 80), label: `Form: ${def?.name ?? adversaryId}`.slice(0, 120), until: "permanent", form: adversaryId };
@@ -926,7 +924,7 @@ export function formInstanceEffect(existing: readonly InstanceEffect[], adversar
  * The stat block an instance's latest `form` modifier names (Transform), or undefined: the campaign's version of it
  * (plan homebrew HB5, `overlay`; a replacing copy answers the SRD slug).
  */
-export function formOf(instance: Pick<Doc<"encounterAdversaries">, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): ResolvedAdversary | undefined {
+export function formOf(instance: Pick<Doc<"encounterAdversaries">, "effects">, overlay: HomebrewOverlay): ResolvedAdversary | undefined {
   const form = [...(instance.effects ?? [])].reverse().find((e) => e.form !== undefined)?.form;
   return form === undefined ? undefined : resolveAdversary(overlay, form);
 }
@@ -935,7 +933,7 @@ export function formOf(instance: Pick<Doc<"encounterAdversaries">, "effects">, o
  * Lane E7 round 3: the instance's numbers as the engine reads them: its stored stats, or under a `form` modifier the
  * form's stat block (Difficulty, thresholds, HP and Stress maximums; marks are kept).
  */
-export function instanceStatsOf(instance: Pick<Doc<"encounterAdversaries">, "effects" | "stats">, overlay: HomebrewOverlay = NO_HOMEBREW): Doc<"encounterAdversaries">["stats"] {
+export function instanceStatsOf(instance: Pick<Doc<"encounterAdversaries">, "effects" | "stats">, overlay: HomebrewOverlay): Doc<"encounterAdversaries">["stats"] {
   const def = formOf(instance, overlay);
   if (def === undefined) return instance.stats;
   return { difficulty: def.difficulty, major: def.thresholds.major, severe: def.thresholds.severe, hpMax: def.hp, stressMax: def.stress ?? 0 };
@@ -945,7 +943,7 @@ export function instanceStatsOf(instance: Pick<Doc<"encounterAdversaries">, "eff
  * The steps of an adversary feature's uses (`<adversaryId>/<feature>`); shared with ./adversaryHits.ts `pcMods` (dcm-ou8h)
  * and ./cardRunner.ts (dcm-egcv). Plan homebrew HB5: the campaign's version (`overlay`), so `hb-<key>` reads back.
  */
-export function adversaryFeatureSteps(adversaryId: string, feature: string, overlay: HomebrewOverlay = NO_HOMEBREW): readonly unknown[] {
+export function adversaryFeatureSteps(adversaryId: string, feature: string, overlay: HomebrewOverlay): readonly unknown[] {
   return (resolveAdversaryEffects(overlay, adversaryId).find((e) => e.feature === feature)?.uses ?? []).map((u) => u.steps);
 }
 
@@ -953,7 +951,7 @@ export function adversaryFeatureSteps(adversaryId: string, feature: string, over
  * The steps of the entry a lasting effect came from: an adversary feature (`<adversaryId>/<feature>`) or a card / PC
  * feature. Shared with ./combatActions.ts (dcm-egcv).
  */
-export function entrySteps(source: { adversaryId: string; feature: string } | { sourceId: string }, overlay: HomebrewOverlay = NO_HOMEBREW): readonly unknown[] {
+export function entrySteps(source: { adversaryId: string; feature: string } | { sourceId: string }, overlay: HomebrewOverlay): readonly unknown[] {
   if ("adversaryId" in source) return adversaryFeatureSteps(source.adversaryId, source.feature, overlay);
   // E6 (dcm-i2tv): a lookup can return the whole entry; walk its upgrades' options too.
   const entry = usesLookup(overlay)(source.sourceId);
@@ -990,7 +988,7 @@ function sheetLasting(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewO
  * when the rider came from this adversary's stat block; `others` when it didn't; `pcs` never (an adversary attacks).
  * `overlay` (plan homebrew HBW): the campaign's homebrew, so a homebrew block's or card's riders fold in.
  */
-export function attackedRidersOn(sheet: Pick<CharacterSheet, "effects">, attackerAdversaryId: string, overlay: HomebrewOverlay = NO_HOMEBREW): AttackedRider[] {
+export function attackedRidersOn(sheet: Pick<CharacterSheet, "effects">, attackerAdversaryId: string, overlay: HomebrewOverlay): AttackedRider[] {
   const out: AttackedRider[] = [];
   for (const l of sheetLasting(sheet, overlay)) {
     const own = l.adversaryId === attackerAdversaryId;
@@ -1008,7 +1006,7 @@ export function attackedRidersOn(sheet: Pick<CharacterSheet, "effects">, attacke
  * carries (a card's On Fire or Poisoned, an adversary feature's modifier) that fire on `on`. The steps are the entry's;
  * the server turns them into GM prompts. `overlay` (plan homebrew HBW2): the campaign's homebrew, whose entries give the steps.
  */
-export function instanceBearerRiders(instance: Pick<Doc<"encounterAdversaries">, "effects" | "tags">, on: readonly BearerRider["on"][], overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; source: string; rider: BearerRider }[] {
+export function instanceBearerRiders(instance: Pick<Doc<"encounterAdversaries">, "effects" | "tags">, on: readonly BearerRider["on"][], overlay: HomebrewOverlay): { label: string; source: string; rider: BearerRider }[] {
   const out: { label: string; source: string; rider: BearerRider }[] = [];
   const seen = new Set<string>();
   for (const e of instance.effects ?? []) {
@@ -1020,31 +1018,14 @@ export function instanceBearerRiders(instance: Pick<Doc<"encounterAdversaries">,
   }
   // A card's tag on an enemy (Cinder Grasp's On Fire) is stored as the tag alone: its riders come from the entry
   // that gives a tag of that name.
+  const tagRider = tagRiders(overlay);
   for (const tag of instance.tags ?? []) {
     if (seen.has(tag)) continue;
-    const found = tagEntry(tag);
-    if (found) for (const m of found.mods) if (m.kind === "bearerRider" && on.includes(m.rider.on)) out.push({ label: tag, source: found.source, rider: m.rider });
+    const found = tagRider(tag);
+    const source = found?.source.kind === "pc" ? found.source.sourceId : found?.source.feature;
+    if (found && source !== undefined) for (const m of found.mods) if (m.kind === "bearerRider" && on.includes(m.rider.on)) out.push({ label: tag, source, rider: m.rider });
   }
   return out;
-}
-
-let TAG_ENTRIES: Map<string, { source: string; mods: readonly Mod[] }> | null = null;
-
-/** The first SRD entry (card, PC feature, adversary feature) that gives a tag of this name with mods, cached. */
-function tagEntry(tag: string): { source: string; mods: readonly Mod[] } | undefined {
-  if (TAG_ENTRIES === null) {
-    const map = new Map<string, { source: string; mods: readonly Mod[] }>();
-    const add = (source: string, uses: readonly { steps: readonly unknown[] }[]) => {
-      for (const [name, step] of conditionStepsOf(uses.map((u) => u.steps))) {
-        if (step.condition.kind === "tag" && step.mods && step.mods.length > 0 && !map.has(name)) map.set(name, { source, mods: step.mods });
-      }
-    };
-    for (const e of allCardEffects().values()) add(e.cardId, e.uses);
-    for (const e of allFeatureEffects().values()) add(e.featureId, e.uses);
-    for (const list of allAdversaryEffects().values()) for (const e of list) add(e.feature, e.uses);
-    TAG_ENTRIES = map;
-  }
-  return TAG_ENTRIES.get(tag);
 }
 
 /** Plan lanes-2 E7.4: what a bearer rider does to its own bearer, when the server can run every step of it. */
@@ -1105,7 +1086,7 @@ export function mapCreatures(
   instances: readonly Pick<Doc<"encounterAdversaries">, "_id" | "defeated" | "source" | "label">[],
   party: readonly { character: { _id: string } }[],
   map: { tokens: readonly Doc<"combatTokens">[]; self: Doc<"combatTokens">; target?: Doc<"combatTokens"> } | null,
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): MapCreature[] {
   const nameOf = (i: Pick<Doc<"encounterAdversaries">, "source" | "label">) => (i.source.kind === "srd" ? (resolveAdversary(overlay, i.source.adversaryId)?.name ?? i.label) : i.label);
   if (map === null) {
@@ -1136,14 +1117,16 @@ export const GM_CONTROLLED = "GM-controlled";
  * effect labelled `GM-controlled`, or one whose entry carries `Mod gmControl`. `asAdversary`: the stat block the PC uses
  * meanwhile (the Weredrake's), when the entry names one. Null when not controlled.
  */
-export function gmControlOf(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): { asAdversary?: AdversaryDef } | null {
+export function gmControlOf(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay): { asAdversary?: AdversaryDef } | null {
   let controlled = sheet.effects.some((e) => (e.text.split("; ")[0] ?? "") === GM_CONTROLLED);
   let asAdversary: AdversaryDef | undefined;
   for (const l of sheetLasting(sheet, overlay)) {
     for (const m of l.mods) {
       if (m.kind !== "gmControl") continue;
       controlled = true;
-      const def = m.asAdversary === undefined ? undefined : (resolveAdversary(overlay, m.asAdversary) ?? adversaryTable().find((a) => a.name === m.asAdversary));
+      // The step names the block by id or by its book name; either way the campaign's version of it answers (HB21).
+      const id = m.asAdversary === undefined || resolveAdversary(overlay, m.asAdversary) !== undefined ? m.asAdversary : adversaryTable().find((a) => a.name === m.asAdversary)?.id;
+      const def = id === undefined ? undefined : resolveAdversary(overlay, id);
       if (def) asAdversary = def;
     }
   }

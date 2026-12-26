@@ -22,6 +22,7 @@ import { LUNAR_BUMP_KEY, phaseOf, raiseMoonDie } from "../session-features/lunar
 import { spendTideTokens } from "../session-features/tide";
 import { applyResourceDelta } from "../characters/index";
 import type { CardUse, DieSides, Step } from "../card-effects/types";
+import type { HomebrewOverlay } from "../../homebrew/overlay";
 import type { RollRecord } from "../duality";
 import { findFeature } from "../class-features/hooks";
 import { CLASS_FEATURES, type Registry } from "../class-features/index";
@@ -73,7 +74,7 @@ export const SESSION_DELEGATES: Readonly<Record<string, (sheet: CharacterSheet, 
     return { sheet: spent.sheet, summary: `spent ${n} Tide ${n === 1 ? "token" : "tokens"}: +${spent.modifier} to the roll` };
   },
   [LUNAR_BUMP_KEY]: (sheet) => {
-    const r = raiseMoonDie(sheet);
+    const r = raiseMoonDie(sheet, undefined);
     return { sheet: r.sheet, summary: `moon die ${r.from} -> ${r.to} (${phaseOf(r.to).name})` };
   },
 };
@@ -114,6 +115,8 @@ export interface DelegatorInput {
   /** NV3: the die size an upgrade gives the held dice the D5 feature creates (Rally d10 with Epic Poetry, CB p.29). */
   dieSides?: DieSides;
   registry?: Registry;
+  /** Plan homebrew HB21: the campaign's homebrew the D5 features read (Channel Raw Power's cards). */
+  overlay: HomebrewOverlay;
 }
 
 export interface Delegator {
@@ -230,6 +233,7 @@ export function createDelegator(input: DelegatorInput): Delegator {
         others: pass,
         ...(roll ? { roll } : {}),
         spellcastMode: actor.spellcastMode ?? "book",
+        overlay: input.overlay,
       });
     } catch (error) {
       // A D5 refusal is a RuleError with the player's words; anything else is a bug and goes on up.

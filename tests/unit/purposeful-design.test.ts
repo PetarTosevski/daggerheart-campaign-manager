@@ -12,6 +12,7 @@ import { owned, type OwnedSheet } from "@/lib/domain/feature-effects/owned";
 import { ANCESTRY_CORE_EFFECTS } from "@/lib/srd/feature-effects/ancestry-core";
 import { ANCESTRIES } from "@/lib/srd/heritage";
 import { characterSheetSchema, experienceSchema, type CharacterSheet } from "@/lib/validation/characters";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // DA11 (dcm-bxp.99.19.18). Purposeful Design, CB p.53 Clank: "At character creation, choose one of your Experiences that
 // best aligns with this purpose and gain a permanent +1 bonus to it." User 2026-10-29: the sheet records the chosen
@@ -59,7 +60,7 @@ describe("Purposeful Design: who holds it", () => {
   it("agrees with `owned` for every single, mixed and shapeshifter ancestry, Hope & Fear on and off", () => {
     const viaOwned = (ancestry: OwnedSheet["ancestry"], hopeAndFear: boolean) => {
       const sheet: OwnedSheet = { classId: "", subclassId: "", subclassRank: "foundation", ancestry, communityId: "", effects: [], classState: {}, level: 1 };
-      return owned(sheet, { hopeAndFear, beastformId: null }).some((f) => f.featureId === PURPOSEFUL_DESIGN_ID);
+      return owned(sheet, { hopeAndFear, beastformId: null, overlay: NO_HOMEBREW }).some((f) => f.featureId === PURPOSEFUL_DESIGN_ID);
     };
     const ancestries: OwnedSheet["ancestry"][] = ANCESTRIES.flatMap((a) => [
       { kind: "single" as const, id: a.id },
@@ -123,7 +124,7 @@ describe("Purposeful Design: the level-up cap counts the stored value (DA16)", (
       { option: "experiences", tier: 2, targets: ["exp-a", "exp-b"] },
       { option: "hp", tier: 2 },
     ],
-    cardId: cardsWithin(s, 2, 2, ["core"]).find((c) => !s.domainCards.owned.includes(c.id))!.id,
+    cardId: cardsWithin(s, 2, 2, ["core"], undefined, NO_HOMEBREW).find((c) => !s.domainCards.owned.includes(c.id))!.id,
     experienceName: "Tinkerer",
   });
   const capped = (problems: string[]) => problems.filter((p) => p.includes("already at"));
@@ -131,8 +132,8 @@ describe("Purposeful Design: the level-up cap counts the stored value (DA16)", (
   it("a stored +9 (shown +10) may still take +1: stored +10, shown +11", () => {
     const s = sheet(9);
     expect(experienceValue(s.experiences[0]!)).toBe(10);
-    expect(capped(validateLevelUp(s, choice(s), { allowExpansion: false }))).toEqual([]);
-    const next = applyLevelUp(s, choice(s), { allowExpansion: false, newId: () => "new" });
+    expect(capped(validateLevelUp(s, choice(s), { allowExpansion: false, overlay: NO_HOMEBREW }))).toEqual([]);
+    const next = applyLevelUp(s, choice(s), { allowExpansion: false, newId: () => "new", overlay: NO_HOMEBREW });
     const chosen = next.experiences.find((e) => e.id === "exp-a")!;
     expect(chosen).toMatchObject({ value: 10, purposefulDesign: true });
     expect(experienceValue(chosen)).toBe(11);
@@ -140,7 +141,7 @@ describe("Purposeful Design: the level-up cap counts the stored value (DA16)", (
 
   it("a stored +10 (shown +11) is at the cap", () => {
     const s = sheet(10);
-    expect(capped(validateLevelUp(s, choice(s), { allowExpansion: false }))).toEqual(["Sellsword is already at +10."]);
+    expect(capped(validateLevelUp(s, choice(s), { allowExpansion: false, overlay: NO_HOMEBREW }))).toEqual(["Sellsword is already at +10."]);
   });
 });
 

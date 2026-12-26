@@ -20,6 +20,7 @@ import type { CardEffect } from "../../src/lib/domain/card-effects/types";
 import { alongTo, forcedRange, pullSquare } from "../../src/lib/domain/feature-effects/areas";
 import { tokenDistance } from "../../src/lib/domain/combat-actions/distance";
 import { sheetOf } from "./feature-effects/engine/fixtures";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 const at = (x: number, y: number, size = 1) => ({ x, y, size });
 
@@ -72,12 +73,12 @@ describe("Vitality's slots (CB p.330, dcm-o3j)", () => {
 
   it("a permanent slot mod raises the maximum once, not as a lasting effect", () => {
     const sheet = sheetOf("guardian", "stalwart");
-    const once = writeSheetChanges(sheet, [vitality("hp", "hpMax")], "self", "vitality", "Vitality", false, true);
+    const once = writeSheetChanges(sheet, [vitality("hp", "hpMax")], "self", "vitality", "Vitality", false, true, NO_HOMEBREW);
     expect(once.hpMax).toBe(sheet.hpMax + 1);
     expect(once.effects.length).toBe(sheet.effects.length);
-    const twice = writeSheetChanges(once, [vitality("hp", "hpMax")], "self", "vitality", "Vitality", false, true);
+    const twice = writeSheetChanges(once, [vitality("hp", "hpMax")], "self", "vitality", "Vitality", false, true, NO_HOMEBREW);
     expect(twice.hpMax).toBe(sheet.hpMax + 1);
-    const stress = writeSheetChanges(once, [vitality("stress", "stressMax")], "self", "vitality", "Vitality", false, true);
+    const stress = writeSheetChanges(once, [vitality("stress", "stressMax")], "self", "vitality", "Vitality", false, true, NO_HOMEBREW);
     expect(stress.stressMax).toBe(sheet.stressMax + 1);
   });
 });
@@ -94,7 +95,7 @@ describe("per-target memory (Words of Discord, CB p.335)", () => {
 describe("plan entries handed on (dcm-q40t)", () => {
   it("forcedAttack and changeForm go to E7 by token; every entry gets feed words", () => {
     const enemy = { kind: "enemy", tokenId: "tok-1", instance: { label: "Bandit" } };
-    const built = { context: { actor: { id: "me" } }, creatures: { onMap: true, scene: { attacker: { _id: "tok-me" } }, get: (id: string) => (id === "tok-1" ? enemy : undefined) } } as unknown as BuiltRun;
+    const built = { context: { actor: { id: "me" } }, creatures: { onMap: true, scene: { attacker: { _id: "tok-me" } }, get: (id: string) => (id === "tok-1" ? enemy : undefined) }, overlay: NO_HOMEBREW } as unknown as BuiltRun;
     const plan = {
       steps: [
         { kind: "setStance", targetId: "me", stance: "Mountain" },

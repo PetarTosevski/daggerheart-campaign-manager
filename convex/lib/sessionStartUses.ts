@@ -329,6 +329,7 @@ function runUse(t: Table, self: Id<"characters">, held: HeldUse, picks: StartPic
   const result = runFeature(entry.effect, use.id, {
     ...context,
     sheet,
+    overlay: t.overlay,
     others: others.map((id) => ({ characterId: id, sheet: t.sheets.get(id)! })),
     holdings: holdingsFor(sheet, entry.held, entry.effect.owner),
   });
@@ -385,7 +386,7 @@ function applyUse(t: Table, self: Id<"characters">, held: HeldUse, picks: StartP
         stress: moved(sheet.stress, c.after.stress, c.before.stress, sheet.stressMax),
         armorMarked: moved(sheet.armorMarked, c.after.armor, c.before.armor, Infinity),
       };
-      const u = unshakePlan(start, sheet, plan, id, false, rng);
+      const u = unshakePlan(start, sheet, plan, id, false, overlay, rng);
       if (u.roll) said.push(`${nameOf(id)}: ${unshakableText(u.roll)}`);
       sheet = u.sheet;
     }

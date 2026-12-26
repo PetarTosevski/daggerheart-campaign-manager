@@ -9,7 +9,7 @@ import { FEATURE_CLASSIFICATION } from "@/lib/srd/feature-effects/classification
 import { HARROWED, MANTLE_INTIMIDATE, WARLOCK_EFFECTS } from "@/lib/srd/feature-effects/warlock";
 import { endsOnOccurrence, type EndOccurrence, type EndRoll } from "@/lib/domain/characters/expiry";
 import { actorOf, adversary, sheetOf } from "./engine/fixtures";
-import { stepEnds } from "../../../convex/lib/cardRows";
+import { srdUses, stepEnds } from "../../../convex/lib/cardRows";
 import { rollResultHolds } from "../../../convex/lib/rolls";
 
 // Plan sheet-drawer, tracer FE-warlock: every Warlock feature's entry, run through runFeature with fixed dice. Expected
@@ -237,7 +237,7 @@ describe("Pact of the Wrathful (HF p.15)", () => {
     expect(effect).toMatchObject({ mods: [{ kind: "stat", stat: "primaryRange", delta: 1 }], duration: "manual" });
     expect(effect.endsOn).toBeUndefined();
     // The end, as the server reads it from the entry (E6): only a successful primary-weapon attack.
-    const ends = stepEnds(`subclass:pact-of-the-wrathful:menacing-reach`, effect.label)!.ends;
+    const ends = stepEnds(`subclass:pact-of-the-wrathful:menacing-reach`, effect.label, srdUses)!.ends;
     const attack = (over: Partial<EndRoll>): EndOccurrence => ({ kind: "roll", roll: { kind: "action", attack: "weapon", weapon: "primary", success: true, duality: "hope", ...over } });
     expect(endsOnOccurrence(ends, attack({}), "bearer")).toBe(true);
     expect(endsOnOccurrence(ends, attack({ duality: "critical" }), "bearer")).toBe(true);

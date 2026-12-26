@@ -1,3 +1,4 @@
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 import { ConvexError } from "convex/values";
 
 import type { CharacterSheet } from "../../src/lib/validation/characters";
@@ -39,9 +40,9 @@ export function withDerivedCasters(sheet: CharacterSheet, party: readonly Holder
   let changed = false;
   const effects = sheet.effects.map((e) => {
     if (e.casterId !== undefined) return e;
-    const source = effectSource(e);
+    const source = effectSource(e, NO_HOMEBREW);
     if (source === null) return e;
-    const holders = party.filter((p) => holdsSource(p.sheet, source.sourceId));
+    const holders = party.filter((p) => holdsSource(p.sheet, source.sourceId, NO_HOMEBREW));
     if (holders.length !== 1) return e;
     changed = true;
     return { ...e, casterId: holders[0]!.id };

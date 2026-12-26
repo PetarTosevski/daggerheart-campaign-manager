@@ -29,6 +29,7 @@ import { conflictRows } from "../../src/components/combat-map/hud/pick-attack/mo
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld, type Client } from "./authz/world";
 import { errorCode, handingBack, key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 afterEach(() => vi.restoreAllMocks());
@@ -155,7 +156,7 @@ describe("on: an attack against another PC's Evasion (CB p.168)", () => {
     dice(12, 3, 4);
     const a = await arena(true);
     expect((await a.targets()).find((h) => h.tokenId === a.bryn)).toMatchObject({ inRange: true, lineOfSight: true });
-    const evasion = pcCombatant("bryn", await a.sheetOf(a.w.characterB)).evasion!;
+    const evasion = pcCombatant("bryn", await a.sheetOf(a.w.characterB), NO_HOMEBREW).evasion!;
     const r = resolved(await a.attack([a.bryn]));
     diceInRange(r.roll);
     expect(r.roll.total).toBeGreaterThanOrEqual(evasion);
@@ -183,7 +184,7 @@ describe("on: an attack against another PC's Evasion (CB p.168)", () => {
   it("a roll under the defender's Evasion misses: no damage, no window, the GM line names the Evasion", async () => {
     dice(1, 2);
     const a = await arena(true);
-    const evasion = pcCombatant("bryn", await a.sheetOf(a.w.characterB)).evasion!;
+    const evasion = pcCombatant("bryn", await a.sheetOf(a.w.characterB), NO_HOMEBREW).evasion!;
     const r = resolved(await a.attack([a.bryn]));
     diceInRange(r.roll);
     expect(r.roll.total).toBeLessThan(evasion);

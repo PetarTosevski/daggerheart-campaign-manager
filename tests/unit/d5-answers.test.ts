@@ -22,6 +22,7 @@ import { RANGER_ROGUE_IDS } from "@/lib/srd/feature-effects/ranger-rogue";
 import { HEX_DROP_CHOICE } from "@/lib/srd/feature-effects/seraph-witch";
 import type { CharacterSheet } from "@/lib/validation/characters";
 import { actorOf, adversary, sheetOf } from "./feature-effects/engine/fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 const CAMPAIGN = { frameId: "witherwild" as const, options: { hopeAndFear: true } };
 const CHARACTER = "character" as Id<"characters">;
@@ -29,7 +30,7 @@ const CHARACTER = "character" as Id<"characters">;
 function act(sheet: CharacterSheet, key: string, input: Partial<FeatureUseInput> = {}): FeatureUseResult {
   const feature = findFeature(sheet, key);
   if (!feature?.use) throw new Error(`no ${key}`);
-  return feature.use({ sheet, params: {}, rng: queueRng([]), others: [], ...input });
+  return feature.use({ sheet, params: {}, rng: queueRng([]), others: [], ...input, overlay: NO_HOMEBREW });
 }
 
 function ruleMessage(run: () => unknown): string {
@@ -65,11 +66,11 @@ describe("Rogue's Dodge (CB p.42): Active while the +2 holds, no refresh, no sta
 
   it("the drawer reads it as Active with Use disabled and says when it comes back", () => {
     const id = RANGER_ROGUE_IDS.roguesDodge;
-    const ready = drawerOf(CHARACTER, rogue(), CAMPAIGN).features.find((f) => f.featureId === id)!;
+    const ready = drawerOf(CHARACTER, rogue(), CAMPAIGN, undefined, NO_HOMEBREW).features.find((f) => f.featureId === id)!;
     expect(ready).toMatchObject({ state: "ready", resetLabel: null });
     expect(ready.uses[0]!.ready).toBe(true);
 
-    const active = drawerOf(CHARACTER, act(rogue(), "roguesDodge").sheet, CAMPAIGN).features.find((f) => f.featureId === id)!;
+    const active = drawerOf(CHARACTER, act(rogue(), "roguesDodge").sheet, CAMPAIGN, undefined, NO_HOMEBREW).features.find((f) => f.featureId === id)!;
     expect(active).toMatchObject({ state: "active", resetLabel: "Until an attack succeeds against you, or your next rest" });
     expect(active.uses[0]).toMatchObject({ ready: false, resetLabel: "Until an attack succeeds against you, or your next rest" });
   });
@@ -114,7 +115,7 @@ describe("Hex (HF p.16): at the maximum the new Hex ends the oldest, or the pick
   });
 
   it("the drawer entry's choice lists the current Hexes at the maximum (0 = the oldest)", () => {
-    const hex = (sheet: CharacterSheet) => drawerOf(CHARACTER, sheet, CAMPAIGN).features.find((f) => f.featureId === "class:witch:hex")!.uses[0]!;
+    const hex = (sheet: CharacterSheet) => drawerOf(CHARACTER, sheet, CAMPAIGN, undefined, NO_HOMEBREW).features.find((f) => f.featureId === "class:witch:hex")!.uses[0]!;
     expect(hex(witch(["Ghoul"])).choices).toEqual([{ id: HEX_DROP_CHOICE.id, label: HEX_DROP_CHOICE.label, min: 0 }]);
     expect(hex(witch(["Ghoul", "Bandit"])).choices[0]!.options).toEqual([
       { value: 0, label: "The oldest (Ghoul)" },
@@ -165,9 +166,9 @@ describe("Prayer Dice (CB p.44): action and reaction rolls, not damage rolls", (
 describe("Drawer Armor maximum counts installed augments (SD6 QUESTION 4)", () => {
   it("adds the augments' Armor Score as characters.adjustResource does", () => {
     const sheet = sheetOf("guardian", "stalwart", { armorId: "gambeson-armor" });
-    const base = drawerOf(CHARACTER, sheet, CAMPAIGN).trackers.armor.max;
-    expect(drawerOf(CHARACTER, sheet, CAMPAIGN, ["guard"]).trackers.armor.max).toBe(base + 1);
-    expect(drawerOf(CHARACTER, sheet, CAMPAIGN, ["deny", "guard"]).trackers.armor.max).toBe(base + 3);
+    const base = drawerOf(CHARACTER, sheet, CAMPAIGN, undefined, NO_HOMEBREW).trackers.armor.max;
+    expect(drawerOf(CHARACTER, sheet, CAMPAIGN, ["guard"], NO_HOMEBREW).trackers.armor.max).toBe(base + 1);
+    expect(drawerOf(CHARACTER, sheet, CAMPAIGN, ["deny", "guard"], NO_HOMEBREW).trackers.armor.max).toBe(base + 3);
   });
 });
 

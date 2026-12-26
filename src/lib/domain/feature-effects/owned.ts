@@ -74,8 +74,8 @@ export interface OwnedScope {
    * sheet's holds that form without an upgraded form or Hybrid picks.
    */
   beastformId?: string | null;
-  /** Plan homebrew, HB4: the campaign's homebrew (default none: the SRD's features). */
-  overlay?: HomebrewOverlay;
+  /** Plan homebrew, HB4: the campaign's homebrew. Required (HB21); a caller without a campaign passes NO_HOMEBREW. */
+  overlay: HomebrewOverlay;
 }
 
 /** One feature the sheet holds. */
@@ -102,9 +102,9 @@ export interface OwnedFeature {
 
 const RANKS: readonly SubclassCard[] = ["foundation", "specialization", "mastery"];
 
-const allowed = (source: Source, scope: OwnedScope) => source !== "hope-and-fear" || scope.hopeAndFear !== false;
+const allowed = (source: Source, scope: OwnedScope | undefined) => source !== "hope-and-fear" || scope?.hopeAndFear !== false;
 
-function makeIn(source: FeatureSource, owner: string, f: Feature, extra: Partial<Pick<OwnedFeature, "card" | "multiclass">> = {}, overlay: HomebrewOverlay = NO_HOMEBREW): OwnedFeature {
+function makeIn(source: FeatureSource, owner: string, f: Feature, extra: Partial<Pick<OwnedFeature, "card" | "multiclass">>, overlay: HomebrewOverlay): OwnedFeature {
   const id = source === "hope" ? featureId("hope", owner) : featureId(source, owner, f.name);
   // HB4: a replaced feature answers under its original id with the campaign's name and text (usage: the original's).
   const hb = overlay.features.has(id) ? resolveFeature(overlay, id) : undefined;
@@ -267,7 +267,7 @@ function statLine(formId: string, uses?: readonly string[]): OwnedFeature | null
 export const isStatLine = (feature: Pick<OwnedFeature, "featureId" | "source" | "owner">): boolean =>
   feature.source === "beastform" && feature.featureId === beastformAttackId(feature.owner);
 
-/** What a Beastform holds (CB p.30, p.32-35): its stat line and features; Evolved and Hybrid forms as in the header. */
+/** What a Beastform holds (CB p.30, p.32-35; Beastforms are not in the homebrew plan): its stat line and features; Evolved and Hybrid forms as in the header. */
 function beastformHeld(holding: BeastformHolding): OwnedFeature[] {
   const form = formById(holding.formId);
   if (!form) return [];
@@ -280,19 +280,19 @@ function beastformHeld(holding: BeastformHolding): OwnedFeature[] {
     const base = holding.baseFormId ? formById(holding.baseFormId) : undefined;
     const keyed = base ? [base.id] : [];
     push(statLine(form.id, keyed));
-    for (const f of form.features) out.push({ ...makeIn("beastform", form.id, f), uses: keyed });
+    for (const f of form.features) out.push({ ...makeIn("beastform", form.id, f, {}, NO_HOMEBREW), uses: keyed });
     if (base) {
       push(statLine(base.id, ["form", "advantage"]));
-      for (const f of base.features) out.push(makeIn("beastform", base.id, f));
+      for (const f of base.features) out.push(makeIn("beastform", base.id, f, {}, NO_HOMEBREW));
     }
     return out;
   }
   push(statLine(form.id));
-  for (const f of form.features) out.push(makeIn("beastform", form.id, f));
+  for (const f of form.features) out.push(makeIn("beastform", form.id, f, {}, NO_HOMEBREW));
   if (isHybridForm(form.id)) {
     for (const pick of holding.hybridFeatures ?? []) {
       const p = hybridPick(pick);
-      if (p) out.push(makeIn("beastform", p.form.id, p.feature));
+      if (p) out.push(makeIn("beastform", p.form.id, p.feature, {}, NO_HOMEBREW));
     }
   }
   return out;
@@ -300,11 +300,13 @@ function beastformHeld(holding: BeastformHolding): OwnedFeature[] {
 
 /**
  * Every feature the sheet holds, in drawer order: Hope, class, subclass, ancestry, community, transformation, Beastform,
- * stances, given homebrew features, homebrew items; without the ones a given feature takes the place of (HB12b).
+ * stances, given homebrew features, homebrew items; without the ones a given feature takes the place of (HB12b). Without
+ * a `scope` (no campaign known) it is the SRD's, all content allowed; in src and convex the caller must say so by passing
+ * `undefined` (ESLint `homebrew/scope-argument`).
  */
-export function owned(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[] {
+export function owned(sheet: OwnedSheet, scope?: OwnedScope): OwnedFeature[] {
   const out: OwnedFeature[] = [];
-  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const overlay = scope?.overlay ?? NO_HOMEBREW;
   const make = (source: FeatureSource, owner: string, f: Feature, extra: Partial<Pick<OwnedFeature, "card" | "multiclass">> = {}) => makeIn(source, owner, f, extra, overlay);
 
   // Class: the primary Hope feature, then the class features of the class and the multiclass.
@@ -356,11 +358,11 @@ export function owned(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[]
   // Beastform while transformed (Q10): the stat line and features, Evolved and Hybrid holdings (DA9).
   const active = activeBeastform(sheet);
   const holding =
-    scope.beastformId === undefined ? active : scope.beastformId === null ? null : active?.formId === scope.beastformId ? active : { formId: scope.beastformId };
+    scope?.beastformId === undefined ? active : scope.beastformId === null ? null : active?.formId === scope.beastformId ? active : { formId: scope.beastformId };
   if (holding) out.push(...beastformHeld(holding));
 
   // Known martial stances (Q5): Hope & Fear content.
-  if (scope.hopeAndFear !== false) {
+  if (scope?.hopeAndFear !== false) {
     for (const slug of sheet.classState.martial?.known ?? []) {
       const stance = STANCES.find((s) => s.id === slug);
       if (stance) out.push(make("stance", "martial-artist", { name: stance.name, text: stance.text }));
@@ -379,7 +381,7 @@ export function owned(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[]
     if (f) out.push(f);
   }
 
-  const replaced = replacedIds(sheet, scope.overlay);
+  const replaced = replacedIds(sheet, scope?.overlay);
   return out.filter((f, i, all) => !replaced.has(f.featureId) && all.findIndex((g) => g.featureId === f.featureId) === i);
 }
 
@@ -432,7 +434,7 @@ const REPLACEABLE_SOURCES: ReadonlySet<HeldFeatureSource> = new Set<HeldFeatureS
  * and community features it holds now (in the campaign's version), never a given one, and none that runs outside
  * `owned()` (`READ_OUTSIDE_OWNED`, the built-in ones). The server's check (`homebrewFeatures.give`) and the GM's select.
  */
-export function replaceableFeatures(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[] {
+export function replaceableFeatures(sheet: OwnedSheet, scope?: OwnedScope): OwnedFeature[] {
   const given = new Set(sheet.homebrewFeatures ?? []);
   return owned(sheet, scope).filter(
     (f) => REPLACEABLE_SOURCES.has(f.source) && !given.has(f.featureId) && !BUILT_IN_FEATURES.has(f.featureId) && !READ_OUTSIDE_OWNED.has(f.featureId),

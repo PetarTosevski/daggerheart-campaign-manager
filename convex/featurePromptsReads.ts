@@ -75,7 +75,7 @@ async function enemyChoices(ctx: QueryCtx, campaign: Doc<"campaigns">, roller: D
   } catch {
     return [];
   }
-  const enemies = await new Creatures(ctx, campaign._id, scene, readSheet(roller.sheet)).visibleEnemies();
+  const enemies = await new Creatures(ctx, campaign._id, scene, readSheet(roller.sheet), undefined, overlay).visibleEnemies();
   const second = extraSpecs(rollerUse(use)).picked;
   const nearRange = second?.areaRange ?? second?.range ?? "veryClose";
   // Rule switches ODR2: with Defined Ranges off every enemy is in range and near every other (the roller judges by eye).

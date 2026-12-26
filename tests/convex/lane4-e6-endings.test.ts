@@ -22,6 +22,7 @@ import type { EndOccurrence } from "../../src/lib/domain/characters/expiry";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -73,7 +74,7 @@ describe("caster-tied ends read the stored caster (dcm-lztq)", () => {
     const b = holder("B", "flight");
     const fly = (n: number, casterId: string): Effect => ({ id: `${effectKeyOf("flight")}:${n}`, source: "Flight", text: "Flying", until: "manual", casterId });
     const ally = { ...base, effects: [fly(1, "a"), fly(2, "b")] };
-    const out = endOnTokensGone({ key: "a", sheet: a }, [{ key: "b", sheet: b }, { key: "ally", sheet: ally }], ["flight"], lookup);
+    const out = endOnTokensGone({ key: "a", sheet: a }, [{ key: "b", sheet: b }, { key: "ally", sheet: ally }], ["flight"], lookup, NO_HOMEBREW);
     expect(out.map((o) => [o.key, o.sheet.effects.map((e) => e.casterId)])).toEqual([["ally", ["b"]]]);
   });
 });

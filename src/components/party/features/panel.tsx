@@ -132,6 +132,7 @@ function DamageDicePicker({ characterId, value, onChange }: { characterId: Id<"c
  */
 function FeatureCard({ feature, props, blocked, variant }: { feature: FeatureMeta; props: SlotProps; blocked: string | null; variant: "hope" | "row" }) {
   const { character, campaignId, canEdit } = props;
+  const overlay = useHomebrewOverlay();
   const applyFeature = useMutation(api.classFeatures.use);
   const { run, busy, error } = useIntent();
   const [target, setTarget] = useState<Id<"characters"> | "">("");
@@ -193,7 +194,7 @@ function FeatureCard({ feature, props, blocked, variant }: { feature: FeatureMet
             <Label>{input.label}</Label>
             <select className={paperField.input} value={choice} onChange={(e) => setChoice(e.target.value)}>
               <option value="">{input.empty}</option>
-              {(parsed.success ? input.options(parsed.data) : []).map((o) => (
+              {(parsed.success ? input.options(parsed.data, overlay) : []).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>

@@ -31,6 +31,7 @@ import { tokenDistance } from "../../src/lib/domain/combat-actions/distance";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { errorCode, handingBack, key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 /** The server's dice: each queued value is the next die; the real generator after. */
 function serverDice(...values: number[]) {
@@ -375,7 +376,7 @@ describe("S1.4: card areas (useCard places them on the squares the Hand picks, d
     expect(reminders(r)).toEqual([]);
     const [veil] = await a.areas();
     expect(veil).toMatchObject({ label: "Veil of Night", shape: "wall", wall: { a: [8, 8], b: [8, 12] }, blocksSight: true });
-    expect(areaSpecOf(veil!.featureId, veil!.useId, veil!.label)).toMatchObject({ seeThrough: "owner", ownerPerObserver: "hidden" });
+    expect(areaSpecOf(veil!.featureId, veil!.useId, veil!.label, NO_HOMEBREW)).toMatchObject({ seeThrough: "owner", ownerPerObserver: "hidden" });
     serverDice(12, 5);
     resolved(await a.use("invisibility", { targetTokenIds: [a.ash] }));
     expect(await a.areas()).toEqual([]);
@@ -390,7 +391,7 @@ describe("S1.4: card areas (useCard places them on the squares the Hand picks, d
     expect(reminders(r)).toEqual([]);
     const [dark] = await a.areas();
     expect(dark).toMatchObject({ label: "Eclipse", radius: "far", blocksSight: true, centre: { kind: "square", x: 5, y: 10 } });
-    expect(areaSpecOf(dark!.featureId, dark!.useId, dark!.label)).toMatchObject({ seeThrough: "ownerAndAllies" });
+    expect(areaSpecOf(dark!.featureId, dark!.useId, dark!.label, NO_HOMEBREW)).toMatchObject({ seeThrough: "ownerAndAllies" });
     const bear = await a.enemy("Bear", 7, 10);
     await a.hitAsh(bear.instanceId, 10);
     expect((await a.areas()).map((x) => x.label)).toEqual(["Eclipse"]);

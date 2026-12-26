@@ -54,9 +54,10 @@ export type FeatureScope = {
   ikonis: boolean;
   /**
    * Plan homebrew, HB4: the campaign's homebrew, read by the held features (`owned`), their passives and the derived
-   * stats (characters/derived.ts). Absent: none (the SRD's features and equipment).
+   * stats (characters/derived.ts). Required (HB21), so no scope can leave the campaign's version out by accident; a
+   * caller without a campaign passes NO_HOMEBREW.
    */
-  overlay?: HomebrewOverlay;
+  overlay: HomebrewOverlay;
 };
 
 /** What choosing a roll option adds to the roll. */
@@ -138,6 +139,8 @@ export type FeatureUseInput = {
    * dcm-jh6d.72). Unset reads as Book; both dispatchers (`classFeatures.use`, the D5 delegate) pass it.
    */
   spellcastMode?: MulticlassSpellcastMode;
+  /** Plan homebrew HB21: the campaign's homebrew, for features that read a card (Channel Raw Power: its level and name). */
+  overlay: HomebrewOverlay;
 };
 
 export type FeatureUseResult = {
@@ -155,7 +158,7 @@ export type FeatureUseResult = {
 /**
  * An input the features panel renders for a feature, filling one `FeatureParams` field:
  * - `text`: free text in `choice` (a target's name); optional.
- * - `select`: one of `options(sheet)` in `choice` (a Beastform, a trait, a loadout card).
+ * - `select`: one of `options(sheet, overlay)` in `choice` (a Beastform, a trait, a loadout card in the campaign's version).
  * - `number`: a whole number from `min` to `max` in `amount` (Strange Patterns).
  * - `heldDice`: held dice of `heldKind`, by their order among those dice, in `dieIndexes` (Prayer Dice).
  * - `rollDice`: damage dice of the latest roll, by index, in `dieIndexes` (Volatile Magic).
@@ -163,7 +166,7 @@ export type FeatureUseResult = {
  */
 export type FeatureInput =
   | { kind: "text"; param: "choice"; label: string; placeholder?: string }
-  | { kind: "select"; param: "choice"; label: string; required: boolean; empty: string; options: (sheet: CharacterSheet) => { value: string; label: string }[] }
+  | { kind: "select"; param: "choice"; label: string; required: boolean; empty: string; options: (sheet: CharacterSheet, overlay: HomebrewOverlay) => { value: string; label: string }[] }
   | { kind: "number"; param: "amount"; label: string; min: number; max: number }
   | { kind: "heldDice"; param: "dieIndexes"; label: string; heldKind: HeldDie["kind"] }
   | { kind: "rollDice"; param: "dieIndexes"; label: string }
@@ -192,7 +195,7 @@ export type ClassFeatures = {
   classActions?: readonly FeatureMeta[];
   /** Options the dice box offers for a roll of this kind. Held Rally Dice are offered by `hooks.ts` for every class. */
   rollOptions?: (sheet: CharacterSheet, kind: HookRollKind, scope: FeatureScope) => RollOption[];
-  weaponOverrides?: (sheet: WeaponSheet) => WeaponOverride[];
+  weaponOverrides?: (sheet: WeaponSheet, scope: FeatureScope) => WeaponOverride[];
   afterDualityRoll?: (sheet: CharacterSheet, result: DualityRollResult) => RollPrompt[];
   /** After `expire(sheet, shortRest|longRest)`: class resets on a rest. */
   onRest?: (sheet: CharacterSheet, kind: "short" | "long") => CharacterSheet;

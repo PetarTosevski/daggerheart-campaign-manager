@@ -23,6 +23,7 @@
 // groupAttackDamage(2, 4);                                          // 8 (four Minions with X = 2)
 // ```
 
+import type { HomebrewOverlay } from "../../homebrew/overlay";
 import { maxDamage, parseDamage, type ParsedDamage } from "../adversaries/index";
 import type { Cost, DamageType } from "../card-effects/types";
 import { rollD20 } from "../card-effects/run";
@@ -76,10 +77,11 @@ export interface EvasionTarget {
  * plus the passives keyed to this attacker (CB p.39 Elusive Predator, HF p.8 Scorpion's Poise, CB p.38 Battle-Bonded:
  * "+2 bonus to your Evasion against the attack"), and the disadvantage their passives put on attacks against them (CB p.68
  * Sturdy: "When you have 1 Hit Point remaining, attacks against you have disadvantage"). `attacker` says what the adversary
- * is: its condition tags (Focus, Marked for Death) and whether it is within the PC's companion's Melee range.
+ * is: its condition tags (Focus, Marked for Death) and whether it is within the PC's companion's Melee range. `overlay`: the
+ * campaign's homebrew (a replaced Sturdy).
  */
-export function pcTarget(id: string, sheet: PassiveSheet, evasion: number, attacker: CreatureInfo, state: PassiveState = {}): EvasionTarget {
-  const v = versusMods(sheet, "attacksByThem", attacker, state);
+export function pcTarget(id: string, sheet: PassiveSheet, evasion: number, attacker: CreatureInfo, state: PassiveState, overlay: HomebrewOverlay): EvasionTarget {
+  const v = versusMods(sheet, "attacksByThem", attacker, state, { overlay });
   return { id, evasion: evasion + v.evasion, ...(v.advantage ? { advantage: v.advantage } : {}), ...(v.disadvantage ? { disadvantage: v.disadvantage } : {}), ...(v.buyOff && v.buyOff.length > 0 ? { buyOff: v.buyOff } : {}) };
 }
 

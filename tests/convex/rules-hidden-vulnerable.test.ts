@@ -25,6 +25,7 @@ import { splitTargetDisadvantage, splitTargetEdge, vulnerableTargetNote } from "
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 afterEach(() => vi.restoreAllMocks());
@@ -105,11 +106,11 @@ async function arena(opts: { rules?: Change[]; conditions?: string[] } = {}) {
 
 describe("RFA 1: C2 Book ends Hidden like Cloaked (CB p.102)", () => {
   it("pure: endableHides leaves out nothing bare; uncloakedByAttack drops a bare Hidden and Cloaked", () => {
-    expect(endableHides({ conditions: ["hidden"], effects: [] })).toEqual(["hidden"]);
-    expect(endableHides({ conditions: ["cloaked", "hidden", "vulnerable"], effects: [] })).toEqual(["hidden", "cloaked"]);
-    expect(endableHides({ conditions: ["vulnerable"], effects: [] })).toEqual([]);
+    expect(endableHides({ conditions: ["hidden"], effects: [] }, NO_HOMEBREW)).toEqual(["hidden"]);
+    expect(endableHides({ conditions: ["cloaked", "hidden", "vulnerable"], effects: [] }, NO_HOMEBREW)).toEqual(["hidden", "cloaked"]);
+    expect(endableHides({ conditions: ["vulnerable"], effects: [] }, NO_HOMEBREW)).toEqual([]);
     const s = { conditions: ["hidden", "vulnerable"], effects: [] } as unknown as CharacterSheet;
-    expect(uncloakedByAttack(s).conditions).toEqual(["vulnerable"]);
+    expect(uncloakedByAttack(s, NO_HOMEBREW).conditions).toEqual(["vulnerable"]);
     expect(hiddenSeenNote("Bear", "Ash", true)).toBe("Bear moved to where it sees Ash in dim light: remove Hidden?");
   });
 

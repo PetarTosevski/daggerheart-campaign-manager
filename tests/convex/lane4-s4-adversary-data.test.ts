@@ -28,6 +28,7 @@ import { adversaryEffects } from "../../src/lib/srd/adversary-effects";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -182,7 +183,7 @@ describe("S4.4 dcm-3ag5: Forlorne's Transform swaps her stat block", () => {
     expect(faun.effects ?? []).toEqual([expect.objectContaining({ form: "forlorne-lykona-faun-form", until: "permanent" })]);
     expect(faun.stress).toBe(1);
     expect(faun.hp).toBe(2);
-    expect(instanceStatsOf(faun)).not.toEqual(STATS);
+    expect(instanceStatsOf(faun, NO_HOMEBREW)).not.toEqual(STATS);
     // And back: the faun form's Transform names the dragon.
     expect((await a.useFeature(forlorne, "Transform")).status).toBe("resolved");
     expect((await a.instance(forlorne)).effects ?? []).toEqual([expect.objectContaining({ form: "forlorne-lykona-dragon-form" })]);

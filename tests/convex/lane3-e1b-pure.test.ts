@@ -20,6 +20,7 @@ import type { RollRecord } from "../../src/lib/domain/duality";
 import { getWeapon } from "../../src/lib/srd/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -59,11 +60,11 @@ describe("instance attackedRiders (dcm-yd5h, dcm-9gw)", () => {
   it("a Breaking Blow tag gives another PC's attack +2d12, not the caster's own", async () => {
     const { sheet } = await baseSheet();
     const instance = { effects: [], tags: ["Breaking Blow"], conditions: [] } as unknown as Pick<Doc<"encounterAdversaries">, "effects" | "tags" | "conditions">;
-    const riders = instanceAttackedRiders(instance, sheet);
+    const riders = instanceAttackedRiders(instance, sheet, undefined, NO_HOMEBREW);
     expect(riders.map((r) => r.label)).toEqual(["Breaking Blow"]);
     expect(riders[0]!.rider.damage?.kind).toBe("add");
     const caster = { ...sheet, domainCards: { ...sheet.domainCards, loadout: [...sheet.domainCards.loadout, "breaking-blow"] } };
-    expect(instanceAttackedRiders(instance, caster)).toEqual([]);
+    expect(instanceAttackedRiders(instance, caster, undefined, NO_HOMEBREW)).toEqual([]);
   });
 });
 
@@ -73,10 +74,10 @@ describe("Spirit Weapon (CB p.44; user answer 2026-10-31)", () => {
     const wielder = { ...sheet, classId: "seraph", subclassId: "divine-wielder", subclassRank: "foundation" } as CharacterSheet;
     const melee = getWeapon("broadsword")!;
     const far = getWeapon("longbow")!;
-    expect(spiritWeaponOn(wielder, campaign, melee, { spiritWeapon: true })).toBe(true);
-    expect(spiritWeaponOn(wielder, campaign, melee, {})).toBe(false);
-    expect(spiritWeaponOn(wielder, campaign, far, { spiritWeapon: true })).toBe(false);
-    expect(spiritWeaponOn({ ...sheet, subclassId: "winged-sentinel" } as CharacterSheet, campaign, melee, { spiritWeapon: true })).toBe(false);
+    expect(spiritWeaponOn(wielder, campaign, melee, { spiritWeapon: true }, NO_HOMEBREW)).toBe(true);
+    expect(spiritWeaponOn(wielder, campaign, melee, {}, NO_HOMEBREW)).toBe(false);
+    expect(spiritWeaponOn(wielder, campaign, far, { spiritWeapon: true }, NO_HOMEBREW)).toBe(false);
+    expect(spiritWeaponOn({ ...sheet, subclassId: "winged-sentinel" } as CharacterSheet, campaign, melee, { spiritWeapon: true }, NO_HOMEBREW)).toBe(false);
   });
 
   it("Sacred Resonance doubles each matching die; no match changes nothing", () => {
@@ -100,7 +101,7 @@ describe("roll filters and granted benefits (dcm-6qrn, dcm-79v1)", () => {
 
   it("a roll that used nothing ends nothing on the party", async () => {
     const { sheet } = await baseSheet();
-    const out = grantEndsOnRoll(sheet, [], [], [{ key: "b", sheet }]);
+    const out = grantEndsOnRoll(sheet, [], [], [{ key: "b", sheet }], NO_HOMEBREW);
     expect(out.sheet).toBe(sheet);
     expect(out.labels).toEqual([]);
     expect(out.party).toEqual([]);

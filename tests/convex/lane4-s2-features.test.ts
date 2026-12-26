@@ -24,7 +24,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { featureActor } from "../../convex/lib/adversaryHits";
-import { MARKED_FOR_DEATH_EFFECT, endOnDefeat, gmFearForEffect } from "../../convex/lib/cardRows";
+import { srdUses, MARKED_FOR_DEATH_EFFECT, endOnDefeat, gmFearForEffect } from "../../convex/lib/cardRows";
 import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
 import { queueRng } from "../../src/lib/domain/dice";
 import { runFeature } from "../../src/lib/domain/feature-effects/run";
@@ -33,6 +33,7 @@ import { RANGER_ROGUE_SITUATIONS } from "../../src/lib/srd/feature-effects/range
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { errorCode, handingBack, key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -149,12 +150,12 @@ describe("S2.4: Marked for Death ends on its own adversary's defeat (real entry)
   const bear = { _id: "bear" as Id<"encounterAdversaries">, tags: ["Marked for Death"] };
 
   it("the defeat of the named instance ends it; another instance's leaves it; the tier Fear end stays", () => {
-    expect(endOnDefeat({ ...base, effects: [marked("bear")] }, bear).ended).toHaveLength(1);
-    expect(endOnDefeat({ ...base, effects: [marked("wolf")] }, bear).ended).toEqual([]);
+    expect(endOnDefeat({ ...base, effects: [marked("bear")] }, bear, srdUses).ended).toHaveLength(1);
+    expect(endOnDefeat({ ...base, effects: [marked("wolf")] }, bear, srdUses).ended).toEqual([]);
     // A mark without a named instance: the tag link (E6.4).
-    expect(endOnDefeat({ ...base, effects: [marked()] }, bear).ended).toHaveLength(1);
-    expect(gmFearForEffect({ ...base, effects: [marked()] }, MARKED_FOR_DEATH_EFFECT)).toBe(1);
-    expect(gmFearForEffect({ ...base, level: 5, effects: [marked()] }, MARKED_FOR_DEATH_EFFECT)).toBe(3);
+    expect(endOnDefeat({ ...base, effects: [marked()] }, bear, srdUses).ended).toHaveLength(1);
+    expect(gmFearForEffect({ ...base, effects: [marked()] }, MARKED_FOR_DEATH_EFFECT, srdUses)).toBe(1);
+    expect(gmFearForEffect({ ...base, level: 5, effects: [marked()] }, MARKED_FOR_DEATH_EFFECT, srdUses)).toBe(3);
   });
 
   it("the entry carries no endsWhen reminder any more", () => {
@@ -267,7 +268,7 @@ describe("S2.4: Armored Shell reduces physical damage by the Armor Score (dcm-i9
     // Retract into the shell through the real use (it marks an Armor Slot and writes the "retracted" effect).
     resolved(await a.use("beastform:armored-sentry:armored-shell", { useId: "retract" }));
     const s = await a.sheet();
-    const actor = featureActor("pc", s, "book");
+    const actor = featureActor("pc", s, "book", NO_HOMEBREW);
     const armor = actor.stats!.armorScore;
     expect(armor).toBeGreaterThan(0);
     const entry = featureEffect("beastform:armored-sentry:armored-shell")!;

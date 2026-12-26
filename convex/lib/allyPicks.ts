@@ -26,7 +26,7 @@ import { rangeCheck } from "../../src/lib/domain/combat-actions/index";
 import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { appError } from "../../src/lib/errors/app-error";
 import { homebrewMessages } from "../../src/lib/errors/homebrew";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -79,18 +79,9 @@ export function hasOwnPicks(steps: readonly unknown[]): boolean {
 }
 
 /** The rider's use as the campaign has it (plan homebrew HB7: `overlay`), or undefined when it has none of that id. */
-export function riderUseOf(r: Pick<PickedRider, "source" | "id" | "useId">, overlay: HomebrewOverlay = NO_HOMEBREW): CardUse | undefined {
+export function riderUseOf(r: Pick<PickedRider, "source" | "id" | "useId">, overlay: HomebrewOverlay): CardUse | undefined {
   const uses = r.source === "card" ? resolveCardEffect(overlay, r.id)?.uses : featureEffectIn(overlay, r.id)?.uses;
   return uses?.find((u) => u.id === r.useId) as CardUse | undefined;
-}
-
-/**
- * A rider whose choosers pick their own option: it never runs inline with the attack, it waits for the picks. The book's
- * entry; a caller holding the campaign's overlay asks `hasOwnPicks(riderUseOf(r, overlay)?.steps ?? [])`.
- */
-export function riderHasOwnPicks(r: Pick<PickedRider, "source" | "id" | "useId">): boolean {
-  const use = riderUseOf(r);
-  return use !== undefined && hasOwnPicks(use.steps);
 }
 
 /**

@@ -37,6 +37,7 @@ import { adversaryEffects } from "../../src/lib/srd/adversary-effects/index";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -115,15 +116,15 @@ describe("dcm-12kx: a hit reads what adversaries put on the PC", () => {
     }));
     const s = await a.sheet(a.w.characterA);
     expect(s.effects.map((e) => e.id)).toEqual(["card:outer-realms-abomination/Reality Quake:1", "card:cephilith-abomination/Burrowing Leechpoles:1"]);
-    expect(pcDamageMods(s, true)).toEqual({ damageTakenBonus: 3, marksMultiplier: { factor: 2, of: expect.arrayContaining(["hope", "armor", "hp", "stress"]) } });
-    expect(pcDamageMods({ ...s, creatureTokens: [] }, true)).not.toHaveProperty("damageTakenBonus");
+    expect(pcDamageMods(s, true, NO_HOMEBREW)).toEqual({ damageTakenBonus: 3, marksMultiplier: { factor: 2, of: expect.arrayContaining(["hope", "armor", "hp", "stress"]) } });
+    expect(pcDamageMods({ ...s, creatureTokens: [] }, true, NO_HOMEBREW)).not.toHaveProperty("damageTakenBonus");
   });
 
   it("the flags of an adversary's condition reach the payers (Ravenous, HF p.94)", async () => {
     const a = await arena();
     await a.edit(a.w.characterA, () => ({ effects: [{ id: "card:harbinger-of-famine/Hunger Pangs:1", source: "Hunger Pangs", text: "Ravenous", until: "manual" }] }));
-    expect(pcFlags(await a.sheet(a.w.characterA), true)).toEqual({ flags: ["cannotSpendHope"] });
-    expect(pcFlags(await a.sheet(a.w.characterB), true)).toEqual({});
+    expect(pcFlags(await a.sheet(a.w.characterA), true, NO_HOMEBREW)).toEqual({ flags: ["cannotSpendHope"] });
+    expect(pcFlags(await a.sheet(a.w.characterB), true, NO_HOMEBREW)).toEqual({});
   });
 });
 
@@ -146,7 +147,7 @@ describe("dcm-sk4r: Fireproof and the GM's ask", () => {
   it("a fire hit is ignored by Fireproof, which isn't offered as an answer", async () => {
     const a = await arena();
     await a.edit(a.w.characterA, () => EMBERKIN);
-    expect(keywordGuards(await a.sheet(a.w.characterA), true)).toEqual([expect.objectContaining({ keyword: "fire", feature: "Fireproof", immune: true })]);
+    expect(keywordGuards(await a.sheet(a.w.characterA), true, NO_HOMEBREW)).toEqual([expect.objectContaining({ keyword: "fire", feature: "Fireproof", immune: true })]);
     const { requestId } = await a.hit(a.w.characterA, { instanceId: a.ids.sorcerer, label: "Sorcerer", feature: "Conflagration" }, 20, "magic");
     expect((await a.row(requestId!)).payload).not.toHaveProperty("keywordAsk");
     const [view] = await a.pending(a.w.characterA);
@@ -219,9 +220,9 @@ describe("dcm-n7kt: Fireproof stops a fire feature's outright HP marks", () => {
     expect(markHpKeyword(beam, undefined)).toBeUndefined();
     const a = await arena();
     await a.edit(a.w.characterA, () => EMBERKIN);
-    expect(markHpGuard(await a.sheet(a.w.characterA), true, "fire")).toMatchObject({ feature: "Fireproof" });
-    expect(markHpGuard(await a.sheet(a.w.characterB), true, "fire")).toBeNull();
-    expect(markHpGuard(await a.sheet(a.w.characterA), true, undefined)).toBeNull();
+    expect(markHpGuard(await a.sheet(a.w.characterA), true, "fire", NO_HOMEBREW)).toMatchObject({ feature: "Fireproof" });
+    expect(markHpGuard(await a.sheet(a.w.characterB), true, "fire", NO_HOMEBREW)).toBeNull();
+    expect(markHpGuard(await a.sheet(a.w.characterA), true, undefined, NO_HOMEBREW)).toBeNull();
   });
 });
 
@@ -229,8 +230,8 @@ describe("dcm-i9c1: the window's feature actor carries the sheet's stats", () =>
   it("Armor Score, thresholds and Evasion are bound", async () => {
     const a = await arena();
     const s = await a.sheet(a.w.characterA);
-    expect(featureActor("pc", s, "book").stats).toMatchObject({ armorScore: expect.any(Number), majorThreshold: 8, severeThreshold: 16 });
-    expect(featureActor("pc", s, "book").stats!.armorScore).toBeGreaterThan(0);
+    expect(featureActor("pc", s, "book", NO_HOMEBREW).stats).toMatchObject({ armorScore: expect.any(Number), majorThreshold: 8, severeThreshold: 16 });
+    expect(featureActor("pc", s, "book", NO_HOMEBREW).stats!.armorScore).toBeGreaterThan(0);
   });
 });
 
@@ -240,9 +241,9 @@ describe("dcm-8fc2: a window answer's own roll ends Cloaked on Fear", () => {
   const plan = (outcome: "successFear" | "successHope") => ({ roll: { record: { kind: "reaction", dice: [], modifier: 0, total: 12, outcome, manual: false } } }) as never;
 
   it("a roll with Fear ends it and names it; with Hope it stays", () => {
-    expect(rollEnds(sheet, plan("successFear")).sheet.conditions).toEqual([]);
-    expect(rollEndLines("Ash", sheet, plan("successFear"))).toEqual(["Ash: Cloaked ends (Vanishing Act)"]);
-    expect(rollEnds(sheet, plan("successHope")).sheet.conditions).toEqual(["cloaked"]);
-    expect(rollEnds(sheet, { roll: null } as never).sheet).toBe(sheet);
+    expect(rollEnds(sheet, plan("successFear"), NO_HOMEBREW).sheet.conditions).toEqual([]);
+    expect(rollEndLines("Ash", sheet, plan("successFear"), NO_HOMEBREW)).toEqual(["Ash: Cloaked ends (Vanishing Act)"]);
+    expect(rollEnds(sheet, plan("successHope"), NO_HOMEBREW).sheet.conditions).toEqual(["cloaked"]);
+    expect(rollEnds(sheet, { roll: null } as never, NO_HOMEBREW).sheet).toBe(sheet);
   });
 });

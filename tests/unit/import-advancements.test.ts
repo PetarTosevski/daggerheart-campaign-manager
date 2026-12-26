@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { applyLevelUp, availableOptions, cardsAllowed, isMarked, type LevelUpChoice } from "@/lib/domain/level-up";
 import { RuleError } from "@/lib/errors/app-error";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 import { importAdvancements, importCardsAllowed, picksNeeded } from "@/lib/import/advancements";
 import type { AdvancementTick, ImportDraft } from "@/lib/import/draft";
 import { importProblem, sheetFromImport } from "@/lib/import/sheet";
@@ -13,7 +14,7 @@ import { validDraft } from "../fixtures/photo-import";
 // PI1 (bug dcm-d5tz): an imported level 2+ character carries the advancements the paper sheet's ticks show, so a
 // later level-up continues exactly as if it had levelled up in the app.
 
-const ctx = { allowExpansion: false, newId: () => "new" };
+const ctx = { allowExpansion: false, newId: () => "new", overlay: NO_HOMEBREW };
 
 /** A level 3 Warrior with tier 2 equipment, four cards and three Experiences; `ticks` are its tier 2 boxes. */
 function level3(ticks: AdvancementTick[], overrides: Partial<ImportDraft> = {}): ImportDraft {

@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CardEffect } from "@/lib/domain/card-effects/types";
+import { cardEffect } from "@/lib/srd/card-effects/index";
 import { cardChoiceAsks, cardChoiceProblems, cardChoicesFor } from "@/lib/domain/level-up/card-choices";
 
 const vitality = {
@@ -58,7 +59,7 @@ describe("cardChoiceAsks", () => {
 
   it("a card without such a use asks nothing (the real SRD lookup too)", () => {
     expect(cardChoiceAsks(["other"], lookup)).toEqual([]);
-    expect(cardChoiceAsks(["not-a-card"])).toEqual([]);
+    expect(cardChoiceAsks(["not-a-card"], cardEffect)).toEqual([]);
   });
 });
 

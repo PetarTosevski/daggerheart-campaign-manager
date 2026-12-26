@@ -22,6 +22,7 @@ import {
 } from "@/lib/srd/feature-effects/beastforms";
 import type { Combatant } from "@/lib/domain/combat-actions";
 import { actorOf, adversary, sheetOf } from "./engine/fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 // Plan sheet-drawer, tracer FE-beastforms (Q10 a): every Beastform's attack and statistics and each Beastform feature
 // classified combat or passive runs through runFeature with fixed dice. Expected numbers come from the book (CB p.30-35,
@@ -438,7 +439,7 @@ describe("SRD-F1: Poisoned (CB p.32-33) carries its rider", () => {
 describe("ownership (SD1 owned, Q10)", () => {
   it("a transformed druid holds the form's features; each one classified combat or passive has an entry", () => {
     for (const b of BEASTFORMS) {
-      const all = owned(druid, { beastformId: b.id }).filter((f) => f.source === "beastform");
+      const all = owned(druid, { beastformId: b.id, overlay: NO_HOMEBREW }).filter((f) => f.source === "beastform");
       // DA9 (B1): the form's attack and statistics line comes first, a combat entry.
       expect(all[0]).toMatchObject({ featureId: beastformAttackId(b.id), owner: b.id, usage: "combat" });
       const held = all.slice(1);
@@ -446,6 +447,6 @@ describe("ownership (SD1 owned, Q10)", () => {
       for (const f of held) expect(featureEffect(f.featureId) !== undefined).toBe(f.usage === "combat" || f.usage === "passive");
       expect(featureEffect(beastformAttackId(b.id))).toBeDefined();
     }
-    expect(owned(druid, { beastformId: null }).some((f) => f.source === "beastform")).toBe(false);
+    expect(owned(druid, { beastformId: null, overlay: NO_HOMEBREW }).some((f) => f.source === "beastform")).toBe(false);
   });
 });

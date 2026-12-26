@@ -54,7 +54,7 @@ import { runFeature } from "../../src/lib/domain/feature-effects/run";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { appError } from "../../src/lib/errors/app-error";
 import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
-import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import type { HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
 import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
@@ -248,7 +248,7 @@ function passiveState(sheet: CharacterSheet, overlay: HomebrewOverlay) {
  */
 export function liveMods(sheet: CharacterSheet, scope: Pick<FeatureScope, "hopeAndFear" | "overlay">): LiveMod[] {
   const out: LiveMod[] = [];
-  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const { overlay } = scope;
   const state = passiveState(sheet, overlay);
   const passives = (uses: readonly CardUse[]) => {
     for (const use of uses) {
@@ -364,7 +364,7 @@ function selfOnly(use: CardUse): boolean {
  */
 export function plainRollAutos(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack">, roll: RollRecord, scope: Pick<FeatureScope, "hopeAndFear" | "overlay">, gmFear: number, rng: Rng, spellcastMode: MulticlassSpellcastMode): { sheet: CharacterSheet; names: string[]; gmFearDelta: number } {
   const host = hostRollOfRecord(roll);
-  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const { overlay } = scope;
   let next = sheet;
   const names: string[] = [];
   let gmFearDelta = 0;
@@ -450,7 +450,7 @@ export function situationalHopeDie(mods: readonly LiveMod[], situations: readonl
  * the roll as it. The rest of the `RollEnd` is E6's end engine (`endOnSheet`). `overlay` (plan homebrew HBW2): the
  * campaign's homebrew, whose entries give the ends.
  */
-export function rollEndSituationHolds(effect: Effect, situations: readonly string[] | undefined, overlay: HomebrewOverlay = NO_HOMEBREW): boolean {
+export function rollEndSituationHolds(effect: Effect, situations: readonly string[] | undefined, overlay: HomebrewOverlay): boolean {
   const situation = effectEndsOf(effect, usesLookup(overlay), overlay)?.endsOnRoll?.situation;
   return situation === undefined || (situations ?? []).includes(situation);
 }
@@ -478,7 +478,7 @@ function sheetEffectSteps(effect: Effect, overlay: HomebrewOverlay): { steps: re
  * (CB p.211), Envelop's Stress, Ignite's 1d4 (CB p.215-216), Shadow Shackles' Hope (CB p.222) as `bearerRider`s;
  * Taunted / Sandstorm / Light and Shadow as `disadvantage`.
  */
-export function sheetBearerMods(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; mod: Mod }[] {
+export function sheetBearerMods(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay): { label: string; mod: Mod }[] {
   const out: { label: string; mod: Mod }[] = [];
   for (const e of sheet.effects ?? []) {
     const found = sheetEffectSteps(e, overlay);
@@ -489,7 +489,7 @@ export function sheetBearerMods(sheet: Pick<CharacterSheet, "effects">, overlay:
 }
 
 /** E1.4b (dcm-b41o): every lasting mod of what a PC carries, read back from the entry that gave it (flags included). */
-export function sheetCarriedMods(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay = NO_HOMEBREW): { label: string; mod: Mod }[] {
+export function sheetCarriedMods(sheet: Pick<CharacterSheet, "effects">, overlay: HomebrewOverlay): { label: string; mod: Mod }[] {
   const out: { label: string; mod: Mod }[] = [];
   for (const e of sheet.effects ?? []) {
     const found = sheetEffectSteps(e, overlay);
@@ -505,7 +505,7 @@ export function sheetCarriedMods(sheet: Pick<CharacterSheet, "effects">, overlay
  * disadvantage die each; a `bearerRider` on `actionRoll`, `acts` (an action roll is an action) or `attack` is named in the
  * roll's line as a reminder of its steps (the steps are not run yet: follow-up).
  */
-export function bearerRollMods(sheet: Pick<CharacterSheet, "effects">, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, overlay: HomebrewOverlay = NO_HOMEBREW): { disadvantage: number; labels: string[]; reminders: string[] } {
+export function bearerRollMods(sheet: Pick<CharacterSheet, "effects">, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, overlay: HomebrewOverlay): { disadvantage: number; labels: string[]; reminders: string[] } {
   let disadvantage = 0;
   const labels: string[] = [];
   const reminders: string[] = [];
@@ -550,7 +550,7 @@ function changesText(before: CharacterSheet, after: CharacterSheet): string {
  * the server's (`rng`, as Slayer Dice: a typed-in roll types only its own dice). A cost the bearer can't pay refuses the
  * roll (DICE_RULE); a rider the runner can't run stays a reminder line.
  */
-export function bearerRiderRuns(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: CharacterSheet; lines: string[] } {
+export function bearerRiderRuns(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const { label, mod } of sheetBearerMods(sheet, overlay)) {
@@ -791,8 +791,8 @@ export function rollEndsOnSheet(
   sheet: CharacterSheet,
   record: RollRecord,
   extra: Omit<EndRoll, "kind" | "success" | "duality">,
-  situations?: readonly string[],
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  situations: readonly string[] | undefined,
+  overlay: HomebrewOverlay,
 ): { sheet: CharacterSheet; labels: string[]; ended: Effect[] } {
   const base = endRollOf(record, extra.attack);
   if (base === null) return { sheet, labels: [], ended: [] };
@@ -815,7 +815,7 @@ export function grantEndsOnRoll<K>(
   effectIds: readonly string[],
   ended: readonly Effect[],
   party: readonly { key: K; sheet: CharacterSheet }[],
-  overlay: HomebrewOverlay = NO_HOMEBREW,
+  overlay: HomebrewOverlay,
 ): { sheet: CharacterSheet; labels: string[]; party: { key: K; sheet: CharacterSheet; lines: string[] }[] } {
   let next = sheet;
   const labels: string[] = [];
@@ -1009,7 +1009,7 @@ function prepareDamage(sheet: CharacterSheet, args: DamageArgs, scope: FeatureSc
     source = { kind: "override", key: "brawlersStrike" };
   }
   // Plan homebrew HB10: the campaign's version of the equipped weapon (a replacing copy under the SRD id, a beside one).
-  const overlay = scope.overlay ?? NO_HOMEBREW;
+  const { overlay } = scope;
   const magic = magicDamage(sheet, source, overrides, overlay);
   const available = rollOptions(sheet, "damage", CLASS_FEATURES, scope).filter((o) => !(magic && o.physicalOnly));
   const opts = applyRollOptions(sheet, available, args.options);

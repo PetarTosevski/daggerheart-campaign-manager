@@ -32,13 +32,14 @@ import { featureEffect } from "@/lib/srd/feature-effects";
 import { RuleError } from "@/lib/errors/app-error";
 import type { CharacterSheet } from "@/lib/validation/characters";
 import { actorOf, sheetOf } from "./feature-effects/engine/fixtures";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 /** A druid: Evasion 10, Agility 2, Strength 1, Stress 1 of 6. Level 5 (Tier 3) for the Evolved and Hybrid forms. */
 const druid = (level = 1) => sheetOf("druid", "warden-of-the-elements", { level });
 
 function transform(sheet: CharacterSheet, choice?: string): { sheet: CharacterSheet; summary: string } {
   const meta = findFeature(sheet, "beastform")!;
-  return meta.use!({ sheet, params: choice === undefined ? {} : { choice }, rng: () => 1, others: [] });
+  return meta.use!({ sheet, params: choice === undefined ? {} : { choice }, rng: () => 1, others: [], overlay: NO_HOMEBREW });
 }
 
 function refusal(f: () => unknown): string | null {
@@ -88,7 +89,7 @@ describe("B1: the drawer's table owns the form's trait and Evasion (dcm-bxp.99.1
 
   it("Evolution's +1 stays an effect and adds to the form's trait", () => {
     const { sheet } = transform(druid(), "agile-scout");
-    const evolved = findFeature(sheet, "evolution")!.use!({ sheet, params: { choice: "agility" }, rng: () => 1, others: [] }).sheet;
+    const evolved = findFeature(sheet, "evolution")!.use!({ sheet, params: { choice: "agility" }, rng: () => 1, others: [], overlay: NO_HOMEBREW }).sheet;
     expect(traits(evolved).agility).toBe(2 + 1 + 1);
     expect(evasion(evolved)).toBe(12);
   });
@@ -140,7 +141,7 @@ describe("Evolved forms hold the base form (dcm-bxp.99.19.6 (3))", () => {
 
   it("the Party sheet's select lists an Evolved form once per base form", () => {
     const input = findFeature(druid(5), "beastform")!.inputs![0]!;
-    const options = input.kind === "select" ? input.options(druid(5)) : [];
+    const options = input.kind === "select" ? input.options(druid(5), NO_HOMEBREW) : [];
     expect(options.map((o) => o.value)).toEqual(expect.arrayContaining(["agile-scout", "legendary-beast/agile-scout", "legendary-beast/stalking-arachnid", "legendary-hybrid"]));
     expect(options.map((o) => o.value)).not.toContain("legendary-beast");
   });

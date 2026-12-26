@@ -25,8 +25,8 @@ import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { TRAIT_LABEL } from "../../src/lib/frames/extras/common";
 import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { resolveCard } from "../../src/lib/homebrew/resolve/card";
+import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { resolveCardEffect } from "../../src/lib/homebrew/resolve/card-effect";
-import { resolveFeatureEffect } from "../../src/lib/homebrew/resolve/feature-effect";
 import type { TraitId } from "../../src/lib/srd/types";
 import type { CharacterSheet, Condition, Effect } from "../../src/lib/validation/characters";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -196,7 +196,7 @@ function endsOnCaster(ends: EffectEnds | undefined): boolean {
  * The instance modifier a card's `effect` step on an enemy becomes (CA0's `instanceEffectValidator`): Difficulty, attack,
  * damage and HP-marked deltas and Blighting Strike's half damage are numbers the engine reads; the rest is the label.
  */
-function instanceEffect(existing: readonly InstanceEffect[], cardId: string, cardName: string, step: Extract<PlanStep, { kind: "effect" }>, caster?: string, lookup: SourceLookup = srdUses): InstanceEffect {
+function instanceEffect(existing: readonly InstanceEffect[], cardId: string, cardName: string, step: Extract<PlanStep, { kind: "effect" }>, caster: string | undefined, lookup: SourceLookup): InstanceEffect {
   const casterEnded = caster !== undefined && endsOnCaster(stepEnds(cardId, step.label, lookup)?.ends);
   const sum = (stat: string) => step.mods.reduce((s, m: ResolvedMod) => s + (m.kind === "stat" && m.stat === stat ? m.delta : 0), 0);
   const effect: InstanceEffect = { id: nextInstanceId(existing, cardId, casterEnded ? caster : undefined), source: cardName.slice(0, 80), label: step.label.slice(0, 120), until: INSTANCE_UNTIL[step.duration] };
@@ -268,7 +268,7 @@ function instanceMadeBy(effect: InstanceEffect, of: string, option: string | und
  * `defeat` without an amount takes the whole group, with an amount that many (CB p.201). A card's `effect` on an enemy
  * lands in the instance's `effects` (CA4b).
  */
-export function instanceWrites(plan: RunPlan, creatures: Creatures, cardName: string, lookup: SourceLookup = srdUses, rules: DamageRules = {}): InstanceWrite[] {
+export function instanceWrites(plan: RunPlan, creatures: Creatures, cardName: string, lookup: SourceLookup, rules: DamageRules = {}): InstanceWrite[] {
   // Rule switches RC1, D8 (CB p.208): Manual leaves an adversary up at its last HP (`lastHpNotes` tells the GM). A Minion
   // group still falls with its last Minion: that is D6, not D8.
   const downAt = (c: EnemyCreature, hp: number) => c.instance.defeated || (hp >= c.instance.stats.hpMax && (c.minion || rules.adversaryDefeated !== "manual"));
@@ -644,22 +644,36 @@ export async function openCardHits(
 export type SourceEntry = { uses: readonly CardUse[]; upgrades?: readonly Upgrade[] };
 
 /** The uses of a card or feature entry by id, or the whole entry (tests pass fixture entries). */
-export type SourceLookup = (sourceId: string) => readonly CardUse[] | SourceEntry | undefined;
+export type SourceLookup = ((sourceId: string) => readonly CardUse[] | SourceEntry | undefined) & {
+  /** Plan homebrew HB21: the homebrew it reads (`usesLookup`), whose features' effect ids parse too. Absent: none. */
+  readonly overlay?: HomebrewOverlay;
+};
+
+/**
+ * Plan homebrew HB21: where a helper reads its entries, one of the two at least, so no caller can leave the campaign's
+ * version out without saying so (`srdUses` or NO_HOMEBREW): a lookup (with the homebrew it reads), or the homebrew alone.
+ */
+export type Entries = { lookup: SourceLookup; overlay?: HomebrewOverlay } | { lookup?: undefined; overlay: HomebrewOverlay };
+
+const lookupOf = (entries: Entries): SourceLookup => entries.lookup ?? usesLookup(entries.overlay);
+const overlayIn = (entries: Entries): HomebrewOverlay => entries.overlay ?? entries.lookup?.overlay ?? NO_HOMEBREW;
 
 /**
  * The SRD entries: a card's or a feature's whole entry. Plan lanes-2 E6 (dcm-i2tv): the upgrades too, so an effect step
  * an upgrade adds (Reliable Backup's "shield" and "backup" options to Contacts Everywhere) has its ends on the server.
  */
-export const srdUses: SourceLookup = (sourceId) => resolveCardEffect(NO_HOMEBREW, sourceId) ?? resolveFeatureEffect(NO_HOMEBREW, sourceId);
+export const srdUses: SourceLookup = (sourceId) => resolveCardEffect(NO_HOMEBREW, sourceId) ?? featureEffectIn(NO_HOMEBREW, sourceId);
 
 /**
- * `srdUses` with the campaign's homebrew first (plan homebrew HB3): a card's or feature's entry as the campaign has it.
+ * `srdUses` with the campaign's homebrew first (plan homebrew HB3): a card's or feature's entry as the campaign has it, a
+ * homebrew item's feature included (HB21).
  * With no homebrew it is `srdUses` itself, so the SRD step cache (`stepEnds`) keeps working; a campaign's lookup is a
  * new function per call and is never cached (plan risk "Caches").
  */
-export function usesLookup(overlay: HomebrewOverlay = NO_HOMEBREW): SourceLookup {
+export function usesLookup(overlay: HomebrewOverlay): SourceLookup {
   if (isEmptyOverlay(overlay)) return srdUses;
-  return (sourceId) => resolveCardEffect(overlay, sourceId) ?? resolveFeatureEffect(overlay, sourceId);
+  const lookup = (sourceId: string) => resolveCardEffect(overlay, sourceId) ?? featureEffectIn(overlay, sourceId);
+  return Object.assign(lookup, { overlay });
 }
 
 /**
@@ -705,7 +719,7 @@ function lastingSteps(value: unknown, out: EndStep[]): EndStep[] {
 const SRD_STEPS = new Map<string, EndStep[]>();
 
 /** The lasting step of an entry with this label (the first one), or undefined. */
-export function stepEnds(sourceId: string, label: string, lookup: SourceLookup = srdUses): EndStep | undefined {
+export function stepEnds(sourceId: string, label: string, lookup: SourceLookup): EndStep | undefined {
   let steps = lookup === srdUses ? SRD_STEPS.get(sourceId) : undefined;
   if (steps === undefined) {
     steps = lastingSteps(lookup(sourceId) ?? [], []);
@@ -727,7 +741,7 @@ const D5_EFFECTS: Readonly<Record<string, { sourceId: string; label: string }>> 
  * The entry and step a sheet effect came from, or null (a hand-written effect, a marker). `overlay` (plan homebrew HBW):
  * the campaign's homebrew, whose features' effect ids parse too.
  */
-export function effectSource(effect: Pick<Effect, "id" | "text">, overlay: HomebrewOverlay = NO_HOMEBREW): { sourceId: string; label: string } | null {
+export function effectSource(effect: Pick<Effect, "id" | "text">, overlay: HomebrewOverlay): { sourceId: string; label: string } | null {
   const alias = D5_EFFECTS[effect.id];
   if (alias) return alias;
   const sourceId = cardIdOfEffect(effect as Effect) ?? featureIdOfEffect(effect, overlay);
@@ -735,9 +749,9 @@ export function effectSource(effect: Pick<Effect, "id" | "text">, overlay: Homeb
 }
 
 /** A sheet effect's ends from its entry (the `EndsOf` the pure engine takes). `overlay`: as `effectSource`'s. */
-export function effectEndsOf(effect: Effect, lookup: SourceLookup = srdUses, overlay: HomebrewOverlay = NO_HOMEBREW): EffectEnds | undefined {
+export function effectEndsOf(effect: Effect, lookup: SourceLookup | undefined, overlay: HomebrewOverlay): EffectEnds | undefined {
   const source = effectSource(effect, overlay);
-  return source === null ? undefined : stepEnds(source.sourceId, source.label, lookup)?.ends;
+  return source === null ? undefined : stepEnds(source.sourceId, source.label, lookup ?? usesLookup(overlay))?.ends;
 }
 
 const INSTANCE_ID = /^(card|feat):(.+):(\d+)(?:~(.+))?$/;
@@ -773,7 +787,7 @@ type InstanceState = Pick<Doc<"encounterAdversaries">, "effects" | "conditions" 
 export function endInstanceEffects(
   instance: InstanceState,
   occ: EndOccurrence,
-  opts: { role?: EndRole; casterTokenId?: string; only?: (effect: InstanceEffect) => boolean; lookup?: SourceLookup } = {},
+  opts: { role?: EndRole; casterTokenId?: string; only?: (effect: InstanceEffect) => boolean; lookup: SourceLookup },
 ): { patch: { effects: InstanceEffect[]; conditions: EncounterCondition[]; tags: string[] } | null; ended: InstanceEffect[] } {
   const role = opts.role ?? "bearer";
   const ended: InstanceEffect[] = [];
@@ -804,8 +818,8 @@ function endedLine(name: string, label: string, source: string): string {
  * Bearer side on one instance (Slumber, CB p.332: "Asleep until they take damage"; Midnight Vine, HF p.9: "until it marks
  * a Stress"): patches it and returns the instance before (for the caller's GM row `adversaryBefore`) and the GM lines.
  */
-export async function endOnInstance(ctx: MutationCtx, instance: Doc<"encounterAdversaries">, occ: EndOccurrence, lookup?: SourceLookup): Promise<{ before: AdversaryBefore | null; lines: string[] }> {
-  const out = endInstanceEffects(instance, occ, lookup ? { lookup } : {});
+export async function endOnInstance(ctx: MutationCtx, instance: Doc<"encounterAdversaries">, occ: EndOccurrence, lookup: SourceLookup): Promise<{ before: AdversaryBefore | null; lines: string[] }> {
+  const out = endInstanceEffects(instance, occ, { lookup });
   if (out.patch === null) return { before: null, lines: [] };
   await ctx.db.patch("encounterAdversaries", instance._id, { ...out.patch, updatedAt: Date.now() });
   return { before: adversaryBefore(instance, true), lines: out.ended.map((e) => endedLine(instance.label, e.label, e.source)) };
@@ -820,7 +834,7 @@ export async function endForCasterOnInstances(
   campaignId: Id<"campaigns">,
   casterTokenId: string,
   occ: EndOccurrence,
-  lookup?: SourceLookup,
+  lookup: SourceLookup,
   /** Plan lanes-2 E6: leave this card's or feature's own modifiers ("cast another spell": not the one just cast). */
   except?: string,
 ): Promise<{ before: AdversaryBefore[]; lines: string[] }> {
@@ -838,7 +852,7 @@ export async function endForCasterOnInstances(
       .take(MAX_INSTANCES);
     for (const instance of instances) {
       if (instance.campaignId !== campaignId || !(instance.effects ?? []).some((e) => e.id.endsWith(suffix))) continue;
-      const out = endInstanceEffects(instance, occ, { role: "caster", casterTokenId, ...(lookup ? { lookup } : {}), ...(except !== undefined ? { only: (e) => instanceEffectSource(e)?.sourceId !== except } : {}) });
+      const out = endInstanceEffects(instance, occ, { role: "caster", casterTokenId, lookup, ...(except !== undefined ? { only: (e) => instanceEffectSource(e)?.sourceId !== except } : {}) });
       if (out.patch === null) continue;
       before.push(adversaryBefore(instance, true));
       await ctx.db.patch("encounterAdversaries", instance._id, { ...out.patch, updatedAt: Date.now() });
@@ -852,10 +866,9 @@ export async function endForCasterOnInstances(
 export function endOnSheet(
   sheet: CharacterSheet,
   occ: EndOccurrence,
-  opts: { role?: EndRole; only?: (effect: Effect) => boolean; maintained?: ReadonlySet<string>; lookup?: SourceLookup; overlay?: HomebrewOverlay } = {},
+  opts: { role?: EndRole; only?: (effect: Effect) => boolean; maintained?: ReadonlySet<string> } & Entries,
 ): { sheet: CharacterSheet; ended: Effect[]; maintainable: Effect[]; lines: string[] } {
-  // Plan homebrew HBW2: `overlay`, the campaign's homebrew (its entries when no `lookup` is given, its features' effect ids).
-  const out = endEffects(sheet, occ, (e) => effectEndsOf(e, opts.lookup ?? usesLookup(opts.overlay), opts.overlay), {
+  const out = endEffects(sheet, occ, (e) => effectEndsOf(e, lookupOf(opts), overlayIn(opts)), {
     ...(opts.role ? { role: opts.role } : {}),
     ...(opts.only ? { only: opts.only } : {}),
     ...(opts.maintained ? { maintained: opts.maintained } : {}),
@@ -864,10 +877,10 @@ export function endOnSheet(
   return { ...out, lines };
 }
 
-/** Whether a PC holds a card (in the loadout) or a feature (owned) by id: who can have made an effect from it. */
-export function holdsSource(sheet: CharacterSheet, sourceId: string): boolean {
+/** Whether a PC holds a card (in the loadout) or a feature (owned, the campaign's version) by id: who can have made an effect from it. */
+export function holdsSource(sheet: CharacterSheet, sourceId: string, overlay: HomebrewOverlay): boolean {
   if (sheet.domainCards.loadout.includes(sourceId)) return true;
-  return isFeatureUseId(sourceId) && owned(sheet).some((f) => f.featureId === sourceId);
+  return isFeatureUseId(sourceId) && owned(sheet, { overlay }).some((f) => f.featureId === sourceId);
 }
 
 /** A party key as a character id (keys are character ids, or null for "the caster itself" in some callers). */
@@ -881,15 +894,15 @@ function keyId(key: unknown): string | undefined {
  * object; unknown, a `casterId` naming another member is theirs. Without a stored caster (effects from before), the old
  * guess: the caster holds the source and at most one listed member does (Q3: with two holders the GM ends it by hand).
  */
-function casterMade<K>(caster: CharacterSheet, party: readonly { key: K; sheet: CharacterSheet }[], casterId?: string): (e: Effect, sourceId: string) => boolean {
+function casterMade<K>(caster: CharacterSheet, party: readonly { key: K; sheet: CharacterSheet }[], casterId: string | undefined, overlay: HomebrewOverlay): (e: Effect, sourceId: string) => boolean {
   const id = casterId ?? keyId(party.find((p) => p.sheet === caster)?.key);
   const others = new Set(party.flatMap((p) => {
     const k = keyId(p.key);
     return p.sheet === caster || k === undefined || k === id ? [] : [k];
   }));
   return (e, sourceId) => {
-    const holds = holdsSource(caster, sourceId);
-    return madeByCaster(e, { ...(id !== undefined ? { id } : {}), holds }, others, () => holds && party.filter((p) => holdsSource(p.sheet, sourceId)).length <= 1);
+    const holds = holdsSource(caster, sourceId, overlay);
+    return madeByCaster(e, { ...(id !== undefined ? { id } : {}), holds }, others, () => holds && party.filter((p) => holdsSource(p.sheet, sourceId, overlay)).length <= 1);
   };
 }
 
@@ -904,17 +917,18 @@ export function endForCasterOnSheets<K>(
   caster: CharacterSheet,
   party: readonly { key: K; sheet: CharacterSheet }[],
   occ: EndOccurrence,
-  lookup?: SourceLookup,
+  lookup: SourceLookup,
   casterId?: string,
 ): { key: K; sheet: CharacterSheet; ended: Effect[]; lines: string[] }[] {
-  const made = casterMade(caster, party, casterId);
+  const overlay = overlayIn({ lookup });
+  const made = casterMade(caster, party, casterId, overlay);
   const mine = (e: Effect) => {
-    const source = effectSource(e);
+    const source = effectSource(e, overlay);
     return source !== null && made(e, source.sourceId);
   };
   const out: { key: K; sheet: CharacterSheet; ended: Effect[]; lines: string[] }[] = [];
   for (const p of party) {
-    const ended = endOnSheet(p.sheet, occ, { role: "caster", only: mine, ...(lookup ? { lookup } : {}) });
+    const ended = endOnSheet(p.sheet, occ, { role: "caster", only: mine, lookup });
     if (ended.ended.length > 0) out.push({ key: p.key, sheet: ended.sheet, ended: ended.ended, lines: ended.lines });
   }
   return out;
@@ -927,9 +941,9 @@ export function endForCasterOnSheets<K>(
  * does not stamp it yet) keeps the old link, a tag the defeated instance carries that the effect's step names. The
  * instance's `_id` is read when the caller passes the whole row.
  */
-export function endOnDefeat(sheet: CharacterSheet, defeated: Pick<Doc<"encounterAdversaries">, "tags"> & { _id?: Id<"encounterAdversaries"> }, lookup?: SourceLookup): ReturnType<typeof endOnSheet> {
+export function endOnDefeat(sheet: CharacterSheet, defeated: Pick<Doc<"encounterAdversaries">, "tags"> & { _id?: Id<"encounterAdversaries"> }, lookup: SourceLookup): ReturnType<typeof endOnSheet> {
   const tags = new Set(defeated.tags ?? []);
-  return endOnSheet(sheet, { kind: "event", event: "targetDefeated" }, { only: (e) => defeatEnds(e, defeated._id, tags.has(effectSource(e)?.label ?? "")), ...(lookup ? { lookup } : {}) });
+  return endOnSheet(sheet, { kind: "event", event: "targetDefeated" }, { only: (e) => defeatEnds(e, defeated._id, tags.has(effectSource(e, overlayIn({ lookup }))?.label ?? "")), lookup });
 }
 
 /**
@@ -937,21 +951,21 @@ export function endOnDefeat(sheet: CharacterSheet, defeated: Pick<Doc<"encounter
  * to your tier to clear it"): the sheet without that one effect when its entry lets a Fear spend end it, or null. The
  * caller spends the Fear (how many is Q2 in the task) and logs both in one undo group.
  */
-export function endByGmFear(sheet: CharacterSheet, effectId: string, lookup?: SourceLookup): CharacterSheet | null {
-  const out = endOnSheet(sheet, { kind: "event", event: "gmSpendsFear" }, { only: (e) => e.id === effectId, ...(lookup ? { lookup } : {}) });
+export function endByGmFear(sheet: CharacterSheet, effectId: string, lookup: SourceLookup): CharacterSheet | null {
+  const out = endOnSheet(sheet, { kind: "event", event: "gmSpendsFear" }, { only: (e) => e.id === effectId, lookup });
   return out.ended.length > 0 ? out.sheet : null;
 }
 
 /** The same on an instance's modifier or condition marker: its patch, or null when a Fear spend does not end it. */
-export function endInstanceByGmFear(instance: InstanceState, effectId: string, lookup?: SourceLookup): ReturnType<typeof endInstanceEffects>["patch"] {
-  return endInstanceEffects(instance, { kind: "event", event: "gmSpendsFear" }, { only: (e) => e.id === effectId, ...(lookup ? { lookup } : {}) }).patch;
+export function endInstanceByGmFear(instance: InstanceState, effectId: string, lookup: SourceLookup): ReturnType<typeof endInstanceEffects>["patch"] {
+  return endInstanceEffects(instance, { kind: "event", event: "gmSpendsFear" }, { only: (e) => e.id === effectId, lookup }).patch;
 }
 
 /** Conditions a PC's effects forbid (Unstoppable, CB p.36: "You can't be Restrained or Vulnerable"; dcm-v17). */
-export function refusedConditions(sheet: Pick<CharacterSheet, "effects">, lookup?: SourceLookup): ReadonlySet<Condition> {
+export function refusedConditions(sheet: Pick<CharacterSheet, "effects">, lookup: SourceLookup): ReadonlySet<Condition> {
   const out = new Set<Condition>();
   for (const e of sheet.effects) {
-    const source = effectSource(e);
+    const source = effectSource(e, overlayIn({ lookup }));
     const flags = source === null ? [] : (stepEnds(source.sourceId, source.label, lookup)?.flags ?? []);
     if (flags.includes("cannotBeRestrained")) out.add("restrained");
     if (flags.includes("cannotBeVulnerable")) out.add("vulnerable");
@@ -962,9 +976,9 @@ export function refusedConditions(sheet: Pick<CharacterSheet, "effects">, lookup
 /** The Guardian's Unstoppable feature (src/lib/srd/feature-effects/guardian-warrior.ts). */
 const UNSTOPPABLE = "class:guardian:unstoppable";
 
-/** dcm-v17: the sheet without the Unstoppable effect once D5 has removed the die (call after any D5 Unstoppable action). */
+/** dcm-v17: the sheet without the Unstoppable effect once D5 has removed the die (call after any D5 Unstoppable action). The book id parses without the campaign's homebrew. */
 export function afterUnstoppable(sheet: CharacterSheet): CharacterSheet {
-  return withoutLapsedUnstoppable(sheet, (e) => featureIdOfEffect(e) === UNSTOPPABLE);
+  return withoutLapsedUnstoppable(sheet, (e) => featureIdOfEffect(e, NO_HOMEBREW) === UNSTOPPABLE);
 }
 
 // ---------------------------------------------------------------- plan lanes-2, tracer E6 (docs/tasks/TASK-LN2-E6.md)
@@ -986,7 +1000,7 @@ function sheetMadeBy(effect: Effect, of: string, option: string | undefined, loo
 }
 
 /** A sheet without these effects, and without a condition whose last source marker was among them (C2's markers). */
-function withoutEffects(sheet: CharacterSheet, gone: ReadonlySet<string>, overlay: HomebrewOverlay = NO_HOMEBREW): CharacterSheet {
+function withoutEffects(sheet: CharacterSheet, gone: ReadonlySet<string>, overlay: HomebrewOverlay): CharacterSheet {
   if (gone.size === 0) return sheet;
   return lapsedConditions(sheet, { ...sheet, effects: sheet.effects.filter((e) => !gone.has(e.id)) }, overlay).sheet;
 }
@@ -998,7 +1012,7 @@ function withoutEffects(sheet: CharacterSheet, gone: ReadonlySet<string>, overla
  * copy of that label from `cardId` stays). Call it on the sheet `writeSheetChanges` returned (the new copy is the last
  * one). The same sheet when nothing ends. `overlay` (plan homebrew HBW2): the campaign's homebrew (its features' effect ids).
  */
-export function planEndsOnSheet(sheet: CharacterSheet, steps: readonly PlanStep[], who: string, cardId: string, lookup: SourceLookup = srdUses, overlay: HomebrewOverlay = NO_HOMEBREW): { sheet: CharacterSheet; ended: Effect[]; lines: string[] } {
+export function planEndsOnSheet(sheet: CharacterSheet, steps: readonly PlanStep[], who: string, cardId: string, lookup: SourceLookup, overlay: HomebrewOverlay): { sheet: CharacterSheet; ended: Effect[]; lines: string[] } {
   const ends = steps.filter((s): s is Extract<PlanStep, { kind: "endEffect" }> => s.kind === "endEffect" && s.targetId === who);
   const replaced = new Set(steps.flatMap((s) => (s.kind === "effect" && s.targetId === who && s.stacking === "replace" ? [s.label] : [])));
   if (ends.length === 0 && replaced.size === 0) return { sheet, ended: [], lines: [] };
@@ -1020,7 +1034,7 @@ export function planEndsOnSheet(sheet: CharacterSheet, steps: readonly PlanStep[
  * dcm-9z2z (areas): the caster's live areas an `endEffect` step on the caster ends (the area of the named card or feature;
  * Circle of Power, Wild Fortress's dome). Returns the ended areas' labels for the feed.
  */
-export async function endPlanAreas(ctx: MutationCtx, input: { mapId: Id<"combatMaps">; characterId: Id<"characters">; actorId: string; steps: readonly PlanStep[]; overlay?: HomebrewOverlay }): Promise<string[]> {
+export async function endPlanAreas(ctx: MutationCtx, input: { mapId: Id<"combatMaps">; characterId: Id<"characters">; actorId: string; steps: readonly PlanStep[]; overlay: HomebrewOverlay }): Promise<string[]> {
   const ends = input.steps.filter((s): s is Extract<PlanStep, { kind: "endEffect" }> => s.kind === "endEffect" && s.targetId === input.actorId);
   if (ends.length === 0) return [];
   const out: string[] = [];
@@ -1039,7 +1053,7 @@ export function tokenKeySource(key: string): string {
 
 /** The party member's effects from `sourceIds` the caster made (their own; on another PC only when no other member holds the source, Q3). */
 function castersEffect<K>(caster: PartySheet<K>, member: CharacterSheet, party: readonly PartySheet<K>[], sourceIds: ReadonlySet<string>, overlay: HomebrewOverlay): (e: Effect) => boolean {
-  const made = casterMade(caster.sheet, party, keyId(caster.key));
+  const made = casterMade(caster.sheet, party, keyId(caster.key), overlay);
   return (e) => {
     const source = effectSource(e, overlay);
     if (source === null || !sourceIds.has(source.sourceId)) return false;
@@ -1056,7 +1070,7 @@ function castersEffect<K>(caster: PartySheet<K>, member: CharacterSheet, party: 
  * hold the caster (by the same sheet object, or not at all). Returns the sheets that changed. `overlay` (plan homebrew
  * HBW2): the campaign's homebrew (its entries when no `lookup` is given, its features' effect ids).
  */
-export function endOnTokensGone<K>(caster: PartySheet<K>, party: readonly PartySheet<K>[], sourceIds: readonly string[], lookup?: SourceLookup, overlay: HomebrewOverlay = NO_HOMEBREW): SheetEnd<K>[] {
+export function endOnTokensGone<K>(caster: PartySheet<K>, party: readonly PartySheet<K>[], sourceIds: readonly string[], lookup: SourceLookup | undefined, overlay: HomebrewOverlay): SheetEnd<K>[] {
   if (sourceIds.length === 0) return [];
   const ids = new Set(sourceIds);
   const members = [caster, ...party.filter((p) => p.key !== caster.key)];
@@ -1097,12 +1111,12 @@ const MAX_CAMPAIGN_AREAS = 400;
  */
 export async function endTokensGone(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; characterId: Id<"characters">; before: CharacterSheet; after: CharacterSheet; groupId: string; actorId: Id<"users">; lookup?: SourceLookup; overlay?: HomebrewOverlay },
+  input: { campaignId: Id<"campaigns">; characterId: Id<"characters">; before: CharacterSheet; after: CharacterSheet; groupId: string; actorId: Id<"users"> } & Entries,
 ): Promise<{ lines: string[] }> {
   const sources = tokensGoneKeys(input.before, input.after).map(tokenKeySource);
   if (sources.length === 0) return { lines: [] };
   const party = (await partyMembers(ctx, input.campaignId)).filter((m) => m.character._id !== input.characterId).map((m) => ({ key: m.character._id, sheet: m.sheet }));
-  const changed = endOnTokensGone({ key: input.characterId, sheet: input.after }, party, sources, input.lookup, input.overlay);
+  const changed = endOnTokensGone({ key: input.characterId, sheet: input.after }, party, sources, lookupOf(input), overlayIn(input));
   const lines: string[] = [];
   const rows = changed.map((c) => {
     lines.push(...c.lines);
@@ -1144,32 +1158,33 @@ export async function endCasterAreas(ctx: MutationCtx, campaignId: Id<"campaigns
 }
 
 /** Whether a card is a spell (CB p.101: a domain card's type, the campaign's version), whose cast ends `castsSpell` effects. */
-export function isSpell(cardId: string, overlay: HomebrewOverlay = NO_HOMEBREW): boolean {
+export function isSpell(cardId: string, overlay: HomebrewOverlay): boolean {
   return resolveCard(overlay, cardId)?.type === "spell";
 }
 
 /**
  * dcm-o44e (`castsSpell`): the caster cast a spell (`castCardId`). Ends the caster's own effects that end when they cast
  * another spell (`endsOn`; Through Your Eyes, CB p.335: "until you cast another spell") and the effects the caster made on
- * party members that end on the caster's cast (`endsOnCaster`), but none of the spell just cast. Not a spell: nothing.
+ * party members that end on the caster's cast (`endsOnCaster`), but none of the spell just cast. The caller checks that the
+ * card is a spell (`isSpell`).
  */
-export function endOnSpellCast<K>(caster: PartySheet<K>, party: readonly PartySheet<K>[], castCardId: string, lookup?: SourceLookup): SheetEnd<K>[] {
-  if (!isSpell(castCardId) && lookup === undefined) return [];
+export function endOnSpellCast<K>(caster: PartySheet<K>, party: readonly PartySheet<K>[], castCardId: string, lookup: SourceLookup): SheetEnd<K>[] {
+  const overlay = overlayIn({ lookup });
   const occ: EndOccurrence = { kind: "event", event: "castsSpell" };
-  const other = (e: Effect) => effectSource(e)?.sourceId !== castCardId;
+  const other = (e: Effect) => effectSource(e, overlay)?.sourceId !== castCardId;
   const members = [caster, ...party.filter((p) => p.key !== caster.key)];
-  const byCaster = casterMade(caster.sheet, members, keyId(caster.key));
+  const byCaster = casterMade(caster.sheet, members, keyId(caster.key), overlay);
   const out: SheetEnd<K>[] = [];
   for (const p of members) {
-    const own = p.key === caster.key ? endOnSheet(p.sheet, occ, { only: other, ...(lookup ? { lookup } : {}) }) : null;
+    const own = p.key === caster.key ? endOnSheet(p.sheet, occ, { only: other, lookup }) : null;
     const base = own?.sheet ?? p.sheet;
     const made = (e: Effect) => {
-      const source = effectSource(e);
+      const source = effectSource(e, overlay);
       return other(e) && source !== null && byCaster(e, source.sourceId);
     };
-    const theirs = endOnSheet(base, occ, { role: "caster", only: made, ...(lookup ? { lookup } : {}) });
+    const theirs = endOnSheet(base, occ, { role: "caster", only: made, lookup });
     const ended = [...(own?.ended ?? []), ...theirs.ended];
-    if (ended.length > 0) out.push({ key: p.key, sheet: withoutEffects(p.sheet, new Set(ended.map((e) => e.id))), ended, lines: [...(own?.lines ?? []), ...theirs.lines] });
+    if (ended.length > 0) out.push({ key: p.key, sheet: withoutEffects(p.sheet, new Set(ended.map((e) => e.id)), overlay), ended, lines: [...(own?.lines ?? []), ...theirs.lines] });
   }
   return out;
 }
@@ -1182,11 +1197,10 @@ export function endOnSpellCast<K>(caster: PartySheet<K>, party: readonly PartySh
  */
 export async function endSpellCast(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; characterId: Id<"characters">; sheet: CharacterSheet; castCardId: string; casterTokenId?: string; groupId: string; actorId: Id<"users">; lookup?: SourceLookup; overlay?: HomebrewOverlay },
+  input: { campaignId: Id<"campaigns">; characterId: Id<"characters">; sheet: CharacterSheet; castCardId: string; casterTokenId?: string; groupId: string; actorId: Id<"users"> } & Entries,
 ): Promise<{ lines: string[] }> {
-  if (!isSpell(input.castCardId, input.overlay) && input.lookup === undefined) return { lines: [] };
-  // Plan homebrew HBW: the campaign's entries (`overlay`) when the caller has no lookup of its own.
-  const lookup = input.lookup ?? (input.overlay !== undefined ? usesLookup(input.overlay) : undefined);
+  if (!isSpell(input.castCardId, overlayIn(input)) && input.lookup === undefined) return { lines: [] };
+  const lookup = lookupOf(input);
   const party = (await partyMembers(ctx, input.campaignId)).filter((m) => m.character._id !== input.characterId).map((m) => ({ key: m.character._id, sheet: m.sheet }));
   const changed = endOnSpellCast({ key: input.characterId, sheet: input.sheet }, party, input.castCardId, lookup);
   const lines: string[] = [];
@@ -1218,7 +1232,7 @@ export async function endSpellCast(
  * sheet (`endOnSheet(...).ended`). Returns the other sheets that changed. `overlay` (plan homebrew HBW2): the campaign's
  * homebrew (its entries when no `lookup` is given, its features' effect ids).
  */
-export function endSharedGrants<K>(ended: readonly Effect[], party: readonly PartySheet<K>[], lookup?: SourceLookup, overlay: HomebrewOverlay = NO_HOMEBREW): SheetEnd<K>[] {
+export function endSharedGrants<K>(ended: readonly Effect[], party: readonly PartySheet<K>[], lookup: SourceLookup | undefined, overlay: HomebrewOverlay): SheetEnd<K>[] {
   const shared = new Set<string>();
   for (const e of ended) {
     const source = effectSource(e, overlay);
@@ -1243,21 +1257,21 @@ export function endSharedGrants<K>(ended: readonly Effect[], party: readonly Par
  * dcm-5yew (`benefitGranted`): the effect that granted its benefit once ends when its entry says so (a Forest Sprite's
  * help, CB p.339: "A sprite vanishes after granting a benefit"). The caller names the effect whose benefit a roll used.
  */
-export function endGrantedBenefit(sheet: CharacterSheet, effectId: string, lookup?: SourceLookup, overlay?: HomebrewOverlay): ReturnType<typeof endOnSheet> {
-  return endOnSheet(sheet, { kind: "event", event: "benefitGranted" }, { only: (e) => e.id === effectId, ...(lookup ? { lookup } : {}), ...(overlay ? { overlay } : {}) });
+export function endGrantedBenefit(sheet: CharacterSheet, effectId: string, lookup: SourceLookup | undefined, overlay: HomebrewOverlay): ReturnType<typeof endOnSheet> {
+  return endOnSheet(sheet, { kind: "event", event: "benefitGranted" }, { only: (e) => e.id === effectId, ...(lookup ? { lookup, overlay } : { overlay }) });
 }
 
 /**
  * dcm-8bv / dcm-kmr: the Fear the GM spends to end a PC's effect (`endFear`; Marked for Death, HF p.8: "a number of Fear
  * equal to your tier", the sheet's tier), or null when a Fear spend does not end it.
  */
-export function gmFearForEffect(sheet: Pick<CharacterSheet, "effects" | "level">, effectId: string, lookup?: SourceLookup): number | null {
+export function gmFearForEffect(sheet: Pick<CharacterSheet, "effects" | "level">, effectId: string, lookup: SourceLookup): number | null {
   const effect = sheet.effects.find((e) => e.id === effectId);
-  return effect === undefined ? null : gmFearToEnd(effectEndsOf(effect, lookup), tierForLevel(sheet.level));
+  return effect === undefined ? null : gmFearToEnd(effectEndsOf(effect, lookup, overlayIn({ lookup })), tierForLevel(sheet.level));
 }
 
 /** The same for an instance modifier or condition marker (Slumber, CB p.332: "the GM spends a Fear"); `tier`: the caster's. */
-export function gmFearForInstanceEffect(effect: Pick<InstanceEffect, "id" | "label">, tier: 1 | 2 | 3 | 4, lookup?: SourceLookup): number | null {
+export function gmFearForInstanceEffect(effect: Pick<InstanceEffect, "id" | "label">, tier: 1 | 2 | 3 | 4, lookup: SourceLookup): number | null {
   const source = instanceEffectSource(effect);
   return source === null ? null : gmFearToEnd(stepEnds(source.sourceId, source.label, lookup)?.ends, tier);
 }
@@ -1436,7 +1450,7 @@ function isTagEffect(e: Effect, cardId: string, tag: string): boolean {
 export function endAdversaryConditions(
   sheet: CharacterSheet,
   occ: EndOccurrence,
-  opts: { role: EndRole; casterId?: string; only?: (marker: AdversaryMarker) => boolean; overlay?: HomebrewOverlay },
+  opts: { role: EndRole; casterId?: string; only?: (marker: AdversaryMarker) => boolean; overlay: HomebrewOverlay },
 ): { sheet: CharacterSheet; ended: AdversaryMarker[]; lines: string[] } {
   const ended: AdversaryMarker[] = [];
   for (const e of sheet.effects) {
@@ -1467,12 +1481,12 @@ export function endAdversaryConditions(
  */
 export async function endAdversaryConditionsForCaster(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; casterId: string; occ: EndOccurrence; groupId: string; actorId: Id<"users"> },
+  input: { campaignId: Id<"campaigns">; casterId: string; occ: EndOccurrence; groupId: string; actorId: Id<"users">; overlay: HomebrewOverlay },
 ): Promise<{ lines: string[] }> {
   const rows: { characterId: Id<"characters">; before: CharacterSheet; after: CharacterSheet; lines: string[] }[] = [];
   for (const { character, sheet } of await partyMembers(ctx, input.campaignId)) {
     if (!sheet.effects.some((e) => adversaryMarkerOf(e)?.casterId === input.casterId)) continue;
-    const out = endAdversaryConditions(sheet, input.occ, { role: "caster", casterId: input.casterId });
+    const out = endAdversaryConditions(sheet, input.occ, { role: "caster", casterId: input.casterId, overlay: input.overlay });
     if (out.ended.length > 0) rows.push({ characterId: character._id, before: sheet, after: out.sheet, lines: out.lines });
   }
   await saveEnded(ctx, input.campaignId, input.groupId, input.actorId, rows);
@@ -1486,12 +1500,12 @@ export async function endAdversaryConditionsForCaster(
 export function endAdversaryConditionsOnRoll(
   sheet: CharacterSheet,
   record: Pick<RollRecord, "kind" | "outcome">,
-  attack?: "weapon" | "spell" | "other",
-  overlay?: HomebrewOverlay,
+  attack: "weapon" | "spell" | "other" | undefined,
+  overlay: HomebrewOverlay,
 ): { sheet: CharacterSheet; ended: AdversaryMarker[]; lines: string[] } {
   const roll = endRollOf(record, attack);
   if (roll === null) return { sheet, ended: [], lines: [] };
-  return endAdversaryConditions(sheet, { kind: "roll", roll }, { role: "bearer", ...(overlay ? { overlay } : {}) });
+  return endAdversaryConditions(sheet, { kind: "roll", roll }, { role: "bearer", overlay });
 }
 
 // ---------------------------------------------------------------- the GM's Fear spend (dcm-kmr, dcm-6y00 (1))
@@ -1500,7 +1514,7 @@ export function endAdversaryConditionsOnRoll(
 export type FearEnd = { effectId: string; label: string; source: string; fear: number };
 
 /** The sheet effects a GM Fear spend ends, with their cost (the sheet's tier for `byTier`; adversary markers with `endFear`). */
-export function fearEndsOnSheet(sheet: CharacterSheet, lookup?: SourceLookup): FearEnd[] {
+export function fearEndsOnSheet(sheet: CharacterSheet, lookup: SourceLookup): FearEnd[] {
   const out: FearEnd[] = [];
   for (const e of sheet.effects) {
     const marker = adversaryMarkerOf(e);
@@ -1512,7 +1526,7 @@ export function fearEndsOnSheet(sheet: CharacterSheet, lookup?: SourceLookup): F
 }
 
 /** The instance modifiers and condition markers a GM Fear spend ends; `tierOf`: the caster's tier by token (default the caller's). */
-export function fearEndsOnInstance(instance: InstanceState, tierOf: (casterTokenId: string | undefined) => 1 | 2 | 3 | 4, lookup?: SourceLookup): FearEnd[] {
+export function fearEndsOnInstance(instance: InstanceState, tierOf: (casterTokenId: string | undefined) => 1 | 2 | 3 | 4, lookup: SourceLookup): FearEnd[] {
   const out: FearEnd[] = [];
   for (const e of instance.effects ?? []) {
     const fear = gmFearForInstanceEffect(e, tierOf(instanceEffectSource(e)?.caster), lookup);
@@ -1522,21 +1536,21 @@ export function fearEndsOnInstance(instance: InstanceState, tierOf: (casterToken
 }
 
 /** `endByGmFear` with the adversary-given markers too (their `endFear`) and the feed lines; null when a Fear spend does not end it. */
-export function endSheetEffectByGmFear(sheet: CharacterSheet, effectId: string, lookup?: SourceLookup): { sheet: CharacterSheet; lines: string[] } | null {
+export function endSheetEffectByGmFear(sheet: CharacterSheet, effectId: string, lookup: SourceLookup): { sheet: CharacterSheet; lines: string[] } | null {
   const effect = sheet.effects.find((e) => e.id === effectId);
   if (effect === undefined) return null;
   if (adversaryMarkerOf(effect) !== null) {
-    const out = endAdversaryConditions(sheet, { kind: "event", event: "gmSpendsFear" }, { role: "bearer", only: (m) => m.id === effectId });
+    const out = endAdversaryConditions(sheet, { kind: "event", event: "gmSpendsFear" }, { role: "bearer", only: (m) => m.id === effectId, overlay: overlayIn({ lookup }) });
     return out.ended.length > 0 ? { sheet: out.sheet, lines: out.lines } : null;
   }
-  const out = endOnSheet(sheet, { kind: "event", event: "gmSpendsFear" }, { only: (e) => e.id === effectId, ...(lookup ? { lookup } : {}) });
+  const out = endOnSheet(sheet, { kind: "event", event: "gmSpendsFear" }, { only: (e) => e.id === effectId, lookup });
   if (out.ended.length === 0) return null;
-  return { sheet: withoutEffects(sheet, new Set([effectId])), lines: out.lines };
+  return { sheet: withoutEffects(sheet, new Set([effectId]), overlayIn({ lookup })), lines: out.lines };
 }
 
 /** The instance after a GM Fear spend on one modifier or condition marker, with the feed lines; null when it does not end. */
-export function endInstanceEffectByGmFear(instance: InstanceState & { label: string }, effectId: string, lookup?: SourceLookup): { patch: NonNullable<ReturnType<typeof endInstanceEffects>["patch"]>; lines: string[] } | null {
-  const out = endInstanceEffects(instance, { kind: "event", event: "gmSpendsFear" }, { only: (e) => e.id === effectId, ...(lookup ? { lookup } : {}) });
+export function endInstanceEffectByGmFear(instance: InstanceState & { label: string }, effectId: string, lookup: SourceLookup): { patch: NonNullable<ReturnType<typeof endInstanceEffects>["patch"]>; lines: string[] } | null {
+  const out = endInstanceEffects(instance, { kind: "event", event: "gmSpendsFear" }, { only: (e) => e.id === effectId, lookup });
   return out.patch === null ? null : { patch: out.patch, lines: out.ended.map((e) => endedLine(instance.label, e.label, e.source)) };
 }
 
@@ -1566,17 +1580,17 @@ export function withEffectTarget(sheet: CharacterSheet, effectId: string, caster
  */
 export async function liftTargetTags(
   ctx: MutationCtx,
-  input: { campaignId: Id<"campaigns">; ended: readonly Effect[]; still: readonly CharacterSheet[]; groupId: string; actorId: Id<"users">; lookup?: SourceLookup },
+  input: { campaignId: Id<"campaigns">; ended: readonly Effect[]; still: readonly CharacterSheet[]; groupId: string; actorId: Id<"users">; lookup: SourceLookup },
 ): Promise<string[]> {
   const before: AdversaryBefore[] = [];
   const lines: string[] = [];
   for (const effect of input.ended) {
     if (effect.targetInstanceId === undefined) continue;
-    const source = effectSource(effect);
+    const source = effectSource(effect, overlayIn(input));
     const step = source === null ? undefined : stepEnds(source.sourceId, source.label, input.lookup);
     if (source === null || step?.kind !== "condition") continue;
     const label = step.label;
-    if (input.still.some((s) => s.effects.some((k) => k.targetInstanceId === effect.targetInstanceId && effectSource(k)?.label === label))) continue;
+    if (input.still.some((s) => s.effects.some((k) => k.targetInstanceId === effect.targetInstanceId && effectSource(k, overlayIn(input))?.label === label))) continue;
     const id = ctx.db.normalizeId("encounterAdversaries", effect.targetInstanceId);
     const instance = id === null ? null : await ctx.db.get("encounterAdversaries", id);
     if (instance === null || instance.campaignId !== input.campaignId) continue;

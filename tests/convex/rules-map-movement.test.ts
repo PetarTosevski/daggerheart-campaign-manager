@@ -15,6 +15,7 @@ import { moveVerdict, wallsNote } from "../../src/lib/domain/combat-map/movement
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { errorCode, key, publishingDrafts } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 afterEach(() => vi.restoreAllMocks());
@@ -122,9 +123,9 @@ describe("pure: moveVerdict (M2), dimLightBadge and lightRule (M3), hiddenLabel 
   });
 
   it("C2 hiddenLabel names the bare Hidden and Cloaked", () => {
-    expect(hiddenLabel({ conditions: ["hidden"], effects: [] })).toBe("Hidden");
-    expect(hiddenLabel({ conditions: ["cloaked", "hidden"], effects: [] })).toBe("Hidden and Cloaked");
-    expect(hiddenLabel({ conditions: ["vulnerable"], effects: [] })).toBeNull();
+    expect(hiddenLabel({ conditions: ["hidden"], effects: [] }, NO_HOMEBREW)).toBe("Hidden");
+    expect(hiddenLabel({ conditions: ["cloaked", "hidden"], effects: [] }, NO_HOMEBREW)).toBe("Hidden and Cloaked");
+    expect(hiddenLabel({ conditions: ["vulnerable"], effects: [] }, NO_HOMEBREW)).toBeNull();
   });
 });
 

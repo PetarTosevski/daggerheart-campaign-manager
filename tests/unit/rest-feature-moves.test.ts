@@ -21,6 +21,7 @@ import {
 import { REST_MOVES } from "@/lib/domain/rest/moves";
 import { RuleError } from "@/lib/errors/app-error";
 import type { CharacterSheet } from "@/lib/validation/characters";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 function sheet(name: string, extra: Partial<CharacterSheet> = {}): CharacterSheet {
   return {
@@ -62,7 +63,7 @@ const clank = (name = "Cog") => sheet(name, { ancestry: { kind: "single", id: "c
 const elf = (name = "Ael") => sheet(name, { ancestry: { kind: "single", id: "elf" } });
 const frostborne = (name = "Fen") => sheet(name, { communityId: "frostborne" });
 const duneborne = (name = "Dune") => sheet(name, { communityId: "duneborne" });
-const HF = { hopeAndFear: true };
+const HF = { hopeAndFear: true, overlay: NO_HOMEBREW };
 
 /** A rng that answers from a script, then 1. */
 const scripted = (...values: number[]) => {
@@ -87,9 +88,9 @@ describe("who holds the features (owned(), mixed ancestries included)", () => {
   });
 
   it("Hope & Fear communities need the Hope & Fear option (HF p.29, p.27)", () => {
-    expect(restFeaturesOf(frostborne(), { hopeAndFear: false }).hardy).toBe(false);
-    expect(restFeaturesOf(duneborne(), { hopeAndFear: false }).oasis).toBe(false);
-    expect(restFeaturesOf(clank(), { hopeAndFear: false }).efficient).toBe(true);
+    expect(restFeaturesOf(frostborne(), { hopeAndFear: false, overlay: NO_HOMEBREW }).hardy).toBe(false);
+    expect(restFeaturesOf(duneborne(), { hopeAndFear: false, overlay: NO_HOMEBREW }).oasis).toBe(false);
+    expect(restFeaturesOf(clank(), { hopeAndFear: false, overlay: NO_HOMEBREW }).efficient).toBe(true);
   });
 });
 

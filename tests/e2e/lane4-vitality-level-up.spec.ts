@@ -11,10 +11,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { cardChoiceAsks } from "../../src/lib/domain/level-up/card-choices";
+import { cardEffect } from "../../src/lib/srd/card-effects";
 import { ANCESTRIES, ARMOR, cardsForDomains, COMMUNITIES, getClass, subclassesForClass, WEAPONS } from "../../src/lib/srd";
 import { signInAsTestGm } from "./fixtures";
 
-test.skip(cardChoiceAsks(["vitality"]).length === 0, "blade.ts Vitality is not data yet (S1.4 switches it)");
+test.skip(cardChoiceAsks(["vitality"], cardEffect).length === 0, "blade.ts Vitality is not data yet (S1.4 switches it)");
 
 /** A valid level-1 Warrior (Blade and Bone). */
 function draft(name: string) {

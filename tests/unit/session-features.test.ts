@@ -47,6 +47,7 @@ import {
 } from "@/lib/domain/session-features";
 import { RuleError } from "@/lib/errors/app-error";
 import type { CharacterSheet } from "@/lib/validation/characters";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 function sheetOf(patch: Partial<CharacterSheet> = {}): CharacterSheet {
   const sheet = readSheet({
@@ -89,8 +90,8 @@ const moonWitch = (patch: Partial<CharacterSheet> = {}) =>
   sheetOf({ name: "Mira", classId: "witch", subclassId: "moon", subclassRank: "mastery", ...patch });
 const withDie = (die: number, patch: Partial<CharacterSheet> = {}) => moonWitch({ sessionFeatures: { moonDie: die }, ...patch });
 
-const NO_HF: FeatureScope = { hopeAndFear: false, ikonis: false };
-const HF: FeatureScope = { hopeAndFear: true, ikonis: false };
+const NO_HF: FeatureScope = { hopeAndFear: false, ikonis: false, overlay: NO_HOMEBREW };
+const HF: FeatureScope = { hopeAndFear: true, ikonis: false, overlay: NO_HOMEBREW };
 
 /** A fixed die sequence: each call returns the next value. */
 const dice = (...values: number[]) => {

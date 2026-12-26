@@ -1,3 +1,4 @@
+import { contentOf } from "./lib/homebrew";
 import { v } from "convex/values";
 
 import { appError } from "../src/lib/errors/app-error";
@@ -39,11 +40,12 @@ export const answer = keyedGmMutation({
       const character: Doc<"characters"> | null = await ctx.db.get("characters", p.characterId);
       const stale = !(await encounterRunning(ctx, row)) || (await groupUndone(ctx, ctx.campaign._id, p.groupId)) || character === null || character.campaignId !== ctx.campaign._id;
       const sheet = character === null ? null : readSheet(character.sheet);
-      if (stale || sheet === null || !sheet.conditions.includes("cloaked") || sourcedCloak(sheet)) {
+      const overlay = await contentOf(ctx, ctx.campaign);
+      if (stale || sheet === null || !sheet.conditions.includes("cloaked") || sourcedCloak(sheet, overlay)) {
         await closeRequest(ctx, row._id, "declined", ctx.user._id);
         return { status: "stale" as const };
       }
-      await saveSheet(ctx, character!._id, withoutCondition(sheet, "cloaked"));
+      await saveSheet(ctx, character!._id, withoutCondition(sheet, "cloaked", overlay));
       await logAction(ctx, {
         campaignId: ctx.campaign._id,
         characterId: character!._id,

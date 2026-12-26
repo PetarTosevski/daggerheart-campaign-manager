@@ -33,6 +33,7 @@ import { expire, gmFearToEnd, tokensGoneKeys } from "../../src/lib/domain/charac
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import type { InstanceEffect } from "../../convex/lib/validators/encounters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -95,19 +96,19 @@ describe("the entry lookup reads upgrades (dcm-i2tv)", () => {
 describe("endEffect and stacking on sheets (dcm-9z2z, dcm-8x8, dcm-5fc, dcm-kkx)", () => {
   it("an endEffect step ends the named card's effects on its target, narrowed to the option", () => {
     const sheet = sheetOf("Ash", [fx("aura", 1, "Confused"), fx("wolf", 1, "Wolf Form"), fx("wolf", 2, "Pack Sense"), effect("note", "A note")]);
-    const all = planEndsOnSheet(sheet, [{ kind: "endEffect", targetId: "tokP", of: "aura", own: true }], "tokP", "aura", lookup);
+    const all = planEndsOnSheet(sheet, [{ kind: "endEffect", targetId: "tokP", of: "aura", own: true }], "tokP", "aura", lookup, NO_HOMEBREW);
     expect(all.ended.map((e) => e.text)).toEqual(["Confused"]);
     expect(all.lines).toEqual(["Ash: Confused ends (Test)"]);
-    const wolf = planEndsOnSheet(sheet, [{ kind: "endEffect", targetId: "tokP", of: "wolf", own: false, option: "wolf" }], "tokP", "rampage", lookup);
+    const wolf = planEndsOnSheet(sheet, [{ kind: "endEffect", targetId: "tokP", of: "wolf", own: false, option: "wolf" }], "tokP", "rampage", lookup, NO_HOMEBREW);
     expect(wolf.sheet.effects.map((e) => e.text)).toEqual(["Confused", "Pack Sense", "A note"]);
     // Another target's step leaves this sheet alone.
-    expect(planEndsOnSheet(sheet, [{ kind: "endEffect", targetId: "tokQ", of: "aura", own: true }], "tokP", "aura", lookup).sheet).toBe(sheet);
+    expect(planEndsOnSheet(sheet, [{ kind: "endEffect", targetId: "tokQ", of: "aura", own: true }], "tokP", "aura", lookup, NO_HOMEBREW).sheet).toBe(sheet);
   });
 
   it("stacking replace keeps only the newest copy of the label", () => {
     const sheet = sheetOf("Ash", [fx("seed", 1, "Blight"), fx("seed", 2, "Blight")]);
     const step: PlanStep = { kind: "effect", targetId: "tokP", label: "Blight", mods: [], duration: "manual", stacking: "replace" };
-    const out = planEndsOnSheet(sheet, [step], "tokP", "seed", lookup);
+    const out = planEndsOnSheet(sheet, [step], "tokP", "seed", lookup, NO_HOMEBREW);
     expect(out.sheet.effects.map((e) => e.id)).toEqual([`${effectKeyOf("seed")}:2`]);
   });
 });
@@ -146,14 +147,14 @@ describe("tokensGone, castsSpell, benefitGranted, sharedGrant", () => {
   it("the caster's tokens gone end Flight on them and Invisibility on the ally (dcm-erhv)", () => {
     const caster = { key: "a", sheet: sheetOf("Ash", [fx("flight", 1, "Flying"), fx("eyes", 1, "Through Your Eyes")], ["flight", "invisibility"]) };
     const ally = { key: "b", sheet: sheetOf("Bryn", [fx("invisibility", 1, "Invisible")]) };
-    const out = endOnTokensGone(caster, [caster, ally], ["flight", "invisibility"], lookup);
+    const out = endOnTokensGone(caster, [caster, ally], ["flight", "invisibility"], lookup, NO_HOMEBREW);
     expect(out.map((o) => [o.key, o.sheet.effects.map((e) => e.text)])).toEqual([
       ["a", ["Through Your Eyes"]],
       ["b", []],
     ]);
     // A second holder of Invisibility: the ally's effect is left for the table (Q3).
     const twin = { key: "c", sheet: sheetOf("Cass", [], ["invisibility"]) };
-    expect(endOnTokensGone(caster, [ally, twin], ["invisibility"], lookup)).toEqual([]);
+    expect(endOnTokensGone(caster, [ally, twin], ["invisibility"], lookup, NO_HOMEBREW)).toEqual([]);
   });
 
   it("casting a spell ends the caster's castsSpell effects, but not the one just cast (dcm-o44e)", () => {
@@ -166,15 +167,15 @@ describe("tokensGone, castsSpell, benefitGranted, sharedGrant", () => {
     const a = fx("birds", 1, "Bird's-Eye View: advantage");
     const b = fx("birds", 2, "Bird's-Eye View: advantage");
     const party = [{ key: "b", sheet: sheetOf("Bryn", [b, fx("eyes", 1, "Through Your Eyes")]) }];
-    const out = endSharedGrants([a], party, lookup);
+    const out = endSharedGrants([a], party, lookup, NO_HOMEBREW);
     expect(out.map((o) => [o.key, o.sheet.effects.map((e) => e.text)])).toEqual([["b", ["Through Your Eyes"]]]);
-    expect(endSharedGrants([fx("eyes", 1, "Through Your Eyes")], party, lookup)).toEqual([]);
+    expect(endSharedGrants([fx("eyes", 1, "Through Your Eyes")], party, lookup, NO_HOMEBREW)).toEqual([]);
   });
 
   it("a benefit granted ends that effect only (dcm-5yew)", () => {
     const sprite = fx("sprite", 1, "Sprite's help");
     const sheet = sheetOf("Ash", [sprite, fx("sprite", 2, "Sprite's help")]);
-    expect(endGrantedBenefit(sheet, sprite.id, lookup).sheet.effects.map((e) => e.id)).toEqual([`${effectKeyOf("sprite")}:2`]);
+    expect(endGrantedBenefit(sheet, sprite.id, lookup, NO_HOMEBREW).sheet.effects.map((e) => e.id)).toEqual([`${effectKeyOf("sprite")}:2`]);
   });
 
   it("the Fear a GM spend costs: the PC's tier, or 1 (dcm-8bv)", () => {

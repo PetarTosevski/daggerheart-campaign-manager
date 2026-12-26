@@ -21,6 +21,7 @@ import { STANCE_EFFECTS } from "../../src/lib/srd/feature-effects/stances";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -42,14 +43,14 @@ describe("the marker", () => {
     const w = await buildWorld();
     const sheet = await w.t.run(async (ctx) => readSheet((await ctx.db.get("characters", w.characterA))!.sheet));
     const steps: PlanStep[] = [{ kind: "condition", targetId: "token123", condition: { kind: "standard", condition: "restrained" }, duration: "temporary", endsOn: ["stanceDrops"] }];
-    const after = writeSheetChanges(sheet, steps, "me", "feat:x", "Grappling", false, true);
+    const after = writeSheetChanges(sheet, steps, "me", "feat:x", "Grappling", false, true, NO_HOMEBREW);
     expect(stanceMarkers(after)).toEqual([{ tokenId: "token123", condition: "restrained", source: "Grappling" }]);
     // Given twice to the same target: one marker.
-    expect(stanceMarkers(writeSheetChanges(after, steps, "me", "feat:x", "Grappling", false, true))).toHaveLength(1);
+    expect(stanceMarkers(writeSheetChanges(after, steps, "me", "feat:x", "Grappling", false, true, NO_HOMEBREW))).toHaveLength(1);
     // Not for an ally's own sheet, nor without the end event.
-    expect(stanceMarkers(writeSheetChanges(sheet, steps, "token123", "feat:x", "Grappling", false, false))).toEqual([]);
+    expect(stanceMarkers(writeSheetChanges(sheet, steps, "token123", "feat:x", "Grappling", false, false, NO_HOMEBREW))).toEqual([]);
     const plain: PlanStep[] = [{ kind: "condition", targetId: "token123", condition: { kind: "standard", condition: "restrained" }, duration: "temporary" }];
-    expect(stanceMarkers(writeSheetChanges(sheet, plain, "me", "feat:x", "Grappling", false, true))).toEqual([]);
+    expect(stanceMarkers(writeSheetChanges(sheet, plain, "me", "feat:x", "Grappling", false, true, NO_HOMEBREW))).toEqual([]);
 
     const inStance = { ...after, classState: { ...after.classState, martial: { known: ["grappling"], active: "grappling", focus: 1 } } };
     const off = withoutStance(inStance);

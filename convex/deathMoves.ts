@@ -1,3 +1,4 @@
+import { contentOf } from "./lib/homebrew";
 import { v } from "convex/values";
 
 import {
@@ -156,7 +157,7 @@ async function leavePlay(
   const requested = outcome.status === "away" && (opts.requested ?? !(await isGmOf(ctx, campaign)));
   // dcm-bxp.99.19.63 (user 2026-10-30): a rogue who leaves play drops Cloaked here, saved with the death row (its `before`
   // is the sheet with Cloaked, so undo puts it back).
-  const uncloaked = withoutCondition(sheet, "cloaked");
+  const uncloaked = withoutCondition(sheet, "cloaked", await contentOf(ctx, campaign));
   if (uncloaked !== sheet) await saveSheet(ctx, character._id, uncloaked);
   await ctx.db.patch("characters", character._id, {
     status: outcome.status,
@@ -222,7 +223,7 @@ async function makeMove(
     const groupId = opts.groupId ?? `${DEATH_MANUAL_GROUP_PREFIX}${character._id}:${Date.now()}`;
     if (move === "avoidDeath") {
       // Avoid Death still drops the character unconscious (no roll decides it), so the move is no longer due.
-      await saveSheet(ctx, character._id, withoutCondition(dropUnconscious(sheet), "cloaked"));
+      await saveSheet(ctx, character._id, withoutCondition(dropUnconscious(sheet), "cloaked", await contentOf(ctx, campaign)));
     } else {
       // Risk It All changes nothing yet: the move is spent until the last Hit Point is marked again (LL1's flag).
       await ctx.db.patch("characters", character._id, { deathMoveSpent: true, updatedAt: Date.now() });
@@ -240,7 +241,7 @@ async function makeMove(
     const result = avoidDeath(sheet, hopeDie, scarsManual ? "manual" : "book");
     const noteGroup = scarsManual && result.scarred ? (opts.groupId ?? `${DEATH_MANUAL_GROUP_PREFIX}${character._id}:${Date.now()}`) : undefined;
     // dcm-bxp.99.19.63 (user 2026-10-30): an unconscious rogue drops Cloaked (any Cloaked), in this same row.
-    await saveSheet(ctx, character._id, withoutCondition(result.sheet, "cloaked"));
+    await saveSheet(ctx, character._id, withoutCondition(result.sheet, "cloaked", await contentOf(ctx, campaign)));
     const scar = !result.scarred
       ? "no scar"
       : scarsManual

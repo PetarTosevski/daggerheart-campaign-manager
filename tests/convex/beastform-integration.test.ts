@@ -15,6 +15,7 @@ import { withEffects } from "../../src/lib/domain/characters/effects";
 import { ANCESTRIES, ARMOR, COMMUNITIES, cardsForDomains, getClass, WEAPONS } from "../../src/lib/srd/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { key, setupWithCampaign, useAllowlist } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 function draft(name: string) {
   const cls = getClass("druid")!;
@@ -48,7 +49,7 @@ async function setup(change: Partial<CharacterSheet>) {
   return { t, gm, id, sheet, transform, drawer };
 }
 
-const evasionOf = (sheet: CharacterSheet): number => pcCombatant("pc", sheet).evasion ?? 0;
+const evasionOf = (sheet: CharacterSheet): number => pcCombatant("pc", sheet, NO_HOMEBREW).evasion ?? 0;
 
 describe("DA9: Beastform integration through Convex", { timeout: 60_000 }, () => {
   useAllowlist();

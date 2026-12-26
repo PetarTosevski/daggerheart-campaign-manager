@@ -182,7 +182,7 @@ describe("feature ids and effect keys", () => {
     for (const id of [QUICK_FEET, FLAME]) {
       const effect = { id: `${effectKeyOf(id)}:1` };
       expect(featureIdOfEffect(effect, overlay)).toBe(id);
-      expect(featureIdOfEffect(effect)).toBeNull();
+      expect(featureIdOfEffect(effect, NO_HOMEBREW)).toBeNull();
       expect(sheetFacts({ effects: [{ id: effect.id, source: "x", text: "Tag", until: "rest" } as Effect] }, overlay).featureEffects).toEqual([{ featureId: id }]);
     }
     expect(overlayFeatureIds(overlay)).toEqual(expect.arrayContaining([QUICK_FEET, "subclass:stalwart:unwavering", FLAME]));
@@ -197,10 +197,10 @@ describe("feature ids and effect keys", () => {
     const id = homebrewFeatureId("ancestry", "vanish");
     const o = buildOverlay({ cards: [], features: [hide], items: [] });
     expect(sourceEnds(id, "hidden", o)).toMatchObject({ endsOn: ["attack"] });
-    expect(sourceEnds(id, "hidden")).toBeUndefined();
+    expect(sourceEnds(id, "hidden", NO_HOMEBREW)).toBeUndefined();
     const marker = { id: `${effectKeyOf(id)}:1`, source: "Vanish", text: "hidden", until: "rest" } as Effect;
     expect(conditionMarkerOf(marker, o)).toEqual({ sourceId: id, condition: "hidden" });
-    expect(conditionMarkerOf(marker)).toBeNull();
+    expect(conditionMarkerOf(marker, NO_HOMEBREW)).toBeNull();
   });
 
   it("the server's effect key hash equals passives' effectHash", () => {

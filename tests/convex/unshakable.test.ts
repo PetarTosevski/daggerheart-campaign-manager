@@ -21,6 +21,7 @@ import { getDomainCard } from "../../src/lib/srd/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -68,10 +69,10 @@ describe("the helper (convex/lib/unshakable.ts)", () => {
   const sheetOf = (over: Partial<CharacterSheet> = {}) => ({ classId: "warrior", subclassId: "call-of-the-brave", subclassRank: "foundation", level: 1, communityId: "highborne", effects: [], classState: {}, ...firbolg, ...tracks, ...over }) as unknown as CharacterSheet;
 
   it("holds for a Firbolg and a mixed ancestry that took Unshakable, not otherwise", () => {
-    expect(holdsUnshakable(sheetOf())).toBe(true);
-    expect(holdsUnshakable(sheetOf({ ancestry: { kind: "single", id: "human" } }))).toBe(false);
+    expect(holdsUnshakable(sheetOf(), NO_HOMEBREW)).toBe(true);
+    expect(holdsUnshakable(sheetOf({ ancestry: { kind: "single", id: "human" } }), NO_HOMEBREW)).toBe(false);
     // CB p.71 (Mixed Ancestry): the second feature from the second ancestry. Firbolg's second feature is Unshakable.
-    expect(holdsUnshakable(sheetOf({ ancestry: { kind: "mixed", first: "human", second: "firbolg", name: "Mixed" } }))).toBe(true);
+    expect(holdsUnshakable(sheetOf({ ancestry: { kind: "mixed", first: "human", second: "firbolg", name: "Mixed" } }), NO_HOMEBREW)).toBe(true);
   });
 
   it("rolls one d6 per Stress and skips each 6", () => {
@@ -88,10 +89,10 @@ describe("the helper (convex/lib/unshakable.ts)", () => {
   });
 
   it("marks directly (Recall Cost, Flow State) and rolls only for an Unshakable holder", () => {
-    const m = markStressOn(sheetOf(), 2, fixed(6, 4));
+    const m = markStressOn(sheetOf(), 2, NO_HOMEBREW, fixed(6, 4));
     expect(m).toMatchObject({ marked: 1, roll: { rolls: [6, 4], skipped: 1 } });
     expect(m.sheet.stress).toBe(1);
-    const human = markStressOn(sheetOf({ ancestry: { kind: "single", id: "human" } }), 2, fixed(6, 6));
+    const human = markStressOn(sheetOf({ ancestry: { kind: "single", id: "human" } }), 2, NO_HOMEBREW, fixed(6, 6));
     expect(human).toMatchObject({ marked: 2, roll: null });
     expect(human.sheet.stress).toBe(2);
   });
@@ -111,9 +112,9 @@ describe("the helper (convex/lib/unshakable.ts)", () => {
 
   it("unshake leaves a write alone without Stress or without the feature; the feed names the d6s", () => {
     const before = sheetOf();
-    expect(unshake(before, { ...before, stress: 0 }, 0, fixed(6)).roll).toBeNull();
-    expect(unshake(sheetOf({ ancestry: { kind: "single", id: "elf" } }), { ...before, stress: 1 }, 1, fixed(6)).roll).toBeNull();
-    const r = unshake(before, { ...before, stress: 2 }, 2, fixed(3, 6));
+    expect(unshake(before, { ...before, stress: 0 }, 0, NO_HOMEBREW, fixed(6)).roll).toBeNull();
+    expect(unshake(sheetOf({ ancestry: { kind: "single", id: "elf" } }), { ...before, stress: 1 }, 1, NO_HOMEBREW, fixed(6)).roll).toBeNull();
+    const r = unshake(before, { ...before, stress: 2 }, 2, NO_HOMEBREW, fixed(3, 6));
     expect(r.sheet.stress).toBe(1);
     expect(unshakableText(r.roll!)).toBe("Unshakable d6: 3, 6 (1 of 2 Stress not marked)");
     expect(unshakableText({ rolls: [6], skipped: 1 })).toBe("Unshakable d6: 6 (1 Stress not marked)");

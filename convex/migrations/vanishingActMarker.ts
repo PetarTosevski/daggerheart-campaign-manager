@@ -1,3 +1,4 @@
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 import { ConvexError } from "convex/values";
 
 import type { PlanStep } from "../../src/lib/domain/card-effects/run";
@@ -47,7 +48,7 @@ const CLOAK_SOURCE_ROWS = 20;
 
 /** The sheet with Vanishing Act's marker for Cloaked, as the feature's use writes it. */
 export function withVanishingActMarker(sheet: CharacterSheet): CharacterSheet {
-  const ends = sourceEnds(VANISHING_ACT, "cloaked");
+  const ends = sourceEnds(VANISHING_ACT, "cloaked", NO_HOMEBREW);
   if (ends?.duration === undefined) throw new Error("Vanishing Act has no Cloaked step with endings of its own");
   const step: PlanStep = {
     kind: "condition",
@@ -57,7 +58,7 @@ export function withVanishingActMarker(sheet: CharacterSheet): CharacterSheet {
     ...(ends.endsOn ? { endsOn: ends.endsOn } : {}),
   };
   // Only the effects are taken: the condition is already held, and nothing else on the sheet should move.
-  return { ...sheet, effects: writeSheetChanges(sheet, [step], "self", VANISHING_ACT, NAME, false, true).effects };
+  return { ...sheet, effects: writeSheetChanges(sheet, [step], "self", VANISHING_ACT, NAME, false, true, NO_HOMEBREW).effects };
 }
 
 /** A character's rest row (convex/rests.ts: "Short rest", "Long rest", "Interrupted long rest …"; not Oasis's rerolls). */
@@ -108,8 +109,8 @@ export const addMarker = migrations.define({
       console.warn(`Character ${row._id} has an unreadable sheet; no Vanishing Act marker added.`);
       return;
     }
-    if (!sheet.conditions.includes("cloaked") || conditionSources(sheet, "cloaked").length > 0) return;
-    if (!owned(sheet).some((f) => f.featureId === VANISHING_ACT)) return;
+    if (!sheet.conditions.includes("cloaked") || conditionSources(sheet, "cloaked", NO_HOMEBREW).length > 0) return;
+    if (!owned(sheet, { overlay: NO_HOMEBREW }).some((f) => f.featureId === VANISHING_ACT)) return;
     const source = await cloakSource(ctx, row._id, sheet.name);
     if (source === "active") {
       console.log(`Vanishing Act marker added: character ${row._id}.`);
@@ -129,7 +130,7 @@ export const addMarker = migrations.define({
         before: sheet,
         undoable: false,
       });
-      return { sheet: storedSheet(withoutCondition(sheet, "cloaked")) };
+      return { sheet: storedSheet(withoutCondition(sheet, "cloaked", NO_HOMEBREW)) };
     }
   },
 });

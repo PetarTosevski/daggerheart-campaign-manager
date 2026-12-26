@@ -10,6 +10,7 @@ import type { RollRecord } from "@/lib/domain/duality";
 import { RuleError } from "@/lib/errors/app-error";
 import { CLASSES } from "@/lib/srd/classes";
 import type { CharacterSheet } from "@/lib/validation/characters";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 function sheetOf(classId: string, patch: Partial<CharacterSheet> = {}): CharacterSheet {
   const sheet = readSheet({
@@ -59,7 +60,7 @@ function use(classId: string, input: Partial<FeatureUseInput> & { sheet?: Charac
   const sheet = input.sheet ?? sheetOf(classId);
   const feature = hopeFeature(sheet);
   if (!feature?.use) throw new Error(`no usable Hope feature for ${classId}`);
-  return feature.use({ sheet, params: {}, rng: dice(), others: [], ...input });
+  return feature.use({ sheet, params: {}, rng: dice(), others: [], ...input, overlay: NO_HOMEBREW });
 }
 
 function refusal(run: () => unknown): string | undefined {

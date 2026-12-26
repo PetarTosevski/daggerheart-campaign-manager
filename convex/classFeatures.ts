@@ -36,7 +36,7 @@ import { env, internalMutation, type MutationCtx, type QueryCtx } from "./_gener
 import { isE2EDeployment } from "./lib/allowlist";
 import { logAction, newGroupId } from "./lib/actionLog";
 import { partyMembers } from "./lib/adversaryHits";
-import { afterUnstoppable, liftTargetTags } from "./lib/cardRows";
+import { afterUnstoppable, liftTargetTags, usesLookup } from "./lib/cardRows";
 import { assertCanAct, editable, editsCaster, loadCharacter, noteHopeSpent, readSheet, saveSheet } from "./lib/characterSheet";
 import { payCost } from "./lib/classFeatureCost";
 import { rollDie } from "./lib/dice";
@@ -137,7 +137,8 @@ export const use = keyedUserMutation({
       const feature = findFeature(sheet, featureKey);
       const owner = grantingClass(sheet, featureKey);
       if (feature?.use === undefined || owner === undefined) throw appError("CLASS_FEATURE_RULE", "This character has no such feature to use.");
-      if (builtInKeyOff(await contentOf(ctx, campaign), featureKey)) {
+      const overlay = await contentOf(ctx, campaign);
+      if (builtInKeyOff(overlay, featureKey)) {
         throw appError("CLASS_FEATURE_RULE", `${feature.name} has this campaign's own steps: use it from the feature drawer.`);
       }
       // A Rally Die comes from a Bard, not the character's class: it works with Hope & Fear off too (CB 28).
@@ -151,7 +152,7 @@ export const use = keyedUserMutation({
       const subjectId = (feature.target === "ally" ? others[0]?.id : undefined) ?? character._id;
       const roll = (await latestRoll(ctx, subjectId)) ?? undefined;
 
-      const used = feature.use({ sheet: paid, params, rng: rollDie, others: others.map(({ characterId, sheet }) => ({ characterId, sheet })), roll, spellcastMode: ruleMode(campaign, "multiclassSpellcast") });
+      const used = feature.use({ sheet: paid, params, rng: rollDie, others: others.map(({ characterId, sheet }) => ({ characterId, sheet })), roll, spellcastMode: ruleMode(campaign, "multiclassSpellcast"), overlay });
       // Plan lanes-2 E6.3 (dcm-v17): once a D5 Unstoppable action removed the die, the feature's sheet effect ends too.
       const lapsed = UNSTOPPABLE_ACTIONS.has(featureKey) ? { ...used, sheet: afterUnstoppable(used.sheet) } : used;
       // Plan lanes-2 wave 10, E6.4 (dcm-lztq): the effects this use writes record their caster, on the user's sheet and
@@ -234,7 +235,7 @@ export const endEffect = keyedUserMutation({
       const groupId = ended.some((e) => e.targetInstanceId !== undefined) ? newGroupId() : undefined;
       if (groupId !== undefined) {
         const still = [after, ...(await partyMembers(ctx, campaign._id)).filter((m) => m.character._id !== character._id).map((m) => m.sheet)];
-        await liftTargetTags(ctx, { campaignId: campaign._id, ended, still, groupId, actorId: ctx.user._id });
+        await liftTargetTags(ctx, { campaignId: campaign._id, ended, still, groupId, actorId: ctx.user._id, lookup: usesLookup(await contentOf(ctx, campaign)) });
       }
       await logAction(ctx, {
         ...(groupId !== undefined ? { groupId } : {}),

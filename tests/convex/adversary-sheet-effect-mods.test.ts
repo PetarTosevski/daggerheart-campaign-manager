@@ -16,6 +16,7 @@ import { pcDamageMods, pcFlags, pcMods, pcResistance } from "../../convex/lib/ad
 import { readSheet } from "../../convex/lib/characterSheet";
 import type { CharacterSheet, Effect } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -33,10 +34,10 @@ async function baseSheet(): Promise<CharacterSheet> {
 describe("NB1 dcm-12kx: pcMods reads adversary sheet effects", () => {
   it("each adversary effect gives its entry's mods, sourced to <adversaryId>/<feature>", async () => {
     const s = await baseSheet();
-    expect(pcMods({ ...s, effects: [UNSTUCK] }, true)).toEqual([
+    expect(pcMods({ ...s, effects: [UNSTUCK] }, true, NO_HOMEBREW)).toEqual([
       { mod: { kind: "marksMultiplier", factor: 2, of: ["hope", "armor", "hp", "stress"] }, sourceId: "outer-realms-abomination/Reality Quake" },
     ]);
-    expect(pcMods({ ...s, effects: [AFFLICTED] }, true)).toEqual([
+    expect(pcMods({ ...s, effects: [AFFLICTED] }, true, NO_HOMEBREW)).toEqual([
       { mod: { kind: "flag", flag: "cannotClearHp" }, sourceId: "owl-witch/Nightmare Stare" },
       { mod: { kind: "flag", flag: "cannotClearStress" }, sourceId: "owl-witch/Nightmare Stare" },
     ]);
@@ -44,29 +45,29 @@ describe("NB1 dcm-12kx: pcMods reads adversary sheet effects", () => {
 
   it("pcDamageMods: Unstuck doubles the marks; Leechpoles add one per leechpole token", async () => {
     const s = await baseSheet();
-    expect(pcDamageMods(s, true)).toEqual({});
-    expect(pcDamageMods({ ...s, effects: [UNSTUCK] }, true)).toEqual({ marksMultiplier: { factor: 2, of: expect.arrayContaining(["hope", "armor", "hp", "stress"]) } });
-    expect(pcDamageMods({ ...s, effects: [LEECHPOLES], creatureTokens: [{ name: "leechpole", count: 5 }] }, true)).toEqual({ damageTakenBonus: 5 });
+    expect(pcDamageMods(s, true, NO_HOMEBREW)).toEqual({});
+    expect(pcDamageMods({ ...s, effects: [UNSTUCK] }, true, NO_HOMEBREW)).toEqual({ marksMultiplier: { factor: 2, of: expect.arrayContaining(["hope", "armor", "hp", "stress"]) } });
+    expect(pcDamageMods({ ...s, effects: [LEECHPOLES], creatureTokens: [{ name: "leechpole", count: 5 }] }, true, NO_HOMEBREW)).toEqual({ damageTakenBonus: 5 });
     // No tokens under the skin, no bonus.
-    expect(pcDamageMods({ ...s, effects: [LEECHPOLES], creatureTokens: [] }, true)).toEqual({});
+    expect(pcDamageMods({ ...s, effects: [LEECHPOLES], creatureTokens: [] }, true, NO_HOMEBREW)).toEqual({});
   });
 
   it("pcFlags: Ravenous and Afflicted reach the payer flags", async () => {
     const s = await baseSheet();
-    expect(pcFlags(s, true)).toEqual({});
-    expect(pcFlags({ ...s, effects: [RAVENOUS] }, true)).toEqual({ flags: ["cannotSpendHope"] });
-    expect(pcFlags({ ...s, effects: [RAVENOUS, AFFLICTED] }, true)).toEqual({ flags: ["cannotSpendHope", "cannotClearHp", "cannotClearStress"] });
+    expect(pcFlags(s, true, NO_HOMEBREW)).toEqual({});
+    expect(pcFlags({ ...s, effects: [RAVENOUS] }, true, NO_HOMEBREW)).toEqual({ flags: ["cannotSpendHope"] });
+    expect(pcFlags({ ...s, effects: [RAVENOUS, AFFLICTED] }, true, NO_HOMEBREW)).toEqual({ flags: ["cannotSpendHope", "cannotClearHp", "cannotClearStress"] });
   });
 
   it("reads nothing for a label the entry doesn't give, or an adversary / feature without data", async () => {
     const s = await baseSheet();
-    expect(pcMods({ ...s, effects: [{ ...UNSTUCK, text: "Rattled" }] }, true)).toEqual([]);
-    expect(pcMods({ ...s, effects: [{ ...UNSTUCK, id: "card:outer-realms-abomination/No Such Feature:1" }] }, true)).toEqual([]);
-    expect(pcMods({ ...s, effects: [{ ...UNSTUCK, id: "card:no-such-adversary/Reality Quake:1" }] }, true)).toEqual([]);
+    expect(pcMods({ ...s, effects: [{ ...UNSTUCK, text: "Rattled" }] }, true, NO_HOMEBREW)).toEqual([]);
+    expect(pcMods({ ...s, effects: [{ ...UNSTUCK, id: "card:outer-realms-abomination/No Such Feature:1" }] }, true, NO_HOMEBREW)).toEqual([]);
+    expect(pcMods({ ...s, effects: [{ ...UNSTUCK, id: "card:no-such-adversary/Reality Quake:1" }] }, true, NO_HOMEBREW)).toEqual([]);
   });
 
   it("an adversary effect without a resistance mod leaves pcResistance alone", async () => {
     const s = await baseSheet();
-    expect(pcResistance({ ...s, effects: [UNSTUCK, LEECHPOLES, RAVENOUS, AFFLICTED] }, { hopeAndFear: true })).toBeUndefined();
+    expect(pcResistance({ ...s, effects: [UNSTUCK, LEECHPOLES, RAVENOUS, AFFLICTED] }, { hopeAndFear: true, overlay: NO_HOMEBREW })).toBeUndefined();
   });
 });

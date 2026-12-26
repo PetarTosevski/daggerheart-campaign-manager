@@ -26,6 +26,7 @@ import type { RollRecord } from "../../src/lib/domain/duality";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
 import { key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
 
@@ -83,7 +84,7 @@ async function arena() {
     }),
   );
   const sheet = (id: Id<"characters">) => t.run(async (ctx) => readSheet((await ctx.db.get("characters", id))!.sheet));
-  const evasion = async (id: Id<"characters">) => pcCombatant(id, await sheet(id)).evasion!;
+  const evasion = async (id: Id<"characters">) => pcCombatant(id, await sheet(id), NO_HOMEBREW).evasion!;
   const burrowerNow = () => t.run(async (ctx) => (await ctx.db.get("encounterAdversaries", burrower))!);
   const spit = (targets: Id<"characters">[], extra: Record<string, unknown> = {}) =>
     gm.mutation(api.adversaryActions.useFeature, { campaignId, instanceId: burrower, feature: SPIT_ACID, targets, spendFear: 1, idempotencyKey: key(), ...extra });

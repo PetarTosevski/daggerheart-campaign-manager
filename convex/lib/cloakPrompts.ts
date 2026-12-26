@@ -10,6 +10,7 @@
  *   enemy tokens. Callers: the card and feature paths (`afterUse`, convex/combatCards.ts); exported so the roll paths
  *   (E1.4b) can call it too.
  */
+import { contentOf } from "./homebrew";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { readSheet } from "./characterSheet";
@@ -51,7 +52,7 @@ export async function openCloakPrompt(ctx: MutationCtx, input: CloakPromptInput)
   const character = await ctx.db.get("characters", input.characterId);
   if (character === null || character.campaignId !== input.campaign._id) return null;
   const sheet = readSheet(character.sheet);
-  if (!sheet.conditions.includes("cloaked") || sourcedCloak(sheet)) return null;
+  if (!sheet.conditions.includes("cloaked") || sourcedCloak(sheet, await contentOf(ctx, input.campaign))) return null;
   // C2 Manual (plan rule-switches RM): no prompt; a GM-only note in the use's group asks the same question.
   if (hiddenEndsManual(input.campaign)) {
     await postRuleNote(ctx, input.campaign, { ruleId: "hiddenEnds", summary: cloakUseNote(sheet.name, input.label), groupId: input.groupId, actorId: input.createdBy });

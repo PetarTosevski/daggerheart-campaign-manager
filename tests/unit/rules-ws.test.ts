@@ -5,6 +5,7 @@ import { avoidDeath, scarNote } from "@/lib/domain/death";
 import { aboveLevelNote, cardsWithin, cardTakeProblem, isAboveLevel } from "@/lib/domain/level-up";
 import { doomReminderDue, doomTierRulesApply, tierFourFearNote } from "@/lib/frames/trackers/horizon";
 import { cardsForDomains } from "@/lib/srd";
+import { NO_HOMEBREW } from "@/lib/homebrew/overlay";
 
 const tracks = { level: 2, hp: 6, hpMax: 6, stress: 0, stressMax: 6, hope: 2, scars: 0, conditions: [] as const };
 
@@ -37,18 +38,18 @@ describe("L3 domain card levels", () => {
   const arcana1 = cardsForDomains(["arcana"], 1).find((c) => c.level === 1)!;
 
   it("Manual widens the reach to every level of the character's domains, never to another domain", () => {
-    expect(cardTakeProblem(warrior, blade4.id, ["core"])?.reason).toBe("locked");
-    expect(cardTakeProblem(warrior, blade4.id, ["core"], "manual")).toBeNull();
-    expect(cardTakeProblem(warrior, arcana1.id, ["core"], "manual")?.reason).toBe("locked");
-    expect(cardsWithin(warrior, 2, 10, ["core"]).some((c) => c.id === blade4.id)).toBe(false);
-    expect(cardsWithin(warrior, 2, 10, ["core"], "manual").some((c) => c.id === blade4.id)).toBe(true);
+    expect(cardTakeProblem(warrior, blade4.id, ["core"], undefined, NO_HOMEBREW)?.reason).toBe("locked");
+    expect(cardTakeProblem(warrior, blade4.id, ["core"], "manual", NO_HOMEBREW)).toBeNull();
+    expect(cardTakeProblem(warrior, arcana1.id, ["core"], "manual", NO_HOMEBREW)?.reason).toBe("locked");
+    expect(cardsWithin(warrior, 2, 10, ["core"], undefined, NO_HOMEBREW).some((c) => c.id === blade4.id)).toBe(false);
+    expect(cardsWithin(warrior, 2, 10, ["core"], "manual", NO_HOMEBREW).some((c) => c.id === blade4.id)).toBe(true);
   });
 
   it("Manual keeps the additional domain card pick's tier cap (user 2026-11-10: 4 in tier 2)", () => {
     const blade5 = cardsForDomains(["blade"], 5).find((c) => c.level === 5)!;
-    expect(cardsWithin(warrior, 2, 4, ["core"], "manual").some((c) => c.id === blade4.id)).toBe(true);
-    expect(cardsWithin(warrior, 2, 4, ["core"], "manual").some((c) => c.id === blade5.id)).toBe(false);
-    expect(cardsWithin(warrior, 2, 10, ["core"], "manual").some((c) => c.id === blade5.id)).toBe(true);
+    expect(cardsWithin(warrior, 2, 4, ["core"], "manual", NO_HOMEBREW).some((c) => c.id === blade4.id)).toBe(true);
+    expect(cardsWithin(warrior, 2, 4, ["core"], "manual", NO_HOMEBREW).some((c) => c.id === blade5.id)).toBe(false);
+    expect(cardsWithin(warrior, 2, 10, ["core"], "manual", NO_HOMEBREW).some((c) => c.id === blade5.id)).toBe(true);
   });
 
   it("marks cards above the Book reach and words the GM's note", () => {

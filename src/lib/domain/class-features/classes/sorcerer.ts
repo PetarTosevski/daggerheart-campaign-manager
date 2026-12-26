@@ -5,13 +5,11 @@
 // of the spell it enhances. The bonus is an effect (`channel-raw-power-<bonus>`, until the scene ends) that
 // the dice box offers as a damage option; End it after that roll.
 import { applyResourceDelta } from "../../characters/index";
-import { DOMAIN_CARDS } from "../../../srd/domain-cards";
+import type { HomebrewOverlay } from "../../../homebrew/overlay";
+import { resolveCard } from "../../../homebrew/resolve/card";
 import type { CharacterSheet } from "../../../validation/characters";
 import type { ClassFeatures, FeatureMeta } from "../types";
 import { dieContribution, HOPE_COST, refuse, withEffect } from "./shared";
-
-// CL9: the SRD leaf module, not the srd barrel.
-const getDomainCard = (id: string) => DOMAIN_CARDS.find((c) => c.id === id);
 
 const CHANNEL = "channel-raw-power-";
 
@@ -21,10 +19,10 @@ function channelBonus(sheet: CharacterSheet): number {
   return effect ? Number(effect.id.slice(CHANNEL.length)) || 0 : 0;
 }
 
-/** Channel Raw Power's choices: each loadout card for Hope or for spell damage (`params.choice`). */
-function channelChoices(sheet: CharacterSheet): { value: string; label: string }[] {
+/** Channel Raw Power's choices: each loadout card (the campaign's version) for Hope or for spell damage (`params.choice`). */
+function channelChoices(sheet: CharacterSheet, overlay: HomebrewOverlay): { value: string; label: string }[] {
   return sheet.domainCards.loadout.flatMap((id) => {
-    const card = getDomainCard(id);
+    const card = resolveCard(overlay, id);
     if (card === undefined) return [];
     return [
       { value: `hope:${id}`, label: `${card.name}: ${card.level} Hope` },
@@ -41,10 +39,10 @@ const channelRawPower: FeatureMeta = {
   automation: "auto",
   target: "self",
   inputs: [{ kind: "select", param: "choice", label: "Card to vault", required: true, empty: "Choose a loadout card", options: channelChoices }],
-  use: ({ sheet, params }) => {
+  use: ({ sheet, params, overlay }) => {
     const [mode, cardId] = (params.choice ?? "").split(":");
     if ((mode !== "hope" && mode !== "damage") || !cardId) refuse("Choose a loadout card and Hope or damage.");
-    const card = getDomainCard(cardId);
+    const card = resolveCard(overlay, cardId);
     if (card === undefined || !sheet.domainCards.loadout.includes(cardId)) refuse("Choose a card from your loadout.");
     const vaulted = { ...sheet, domainCards: { ...sheet.domainCards, loadout: sheet.domainCards.loadout.filter((id) => id !== cardId) } };
     if (mode === "hope") {

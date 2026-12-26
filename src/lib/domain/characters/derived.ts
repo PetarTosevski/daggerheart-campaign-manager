@@ -1,6 +1,7 @@
 // Plan homebrew, HB4: `scope.overlay` (FeatureScope) is the campaign's homebrew: the equipped weapons and armor resolve
 // through it (a replacing or beside row's numbers and feature line), and so do the held features and their passives.
-// Absent: the SRD's. Marked Armor Slots above a lowered Armor Score are clamped on read (`armorMarked`), never written.
+// No scope at all: the SRD's, and a replaced feature reads as it stands (the numbers as before homebrew, `homebrewCounts`);
+// in src and convex a caller must pass the argument, `undefined` included (ESLint `homebrew/scope-argument`). Marked Armor Slots above a lowered Armor Score are clamped on read (`armorMarked`), never written.
 // HB13: a homebrew item whose effects have a passive use gets its bonus from them only: the "+1 to Armor Score" of its
 // printed line is not also parsed (`equipmentModifiers`), so nothing counts twice.
 import { entryEffectsOf } from "../../homebrew/resolve/effects";
@@ -50,8 +51,7 @@ export function hasPassiveEffects(row: HomebrewBase | undefined): boolean {
   return Array.isArray(uses) && uses.some((u: unknown) => (u as { activation?: { kind?: unknown } } | null)?.activation?.kind === "passive");
 }
 
-const ownedScope = (scope: FeatureScope | undefined) =>
-  scope === undefined ? {} : { hopeAndFear: scope.hopeAndFear, ...(scope.overlay === undefined ? {} : { overlay: scope.overlay }) };
+const ownedScope = (scope: FeatureScope | undefined) => (scope === undefined ? undefined : { hopeAndFear: scope.hopeAndFear, overlay: scope.overlay });
 
 /**
  * Evasion and Armor Score after equipped items' modifiers, subclass bonuses,
@@ -81,7 +81,7 @@ export function derivedDefense(
   const { classId, proficiency } = sheet;
   const weaponEvasion =
     classId !== undefined && proficiency !== undefined
-      ? overrideEvasion({ classId, proficiency, primaryWeaponId: sheet.primaryWeaponId, secondaryWeaponId: sheet.secondaryWeaponId, multiclass: sheet.multiclass })
+      ? overrideEvasion({ classId, proficiency, primaryWeaponId: sheet.primaryWeaponId, secondaryWeaponId: sheet.secondaryWeaponId, multiclass: sheet.multiclass }, overlay)
       : 0;
   const armorScore = Math.max(0, (armor?.baseScore ?? 0) + mods.armorScore + augments.armorScore + passives.armorScore);
   return {

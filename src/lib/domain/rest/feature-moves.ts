@@ -68,8 +68,8 @@ export const NO_REST_FEATURES: RestFeatures = { hardy: false, efficient: false, 
  */
 export function restFeaturesOf(
   sheet: OwnedSheet,
-  scope: OwnedScope = {},
-  entryOf: (featureId: string) => FeatureEffect | undefined = (id) => featureEffectIn(scope.overlay ?? NO_HOMEBREW, id),
+  scope?: OwnedScope,
+  entryOf: (featureId: string) => FeatureEffect | undefined = (id) => featureEffectIn(scope?.overlay ?? NO_HOMEBREW, id),
 ): RestFeatures {
   const ids = owned(sheet, scope).map((f) => f.featureId);
   const held = new Set(ids);

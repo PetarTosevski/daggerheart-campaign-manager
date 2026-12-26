@@ -34,6 +34,7 @@
  * export const REST_HOOKS: readonly RestHook[] = [colossus];
  * ```
  */
+import { contentOf } from "./homebrew";
 import type { Rng } from "../../src/lib/domain/class-features/types";
 import { CORRUPTION_TRACK_SIZE, CORRUPTION_TRACKER_KEY, corruptionStateSchema, FEAST_MOVE, FRAME_IDS, INITIAL_CORRUPTION, LOCATE_ECHOES_MOVE, rollCorruption, rollsCorruption } from "../../src/lib/domain/rest/frame-hooks/index";
 import type { RestKind } from "../../src/lib/domain/rest/index";
@@ -173,10 +174,11 @@ const endAreasRestHook: RestHook = async (ctx, { campaign, kind, sheets }) => {
  */
 const sourcedConditionsRestHook: RestHook = async (ctx, { campaign, sheets }) => {
   const lines: string[] = [];
+  const overlay = await contentOf(ctx, campaign);
   for (const [id, rested] of sheets) {
     const character = await ctx.db.get("characters", id);
     if (character === null || character.campaignId !== campaign._id) continue;
-    const out = lapsedConditions(readSheet(character.sheet), rested);
+    const out = lapsedConditions(readSheet(character.sheet), rested, overlay);
     if (out.ended.length === 0) continue;
     sheets.set(id, out.sheet);
     lines.push(...out.ended.map((e) => endedConditionLine(rested.name, e)));

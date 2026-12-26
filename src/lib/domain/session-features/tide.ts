@@ -45,7 +45,7 @@ export function placeTideToken<T extends CharacterSheet>(sheet: T, outcome: Roll
  */
 export function spendTideTokens<T extends CharacterSheet>(sheet: T, n: number): { sheet: T; modifier: number } {
   if (n === 0) return { sheet, modifier: 0 };
-  if (!holdsTide(sheet)) throw new RuleError("CLASS_FEATURE_RULE", "Only a Seaborne character holds Know the Tide tokens.");
+  if (!holdsTide(sheet, undefined)) throw new RuleError("CLASS_FEATURE_RULE", "Only a Seaborne character holds Know the Tide tokens.");
   const held = tideTokens(sheet);
   if (!Number.isInteger(n) || n < 0 || n > held) throw new RuleError("DICE_RULE", `You hold ${held} Tide ${held === 1 ? "token" : "tokens"}.`);
   return { sheet: withFeatures(sheet, { tideTokens: held - n }), modifier: n };

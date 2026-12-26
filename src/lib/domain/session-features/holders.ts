@@ -1,4 +1,5 @@
 // Who holds each session-bound feature (plan session-features K7). Pure: bundled into Convex, shared with the sheet.
+import { NO_HOMEBREW } from "../../homebrew/overlay";
 import { SUBCLASSES } from "../../srd/subclasses";
 import { KNOW_THE_TIDE_FEATURE, LUNAR_PHASES_FEATURE } from "../class-features/built-in";
 import { builtInOff } from "../class-features/built-in-off";
@@ -10,7 +11,7 @@ import { featuresOf } from "./state";
 const getSubclass = (id: string) => SUBCLASSES.find((s) => s.id === id);
 
 /** No campaign known: every feature answers (the same default as class-features/hooks.ts). */
-export const EVERYTHING: FeatureScope = { hopeAndFear: true, ikonis: false };
+export const EVERYTHING: FeatureScope = { hopeAndFear: true, ikonis: false, overlay: NO_HOMEBREW };
 
 export const HALFLING = "halfling";
 /** The Halfling's first ancestry feature (CB 64); a Shapeshifter stores the chosen form feature by this name. */

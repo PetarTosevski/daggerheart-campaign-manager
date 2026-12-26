@@ -8,9 +8,9 @@
 // ```
 
 import { entryEffectsOf } from "../../homebrew/resolve/effects";
-import type { HomebrewOverlay } from "../../homebrew/overlay";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../homebrew/overlay";
+import { resolveFeatureEffect } from "../../homebrew/resolve/feature-effect";
 import type { HomebrewFeatureRow } from "../../homebrew/types";
-import { featureEffect } from "../../srd/feature-effects";
 import { BUILT_IN_FEATURES, BUILT_IN_KEYS } from "./built-in";
 
 /** JSON with object keys sorted, so two entries compare by content, not by key order. */
@@ -33,7 +33,7 @@ const bookUses = new Map<string, string>();
 function bookUsesOf(featureId: string): string {
   let uses = bookUses.get(featureId);
   if (uses === undefined) {
-    uses = canonical(featureEffect(featureId)?.uses ?? []);
+    uses = canonical(resolveFeatureEffect(NO_HOMEBREW, featureId)?.uses ?? []);
     bookUses.set(featureId, uses);
   }
   return uses;

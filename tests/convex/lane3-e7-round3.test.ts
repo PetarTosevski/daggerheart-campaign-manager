@@ -14,6 +14,7 @@ import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { buildWorld } from "./authz/world";
 import { errorCode, key } from "./helpers";
+import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 /** Evasion -10: every attack hits (as adversary-actions.test.ts). */
 const EASY = { id: "test:easy", source: "Test", text: "Easy to hit", until: "manual" as const, mods: { evasion: -10 } };
@@ -97,12 +98,12 @@ describe("dcm-grqt: a choice weapon of a GM-controlled PC takes the GM-picked tr
 
 describe("dcm-3ag5: Transform's form modifier", () => {
   it("the latest form's stat block gives the numbers; the stored stats otherwise", () => {
-    const effects = formInstanceEffect([], "mountain-troll", "Transform");
+    const effects = formInstanceEffect([], "mountain-troll", "Transform", NO_HOMEBREW);
     expect(effects).toEqual([expect.objectContaining({ form: "mountain-troll", until: "permanent" })]);
-    expect(instanceStatsOf({ stats: STATS, effects })).toEqual({ difficulty: 14, major: 8, severe: 15, hpMax: 8, stressMax: 3 });
-    expect(instanceStatsOf({ stats: STATS, effects: [] })).toEqual(STATS);
+    expect(instanceStatsOf({ stats: STATS, effects }, NO_HOMEBREW)).toEqual({ difficulty: 14, major: 8, severe: 15, hpMax: 8, stressMax: 3 });
+    expect(instanceStatsOf({ stats: STATS, effects: [] }, NO_HOMEBREW)).toEqual(STATS);
     // A second form replaces the first.
-    expect(formInstanceEffect(effects, "mountain-troll", "Transform").filter((e) => e.form !== undefined)).toHaveLength(1);
+    expect(formInstanceEffect(effects, "mountain-troll", "Transform", NO_HOMEBREW).filter((e) => e.form !== undefined)).toHaveLength(1);
   });
 });
 

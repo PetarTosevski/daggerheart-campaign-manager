@@ -135,3 +135,7 @@ content a player receives never holds adversaries.
 HB16 (user 2026-12-26) widened two printed fields: `attack.modifier` is a whole number (-10 to 20) or dice text ("+2d4",
 1 to 10 dice), and a feature's `countdown` a whole number (1 to 100) or a label in the books' form ("Countdown (Loop 1d6)"). Stored
 blocks are unchanged.
+
+HB21 changed no table. Server code reads homebrew only through `contentOf` (the overlay) and takes the overlay as a
+required argument; `tests/convex/homebrew-sweep.test.ts` calls every public query on a campaign with one replaced entry of
+each type.

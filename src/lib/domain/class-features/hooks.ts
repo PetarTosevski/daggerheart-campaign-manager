@@ -16,7 +16,7 @@
 //
 // ```ts
 // // T1 dice box / rolls.ts
-// const scope = featureScope(campaign.frameId, campaign.options);
+// const scope = featureScope(campaign, overlay);
 // const options = rollOptions(sheet, "damage", undefined, scope);
 // const override = weaponOverrides(sheet, undefined, scope)[0];
 // const prompts = afterDualityRoll(sheet, { hope, fear, roll }, undefined, scope);
@@ -32,6 +32,7 @@
 // ```
 // Tests pass their own registry as the third argument.
 
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../homebrew/overlay";
 import type { CharacterSheet } from "../../validation/characters";
 import type { MulticlassSpellcastMode } from "../characters/spellcast";
 import { slayerStorePrompt, waxingMoonOption } from "../session-features/dice-hooks";
@@ -43,7 +44,7 @@ import type { ClassFeatures, DualityRollResult, FeatureMeta, FeatureScope, HookR
 type Classed = Pick<CharacterSheet, "classId" | "multiclass">;
 
 /** No campaign known: every class module answers. */
-const EVERYTHING: FeatureScope = { hopeAndFear: true, ikonis: false };
+const EVERYTHING: FeatureScope = { hopeAndFear: true, ikonis: false, overlay: NO_HOMEBREW };
 
 /** The sheet's class module, then its multiclass module (when different); missing ones are skipped. */
 function modulesFor(sheet: Classed, registry: Registry): ClassFeatures[] {
@@ -74,7 +75,7 @@ export function rollOptions(sheet: CharacterSheet, kind: HookRollKind, registry:
 }
 
 export function weaponOverrides(sheet: WeaponSheet, registry: Registry = CLASS_FEATURES, scope: FeatureScope = EVERYTHING): WeaponOverride[] {
-  return scopedModules(sheet, registry, scope).flatMap((m) => m.weaponOverrides?.(sheet) ?? []);
+  return scopedModules(sheet, registry, scope).flatMap((m) => m.weaponOverrides?.(sheet, scope) ?? []);
 }
 
 /**
@@ -121,7 +122,10 @@ export function findFeature(sheet: Classed, key: string, registry: Registry = CL
   return classActions(sheet, registry).find((f) => f.key === key);
 }
 
-/** The Evasion bonus of the active weapon override (Brawler's Strike +1), the largest when several apply (HF 10). */
-export function overrideEvasion(sheet: WeaponSheet, registry: Registry = CLASS_FEATURES): number {
-  return Math.max(0, ...weaponOverrides(sheet, registry).map((o) => o.evasionBonus ?? 0));
+/**
+ * The Evasion bonus of the active weapon override (Brawler's Strike +1), the largest when several apply (HF 10). `overlay`:
+ * the campaign's homebrew (a Brawler with a homebrew weapon is armed).
+ */
+export function overrideEvasion(sheet: WeaponSheet, overlay: HomebrewOverlay, registry: Registry = CLASS_FEATURES): number {
+  return Math.max(0, ...weaponOverrides(sheet, registry, { ...EVERYTHING, overlay }).map((o) => o.evasionBonus ?? 0));
 }
