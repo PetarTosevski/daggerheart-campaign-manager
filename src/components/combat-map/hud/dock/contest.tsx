@@ -18,17 +18,11 @@ import type { Id } from "../../../../../convex/_generated/dataModel";
  * Difficulty equal to the total value of the reaction roll."). The dock's Contest button opens this pop-over body: the
  * instigator and the target (the PCs on the map, `combatHud.party`), a trait and a modifier for each; Roll calls
  * `combatActions.contest`, which rolls both on the server, and the result shows both rolls and the success. The button
- * shows only while the rule is on and the caller may edit the campaign as its GM (`useContestAllowed`).
+ * shows only while the rule is on and the caller may edit the campaign as its GM (`useContestAllowed`, contest-allowed.ts). It loads with the HUD's rules parts (SW6).
  */
 
 type ContestResult = FunctionReturnType<typeof api.combatActions.contest>;
 type Party = FunctionReturnType<typeof api.combatHud.party>;
-
-/** Whether the dock offers the Contest: the rule is on (`ruleSettings.get`) and the caller is the GM or a co-GM. */
-export function useContestAllowed(campaignId: Id<"campaigns">): boolean {
-  const rules = useQuery(api.ruleSettings.get, { campaignId });
-  return rules?.modes.pcConflict === true && rules.canEdit;
-}
 
 type Side = { characterId: Id<"characters"> | null; trait: TraitId; modifier: number };
 

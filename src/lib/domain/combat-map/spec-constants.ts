@@ -21,6 +21,11 @@ export const TERRAINS = [
   "void",
 ] as const;
 export type Terrain = (typeof TERRAINS)[number];
+const TERRAIN_SET: ReadonlySet<string> = new Set(TERRAINS);
+
+export function isTerrain(value: unknown): value is Terrain {
+  return typeof value === "string" && TERRAIN_SET.has(value);
+}
 
 /** Terrains that block sight (the board's WALLISH). */
 export const SIGHT_BLOCKING_TERRAINS: ReadonlySet<Terrain> = new Set<Terrain>(["wall", "void"]);

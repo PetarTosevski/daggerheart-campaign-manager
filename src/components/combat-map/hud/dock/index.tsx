@@ -18,9 +18,10 @@ import { HudDice } from "../scene/dice";
 import { HudEndScene } from "../scene/end";
 import { ScenePop } from "../scene/pop";
 import type { HudPartProps } from "../state";
+import { WithRules } from "../rules-chunk";
 import { MapToolsButton } from "../tools";
 import { PartBoundary } from "../ui";
-import { ContestPanel, useContestAllowed } from "./contest";
+import { useContestAllowed } from "./contest-allowed";
 
 /**
  * The GM's bottom dock (plan combat-hud H9.0; GMDesktop / GMTablet `.dock`, HANDOFF "GM view": "the only toolbar"):
@@ -214,7 +215,7 @@ export function HudDock({ state }: HudPartProps): ReactNode {
       {contestShown && map ? (
         <ScenePop id={CONTEST_POP_ID} title="Contest" onClose={() => setContestOpen(false)} className="hud-dock-pop hud-pop-contest">
           <PartBoundary label="Contest">
-            <ContestPanel campaignId={state.campaignId} mapId={map._id} />
+            <WithRules inline="the contest">{({ ContestPanel }) => <ContestPanel campaignId={state.campaignId} mapId={map._id} />}</WithRules>
           </PartBoundary>
         </ScenePop>
       ) : null}

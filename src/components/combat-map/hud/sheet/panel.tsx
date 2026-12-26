@@ -30,6 +30,7 @@ import { usedText } from "../hand/states";
 import { pcHolds } from "../spotlight/model";
 import { useSpotlight } from "../spotlight";
 import { PartBoundary, Pips, SidePanel, StatTile, Toggle } from "../ui";
+import { mayTakeFocus } from "../focus-request";
 import { FeatureHeld, SheetClassView, SheetCounters, SheetFlying, SheetForm, type ClassHere } from "./class";
 import {
   applyStep,
@@ -99,6 +100,7 @@ export function SheetPanel({ campaignId, role, map, characterId, onClose }: Shee
 
   return (
     <SidePanel
+      mayFocus={mayTakeFocus}
       open
       onClose={onClose}
       label={`${name}’s sheet`}

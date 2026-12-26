@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 
+import { noteOpener } from "../focus-request";
+
 /**
  * Which token's action ring is open (plan combat-hud H3.4): one module store, like `hud/pick-area/store.ts`, so the
  * token layer (H1.3's click handler opens it) and the ring layer read the same value without a provider. Every change
@@ -43,6 +45,7 @@ export function useActionRing(): RingOpen | null {
 /** Opens the ring around `tokenId` (closing any other). */
 export function openActionRing(tokenId: string, focus = false): void {
   seq += 1;
+  noteOpener();
   set({ tokenId, focus, seq });
 }
 

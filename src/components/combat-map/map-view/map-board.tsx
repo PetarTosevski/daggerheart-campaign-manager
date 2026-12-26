@@ -12,6 +12,7 @@ import { errorMessage } from "@/lib/convex-errors";
 import { api } from "../../../../convex/_generated/api";
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import type { CombatMapSummary, CombatMapViewport, MapBoardProps } from "../slots";
+import { PageRetry } from "../lazy-retry";
 import { usePlayerFitArea } from "../vision/fit";
 import { AreaOverlay, AreaTools } from "./area-overlay";
 import { AreaPickBanner, AreaPickLayer, cancelAreaPick } from "./area-pick";
@@ -22,6 +23,7 @@ import { imageMapSize, type ImageGrid } from "./grid";
 import { GridControls } from "./grid-controls";
 import { MAP_CELL, MapCanvas } from "./map-canvas";
 import { MeasureLayer, useDefinedRanges } from "./measure";
+import { spriteKit, useSpriteReady } from "./sprite-kit";
 import { cssScale, useMapZoom, ZOOM_STEP } from "./use-map-zoom";
 
 /**
@@ -75,10 +77,12 @@ export function MapBoard(props: MapBoardChromeProps) {
   const editing = props.mode === "edit";
   const gmLayout = useQuery(api.combatMaps.get, gm && map ? (editing ? { campaignId, mapId: map._id, draft: true } : { campaignId, mapId: map._id }) : "skip");
   const liveLayout = useQuery(api.combatMaps.live, !gm && map ? { campaignId } : "skip");
-  const layout = gm ? gmLayout : liveLayout;
+  const stored = gm ? gmLayout : liveLayout;
+  // SW6: a map with sprites waits for the sprite kit, so it is never drawn without its art.
+  const { layout, sprites } = useSpriteReady(stored);
 
   if (!map || layout === null) return <EmptyBoard player={!gm} chrome={props.chrome ?? "full"} />;
-  return <LoadedBoard {...props} map={map} layout={layout} />;
+  return <LoadedBoard {...props} map={map} layout={layout} sprites={sprites} />;
 }
 
 function EmptyBoard({ player, chrome }: { player: boolean; chrome: MapBoardChrome }) {
@@ -108,8 +112,29 @@ function EmptyBoard({ player, chrome }: { player: boolean; chrome: MapBoardChrom
 /** `scale`: the CSS scale on the viewport at the press (the HUD's make room), so a drag follows the pointer (dcm-bxp.99.32.14). */
 type Drag = { kind: "pan" | "grid"; pointerId: number; sx: number; sy: number; left: number; top: number; moved: boolean; button: number; scale: number };
 
-function LoadedBoard(props: MapBoardChromeProps & { map: CombatMapSummary; layout: CombatMapLayout | undefined }) {
-  const { role, mode, map, layout, campaignId, renderLayers, onSelectToken, chrome = "full" } = props;
+/**
+ * The sprite kit on a map that needs it (SW6), over the map's top edge so nothing moves: `loading` while an earlier
+ * picture of the map stays up, `failed` with a retry (the map is drawn Classic meanwhile).
+ */
+function SpriteKitNote({ status }: { status: "loading" | "failed" }) {
+  return (
+    <div className="cm-kit-note">
+      {status === "loading" ? (
+        <p role="status" className="cm-muted cm-m0">
+          Loading the sprites…
+        </p>
+      ) : (
+        <div role="alert" className="cm-alert">
+          <span>The sprites failed to load, so this map is drawn Classic.</span>
+          <PageRetry chunk={spriteKit} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LoadedBoard(props: MapBoardChromeProps & { map: CombatMapSummary; layout: CombatMapLayout | undefined; sprites: "ready" | "loading" | "failed" }) {
+  const { role, mode, map, layout, sprites, campaignId, renderLayers, onSelectToken, chrome = "full" } = props;
   const gm = role === "gm";
   const pad = gm ? 0 : FOG_PAD_SQUARES;
   const w = layout?.w ?? map.w;
@@ -313,6 +338,7 @@ function LoadedBoard(props: MapBoardChromeProps & { map: CombatMapSummary; layou
       ) : null}
       {chrome === "full" && gm && mode !== "edit" && areaTools ? <AreaTools campaignId={campaignId} mapId={map._id} /> : null}
       <AreaPickBanner mapId={map._id} />
+      {sprites === "failed" || (sprites === "loading" && layout) ? <SpriteKitNote status={sprites} /> : null}
       <div
         ref={viewportRef}
         className={vpClass}

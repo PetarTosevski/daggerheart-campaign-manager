@@ -11,5 +11,6 @@ export type { BandState, CostResource, PipKind, TagKind } from "./marks";
 export { Popup, hudButtonClass, type HudButtonRole } from "./popup";
 export type { PopupAction, PopupProps, PopupTone } from "./popup";
 export { PART_RETRY_DELAYS_MS, PART_RETRY_STABLE_MS, PartBoundary } from "./boundary";
+export { HudRetry, lazyPart } from "./lazy-part";
 export { SidePanel } from "./side-panel";
 export type { SidePanelProps } from "./side-panel";

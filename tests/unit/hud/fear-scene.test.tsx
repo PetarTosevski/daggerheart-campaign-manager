@@ -43,7 +43,10 @@ vi.mock("@/components/combat-map/vision", () => ({
   PreviewPicker: () => createElement("button", { type: "button" }, "Player view"),
   VisionPanel: () => createElement("p", { "data-testid": "vision-stub" }, "fog brush"),
 }));
-vi.mock("next/dynamic", () => ({ default: () => () => createElement("p", { "data-testid": "dice-box-stub" }, "dice box") }));
+const diceStub = () => createElement("p", { "data-testid": "dice-box-stub" }, "dice box");
+vi.mock("@/components/party/dice/dice-box", () => ({ DiceBox: diceStub }));
+vi.mock("@/components/party/dice/roll-feed", () => ({ GmRollForm: diceStub }));
+vi.mock("@/components/party/dice/free-roll", () => ({ FreeRollForm: diceStub }));
 
 const { HudFear } = await import("../../../src/components/combat-map/hud/fear");
 const { fearAfterStep } = await import("../../../src/components/combat-map/hud/fear/banner");
@@ -318,7 +321,7 @@ describe("title", () => {
     expect(screen.queryByRole("group", { name: "Roll as" })).toBeNull();
   });
 
-  it("a player sees 'Live', Dice (their dice box) and Sheet (their own sheet in the HUD panel)", () => {
+  it("a player sees 'Live', Dice (their dice box) and Sheet (their own sheet in the HUD panel)", async () => {
     renderHud(createElement(HudScene, { state: state("player"), toolbar }));
     expect(screen.getByTestId("hud-title")).toHaveTextContent(/^Forest CampLive$/);
     const tools = screen.getByRole("group", { name: "Your tools" });
@@ -337,7 +340,7 @@ describe("title", () => {
     fireEvent.click(sheet);
     expect(screen.getByTestId("sheet-probe")).toHaveTextContent("none");
     fireEvent.click(within(tools).getByRole("button", { name: "Dice" }));
-    expect(within(screen.getByRole("dialog", { name: "Dice" })).getByTestId("dice-box-stub")).toBeInTheDocument();
+    expect(await within(screen.getByRole("dialog", { name: "Dice" })).findByTestId("dice-box-stub")).toBeInTheDocument();
   });
 
   it("a player without a PC on the map gets no Dice or Sheet", () => {

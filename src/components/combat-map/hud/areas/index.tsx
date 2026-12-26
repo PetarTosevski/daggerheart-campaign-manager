@@ -14,6 +14,7 @@ import type { Id } from "../../../../../convex/_generated/dataModel";
 import { drawOwner, GM_OWNER, ownerArg, RADIUS_LABEL, useMapAreas, type AreaView } from "../../map-view/area-overlay";
 import { startAreaPick, useAreaPick, type Square } from "../../map-view/area-pick";
 import { useTokens } from "../../tokens/use-tokens";
+import { mayTakeFocus } from "../focus-request";
 import { closePanel } from "../panels";
 import type { HudPartProps } from "../state";
 import { hudButtonClass } from "../ui";
@@ -88,7 +89,7 @@ function AreasPanel({ campaignId, mapId }: { campaignId: Id<"campaigns">; mapId:
   // Focus moves in on open and back to the Areas button on close, unless it already moved elsewhere (DOM focus only).
   useEffect(() => {
     const panel = ref.current;
-    panel?.focus();
+    if (mayTakeFocus()) panel?.focus();
     return () => {
       const now = document.activeElement;
       const lost = now === null || now === document.body || (panel?.contains(now) ?? true);

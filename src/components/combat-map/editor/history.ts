@@ -21,7 +21,7 @@ import { TEXTURE_CODES, type CombatArea, type ObjectLight, type SightMode, type 
 import type { WallKind, WallSide } from "../../../lib/domain/combat-map/walls";
 import { BLOCK_CODE, CELL_TILE_ROWS, CELL_UNPAINTED, terrainOfCode } from "../map-view/cells";
 import { areaInverse, type AreaCall } from "./area-model";
-import { PLACEABLE_OBJECTS, placePoint, type PaintValue, type PlaceableKind, type TexturePaint } from "./edit-model";
+import { PLACEABLE_OBJECTS, placePoint, type PaintValue, type PlaceableKind, type TexturePaint } from "./edit-core";
 
 /** Steps kept per map (plan header: 100 while the editor is open). */
 export const HISTORY_LIMIT = 100;

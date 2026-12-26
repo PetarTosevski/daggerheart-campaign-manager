@@ -1,8 +1,11 @@
 "use client";
 
 import "./actions.css";
+// The incoming-hit and death-move styles, in their old place in the cascade: their parts load with the HUD's rules (SW6).
+import "@/components/party/death/death.css";
+import "@/components/party/sheet-ui/sheet-ui.css";
+import "./reactions/reactions.css";
 
-export { GmOwnHits } from "./reactions";
 export { TargetsLayer } from "./targets";
 export { ActionsProvider, useCombatTargets, type Aim, type CombatTargets } from "./targets/state";
 

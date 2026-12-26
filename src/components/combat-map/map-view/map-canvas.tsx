@@ -16,7 +16,6 @@ import {
   type PreparedMap,
 } from "@/lib/combat-map/painter";
 import {
-  areaTextureArts,
   loadClassicTextures,
   paintTexturedMap,
   prepareTextures,
@@ -24,11 +23,10 @@ import {
   withTextures,
   type ClassicTextures,
   type TexturedPrepared,
-} from "@/lib/combat-map/classic-texture-paint";
+} from "@/lib/combat-map/classic-texture-core";
 import { PaintWorkerClient, canPaintOffThread } from "@/lib/combat-map/paint-worker-client";
 import type { PaintObject, PaintSpec, PaintedTerrain } from "@/lib/combat-map/raster";
-import { spriteImages } from "@/lib/combat-map/sprites/loader";
-import * as sprites from "@/lib/combat-map/sprites/painter";
+import type * as sprites from "@/lib/combat-map/sprites/painter";
 import { renderScale } from "@/lib/combat-map/render-scale";
 import { paintWalls, wallBounds, type PaintWall, type WallLook } from "@/lib/combat-map/walls-painter";
 import { rootScale } from "@/lib/css-zoom";
@@ -40,6 +38,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import type { ImageGrid } from "./grid";
 import { hasPackSetting, hasUploadedRefs, toPaintSpec, toSpritePaintSpec } from "./paint-spec";
+import { needsSpriteKit, useSpriteKit, type SpriteKit } from "./sprite-kit";
 
 /**
  * CSS pixels per square on the map (the painter's and the board's CELL); zoom scales it with CSS. The canvas's backing
@@ -219,11 +218,11 @@ type ClassicInputs = Omit<Painted, "prepared" | "textured">;
  * RB19: a textured area's texture as the sprite loader has it at `cell` (asking starts the load). The texture URLs and
  * which of them have loaded are terrain inputs (an arriving texture repaints the whole map, in the worker).
  */
-function classicInputs(layout: CombatMapLayout, paint: PaintedTerrain, cell: number, uploaded: sprites.UploadedSprites): ClassicInputs {
+function classicInputs(layout: CombatMapLayout, paint: PaintedTerrain, cell: number, uploaded: sprites.UploadedSprites, kit: SpriteKit | null): ClassicInputs {
   const spec = toPaintSpec(layout);
   const parts: unknown[] = [layout._id, layout.w, layout.h, layout.seed, layout.base, layout.plankV ?? false, layout.areas];
-  const arts = areaTextureArts(layout.areas, uploaded);
-  const textures = arts === null ? undefined : loadClassicTextures(arts, spriteImages(), cell);
+  const arts = kit?.areaTextureArts(layout.areas, uploaded) ?? null;
+  const textures = kit === null || arts === null ? undefined : loadClassicTextures(arts, kit.spriteImages(), cell);
   if (textures !== undefined) parts.push(textureUrls(textures.arts), Object.keys(textures.tiles).sort());
   const structure = JSON.stringify(parts);
   const objects = new Map<string, PaintObject>(layout.objects.map(({ _id, ...o }) => [_id, o]));
@@ -294,6 +293,7 @@ function paintChanges(canvas: HTMLCanvasElement, prev: Painted, next: ClassicInp
  * compared with their sprite refs; the setting, area textures, texture cells and uploaded sprites are terrain inputs.
  */
 function paintSpriteLayout(
+  kit: SpriteKit,
   canvas: HTMLCanvasElement,
   layout: CombatMapLayout,
   paint: PaintedTerrain,
@@ -305,7 +305,7 @@ function paintSpriteLayout(
   const ctx = canvas.getContext("2d");
   if (!ctx) return prev;
   const spec = toSpritePaintSpec(layout, uploaded, packExtends);
-  const art = spriteImages();
+  const art = kit.spriteImages();
   // Hand-painted texture cells (P9) are not structure: like painted terrain they repaint only the squares they change.
   const structure = JSON.stringify([
     layout._id, layout.w, layout.h, layout.seed, layout.base, layout.plankV ?? false, layout.areas, spec.setting,
@@ -315,10 +315,10 @@ function paintSpriteLayout(
   if (prev === null || prev.structure !== structure || prev.cell !== cell || canvas.width !== layout.w * cell) {
     canvas.width = layout.w * cell;
     canvas.height = layout.h * cell;
-    const prepared = sprites.paintMap(ctx, spec, { cell, paint, art });
+    const prepared = kit.paintMap(ctx, spec, { cell, paint, art });
     return { structure, cell, spec, paint, prepared, objects };
   }
-  const bounds = (o: sprites.SpritePaintObject) => sprites.objectBounds(o, spec, cell);
+  const bounds = (o: sprites.SpritePaintObject) => kit.objectBounds(o, spec, cell);
   const dirty: MapRect[] = [];
   for (const [id, object] of objects) {
     const old = prev.objects.get(id);
@@ -331,23 +331,23 @@ function paintSpriteLayout(
   const cellsChanged = terrainChanged && texturesChanged ? unionRect(terrainChanged, texturesChanged) : (terrainChanged ?? texturesChanged);
   if (cellsChanged !== null) dirty.push(terrainDirtyRect(cellsChanged));
   if (dirty.length === 0) return { ...prev, spec, objects };
-  const prepared = cellsChanged !== null ? sprites.prepareMap(spec, paint) : sprites.withObjects(prev.prepared, spec.objects ?? []);
-  for (const rect of dirty) sprites.paintMapRect(ctx, prepared, rect, { cell, art });
+  const prepared = cellsChanged !== null ? kit.prepareMap(spec, paint) : kit.withObjects(prev.prepared, spec.objects ?? []);
+  for (const rect of dirty) kit.paintMapRect(ctx, prepared, rect, { cell, art });
   return { structure, cell, spec, paint, prepared, objects };
 }
 
 /** Repaints what the arrived images change: the whole map for a texture, else the objects drawn with them. */
-function repaintArrived(canvas: HTMLCanvasElement, painted: SpritePainted, urls: ReadonlySet<string>) {
+function repaintArrived(kit: SpriteKit, canvas: HTMLCanvasElement, painted: SpritePainted, urls: ReadonlySet<string>) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  const art = spriteImages();
+  const art = kit.spriteImages();
   const { cell } = painted;
-  const used = sprites.mapUrls(painted.prepared, cell);
+  const used = kit.mapUrls(painted.prepared, cell);
   if ([...urls].some((url) => used.textures.has(url))) {
-    sprites.paintMapRect(ctx, painted.prepared, { x: 0, y: 0, w: painted.prepared.w, h: painted.prepared.h }, { cell, art });
+    kit.paintMapRect(ctx, painted.prepared, { x: 0, y: 0, w: painted.prepared.w, h: painted.prepared.h }, { cell, art });
     return;
   }
-  for (const url of urls) for (const rect of used.objects.get(url) ?? []) sprites.paintMapRect(ctx, painted.prepared, rect, { cell, art });
+  for (const url of urls) for (const rect of used.objects.get(url) ?? []) kit.paintMapRect(ctx, painted.prepared, rect, { cell, art });
 }
 
 /**
@@ -464,7 +464,9 @@ function CanvasView({
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<CanvasState>(null);
   const isImage = layout.source === "image";
-  const style = !isImage && layout.style === "sprites" ? "sprites" : "classic";
+  // SW6: the board shows a map that needs the kit only once it is there; null here = it failed to load (drawn Classic).
+  const kit = useSpriteKit(needsSpriteKit(layout)).value;
+  const style = !isImage && layout.style === "sprites" && kit !== null ? "sprites" : "classic";
   const gridKey = grid ? `${grid.cell},${grid.offsetX},${grid.offsetY}` : "";
   // A change of render scale (zoom settled, another screen, Text size) is a full repaint, like a structure change.
   const cell = MAP_CELL * useRenderScale(layout.w * MAP_CELL, layout.h * MAP_CELL, zoom);
@@ -490,7 +492,7 @@ function CanvasView({
    * repainted on the main thread.
    */
   function paintClassic(el: HTMLCanvasElement, prev: CanvasState) {
-    const next = classicInputs(layout, paint, cell, uploaded);
+    const next = classicInputs(layout, paint, cell, uploaded, kit);
     const shown = prev?.style === "classic" ? prev.painted : null;
     if (shown !== null && !needsFullPaint(el, shown, next)) {
       state.current = { style: "classic", painted: paintChanges(el, shown, next) };
@@ -532,8 +534,8 @@ function CanvasView({
     if (isImage) {
       state.current = null;
       paintImage(el, layout.w, layout.h, image, grid ?? { cell: MAP_CELL, offsetX: 0, offsetY: 0 }, cell);
-    } else if (style === "sprites") {
-      const painted = paintSpriteLayout(el, layout, paint, uploaded, packExtends, prev?.style === "sprites" ? prev.painted : null, cell);
+    } else if (style === "sprites" && kit !== null) {
+      const painted = paintSpriteLayout(kit, el, layout, paint, uploaded, packExtends, prev?.style === "sprites" ? prev.painted : null, cell);
       state.current = painted ? { style, painted } : null;
     } else {
       paintClassic(el, prev);
@@ -543,14 +545,14 @@ function CanvasView({
     if (prev !== null && !isImage && prev.style !== style) fadeIn(el);
     // gridKey stands for `grid` (a new object on every render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout, paint, image, isImage, gridKey, style, uploaded, packExtends, cell]);
+  }, [layout, paint, image, isImage, gridKey, style, uploaded, packExtends, cell, kit]);
 
   // Sprites: repaint what an image changes once it has loaded (batched per frame); until then it draws Classic.
   useEffect(() => {
-    if (style !== "sprites") return;
+    if (style !== "sprites" || kit === null) return;
     let arrived = new Set<string>();
     let frame = 0;
-    const unsubscribe = spriteImages().subscribe((url) => {
+    const unsubscribe = kit.spriteImages().subscribe((url) => {
       arrived.add(url);
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
@@ -559,26 +561,26 @@ function CanvasView({
         arrived = new Set();
         const el = canvas.current;
         const current = state.current;
-        if (el && current?.style === "sprites") repaintArrived(el, current.painted, urls);
+        if (el && current?.style === "sprites") repaintArrived(kit, el, current.painted, urls);
       });
     });
     return () => {
       unsubscribe();
       if (frame !== 0) cancelAnimationFrame(frame);
     };
-  }, [style]);
+  }, [style, kit]);
 
   // Classic (RB19): a textured area's texture that arrives repaints the whole map (its loaded tiles are terrain inputs).
   const classicUrls = useMemo(() => {
-    if (style !== "classic" || isImage) return "";
-    const arts = areaTextureArts(layout.areas, uploaded);
+    if (style !== "classic" || isImage || kit === null) return "";
+    const arts = kit.areaTextureArts(layout.areas, uploaded);
     return arts === null ? "" : textureUrls(arts).join("\n");
-  }, [style, isImage, layout.areas, uploaded]);
+  }, [style, isImage, layout.areas, uploaded, kit]);
   useEffect(() => {
-    if (classicUrls === "") return;
+    if (classicUrls === "" || kit === null) return;
     const wanted = new Set(classicUrls.split("\n"));
     let frame = 0;
-    const unsubscribe = spriteImages().subscribe((url) => {
+    const unsubscribe = kit.spriteImages().subscribe((url) => {
       if (!wanted.has(url) || frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
@@ -592,7 +594,7 @@ function CanvasView({
     };
     // paintClassic reads layout, paint, cell and uploaded: a change of any of them re-subscribes with the fresh one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [classicUrls, layout, paint, cell, uploaded]);
+  }, [classicUrls, layout, paint, cell, uploaded, kit]);
 
   const step = MAP_CELL * zoom;
   const walled: WallsCanvasProps = { layout, zoom, pad, cell, look: style === "sprites" ? "sprites" : "classic" };

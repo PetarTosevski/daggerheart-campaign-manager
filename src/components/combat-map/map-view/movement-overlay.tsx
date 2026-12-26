@@ -3,10 +3,10 @@
 import { useId, useMemo } from "react";
 
 import { buildMovementGrid, type MovementGrid, type MovementObject } from "@/lib/domain/combat-map/movement";
-import { spriteMove, spriteTraits } from "@/lib/sprite-packs/traits";
 
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import type { DecodedCells } from "./cells";
+import { needsSpriteKit, useSpriteKit, type SpriteKit } from "./sprite-kit";
 
 /**
  * Movement on the map (plan `.omc/plans/map-movement.yaml`, tracer M1; D5): the map's blocking and difficult squares
@@ -18,7 +18,7 @@ import type { DecodedCells } from "./cells";
  */
 
 /** A layout object as movement reads it (M0's `movementObject`, with built-in sprite traits only). */
-function movementObject(o: CombatMapLayout["objects"][number]): MovementObject {
+function movementObject(o: CombatMapLayout["objects"][number], kit: SpriteKit | null): MovementObject {
   const builtin = o.sprite !== undefined && "builtin" in o.sprite ? o.sprite : null;
   return {
     kind: o.kind,
@@ -26,15 +26,15 @@ function movementObject(o: CombatMapLayout["objects"][number]): MovementObject {
     y: o.y,
     r: o.r,
     rot: o.rot,
-    traits: builtin ? spriteTraits(builtin) : null,
-    move: builtin ? spriteMove(builtin) : null,
+    traits: builtin && kit ? kit.spriteTraits(builtin) : null,
+    move: builtin && kit ? kit.spriteMove(builtin) : null,
     open: o.open === true,
     ...(o.points === undefined ? {} : { points: o.points }),
   };
 }
 
 /** The layout's movement grid (D1, D2): areas, painted terrain and sight blockers, objects; an image ignores terrain. */
-export function layoutMovementGrid(layout: CombatMapLayout, cells: Pick<DecodedCells, "paint" | "block">): MovementGrid {
+export function layoutMovementGrid(layout: CombatMapLayout, cells: Pick<DecodedCells, "paint" | "block">, kit: SpriteKit | null): MovementGrid {
   return buildMovementGrid({
     w: layout.w,
     h: layout.h,
@@ -42,14 +42,20 @@ export function layoutMovementGrid(layout: CombatMapLayout, cells: Pick<DecodedC
     areas: layout.areas,
     paint: cells.paint,
     block: cells.block,
-    objects: layout.objects.map(movementObject),
+    objects: layout.objects.map((o) => movementObject(o, kit)),
     image: layout.source === "image",
   });
 }
 
-/** `layoutMovementGrid`, rebuilt only when the layout or its cells change. */
+/**
+ * `layoutMovementGrid`, rebuilt only when the layout or its cells change. Null while the layout's sprites wait for the
+ * sprite kit (SW6); if the kit failed they move as their Classic kinds.
+ */
 export function useLayoutMovementGrid(layout: CombatMapLayout | null | undefined, cells: Pick<DecodedCells, "paint" | "block"> | null): MovementGrid | null {
-  return useMemo(() => (layout && cells ? layoutMovementGrid(layout, cells) : null), [layout, cells]);
+  const needed = needsSpriteKit(layout);
+  const kit = useSpriteKit(needed);
+  const waiting = needed && kit.status === "loading";
+  return useMemo(() => (layout && cells && !waiting ? layoutMovementGrid(layout, cells, kit.value) : null), [layout, cells, waiting, kit.value]);
 }
 
 /** What the viewer sees, per vision sample (the vision layer's fog masks); `null` = everything (the GM's own view). */

@@ -6,7 +6,7 @@
 
 import * as z from "../../zod";
 
-import { TERRAINS, OBJECT_KINDS, AREA_SHAPES, OBJECT_VARIANTS, MAP_W_MIN, MAP_W_MAX, MAP_H_MIN, MAP_H_MAX, MAX_AREAS, MAX_OBJECTS, MAX_POINTS, MAX_TITLE, OBJECT_R_MIN, OBJECT_R_MAX, COORD_MARGIN, type Terrain, type ObjectKind, type AreaShape, type ObjectVariant } from "./spec-constants";
+import { isTerrain, TERRAINS, OBJECT_KINDS, AREA_SHAPES, OBJECT_VARIANTS, MAP_W_MIN, MAP_W_MAX, MAP_H_MIN, MAP_H_MAX, MAX_AREAS, MAX_OBJECTS, MAX_POINTS, MAX_TITLE, OBJECT_R_MIN, OBJECT_R_MAX, COORD_MARGIN, type ObjectKind, type AreaShape, type ObjectVariant } from "./spec-constants";
 
 export * from "./spec-constants";
 
@@ -57,14 +57,9 @@ export const mapSpecSchema = z.object({
 });
 export type MapSpec = z.infer<typeof mapSpecSchema>;
 
-const TERRAIN_SET: ReadonlySet<string> = new Set(TERRAINS);
 const KIND_SET: ReadonlySet<string> = new Set(OBJECT_KINDS);
 const SHAPE_SET: ReadonlySet<string> = new Set(AREA_SHAPES);
 const VARIANT_SET: ReadonlySet<string> = new Set(OBJECT_VARIANTS);
-
-export function isTerrain(value: unknown): value is Terrain {
-  return typeof value === "string" && TERRAIN_SET.has(value);
-}
 
 export function isObjectKind(value: unknown): value is ObjectKind {
   return typeof value === "string" && KIND_SET.has(value);

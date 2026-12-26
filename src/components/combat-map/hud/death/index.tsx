@@ -19,9 +19,12 @@ import { TableDeath } from "./table";
  * confirm (`GmDeathConfirm`) lives in H5.1's request queue (hud/queue). The greyed banner and token
  * are H1.1's and H1.3's own `down` state (every Hit Point marked). Each character sits in its own boundary.
  */
-export const HudDeath = ({ state }: HudPartProps): ReactNode => <DeathParts campaignId={state.campaignId} gm={state.role === "gm"} />;
+/** `waitedMs`: how long the HUD waited for this part's code (SW6): outcomes of that time still show. */
+export const HudDeath = ({ state, waitedMs = 0 }: HudPartProps & { waitedMs?: number }): ReactNode => (
+  <DeathParts campaignId={state.campaignId} gm={state.role === "gm"} waitedMs={waitedMs} />
+);
 
-function DeathParts({ campaignId, gm }: { campaignId: Id<"campaigns">; gm: boolean }) {
+function DeathParts({ campaignId, gm, waitedMs }: { campaignId: Id<"campaigns">; gm: boolean; waitedMs: number }) {
   const characters = useQuery(api.charactersReads.listByCampaign, { campaignId });
   if (characters === undefined) return null;
   const live = characters.filter((c) => !c.corrupt);
@@ -37,7 +40,7 @@ function DeathParts({ campaignId, gm }: { campaignId: Id<"campaigns">; gm: boole
       ))}
       {gm ? null : (
         <PartBoundary label="The table's death moves">
-          <TableDeath campaignId={campaignId} names={names} own={own} />
+          <TableDeath campaignId={campaignId} names={names} own={own} waitedMs={waitedMs} />
         </PartBoundary>
       )}
     </div>

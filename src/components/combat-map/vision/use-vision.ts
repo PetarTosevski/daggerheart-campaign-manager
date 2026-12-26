@@ -13,7 +13,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { CombatMapLayout } from "../../../../convex/combatMaps";
 import { CELL_UNPAINTED } from "../map-view/cells";
-import { isEmptyTile, paintTile, squaresByTile } from "../editor/edit-model";
+import { isEmptyTile, paintTile, squaresByTile } from "../editor/edit-core";
 import type { CombatPageState } from "../slots";
 import { unionMask, type FogMasks } from "./fog";
 

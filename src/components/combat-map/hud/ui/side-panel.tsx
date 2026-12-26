@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -23,17 +23,20 @@ export type SidePanelProps = {
   children: ReactNode;
   className?: string;
   testId?: string;
+  /** Asked as it opens, for a panel that may load after its click: false leaves the focus where it is. */
+  mayFocus?: () => boolean;
 };
 
-export function SidePanel({ open, onClose, title, label, side = "right", headerEnd, children, className, testId }: SidePanelProps) {
+export function SidePanel({ open, onClose, title, label, side = "right", headerEnd, children, className, testId, mayFocus }: SidePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const titleId = useId();
+  const askFocus = useEffectEvent(() => mayFocus?.() ?? true);
 
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
-    panel?.focus();
+    if (askFocus()) panel?.focus();
     return () => {
       // Back to the opener, unless focus already moved somewhere else on purpose (outside the panel).
       const now = document.activeElement;

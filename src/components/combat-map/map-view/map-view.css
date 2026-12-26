@@ -55,6 +55,25 @@
   justify-content: center;
 }
 
+/* SW6: the sprite kit loading or failed, laid over the map's top edge (a zero-height row, so nothing moves). */
+.cm-kit-note {
+  position: relative;
+  z-index: 40;
+  height: 0;
+  margin: 0 auto;
+}
+.cm-kit-note > * {
+  position: relative;
+  top: 12px;
+  width: max-content;
+  max-width: calc(100vw - 48px);
+}
+.cm-kit-note > [role="status"] {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #1a1311;
+}
+
 /* Grid over an uploaded image (R1). */
 .cm-gridbar {
   display: flex;

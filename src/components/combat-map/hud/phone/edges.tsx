@@ -5,9 +5,9 @@ import { useState, useSyncExternalStore } from "react";
 import { cssScale } from "@/lib/css-zoom";
 import { cn } from "@/lib/utils";
 
-import { keepPicks, stateOf, usePick } from "../pick";
-import { bandLabel } from "../pick/model";
+import { bandLabel, keepPicks, stateOf } from "../pick/model";
 import { usePickScene } from "../pick/scene";
+import { usePick } from "../pick/session";
 import type { HudPartProps } from "../state";
 import { edgePlace, edgeText, edgeTone, stackChips, type EdgeArrow, type EdgeSide, type Rect } from "./model";
 

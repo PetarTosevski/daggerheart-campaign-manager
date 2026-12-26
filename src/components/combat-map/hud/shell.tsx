@@ -9,28 +9,20 @@ import { cn } from "@/lib/utils";
 
 import { MapBoard } from "../maps";
 import type { CombatPageState, MapLayerProps } from "../slots";
-import { HudActionRing } from "./action-ring";
-import { HudAreas } from "./areas";
+import "./part-styles";
+import { useActor } from "../actions/targets/state";
 import { HudBanners } from "./banners";
 import { HudDock, PlayerMapControls } from "./dock";
-import { HudDeath } from "./death";
 import { HudFear } from "./fear";
 import { HudFeed } from "./feed";
-import { HudHand } from "./hand";
-import { HudHit } from "./hit";
 import { usePanel } from "./panels";
 import { HudPhone, PhoneQueueSheet, usePhoneHud } from "./phone";
-import { HudPick, HudPickLayer, PickProvider } from "./pick";
-import { HudAttack } from "./pick-attack";
-import { HudAreaPick, HudAreaPickLayer } from "./pick-area";
+import { PickProvider } from "./pick/session";
 import { HudQueue } from "./queue";
 import { HudResolutions } from "./queue/resolutions";
-import { HudResult } from "./result";
-import { HudAllyPicks } from "./ally-picks";
+import { RulesStatus, WithRules } from "./rules-chunk";
 import { HudScene } from "./scene";
-import { HudSheet } from "./sheet";
 import { HudSpotlight } from "./spotlight";
-import { HudStatBlock } from "./statblock";
 import { HudToasts } from "./toasts";
 import { HudProvider, hudRootClasses, useHud } from "./state";
 import { HudTools, MapToolsButton } from "./tools";
@@ -50,6 +42,8 @@ import { PartBoundary } from "./ui";
  *   dock      GM, bottom centre: the only map toolbar (H9.0)              log    GM, bottom-right: Resolutions (Log)
  *   pop       anchored pop-ups (picking panel, result, hit window, death move, spotlight card, Areas)
  *   panel     the right sheet panel (PC sheet or adversary stat block)    tools  the left drawer
+ * SW6: the parts that need the rules engine (`WithRules`: rings, pickers, hand, prompts, sheets) load as the shell mounts,
+ * after the map's own code; `RulesStatus` says so when a click waits for one, or when they failed to load.
  * The GM's spotlight panel no longer mounts here: H9.1's spotlight disc hangs in the fear region.
  */
 
@@ -78,6 +72,17 @@ function Region({ name, children, className }: { name: string; children: ReactNo
     <div className={cn("hud-region", `hud-r-${name}`, className)} data-hud-region={name}>
       {children}
     </div>
+  );
+}
+
+/** The player's hand while its code loads: what the hand itself shows until its cards are there (none without a PC). */
+function HandLoading({ state }: { state: CombatPageState }) {
+  const actor = useActor(state);
+  if (state.role === "gm" || state.mode !== "play" || state.map === null || !actor) return null;
+  return (
+    <p role="status" className="hud-hand-note">
+      Loading the hand…
+    </p>
   );
 }
 
@@ -119,13 +124,13 @@ function HudFrame({ state, loading, renderLayers, tools }: HudShellProps) {
                   {layer.mode === "play" ? (
                     <>
                       <PartBoundary label="Target rings">
-                        <HudPickLayer {...layer} />
+                        <WithRules>{({ HudPickLayer }) => <HudPickLayer {...layer} />}</WithRules>
                       </PartBoundary>
                       <PartBoundary label="Square picking">
-                        <HudAreaPickLayer {...layer} />
+                        <WithRules>{({ HudAreaPickLayer }) => <HudAreaPickLayer {...layer} />}</WithRules>
                       </PartBoundary>
                       <PartBoundary label="The action ring">
-                        <HudActionRing {...layer} />
+                        <WithRules>{({ HudActionRing }) => <HudActionRing {...layer} />}</WithRules>
                       </PartBoundary>
                     </>
                   ) : null}
@@ -203,7 +208,7 @@ function HudFrame({ state, loading, renderLayers, tools }: HudShellProps) {
         {phone ? null : (
           <Region name="hand">
             <PartBoundary label="The hand">
-              <HudHand state={state} />
+              <WithRules loading={<HandLoading state={state} />}>{({ HudHand }) => <HudHand state={state} />}</WithRules>
             </PartBoundary>
             <PartBoundary label="Notices">
               <HudToasts state={state} />
@@ -211,45 +216,46 @@ function HudFrame({ state, loading, renderLayers, tools }: HudShellProps) {
           </Region>
         )}
         <Region name="pop">
+          <RulesStatus state={state} />
           {role === "gm" ? null : (
             <PartBoundary label="The spotlight">
               <HudSpotlight state={state} />
             </PartBoundary>
           )}
           <PartBoundary label="The picking panel">
-            <HudPick state={state} />
+            <WithRules>{({ HudPick }) => <HudPick state={state} />}</WithRules>
           </PartBoundary>
           <PartBoundary label="The attack prompts">
-            <HudAttack state={state} />
+            <WithRules>{({ HudAttack }) => <HudAttack state={state} />}</WithRules>
           </PartBoundary>
           <PartBoundary label="Square picking">
-            <HudAreaPick state={state} />
+            <WithRules>{({ HudAreaPick }) => <HudAreaPick state={state} />}</WithRules>
           </PartBoundary>
           <PartBoundary label="The result">
-            <HudResult state={state} />
+            <WithRules>{({ HudResult }) => <HudResult state={state} />}</WithRules>
           </PartBoundary>
           <PartBoundary label="The ally picks">
-            <HudAllyPicks state={state} />
+            <WithRules>{({ HudAllyPicks }) => <HudAllyPicks state={state} />}</WithRules>
           </PartBoundary>
           <PartBoundary label="The hit window">
-            <HudHit state={state} />
+            <WithRules>{({ HudHit }) => <HudHit state={state} />}</WithRules>
           </PartBoundary>
           <PartBoundary label="The death move">
-            <HudDeath state={state} />
+            <WithRules>{({ HudDeath }, waitedMs) => <HudDeath state={state} waitedMs={waitedMs} />}</WithRules>
           </PartBoundary>
           {role === "gm" ? (
             <PartBoundary label="Areas">
-              <HudAreas state={state} />
+              <WithRules>{({ HudAreas }) => <HudAreas state={state} />}</WithRules>
             </PartBoundary>
           ) : null}
         </Region>
         <Region name="panel">
           <PartBoundary label="The sheet">
-            <HudSheet state={state} />
+            <WithRules>{({ HudSheet }) => <HudSheet state={state} />}</WithRules>
           </PartBoundary>
           {role === "gm" ? (
             <PartBoundary label="The stat block">
-              <HudStatBlock state={state} />
+              <WithRules>{({ HudStatBlock }) => <HudStatBlock state={state} />}</WithRules>
             </PartBoundary>
           ) : null}
         </Region>

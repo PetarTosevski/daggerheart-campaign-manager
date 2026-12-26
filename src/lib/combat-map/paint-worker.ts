@@ -6,7 +6,7 @@
 //
 // Loaded as a module worker: `new Worker(new URL("./paint-worker.ts", import.meta.url), { type: "module" })`.
 
-import { paintTexturedMap, type ClassicTextures } from "./classic-texture-paint";
+import { paintTexturedMap, type ClassicTextures } from "./classic-texture-core";
 import { mapPixelSize, paintMap, type PaintContext } from "./painter";
 import type { PaintSpec, PaintedTerrain } from "./raster";
 

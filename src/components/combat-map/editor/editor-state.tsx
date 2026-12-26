@@ -6,7 +6,7 @@ import type { Terrain } from "@/lib/domain/combat-map/spec";
 import type { FurnishRoom } from "@/lib/combat-map/furnish";
 import type { SpriteRef } from "../../../../convex/lib/validators/combatMaps";
 
-import type { Brush, PaintMode, PlaceableKind } from "./edit-model";
+import type { Brush, PaintMode, PlaceableKind } from "./edit-core";
 import { addAlias, createHistoryRunner, createHistoryStore, EMPTY_HISTORY, forMap, pushStep, resolveId, resetHistory, type HistoryState, type Intent, type ObjectSpec, type Step, type WallSpec } from "./history";
 import { EMPTY_SELECTION, type Selection } from "./selection";
 import { INITIAL_WALL_TOOL, type WallToolState } from "./wall-model";

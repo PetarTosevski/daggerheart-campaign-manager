@@ -28,7 +28,7 @@ import {
   type LightLevel,
 } from "./light";
 import { blockRadiusFactor, blocksSight, type SightMode } from "./sight";
-import { SIGHT_BLOCKING_TERRAINS, isTerrain, type Terrain } from "./spec";
+import { SIGHT_BLOCKING_TERRAINS, isTerrain, type Terrain } from "./spec-constants";
 import { defaultTraitRadius, type VisionTraits } from "./traits";
 import { prepareWalls, traceSight, type PreparedWalls, type WallRun } from "./walls";
 

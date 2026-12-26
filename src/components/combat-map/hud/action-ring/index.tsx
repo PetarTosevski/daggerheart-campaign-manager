@@ -20,6 +20,7 @@ import { featurePlan, useFeatureUse } from "../pick-feature";
 import { SpotlightWarning } from "../blocked/reason";
 import { useSpotlight } from "../spotlight";
 import { useHud, type HudLayerProps } from "../state";
+import { mayTakeFocus } from "../focus-request";
 import { hudToasts } from "../toasts";
 import { raiseHand } from "../hand/raise";
 import {
@@ -243,7 +244,7 @@ function ActionRing({ layer, open, characterId, name, centre, size }: { layer: H
   // Opened from the keyboard: focus goes to the first button (a mouse open leaves focus on the token, so its arrow-key
   // moves keep working).
   useEffect(() => {
-    if (!open.focus) return;
+    if (!open.focus || !mayTakeFocus()) return;
     rootRef.current?.querySelector<HTMLButtonElement>("button.hud-ar-b")?.focus({ preventScroll: true });
   }, [open.seq, open.focus]);
 

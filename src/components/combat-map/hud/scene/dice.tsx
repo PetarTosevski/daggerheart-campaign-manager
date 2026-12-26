@@ -1,13 +1,13 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import dynamic from "next/dynamic";
 import { useState } from "react";
 
 import { useCampaign } from "@/app/(gm)/campaigns/[campaignId]/campaign-shell";
 
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
+import { lazyPart } from "../ui";
 
 /**
  * The Dice pop-over's content (plan combat-hud H1.2): the app's own dice box (`DiceBox`, as the classic map's
@@ -26,11 +26,11 @@ function DiceLoading() {
 }
 
 // CL8: the dice box carries the class-feature registry and the sheet schema; load it only when the pop-over opens.
-const DiceBox = dynamic(() => import("@/components/party/dice/dice-box").then((m) => m.DiceBox), { loading: DiceLoading });
+const DiceBox = lazyPart("the dice box", () => import("@/components/party/dice/dice-box").then((m) => m.DiceBox));
 // The GM's roller brings the 3D dice; the same.
-const GmRollForm = dynamic(() => import("@/components/party/dice/roll-feed").then((m) => m.GmRollForm), { loading: DiceLoading });
+const GmRollForm = lazyPart("the dice box", () => import("@/components/party/dice/roll-feed").then((m) => m.GmRollForm));
 // A player's free roll of mixed dice (user 2026-11-04), public; the same 3D dice.
-const FreeRollForm = dynamic(() => import("@/components/party/dice/free-roll").then((m) => m.FreeRollForm), { loading: DiceLoading });
+const FreeRollForm = lazyPart("the dice box", () => import("@/components/party/dice/free-roll").then((m) => m.FreeRollForm));
 
 export function HudDice({ campaignId, characterId, gm }: { campaignId: Id<"campaigns">; characterId: Id<"characters"> | null; gm: boolean }) {
   if (gm) return <GmDice campaignId={campaignId} characterId={characterId} />;

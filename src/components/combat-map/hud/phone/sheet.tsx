@@ -9,8 +9,7 @@ import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import type { HudPartyMember } from "../banners/banner";
 import { HudFeed } from "../feed";
-import { HudHand } from "../hand";
-import { useAttackPicker } from "../pick-attack";
+import { WithRules } from "../rules-chunk";
 import { HudDice } from "../scene/dice";
 import { sameSheet, useHud, type HudPartProps, type HudSheetTarget } from "../state";
 import { PartBoundary, hudButtonClass } from "../ui";
@@ -21,7 +20,7 @@ import { PHONE_TABS, resourceItems, type PhoneTab, type ResourceItem } from "./m
  * resource line with Sheet, the tabs Hand / Attack / Dice / Feed and the open tab's body. Every tab reuses the HUD's own
  * part: Hand is `HudHand` (H2.3, laid out as a scrolling row here; Roll options, vault and Hide cards come with it),
  * Attack opens H3.2's picker (`useAttackPicker`), Dice is the app's dice box (`HudDice`, as the classic map's), Feed is
- * H4.3's "Just now". The open tab again, or the handle, folds the sheet to its resource line and tabs. It starts
+ * H4.3's "Just now". Hand and Attack come with the HUD's rules parts (SW6). The open tab again, or the handle, folds the sheet to its resource line and tabs. It starts
  * folded, so the map (and your token under the sheet) stays reachable until a tab is tapped.
  */
 export function PhoneSheet({ state, mapId }: HudPartProps & { mapId: Id<"combatMaps"> }) {
@@ -141,13 +140,13 @@ function TabBody({ tab, state, characterId }: { tab: PhoneTab; state: HudPartPro
     case "hand":
       return (
         <PartBoundary label="The hand">
-          <HudHand state={state} />
+          <WithRules inline="the hand">{({ HudHand }) => <HudHand state={state} />}</WithRules>
         </PartBoundary>
       );
     case "attack":
       return (
         <PartBoundary label="Attack">
-          <AttackTab state={state} />
+          <WithRules inline="your attack">{({ PhoneAttackTab }) => <PhoneAttackTab state={state} />}</WithRules>
         </PartBoundary>
       );
     case "dice":
@@ -163,38 +162,4 @@ function TabBody({ tab, state, characterId }: { tab: PhoneTab; state: HudPartPro
         </PartBoundary>
       );
   }
-}
-
-/**
- * The Attack tab: H3.2's weapon attack picker (`useAttackPicker`). "Weapon attack" opens the picking panel (weapon
- * tiles, roll chips, riders), which takes the bottom of the screen while it is open; a forced attack waiting on you
- * opens with its target locked. Disabled with the picker's reason while it loads or without a weapon.
- */
-function AttackTab({ state }: HudPartProps) {
-  const attack = useAttackPicker(state);
-  return (
-    <div className="hud-ph-attack">
-      <button type="button" className={hudButtonClass("primary")} disabled={!attack.ready} aria-describedby={attack.reason ? "hud-ph-attack-why" : undefined} data-testid="hud-phone-attack" onClick={() => attack.open()}>
-        Weapon attack
-      </button>
-      {attack.reason ? (
-        <p id="hud-ph-attack-why" className="hud-ph-muted">
-          {attack.reason}
-        </p>
-      ) : (
-        <p className="hud-ph-muted">Pick the weapon, your target and any riders, then roll.</p>
-      )}
-      {attack.forced.length > 0 ? (
-        <ul className="hud-ph-forced" aria-label="Forced attacks">
-          {attack.forced.map((f) => (
-            <li key={f.requestId}>
-              <button type="button" className={hudButtonClass()} disabled={!attack.ready} onClick={() => attack.open({ forcedRequestId: f.requestId })}>
-                {f.feature}: attack {f.targets.map((t) => t.name).join(", ")}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
 }

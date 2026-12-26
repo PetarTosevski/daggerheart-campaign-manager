@@ -2,23 +2,15 @@
 
 import "./statblock.css";
 
-import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 
 import type { HudPartProps } from "../state";
 import { useHud } from "../state";
+import { lazyPart } from "../ui";
 import { useFearAsk, useGmActs } from "./acts";
 
-function Loading() {
-  return (
-    <p role="status" className="hud-loading">
-      Loading the stat block…
-    </p>
-  );
-}
-
 // CL8: the panel carries the SRD stat blocks (tracker rules); load them only when the GM opens one.
-const StatBlockPanel = dynamic(() => import("./panel").then((m) => m.StatBlockPanel), { loading: Loading });
+const StatBlockPanel = lazyPart("the stat block", () => import("./panel").then((m) => m.StatBlockPanel), "hud-loading");
 
 /**
  * The GM's adversary stat block on parchment in the sheet panel, with the attack picker (plan combat-hud H5.2;

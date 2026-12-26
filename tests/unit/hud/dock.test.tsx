@@ -31,7 +31,10 @@ vi.mock("@/components/combat-map/vision", () => ({
   PreviewPicker: () => createElement("button", { type: "button" }, "👁 Player view ▾"),
   VisionPanel: () => createElement("p", { "data-testid": "vision-stub" }, "fog brush"),
 }));
-vi.mock("next/dynamic", () => ({ default: () => () => createElement("p", { "data-testid": "dice-box-stub" }, "dice box") }));
+const diceStub = () => createElement("p", { "data-testid": "dice-box-stub" }, "dice box");
+vi.mock("@/components/party/dice/dice-box", () => ({ DiceBox: diceStub }));
+vi.mock("@/components/party/dice/roll-feed", () => ({ GmRollForm: diceStub }));
+vi.mock("@/components/party/dice/free-roll", () => ({ FreeRollForm: diceStub }));
 
 const { HudDock, PlayerMapControls } = await import("../../../src/components/combat-map/hud/dock");
 const { HudProvider, useHud } = await import("../../../src/components/combat-map/hud/state");
@@ -134,13 +137,13 @@ describe("HudDock (GM)", () => {
     expect(mapControlsSnapshot().tool).toBe("select");
   });
 
-  it("opens one panel at a time: Dice, Fog, Areas, Log", () => {
+  it("opens one panel at a time: Dice, Fog, Areas, Log", async () => {
     wrap(createElement(HudDock, { state: state() }));
     const dice = screen.getByRole("button", { name: "Dice" });
     fireEvent.click(dice);
     expect(dice).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("dialog", { name: "Dice" })).toBeInTheDocument();
-    expect(screen.getByTestId("dice-box-stub")).toBeInTheDocument();
+    expect(await screen.findByTestId("dice-box-stub")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Fog" }));
     expect(screen.queryByRole("dialog", { name: "Dice" })).not.toBeInTheDocument();

@@ -9,16 +9,15 @@ import { givesLight } from "@/lib/domain/combat-map/light";
 import { RANGE_BANDS } from "@/lib/domain/combat-map/ranges";
 import { anyInMelee } from "@/lib/domain/combat-map/reach";
 import type { Footprint } from "@/lib/domain/combat-actions/distance";
-import { spriteTraits } from "@/lib/sprite-packs/traits";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { brushSquares, objectLabel } from "../editor/edit-model";
-import { spriteName } from "../editor/sprite-palette";
+import { brushSquares, objectLabel } from "../editor/edit-core";
 import { useMapView } from "../map-view/context";
 import { useRenderScale } from "../map-view/map-canvas";
 import { useDefinedRanges } from "../map-view/measure";
 import { hasUploadedRefs } from "../map-view/paint-spec";
+import { useSpriteKit, type SpriteKit } from "../map-view/sprite-kit";
 import { useCombatTargets } from "../actions/targets/state";
 import { isLit, type SpotlightLit } from "../hud/spotlight/model";
 import { SpotlightPools, useSpotlightLit } from "../hud/spotlight/light";
@@ -433,10 +432,10 @@ type LightSwitchesProps = {
 };
 
 /** The name a light switch reads: the sprite's (built-in, or uploaded for the GM), else the Classic kind's (G5). */
-function lightLabel(o: Pick<LayoutObject, "kind" | "sprite">, uploaded: UploadedLookup): string {
+function lightLabel(o: Pick<LayoutObject, "kind" | "sprite">, uploaded: UploadedLookup, kit: SpriteKit | null): string {
   if (o.sprite) {
     if ("builtin" in o.sprite) {
-      const name = spriteName(o.sprite, NO_NAMED);
+      const name = kit?.spriteName(o.sprite, NO_NAMED);
       if (name) return name;
     } else {
       const row = uploaded.get(o.sprite.uploaded);
@@ -459,9 +458,11 @@ function LightSwitchesWithSources({ campaignId, mapId, ...props }: LightSwitches
  */
 function LightSwitches({ objects, visible, reachFrom, definedRanges, step, pad, onSwitch, uploaded }: LightSwitchesProps & { uploaded: UploadedLookup }) {
   const lookup = { uploaded: (id: string) => uploaded.get(id) };
+  // SW6: the board shows a map with sprites only once the kit is there; null = it failed (sprites count as Classic kinds).
+  const kit = useSpriteKit(objects.some((o) => o.sprite !== undefined)).value;
   // dcm-04cj: the object's own light (the GM's override, dcm-bxp.84) wins over the sprite's, as the server's objectTraits.
   const traitsOf = (o: LayoutObject) => {
-    const traits = o.sprite ? spriteTraits(o.sprite, lookup) : null;
+    const traits = o.sprite && kit ? kit.spriteTraits(o.sprite, lookup) : null;
     return traits !== null && o.light !== undefined ? { ...traits, light: o.light } : traits;
   };
   const lights = objects.filter((o) => givesLight({ kind: o.kind, traits: traitsOf(o) }) && visible(o));
@@ -470,7 +471,7 @@ function LightSwitches({ objects, visible, reachFrom, definedRanges, step, pad, 
     <div className="cm-vis-lights">
       {lights.map((o) => {
         const lit = o.lit !== false;
-        const label = lightLabel(o, uploaded);
+        const label = lightLabel(o, uploaded, kit);
         const size = Math.max(0.9, o.r * 1.6) * step;
         const reach = reachFrom === null || anyInMelee(reachFrom, { kind: o.kind, x: o.x, y: o.y, r: o.r, rot: o.rot, traits: traitsOf(o) }, definedRanges);
         return (

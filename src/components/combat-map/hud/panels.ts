@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 
+import { noteOpener } from "./focus-request";
 import { AREAS_PANEL_ID, setAreasOpen, useAreasOpen } from "./areas/open";
 
 /**
@@ -43,6 +44,7 @@ function set(next: HudPanel | null, from: HTMLElement | null) {
 
 /** Opens `panel` (closing any other); `from` is the button that opened it, for the focus to come back to. */
 export function openPanel(panel: HudPanel, from: HTMLElement | null = null): void {
+  noteOpener(from);
   set(panel, from ?? (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
 }
 

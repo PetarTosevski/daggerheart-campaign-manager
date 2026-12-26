@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 
 import { applyResourceDelta } from "@/lib/domain/characters";
-import { CONDITIONS } from "@/lib/validation/characters";
+import { CONDITIONS } from "@/lib/validation/character-constants";
 
 import type { api } from "../../../../../convex/_generated/api";
 import { D5_USES, REST_TIME_FEATURES } from "../../drawer/list/model";

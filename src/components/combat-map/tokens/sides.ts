@@ -1,4 +1,4 @@
-import { CONDITIONS } from "@/lib/validation/characters";
+import { CONDITIONS } from "@/lib/validation/character-constants";
 
 /** Token sides as the board shows them (Combat.dc.html `SIDE`): label and ring colour. */
 export const SIDES = {

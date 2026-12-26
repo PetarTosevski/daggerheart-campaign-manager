@@ -28,6 +28,7 @@ import { pickArea, type Square } from "../pick-area";
 import { BlockedReason, RefusalMessage, useBlocked, useRefusal, type Blocked } from "../blocked";
 import { adversaryActBlocked, fearBlocked, spotlightFirst } from "../fear/blocked";
 import { CostPill, PartBoundary, SidePanel, StatTile } from "../ui";
+import { mayTakeFocus } from "../focus-request";
 import type { FearAsk, GmActs } from "./acts";
 import { Track } from "./track";
 import { gmAttackSession, gmFeatureSession } from "./attack";
@@ -137,6 +138,7 @@ export function StatBlockPanel({ state, tokenId, acts, ask, onClose }: StatBlock
 
   return (
     <SidePanel
+      mayFocus={mayTakeFocus}
       open
       onClose={onClose}
       label={`${name}’s stat block`}

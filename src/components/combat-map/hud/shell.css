@@ -96,6 +96,29 @@
 .hud-r-pop {
   inset: 0;
 }
+/* SW6: the parts that load after the map: what a click waits for, or the failed load, under the
+   title and a player's map controls. */
+.hud-rules-note {
+  position: absolute;
+  top: 228px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+}
+p.hud-rules-note {
+  padding: 8px 12px;
+  border-radius: var(--hud-r-popup);
+  background: var(--hud-glass);
+  box-shadow: 0 0 0 1px var(--hud-line), 0 8px 18px rgba(0, 0, 0, 0.45);
+  color: var(--hud-muted);
+  font: var(--hud-type-ui);
+}
+/* The board's own sprite note (map-view.css) goes under that note. */
+.hud-map .cm-kit-note > * {
+  top: 292px;
+}
 .hud-r-panel {
   top: 0;
   right: 0;

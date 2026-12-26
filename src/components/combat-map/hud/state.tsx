@@ -4,6 +4,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { CombatPageState, MapLayerProps } from "../slots";
+import { noteOpener } from "./focus-request";
 
 /** What every HUD region part gets from the shell: the page state (map may be null before the first live map). */
 export type HudPartProps = { state: CombatPageState };
@@ -85,7 +86,10 @@ export function HudProvider({ children }: { children: ReactNode }) {
   const value = useMemo<HudState>(
     () => ({
       sheet,
-      toggleSheet: (target) => setSheet((open) => (sameSheet(open, target) ? null : target)),
+      toggleSheet: (target) => {
+        noteOpener();
+        setSheet((open) => (sameSheet(open, target) ? null : target));
+      },
       closeSheet: () => setSheet(null),
       pick,
       setPick,

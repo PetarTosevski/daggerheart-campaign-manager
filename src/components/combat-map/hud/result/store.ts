@@ -53,6 +53,15 @@ export const hudResults = {
     emit();
   },
   /**
+   * SW6: the first list's ids, noted while the result panel's code still loads, so a result that lands meanwhile counts as
+   * new for `fromFeed`. Later calls, and a campaign that already has its baseline, change nothing.
+   */
+  baseline: (scope: string, ids: readonly string[]): void => {
+    if (feedSeen !== null && feedScope === scope) return;
+    feedScope = scope;
+    feedSeen = new Set(ids);
+  },
+  /**
    * dcm-uemx (user 2026-11-09): the players' results the GM's HUD receives (`combatHud.playerResults`, newest first). The
    * first list of a campaign is the baseline (shown before the HUD loaded: never popped up; the server's clock never meets
    * the browser's); afterwards the newest result not seen yet shows (newest wins, one panel at a time) unless the GM is
