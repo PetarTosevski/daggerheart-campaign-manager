@@ -130,7 +130,10 @@ test("edits in a live session reach the player's open sheet and hand, and an ope
     const attack = (spendFear?: number) => client.mutation(api.adversaryActions.attack, { campaignId, instanceId: bandit.instanceId!, targets: [characterId], ...(spendFear === undefined ? {} : { spendFear }), idempotencyKey: key() });
     let held = await attack();
     if (held.status === "confirmFear") held = await attack(held.fear);
-    expect(held.status === "resolved" ? held.held : held.status).toBeDefined();
+    expect(held.status).toBe("resolved");
+    expect(held.status === "resolved" && held.held).toBeTruthy();
+    // The sheet asks on its first page only (dcm-zh1h); the player was left on Domains above.
+    await player.getByRole("tab", { name: "Character Sheet", exact: true }).click();
     const question = player.getByRole("region", { name: /^Before the roll: .* attacks Moss$/ });
     await expect(question.getByRole("button", { name: `Use ${FEATURE}` })).toBeVisible();
     await client.mutation(api.homebrewFeatures.update, { campaignId, entryId: made.entryId, version: v3.version, change: { field: "effects", value: stance(featureId, 3, false) } });

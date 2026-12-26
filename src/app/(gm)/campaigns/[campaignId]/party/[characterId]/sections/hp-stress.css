@@ -43,6 +43,11 @@
   .hp-step{width:44px;height:44px}
 }
 
+/* Two sheet columns on a tablet or narrow window leave 12 slots in one line only 16 to 24 px each: two lines of six there,
+   about 44 px on a 1024 px tablet. By the row's own width, because the sheet goes to one column in between. */
+.hp-row{container:hp-row / inline-size}
+@media (min-width:641px){@container hp-row (max-width:480px){.hp-row .hp-slots{grid-template-columns:repeat(6,minmax(0,1fr))}}}
+
 /* Unused slots (beyond the character's slots): faded and dashed, as on the board; hidden at phone width. */
 @media (max-width:640px){.sh-pip.hp-off{display:none}}
 .sh-pip.hp-off::before{opacity:.35}

@@ -42,6 +42,9 @@ class Finger {
    */
   async press(target: Locator) {
     await target.scrollIntoViewIfNeeded();
+    // A tap while the page still scrolls only stops the scroll: pointerdown and pointerup reach the button, click never
+    // does (dcm-9atb: the tap came 10 ms after this scroll). A finger waits too.
+    await this.rest();
     // Where it is once it stands still: the tool cards grow and shrink with the draft's answers, and a tap at the place a
     // button has just left does nothing (dcm-9atb).
     let box = (await target.boundingBox())!;
