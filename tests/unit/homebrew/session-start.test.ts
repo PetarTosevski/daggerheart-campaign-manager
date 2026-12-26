@@ -11,14 +11,14 @@ import { featureEffect } from "../../../src/lib/srd/feature-effects";
 const one = { kind: "fixed", value: 1 } as const;
 const clear = (to: "self" | "targets" | "picked" | "allies" | "selfAndAllies", pick?: TargetSpec): Step => ({ kind: "clear", to, track: "stress", amount: one, ...(pick ? { pick } : {}) });
 const ally = (count: TargetSpec["count"], over: Partial<TargetSpec> = {}): TargetSpec => ({ side: "ally", range: "close", count, ...over });
-const use = (over: Partial<CardUse> = {}): CardUse => ({
+const makeUse = (over: Partial<CardUse> = {}): CardUse => ({
   id: "main",
   name: "Dawn",
   activation: { kind: "auto", trigger: { kind: "timing", at: "sessionStart" } },
   steps: [clear("self")],
   ...over,
 });
-const plan = (over: Partial<CardUse>, allies: string[] = ["b", "c"]) => startPlan(use(over), "a", allies);
+const plan = (over: Partial<CardUse>, allies: string[] = ["b", "c"]) => startPlan(makeUse(over), "a", allies);
 const reason = (over: Partial<CardUse>, allies?: string[]) => {
   const p = plan(over, allies);
   return p.ok ? "runs" : p.reason;
@@ -28,7 +28,7 @@ describe("session-start uses", () => {
   it("finds the uses by their trigger, in the book's entries too", () => {
     expect(sessionStartUses(cardEffect("unleash-chaos")!).map((u) => u.id)).toEqual(["session-start"]);
     expect(sessionStartUses(featureEffect("ancestry:halfling:luckbringer")!).map((u) => u.id)).toEqual(["main"]);
-    expect(sessionStartUses({ uses: [use(), use({ activation: { kind: "action" } }), use({ activation: { kind: "auto", trigger: { kind: "timing", at: "sessionEnd" } } })] })).toHaveLength(1);
+    expect(sessionStartUses({ uses: [makeUse(), makeUse({ activation: { kind: "action" } }), makeUse({ activation: { kind: "auto", trigger: { kind: "timing", at: "sessionEnd" } } })] })).toHaveLength(1);
     // Homebrew is data: a malformed use is no session-start use, not a crash.
     expect(sessionStartUses({ uses: [null, {}] as never })).toEqual([]);
   });
@@ -71,10 +71,10 @@ describe("session-start uses", () => {
   it("tells the GM in the editor which way each use goes", () => {
     const lines = startUseLines({
       uses: [
-        use(),
-        use({ id: "pay", name: "Pay", costs: [{ kind: "hope", amount: one }] }),
-        use({ id: "pick", name: "Pick", targets: ally({ kind: "one" }), steps: [clear("targets")] }),
-        use({ id: "act", activation: { kind: "action" } }),
+        makeUse(),
+        makeUse({ id: "pay", name: "Pay", costs: [{ kind: "hope", amount: one }] }),
+        makeUse({ id: "pick", name: "Pick", targets: ally({ kind: "one" }), steps: [clear("targets")] }),
+        makeUse({ id: "act", activation: { kind: "action" } }),
       ],
     });
     expect(lines.map((l) => [l.useId, l.text])).toEqual([

@@ -60,12 +60,16 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
       # The web half of `pnpm lint` / `pnpm typecheck`; the mobile job runs
       # the app's half, in parallel, so neither job nears its timeout.
+      # Each step runs whatever the ones before found, so one night shows every problem.
+      - id: install
+        run: pnpm install --frozen-lockfile
       - run: pnpm lint:web
       - run: pnpm typecheck:web
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: pnpm test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
 
   mobile:
     name: Phone app (apps/mobile) lint, typecheck, jest
