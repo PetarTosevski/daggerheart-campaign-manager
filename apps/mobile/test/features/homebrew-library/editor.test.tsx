@@ -20,6 +20,7 @@ import { armor, card, feature, gmQueries, loot, mounted, weapon } from "./fixtur
 jest.mock("expo-router", () => ({
   useRouter: () => ({ navigate: jest.fn(), push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   useNavigation: () => ({ isFocused: () => true }),
+  usePreventRemove: jest.fn(),
 }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000001" }));
 jest.mock("../../../src/features/dashboard", () => ({ DashboardScreen: () => null }));
@@ -320,11 +321,11 @@ test.each(GIVEN_LOOT)("loot ($mode) is given to a character under the id its lis
   await waitFor(() => expect(calls).toEqual([{ campaignId: "campaign-1", characterId: "char-1", ref, count: 3, idempotencyKey: expect.any(String) }]));
 });
 
-test("effects are named and left to the website; every control is at least 44 pt high", async () => {
+test("effects are edited here (PH2, test/features/homebrew-effects); every control is at least 44 pt high", async () => {
   const screen = await renderAsGm(mounted(<EntryScreen entryId="weapon-1" type="item" />), {
     queries: gmQueries({ [fn(api.homebrewItems.list)]: { enabled: true, items: [weapon({ effects: "{}" })] } }),
   });
-  expect(screen.getByText("Effects are edited on the website for now.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit effects" })).toBeTruthy();
   const controls = [...screen.getAllByRole("button"), ...screen.getAllByRole("radio"), screen.getByLabelText("Name"), screen.getByLabelText("Feature text")];
   for (const control of controls) expect(StyleSheet.flatten(control.props.style).minHeight).toBeGreaterThanOrEqual(44);
 });

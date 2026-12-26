@@ -11,6 +11,7 @@ import type { Draft, Form, Writer } from "./draft";
 import { PrintedFields } from "./fields";
 import { useAccess } from "./gate";
 import { FormScroll } from "./keyboard";
+import { LeaveGuard } from "./leave";
 import { ConflictNotice, WriteNotice } from "./notices";
 import type { FieldSpec } from "./specs";
 import { styles } from "./styles";
@@ -24,7 +25,7 @@ type EntryBase = { name: string; mode: HomebrewMode; basedOn?: string; version: 
 /**
  * One entry's screen: what it is, its mode, Archive / Restore, who holds it, its printed fields with one Save, then what
  * the type adds (`children`: giving it, its effects) and its earlier versions. Unsaved text stays through a refusal,
- * another GM's save and a lost connection.
+ * another GM's save and a lost connection, and leaving with some asks first.
  */
 export function EntryEditor({
   entry,
@@ -72,66 +73,68 @@ export function EntryEditor({
   const standing = archived ? archivedNote : entry.basedOn === undefined ? "New, beside the book" : MODE_LABEL[entry.mode];
 
   return (
-    <FormScroll>
-      <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.title}>
-          {entry.name}
-        </Text>
-        <Text style={styles.body}>
-          {what} · {standing}
-          {original === undefined ? "" : ` (${original})`} · Version {entry.version}
-        </Text>
-        <QueryBoundary title="Who holds it">{holders}</QueryBoundary>
-      </View>
-      {readOnly ? null : (
-        <View style={styles.wrap}>
-          {modes
-            .filter((mode) => mode !== entry.mode)
-            .map((mode) => (
-              <Button disabled={blocked} key={mode} onPress={() => onMode(mode)} variant="outline">
-                {MODE_ACTION[mode]}
-              </Button>
-            ))}
-          {archived ? (
-            <Button disabled={blocked} onPress={onRestore} variant="outline">
-              Restore
-            </Button>
-          ) : (
-            <Button disabled={blocked} onPress={onArchive} variant="danger">
-              Archive
-            </Button>
-          )}
+    <LeaveGuard unsaved={typed ? "printed fields" : null}>
+      <FormScroll>
+        <View style={styles.section}>
+          <Text accessibilityRole="header" style={styles.title}>
+            {entry.name}
+          </Text>
+          <Text style={styles.body}>
+            {what} · {standing}
+            {original === undefined ? "" : ` (${original})`} · Version {entry.version}
+          </Text>
+          <QueryBoundary title="Who holds it">{holders}</QueryBoundary>
         </View>
-      )}
-      <View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.h2}>
-          Printed fields
-        </Text>
-        <PrintedFields
-          after={(spec) => <ConflictNotice draft={draft} saved={saved[spec.key]} spec={spec} />}
-          onChange={draft.set}
-          readOnly={readOnly}
-          specs={specs}
-          values={draft.values}
-        />
-        {note === undefined ? null : <Text style={styles.noticeText}>{note}</Text>}
-        <WriteNotice typed={typed} writer={writer} />
         {readOnly ? null : (
           <View style={styles.wrap}>
-            <Button disabled={blocked || !typed || draft.conflicts.length > 0} onPress={onSave}>
-              {writer.pending ? "Saving…" : "Save changes"}
-            </Button>
-            {typed ? (
-              <Button disabled={writer.pending} onPress={() => draft.drop(draft.changed)} variant="outline">
-                Discard changes
+            {modes
+              .filter((mode) => mode !== entry.mode)
+              .map((mode) => (
+                <Button disabled={blocked} key={mode} onPress={() => onMode(mode)} variant="outline">
+                  {MODE_ACTION[mode]}
+                </Button>
+              ))}
+            {archived ? (
+              <Button disabled={blocked} onPress={onRestore} variant="outline">
+                Restore
               </Button>
-            ) : null}
+            ) : (
+              <Button disabled={blocked} onPress={onArchive} variant="danger">
+                Archive
+              </Button>
+            )}
           </View>
         )}
-      </View>
-      {children}
-      {versions}
-    </FormScroll>
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.h2}>
+            Printed fields
+          </Text>
+          <PrintedFields
+            after={(spec) => <ConflictNotice draft={draft} saved={saved[spec.key]} spec={spec} />}
+            onChange={draft.set}
+            readOnly={readOnly}
+            specs={specs}
+            values={draft.values}
+          />
+          {note === undefined ? null : <Text style={styles.noticeText}>{note}</Text>}
+          <WriteNotice typed={typed} writer={writer} />
+          {readOnly ? null : (
+            <View style={styles.wrap}>
+              <Button disabled={blocked || !typed || draft.conflicts.length > 0} onPress={onSave}>
+                {writer.pending ? "Saving…" : "Save changes"}
+              </Button>
+              {typed ? (
+                <Button disabled={writer.pending} onPress={() => draft.drop(draft.changed)} variant="outline">
+                  Discard changes
+                </Button>
+              ) : null}
+            </View>
+          )}
+        </View>
+        {children}
+        {versions}
+      </FormScroll>
+    </LeaveGuard>
   );
 }
 

@@ -928,6 +928,7 @@ waves:
         depends_on: [HB16, PH2]
         owns:
           - apps/mobile/src/features/adversaries/**
+          - apps/mobile/src/features/homebrew/adversary-entry.tsx
           - apps/mobile/test/features/adversaries/**
           - docs/tasks/TASK-PH3.md
         reads:
