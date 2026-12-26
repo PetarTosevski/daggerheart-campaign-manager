@@ -33,9 +33,12 @@ existing adversary editor keeps an adversary's effects and mode (its effect edit
 - **Adversaries** (GM): `campaign-blocks.tsx` builds an overlay from the GM-only `customAdversaries.list`. The catalogue,
   picker and environments list a replaced entry once, as the campaign's; the tracker's stat block is the campaign's.
   Archived blocks can't be added.
-- **Adversary editor**: Save sends only the fields changed since it opened, with the homebrew `version`, so effects, mode
-  and resistance stay and a concurrent edit refuses. Attack modifier and countdown (new field) take a number or text;
-  stat blocks show the countdown in either form. Text saves once HB16 widens `validateCustom` and the validators.
+- **Adversary editor**: Save sends only the fields changed since it opened, with the homebrew `version`, so mode and
+  resistance stay and a concurrent edit refuses. A feature's effect follows it (follow-up, with HB16's `linkEffects`,
+  `swapFeatures`, `unlinkFeature`, `effectsTextOf`): a rename or a move (new ↑ / ↓ buttons) keeps it, a removed feature
+  takes it along, and `effects` is sent when they changed (not while the homebrew switch is off: the server refuses it).
+  Attack modifier and countdown (new field) take a number or the printed text, read with `readAttackModifier` /
+  `readCountdown`; stat blocks show the countdown in either form.
 
 ## Checks
 
