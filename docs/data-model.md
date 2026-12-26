@@ -131,3 +131,7 @@ Convex Auth's `authTables` are included unchanged.
 as JSON text), `version` and `archivedAt`, and the indexes `by_campaign_key` and `by_campaign_basedOn`. A row with a
 `mode` is a homebrew adversary (overlay, `hb-<key>`); a row without one is a custom block as before. The GM's only: the
 content a player receives never holds adversaries.
+
+HB16 (user 2026-12-26) widened two printed fields: `attack.modifier` is a whole number (-10 to 20) or dice text ("+2d4",
+1 to 10 dice), and a feature's `countdown` a whole number (1 to 100) or a label in the books' form ("Loop 1d6"). Stored
+blocks are unchanged.
