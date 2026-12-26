@@ -197,6 +197,8 @@ waves:
           - "20 hard loads of the Combat Map and the Dashboard never have two app bars in the document, or never two visible ones with the reason written down"
           - "config-shell.spec.ts passes five times in a row"
           - "Retry in the settings panel loads the section again after a failed chunk (unit test and once in a browser)"
+  - wave: 3
+    tracers:
       - id: SW9
         beads: []
         # The e2e run of 2026-12-25/26 on master 8ae922be: 463 of 506 passed, 34 more on a quiet rerun, 8 tests left. The two
