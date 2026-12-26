@@ -96,10 +96,12 @@ const e2eProvider = ConvexCredentials({
   },
 });
 
+const MAX_PASSWORD_LENGTH = 1024;
+
 /** Passwords need 8 characters; the error is a `ConvexError` so the client gets its own code. */
 function validatePasswordRequirements(password: unknown): void {
   if (typeof password !== "string" || password.length < 8) throw appError("PASSWORD_TOO_SHORT");
-  if (password.length > 1024) throw appError("INVALID");
+  if (password.length > MAX_PASSWORD_LENGTH) throw appError("INVALID");
 }
 
 /** An email provider whose every send first spends one of the 5 hourly codes of that address. */
@@ -118,12 +120,66 @@ function limitedCodeProvider(id: string) {
   } as unknown as typeof base;
 }
 
-/** The password hashing of Convex Auth's `Password` provider (Scrypt), which stores and checks the account secrets. */
-const passwordCrypto = (
+/**
+ * Password hashing (Scrypt, as Convex Auth's `Password` provider does it and stores it: `salt:key`), run in the ACTION.
+ *
+ * Convex Auth hashes and checks a password inside its mutation, and one Scrypt takes 0.3 to 1 s of a mutation's 1 s
+ * limit: on a cold or busy backend sign-ups and sign-ins failed with "Function execution timed out" (2026-12-26). So
+ * `withAuthErrors` does the slow part in the action, which has no such limit, and replaces what the person typed:
+ *
+ * - a new password by its hash, which `storedCrypto.hashSecret` stores as it is;
+ * - a password to check by the account's stored hash if it matches, else by `WRONG_PASSWORD`. In the transaction
+ *   `storedCrypto.verifySecret` then only compares it with the hash stored at that moment. So the ten-tries limit, the
+ *   account's state and the answers stay the library's, and a password that changed in between is refused.
+ *
+ * What a client sends never reaches `storedCrypto` through the password provider without this step, so a stored hash
+ * is not a password.
+ */
+const scrypt = (
   Password() as unknown as {
     options: { crypto: { hashSecret(password: string): Promise<string>; verifySecret(password: string, hash: string): Promise<boolean> } };
   }
 ).options.crypto;
+
+/** Never equal to a stored hash (those are `salt:key` in hex). */
+const WRONG_PASSWORD = "wrong-password";
+
+/** Convex Auth's stored form: a 16-byte salt and a 64-byte key, in hex. */
+const STORED_HASH = /^[0-9a-f]{32}:[0-9a-f]{128}$/;
+
+const storedCrypto = {
+  hashSecret: async (hash: string) => {
+    // The last line of defence: a password that skipped the action's hashing must never be stored as typed.
+    if (!STORED_HASH.test(hash)) throw new Error("Refusing to store a password that is not hashed.");
+    return hash;
+  },
+  verifySecret: async (proof: string, hash: string) => {
+    if (hash === "" || proof.length !== hash.length) return false;
+    let difference = 0;
+    for (let i = 0; i < hash.length; i++) difference |= proof.charCodeAt(i) ^ hash.charCodeAt(i);
+    return difference === 0;
+  },
+};
+
+/** The stored hash of a password account, for the check in the action; null without an account or a password. */
+export const passwordHash = internalQuery({
+  args: { email: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { email }) => {
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) => q.eq("provider", PASSWORD_PROVIDER_ID).eq("providerAccountId", email))
+      .unique();
+    return account?.secret ?? null;
+  },
+});
+
+/** What stands for a typed password in the transaction: the account's stored hash when it matches, else `WRONG_PASSWORD`. */
+async function passwordProof(ctx: ActionCtx, email: string, password: unknown): Promise<string> {
+  if (typeof password !== "string" || password.length > MAX_PASSWORD_LENGTH) return WRONG_PASSWORD;
+  const hash = await ctx.runQuery(internal.auth.passwordHash, { email });
+  return hash !== null && (await scrypt.verifySecret(password, hash)) ? hash : WRONG_PASSWORD;
+}
 
 type CodeAuthorize = (params: Record<string, unknown>, account: { secret?: string }) => Promise<void>;
 
@@ -133,7 +189,7 @@ type CodeAuthorize = (params: Record<string, unknown>, account: { secret?: strin
  * check the owner of the inbox, entering the newest code, would verify the account with the other person's password.
  *
  * Convex Auth runs `authorize` inside the transaction that accepts the code, after the code itself matched and before
- * it is used up. So the password cannot change in between, a throw here counts as one of the ten failed tries per hour
+ * it is used up; `password` is what `passwordProof` made of the typed one. So the password cannot change in between, a throw here counts as one of the ten failed tries per hour
  * and answers exactly like a wrong code (`CODE_INVALID`), and a password cannot be guessed here without the code.
  */
 function signUpCodeProvider(id: string) {
@@ -142,7 +198,7 @@ function signUpCodeProvider(id: string) {
   const authorize: CodeAuthorize = async (params, account) => {
     await matchesEmail(params, account);
     const { password } = params;
-    if (typeof password !== "string" || account.secret === undefined || !(await passwordCrypto.verifySecret(password, account.secret))) {
+    if (typeof password !== "string" || account.secret === undefined || !(await storedCrypto.verifySecret(password, account.secret))) {
       throw new Error("The password is not the one of this sign-up.");
     }
   };
@@ -172,8 +228,10 @@ function withAuthErrors(base: ReturnType<typeof Password>) {
   const authorize: Authorize = async (raw, ctx) => {
     const flow = raw.flow;
     const email = typeof raw.email === "string" ? normalizeEmail(raw.email) : undefined;
-    const params = email === undefined ? raw : { ...raw, email };
+    const params: Record<string, unknown> = email === undefined ? { ...raw } : { ...raw, email };
     try {
+      // Without an email the steps below (hashing included) would be skipped.
+      if (flow === "signUp" && !email) throw appError("INVALID");
       if (flow === "signUp" && email !== undefined) {
         validatePasswordRequirements(params.password);
         await enforceAuthLimit(ctx, "authSignUp", email);
@@ -192,14 +250,22 @@ function withAuthErrors(base: ReturnType<typeof Password>) {
             throw error;
           },
         );
+        if (found !== null && found.account.emailVerified !== undefined) throw appError("EMAIL_TAKEN");
+        const secretHash = await scrypt.hashSecret(params.password as string);
+        params.password = secretHash;
         if (found !== null) {
           // A password account whose code was never entered is pending, whoever holds the user (an abandoned
-          // sign-up, or a Google user's link waiting for its code). A verified one belongs to its owner.
-          if (found.account.emailVerified !== undefined) throw appError("EMAIL_TAKEN");
-          const secretHash = await passwordCrypto.hashSecret(params.password as string);
+          // sign-up, or a Google user's link waiting for its code). A verified one belongs to its owner (refused above).
           // False: its code was entered since the read above, so it now belongs to its owner.
           if (!(await ctx.runMutation(internal.auth.replacePendingPassword, { email, secretHash }))) throw appError("EMAIL_TAKEN");
         }
+      }
+      if ((flow === "signIn" || flow === "email-verification") && params.password !== undefined) {
+        params.password = await passwordProof(ctx, email ?? "", params.password);
+      }
+      if (flow === "reset-verification" && params.newPassword !== undefined) {
+        validatePasswordRequirements(params.newPassword);
+        params.newPassword = await scrypt.hashSecret(params.newPassword as string);
       }
       return await refuseSuspendedSignIn(ctx, await inner(params, ctx));
     } catch (error) {
@@ -349,7 +415,8 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         id: PASSWORD_PROVIDER_ID,
         verify: signUpCodeProvider("resend-otp"),
         reset: limitedCodeProvider("resend-reset"),
-        validatePasswordRequirements,
+        // Lengths are checked on the typed password (`withAuthErrors`); here it is already a hash.
+        crypto: storedCrypto,
         profile(params) {
           const email = typeof params.email === "string" ? normalizeEmail(params.email) : "";
           const name = typeof params.name === "string" ? params.name.trim().slice(0, 80) : "";
