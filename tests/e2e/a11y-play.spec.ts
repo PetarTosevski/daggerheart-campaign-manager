@@ -221,8 +221,11 @@ test("sessions in the Journal: no session, Plan, Log & recap live, the end dialo
   // ---- Plan: Session 1 with two scenes, hooks and the session encounter (two Bandits).
   const { sessionId } = await seed(() => client.mutation(api.sessionRecords.create, { campaignId, idempotencyKey: uuid() }));
   await seed(() => client.mutation(api.sessionRecords.setTitle, { campaignId, sessionId, title: "The Ford at Dawn" }));
-  await seed(() => client.mutation(api.sessionPrep.addScene, { campaignId, sessionId }));
-  await seed(() => client.mutation(api.sessionPrep.addScene, { campaignId, sessionId, type: "social" }));
+  // `addScene` takes no idempotency key (the app's own client sends a click once): a call that `seed` repeats because its
+  // answer got lost would add the scene twice, so each one looks first.
+  const scenes = async () => (await client.query(api.sessionPrep.get, { campaignId, sessionId }))?.scenes.length ?? 0;
+  await seed(async () => ((await scenes()) < 1 ? client.mutation(api.sessionPrep.addScene, { campaignId, sessionId }) : null));
+  await seed(async () => ((await scenes()) < 2 ? client.mutation(api.sessionPrep.addScene, { campaignId, sessionId, type: "social" }) : null));
   await seed(() => client.mutation(api.sessionPrep.setHooks, { campaignId, sessionId, hooks: "The ferryman owes the bandits a toll." }));
   const encounterId = createSessionEncounter(campaignId, sessionId);
   await seed(() =>
