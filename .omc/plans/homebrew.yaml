@@ -944,6 +944,7 @@ waves:
     tracers:
       - id: HB21
         # From HBW2 (still on the book, TASK-HBW2.md): cardRows lookup-only functions (endForCasterOnSheets, endOnDefeat, refusedConditions, endOnSpellCast, liftTargetTags, gmFearForInstanceEffect) read effectSource without the overlay; holdsSource calls owned(sheet) without it; adversaryFeatures tagEntry reads SRD riders only. Wire these when making the resolver mandatory.
+        # From the review of 2026-12-26: `owned(sheet)` is still called without an overlay in convex/lib/unshakable.ts, cardRows.ts (holdsSource), cardHand.ts (two) and cardHandView.ts; with homebrew off a replaced feature is not given back there. Use `homebrewCounts` (owned.ts) or make the overlay required. Also from HB22: a convex test that a waiting session-start use is offered as an action in the drawer and the hand.
         title: "Close the gaps, switch on"
         size: L
         goal: "No code path can skip the campaign's version without the compiler or lint saying so, the whole flow is proven live in two browsers, and the switch can go to Everyone."
