@@ -2,7 +2,7 @@
 
 // The Homebrew page's features (plan homebrew HB12; Q1 a): copy an SRD class (Hope included), subclass, ancestry or
 // community feature into the campaign, replacing the original there (every holder's sheet changes at once) or beside
-// it, or make one from scratch; change its name, text and effects (HB11's forms with the `feature` root, loaded with
+// it, or make one from scratch; change its name, text and effects (HB14's effects panel, loaded with
 // next/dynamic); switch the mode; archive and restore; bring back one of the last 10 versions; see who holds it. A
 // beside or new feature is given to characters from here or from their sheet (./grants.tsx). Each write names the
 // version it was based on (HOMEBREW_CHANGED on a stale screen) and sends one field (rule 12).

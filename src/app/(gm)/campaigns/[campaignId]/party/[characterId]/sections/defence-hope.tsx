@@ -4,17 +4,21 @@ import "./defence-hope.css";
 
 import { useState } from "react";
 
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { HopeFeatureSlot } from "@/components/party/features";
 import { HOPE_COIN_STYLE, Label, PaperNumber, Pip, SheetBox, Small } from "@/components/party/sheet-ui";
 import { BASE_HOPE_MAX, hopeMax, scarsMax } from "@/lib/domain/characters";
+import { featureId } from "@/lib/domain/feature-effects/ids";
+import { resolveFeature } from "@/lib/homebrew/resolve/feature";
 import type { ClassDef } from "@/lib/srd";
 import { cn } from "@/lib/utils";
 
 import { useDefense, useSheet } from "../sheet-context";
-import { pipDelta } from "../sheet-helpers";
+import { HOMEBREW_MARK, pipDelta } from "../sheet-helpers";
 
 // Defence | Hope row of page 1, in the board's format (Party.dc.html "Defence" and "Hope" boxes). The Hope feature
-// block (HopeFeatureSlot) is S6's.
+// block (HopeFeatureSlot) is S6's. Plan homebrew HB12b: the class's Hope feature as the campaign has it (a replacing
+// copy's name, marked Homebrew, and text).
 
 const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
 
@@ -140,6 +144,8 @@ export function HopeBox({ cls }: { cls: ClassDef | undefined }) {
   const { sheet, canEdit, adjust, slot } = useSheet();
   const bonus = sheet.hopeSlotBonus ?? 0;
   const maxHope = hopeMax(sheet.scars, bonus);
+  const overlay = useHomebrewOverlay();
+  const hope = cls ? resolveFeature(overlay, featureId("hope", cls.id)) : undefined;
   return (
     <SheetBox title="Hope" className="dh-box">
       <div className="dh-hope-head">
@@ -174,11 +180,15 @@ export function HopeBox({ cls }: { cls: ClassDef | undefined }) {
         <span>Spend a Hope to use an Experience or help an ally.</span>
         <span>Spend 3 Hope to make a tag team roll or use your class’ Hope feature.</span>
       </Small>
-      {cls ? (
-        <div className="dh-feat">
+      {hope ? (
+        <div className="dh-feat" data-testid="hope-feature">
           <Label>Class Hope feature</Label>
           <p className="sh-ta dh-feat-text">
-            <strong>{cls.hopeFeature.name}:</strong> {cls.hopeFeature.text}
+            <strong>
+              {hope.name}
+              {hope.homebrew ? HOMEBREW_MARK : ""}:
+            </strong>{" "}
+            {hope.text}
           </p>
         </div>
       ) : null}

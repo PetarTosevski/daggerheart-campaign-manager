@@ -224,6 +224,28 @@ describe("homebrewItems: copy, edit, equip", () => {
     expect((await a.sheet()).stress).toBe(1);
   });
 
+  it("a carried consumable with effect data is listed in the drawer and runs from it", async () => {
+    const a = await world();
+    const { entryId } = await a.copy("loot", "minor-health-potion");
+    const fx = itemEffect("minor-health-potion", [
+      { id: "main", name: "Drink", activation: { kind: "action" }, targets: { side: "self", range: "unlimited", count: { kind: "one" } }, steps: [{ kind: "clear", to: "self", track: "stress", amount: fixed(1) }] },
+    ]);
+    await a.update(entryId, 1, { field: "effects", value: fx });
+    await a.edit({ stress: 2, inventory: [{ id: "p1", name: "Minor Health Potion", ref: "minor-health-potion" }] });
+    const drawer = await a.player.query(api.combatFeaturesReads.drawer, { campaignId: a.campaignId, characterId: a.w.characterA });
+    const f = drawer.features.find((x) => x.featureId === itemFeatureId("minor-health-potion"))!;
+    expect(f).toMatchObject({ source: "item", name: "Minor Health Potion" });
+    const { mapId } = await a.gm.mutation(api.combatMaps.create, { campaignId: a.campaignId, size: "medium", idempotencyKey: key() });
+    const now = Date.now();
+    await a.t.run(async (ctx) => {
+      await ctx.db.insert("combatTokens", { campaignId: a.campaignId, mapId, size: 1, light: "none", revealedTo: [], ref: { kind: "pc", characterId: a.w.characterA }, side: "pc", x: 5, y: 10, face: 0 });
+      await ctx.db.insert("encounters", { campaignId: a.campaignId, name: "Ambush", status: "running", pcs: 2, adjustments: [], gmTurn: 1, createdAt: now, updatedAt: now, startedAt: now });
+    });
+    const r = (await a.player.mutation(api.combatFeatures.useFeature, { campaignId: a.campaignId, characterId: a.w.characterA, featureId: itemFeatureId("minor-health-potion"), targetTokenIds: [], choices: [], idempotencyKey: key() } as never)) as { status: string };
+    expect(r.status).toBe("resolved");
+    expect((await a.sheet()).stress).toBe(1);
+  });
+
   it("a printed Armor Score bonus is not counted again when the item's effects have a passive use", async () => {
     const a = await world();
     const { entryId, key: armorKey } = await a.copy("armor", "gambeson-armor", "beside");

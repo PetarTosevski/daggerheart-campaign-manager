@@ -73,6 +73,7 @@ const source = v.union(
   v.literal("beastform"),
   v.literal("transformation"),
   v.literal("stance"),
+  v.literal("item"),
 );
 
 export const drawerFeatureValidator = v.object({
@@ -172,11 +173,9 @@ export function drawerOf(
   overlay: HomebrewOverlay = NO_HOMEBREW,
 ): Drawer {
   const held = ownedHere(sheet, campaign, overlay);
-  // HB9: the feature of an equipped homebrew item (source `item`, HB4) is not listed yet: the drawer's client sections
-  // (src/components/combat-map/drawer/list/model.ts, not HB9's) know no `item` source. Its passives count and
-  // `useFeature` runs it; docs/tasks/TASK-HB9.md, Open questions 1, has the change that lists it.
-  const listed = held.filter((f): f is typeof f & { source: Exclude<typeof f.source, "item"> } => f.source !== "item");
-  const features = listed.map((f) => {
+  // HB13: the features of homebrew items (source `item`, HB4: equipped weapons and armor, carried loot) are listed under
+  // "Other features" (src/components/combat-map/drawer/list/model.ts) with their Use buttons.
+  const features = held.map((f) => {
     const entry = featureEffectIn(overlay, f.featureId);
     const holding = ACTIVE_WHILE[f.featureId];
     const isActive = holding !== undefined && holding.holds(sheet);

@@ -1,8 +1,10 @@
 import { v } from "convex/values";
 
+import { replaceableFeatures, type OwnedFeature } from "../src/lib/domain/feature-effects/owned";
 import { featureHashCollision } from "../src/lib/domain/feature-effects/passives";
 import { appError } from "../src/lib/errors/app-error";
 import { homebrewMessages } from "../src/lib/errors/homebrew";
+import { resolveOptions } from "../src/lib/frames/options";
 import { dryRun } from "../src/lib/homebrew/effect-schema/dry-run";
 import { validateEffect } from "../src/lib/homebrew/effect-schema/validate";
 import { homebrewFeatureId, homebrewKeyFor, isBesideFeatureSource, isHomebrewId, parseHomebrewId } from "../src/lib/homebrew/ids";
@@ -35,7 +37,8 @@ import { homebrewFeatureFields, homebrewModeValidator } from "./lib/validators/h
  *   has no slug for a beside id.
  * - A beside copy or a new feature (`<source>:homebrew:<key>`) is given by the GM to chosen characters (`give`, Q1 a)
  *   and taken back (`take`): each is a GM intent that saves the sheet's `homebrewFeatures` and writes one public,
- *   undoable action-log row with the sheet before, so `actionLog.undo` takes it back.
+ *   undoable action-log row with the sheet before, so `actionLog.undo` takes it back. It can take the place of one
+ *   feature the character has (HB12b; the sheet's `homebrewReplaces`): that one is not held while the given one is, and is back after `take`.
  * - A new feature's id is refused (fresh key tried) when its `feat:<hash>` effect key would equal an SRD feature's
  *   (`featureHashCollision`, HB4).
  * - The 13 features that run on built-in code (Q4 a, src/lib/domain/class-features/built-in.ts): a copy's name, text and
@@ -413,15 +416,30 @@ async function campaignCharacter(ctx: QueryCtx & { campaign: Doc<"campaigns"> },
   return character;
 }
 
+/** The feature `id` of the sheet a given one can take the place of (`replaceableFeatures`, the campaign's version), or INVALID. */
+async function replaceable(ctx: QueryCtx & { campaign: Doc<"campaigns"> }, sheet: CharacterSheet, id: string): Promise<OwnedFeature> {
+  const overlay = await contentOf(ctx, ctx.campaign);
+  const { hopeAndFear } = resolveOptions(ctx.campaign.frameId, ctx.campaign.options);
+  const found = replaceableFeatures(sheet, { hopeAndFear, overlay }).find((f) => f.featureId === id);
+  if (found !== undefined) return found;
+  const held = ownedHere(sheet, ctx.campaign, overlay).find((f) => f.featureId === id);
+  throw appError("INVALID", held === undefined ? `${sheet.name} does not have that feature.` : `${held.name} can't be replaced on one character. Give the new feature beside it.`);
+}
+
 /**
  * Gives a beside or new feature, named by its own id (`<source>:homebrew:<key>`), to one character (Q1 a): it joins the sheet's `homebrewFeatures`, so the sheet
  * and the drawer hold it (HB4's `owned`). A GM intent with one public, undoable action-log row (the sheet before).
  * HOMEBREW_UNKNOWN for an id that is no feature of the campaign; INVALID for a replacing copy (it reaches the original's
  * holders on its own), an archived one, or a sheet already at HOMEBREW_FEATURES_MAX; giving one already given is a no-op.
+ *
+ * `replaces` (HB12b, Q1 a): the id of a feature the character has, whose place the given one takes while it is held.
+ * INVALID for one they do not hold (or that another given feature replaced), a Hope, transformation, Beastform or given
+ * feature, or one that also runs outside `owned()` (`replaceableFeatures`); INVALID too when the character already has
+ * the given feature without that pair (take it back first).
  */
 export const give = keyedGmMutation({
   rateLimit: "homebrewEdit",
-  args: { characterId: v.id("characters"), featureId: v.string() },
+  args: { characterId: v.id("characters"), featureId: v.string(), replaces: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) =>
     ctx.once("homebrew_feature_give", args, async () => {
@@ -441,16 +459,24 @@ export const give = keyedGmMutation({
       const character = await campaignCharacter(ctx, args.characterId);
       const sheet = readSheet(character.sheet);
       const held = sheet.homebrewFeatures ?? [];
-      if (held.includes(featureId)) return null;
+      const { replaces } = args;
+      const pairs = sheet.homebrewReplaces ?? [];
+      if (held.includes(featureId)) {
+        if (replaces === undefined || pairs.some((p) => p.given === featureId && p.replaced === replaces)) return null;
+        throw appError("INVALID", `${sheet.name} already has this feature. Take it back, then give it in the other one's place.`);
+      }
       if (held.length >= HOMEBREW_FEATURES_MAX) throw appError("INVALID", `A character can be given at most ${HOMEBREW_FEATURES_MAX} homebrew features.`);
-      await saveSheet(ctx, character._id, { ...sheet, homebrewFeatures: [...held, featureId] }, character);
+      const replaced = replaces === undefined ? undefined : await replaceable(ctx, sheet, replaces);
+      const next: CharacterSheet = { ...sheet, homebrewFeatures: [...held, featureId] };
+      if (replaced !== undefined) next.homebrewReplaces = [...pairs.filter((p) => p.given !== featureId), { given: featureId, replaced: replaced.featureId }];
+      await saveSheet(ctx, character._id, next, character);
       await logAction(ctx, {
         campaignId: ctx.campaign._id,
         characterId: character._id,
         actorId: ctx.user._id,
         kind: "feature",
         visibility: "public",
-        summary: `${sheet.name} is given the homebrew feature ${row.name}`,
+        summary: `${sheet.name} is given the homebrew feature ${row.name}${replaced === undefined ? "" : ` in place of ${replaced.name}`}`,
         before: sheet,
         undoable: true,
       });
@@ -460,7 +486,7 @@ export const give = keyedGmMutation({
 
 /**
  * Takes a given feature back from one character (by its feature id, so an archived or since-deleted row can be taken
- * back too). A GM intent with one public, undoable action-log row; taking back one the sheet does not hold is a no-op.
+ * back too); a feature it took the place of is held again. A GM intent with one public, undoable action-log row; taking back one the sheet does not hold is a no-op.
  */
 export const take = keyedGmMutation({
   rateLimit: "homebrewEdit",
@@ -478,6 +504,9 @@ export const take = keyedGmMutation({
       const rest = held.filter((id) => id !== args.featureId);
       const next: CharacterSheet = { ...sheet, homebrewFeatures: rest };
       if (rest.length === 0) delete next.homebrewFeatures;
+      const pairs = (sheet.homebrewReplaces ?? []).filter((p) => p.given !== args.featureId);
+      if (pairs.length > 0) next.homebrewReplaces = pairs;
+      else delete next.homebrewReplaces;
       await saveSheet(ctx, character._id, next, character);
       await logAction(ctx, {
         campaignId: ctx.campaign._id,

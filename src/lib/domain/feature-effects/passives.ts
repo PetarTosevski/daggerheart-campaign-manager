@@ -189,13 +189,13 @@ export function featureHashCollision(id: string): string | null {
 }
 
 /**
- * Plan homebrew, HB4: the effect entry of a held feature in this campaign: an equipped homebrew item's effects under
+ * Plan homebrew, HB4: the effect entry of a held feature in this campaign: an equipped or carried homebrew item's effects under
  * `item:<item id>:feature` (none when its text does not read), else the resolver's (a homebrew row's, else the SRD's).
  */
 export function featureEffectIn(overlay: HomebrewOverlay, id: string): FeatureEffect | undefined {
   const parts = parseHeldFeatureId(id);
   if (parts?.source !== "item") return resolveFeatureEffect(overlay, id);
-  const row = overlay.weapons.get(parts.owner) ?? overlay.armor.get(parts.owner);
+  const row = overlay.weapons.get(parts.owner) ?? overlay.armor.get(parts.owner) ?? overlay.loot.get(parts.owner);
   const entry = row === undefined ? null : entryEffectsOf(row);
   return entry === null ? undefined : ({ ...entry, featureId: id, source: parts.source, owner: parts.owner } as unknown as FeatureEffect);
 }

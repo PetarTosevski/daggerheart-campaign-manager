@@ -54,11 +54,11 @@ export function itemFeatureId(itemId: string): string {
 
 /**
  * Every feature id a campaign's homebrew answers to (plan homebrew, HB4): its feature rows' ids (own and replaced) and
- * the feature ids of its weapons and armor. For reading a `feat:<hash>` effect key back (the SRD's ids are hashed once
+ * the feature ids of its weapons, armor and loot. For reading a `feat:<hash>` effect key back (the SRD's ids are hashed once
  * per module; these are hashed per call, never cached: an overlay belongs to one campaign).
  */
 export function overlayFeatureIds(overlay: HomebrewOverlay): string[] {
-  return [...overlay.features.keys(), ...[...overlay.weapons.keys(), ...overlay.armor.keys()].map(itemFeatureId)];
+  return [...overlay.features.keys(), ...[...overlay.weapons.keys(), ...overlay.armor.keys(), ...overlay.loot.keys()].map(itemFeatureId)];
 }
 
 const isSource = (s: string | undefined): s is FeatureSource => s !== undefined && (FEATURE_SOURCES as readonly string[]).includes(s);

@@ -379,6 +379,15 @@ function build() {
      * ids (`<source>:homebrew:<key>`, or a replaced original's id). Absent = none.
      */
     homebrewFeatures: z.array(z.string().min(1).max(60)).max(HOMEBREW_FEATURES_MAX).optional(),
+    /**
+     * Given features that take the place of one the character has (plan homebrew HB12b, Q1 a; optional, widened, no
+     * version bump): while `given` (one of `homebrewFeatures`) is held, `owned()` leaves `replaced` out. Written only by
+     * `homebrewFeatures.give` / `take`. Absent = nothing is replaced.
+     */
+    homebrewReplaces: z
+      .array(z.object({ given: z.string().min(1).max(60), replaced: z.string().min(1).max(60) }))
+      .max(HOMEBREW_FEATURES_MAX)
+      .optional(),
   });
   return {
     traitsSchema,

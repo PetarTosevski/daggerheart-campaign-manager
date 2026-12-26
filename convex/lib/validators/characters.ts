@@ -206,6 +206,11 @@ const d5SheetFields = {
   loadoutMax: v.optional(v.number()),
   /** Homebrew features the GM gave this character (homebrew HB1, Q1 a; zod homebrewFeatures): feature ids. Absent = none. */
   homebrewFeatures: v.optional(v.array(v.string())),
+  /**
+   * Homebrew features that take the place of one the character has (homebrew HB12b, Q1 a, widened; zod
+   * homebrewReplaces): while `given` (one of `homebrewFeatures`) is held, `replaced` is not. Absent = nothing is replaced.
+   */
+  homebrewReplaces: v.optional(v.array(v.object({ given: v.string(), replaced: v.string() }))),
 };
 
 /** The current sheet (`characterSheetSchema`, version 2) as queries return it. Keep in step with the zod schema. */

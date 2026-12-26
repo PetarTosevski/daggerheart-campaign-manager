@@ -60,7 +60,7 @@ function MulticlassCards({ multiclass, sheet, mode }: { multiclass: NonNullable<
           kind="Multiclass"
           name={cls?.name ?? multiclass.classId}
           sub={`Domain: ${domain}`}
-          features={cls ? campaignFeatures(overlay, "class", cls.id, cls.classFeatures) : []}
+          features={cls ? campaignFeatures(overlay, "class", cls.id, cls.classFeatures, sheet) : []}
           art={PORTRAITS[`sub-${multiclass.subclassId}`]}
         />
       </div>
@@ -70,7 +70,7 @@ function MulticlassCards({ multiclass, sheet, mode }: { multiclass: NonNullable<
           name={sub?.name ?? multiclass.subclassId}
           tier="Foundation"
           sub={spellcastLine(sub, sheet, mode, overlay)}
-          features={sub ? campaignFeatures(overlay, "subclass", sub.id, sub.foundation) : []}
+          features={sub ? campaignFeatures(overlay, "subclass", sub.id, sub.foundation, sheet) : []}
           art={PORTRAITS[`sub-${multiclass.subclassId}`]}
         />
       </div>
@@ -91,7 +91,7 @@ export function HeritageSection() {
   const subclass = getSubclass(sheet.subclassId);
   const subArt = PORTRAITS[`sub-${sheet.subclassId}`];
   const heritage = heritageCards(sheet, overlay);
-  const subFeatures = (card: "foundation" | "specialization" | "mastery") => (subclass ? campaignFeatures(overlay, "subclass", subclass.id, subclass[card]) : []);
+  const subFeatures = (card: "foundation" | "specialization" | "mastery") => (subclass ? campaignFeatures(overlay, "subclass", subclass.id, subclass[card], sheet) : []);
   const spellcast = spellcastLine(subclass, sheet, mode, overlay);
   // Upgraded subclass cards (CB 110); multiclassing crosses out the mastery card (CB 111).
   const rank = sheet.subclassRank;

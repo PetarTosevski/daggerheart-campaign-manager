@@ -31,6 +31,10 @@
 //   the feature of an equipped homebrew weapon or armor (`item:<item id>:feature`) follow the drawer's list. A homebrew
 //   feature's usage: a replaced one keeps its original's; any other reads its effect entry (every use passive:
 //   `passive`; any other use: `combat`; none: `outOfCombat`, as a feature without a classification).
+// - A given feature can take the place of one the character has (HB12b, Q1 a; `homebrewReplaces`: `{ given, replaced }`
+//   pairs): while the given one is held, the replaced one is not (no passive, use, upgrade or rest move of it). A caller
+//   with an overlay the given id is not in (the switch is off) gets the replaced one back; a caller without any overlay
+//   can't tell and reads the pair as it stands. `replaceableFeatures` lists what can be replaced.
 //
 // ```ts
 // owned(sheet, { hopeAndFear: campaign.options.hopeAndFear }).map((f) => f.featureId);
@@ -50,6 +54,7 @@ import { STANCES } from "../../srd/stances";
 import { SUBCLASSES } from "../../srd/subclasses";
 import type { Feature, Source } from "../../srd/types";
 import type { CharacterSheet } from "../../validation/characters";
+import { BUILT_IN_FEATURES } from "../class-features/built-in";
 import { beastformAttackId, featureId, featureSlug, itemFeatureId, parseFeatureId } from "./ids";
 import { ITEM_FEATURE_SOURCE, type FeatureSource, type FeatureUsage, type HeldFeatureSource, type SubclassCard } from "./types";
 import type { Holdings } from "./upgrades";
@@ -59,7 +64,7 @@ export type OwnedSheet = Pick<
   CharacterSheet,
   "classId" | "subclassId" | "subclassRank" | "multiclass" | "ancestry" | "communityId" | "transformationId" | "effects" | "classState" | "level"
 > &
-  Partial<Pick<CharacterSheet, "homebrewFeatures" | "primaryWeaponId" | "secondaryWeaponId" | "armorId">>;
+  Partial<Pick<CharacterSheet, "homebrewFeatures" | "homebrewReplaces" | "primaryWeaponId" | "secondaryWeaponId" | "armorId" | "inventory">>;
 
 export interface OwnedScope {
   /** The campaign's Hope & Fear option (default: on, as D5's callers without a campaign). */
@@ -124,16 +129,27 @@ function granted(id: string, overlay: HomebrewOverlay): OwnedFeature | null {
   return { featureId: id, source: parts.source, owner: parts.owner, name: resolved.name, text: resolved.text, usage, ...(resolved.homebrew ? { homebrew: resolved.homebrew } : {}) };
 }
 
+/** HB12b: the ids of the features given ones take the place of now (header). */
+function replacedIds(sheet: Pick<OwnedSheet, "homebrewFeatures" | "homebrewReplaces">, overlay: HomebrewOverlay | undefined): ReadonlySet<string> {
+  const pairs = sheet.homebrewReplaces ?? [];
+  if (pairs.length === 0) return new Set();
+  const given = new Set(sheet.homebrewFeatures ?? []);
+  return new Set(pairs.flatMap((p) => (given.has(p.given) && (overlay === undefined || granted(p.given, overlay) !== null) ? [p.replaced] : [])));
+}
+
 /** HB4: the feature of an equipped homebrew weapon or armor (its printed feature line, or its effects alone). */
 function itemFeature(itemId: string, overlay: HomebrewOverlay): OwnedFeature | null {
-  const row = overlay.weapons.get(itemId) ?? overlay.armor.get(itemId);
-  if (row === undefined || (row.feature === null && entryEffectsOf(row) === null)) return null;
+  const row = overlay.weapons.get(itemId) ?? overlay.armor.get(itemId) ?? overlay.loot.get(itemId);
+  if (row === undefined) return null;
+  // HB13: a loot item or consumable is held for its effects only (its text is the whole item).
+  const printed = row.kind === "loot" ? null : row.feature;
+  if (printed === null && entryEffectsOf(row) === null) return null;
   return {
     featureId: itemFeatureId(itemId),
     source: ITEM_FEATURE_SOURCE,
     owner: itemId,
-    name: row.feature?.name ?? row.name,
-    text: row.feature?.text ?? "",
+    name: printed?.name ?? row.name,
+    text: printed?.text ?? (row.kind === "loot" ? row.text : ""),
     usage: homebrewUsage(row),
     homebrew: markOf(row),
   };
@@ -274,7 +290,10 @@ function beastformHeld(holding: BeastformHolding): OwnedFeature[] {
   return out;
 }
 
-/** Every feature the sheet holds, in drawer order: Hope, class, subclass, ancestry, community, transformation, Beastform, stances. */
+/**
+ * Every feature the sheet holds, in drawer order: Hope, class, subclass, ancestry, community, transformation, Beastform,
+ * stances, given homebrew features, homebrew items; without the ones a given feature takes the place of (HB12b).
+ */
 export function owned(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[] {
   const out: OwnedFeature[] = [];
   const overlay = scope.overlay ?? NO_HOMEBREW;
@@ -345,12 +364,71 @@ export function owned(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[]
     const f = granted(id, overlay);
     if (f) out.push(f);
   }
-  for (const itemId of [sheet.primaryWeaponId, sheet.secondaryWeaponId, sheet.armorId]) {
+  // HB13: loot and consumables the inventory carries by `ref`.
+  const carried = (sheet.inventory ?? []).flatMap((line) => (line.ref !== undefined && overlay.loot.has(line.ref) ? [line.ref] : []));
+  for (const itemId of [sheet.primaryWeaponId, sheet.secondaryWeaponId, sheet.armorId, ...carried]) {
     const f = itemId ? itemFeature(itemId, overlay) : null;
     if (f) out.push(f);
   }
 
-  return out.filter((f, i, all) => all.findIndex((g) => g.featureId === f.featureId) === i);
+  const replaced = replacedIds(sheet, scope.overlay);
+  return out.filter((f, i, all) => !replaced.has(f.featureId) && all.findIndex((g) => g.featureId === f.featureId) === i);
+}
+
+/**
+ * HB12b: features some code outside `owned()` reads from the sheet itself (its class, subclass or ancestry), so dropping
+ * them from `owned()` would leave part of them running: the class modules' dice-box options, panel actions and hooks
+ * (class-features/classes), the Slayer Dice and Martial Preparation (session-features/holders.ts), the companion, the
+ * Martial Artist's stances, and the features already added into the sheet (a Hit Point or Stress slot,
+ * characters/slots.ts; the School of Knowledge's extra domain cards; Purposeful Design's Experience). With the 13 built-in features (class-features/built-in.ts), no given feature can take
+ * their place until that code reads `homebrewReplaces` too (docs/tasks/TASK-HB12b.md, open question 1).
+ */
+export const READ_OUTSIDE_OWNED: ReadonlySet<string> = new Set([
+  "class:druid:wildtouch",
+  "class:ranger:rangers-focus",
+  "class:rogue:cloaked",
+  "class:rogue:sneak-attack",
+  "class:seraph:prayer-dice",
+  "class:warrior:attack-of-opportunity",
+  "class:warrior:combat-training",
+  "class:assassin:get-in-get-out",
+  "class:brawler:i-am-the-weapon",
+  "class:warlock:patrons-pact",
+  "class:warlock:favor",
+  "class:witch:commune",
+  "subclass:divine-wielder:devout",
+  "subclass:executioners-guild:ambush",
+  "subclass:executioners-guild:backstab",
+  "subclass:call-of-the-slayer:slayer",
+  "subclass:call-of-the-slayer:weapon-specialist",
+  "subclass:call-of-the-slayer:martial-preparation",
+  "subclass:martial-artist:stance-fighter",
+  "subclass:beastbound:companion",
+  "subclass:beastbound:expert-training",
+  "subclass:beastbound:advanced-training",
+  "subclass:beastbound:loyal-friend",
+  "subclass:vengeance:at-ease",
+  "subclass:school-of-war:battlemage",
+  "subclass:school-of-knowledge:prepared",
+  "subclass:school-of-knowledge:accomplished",
+  "subclass:school-of-knowledge:brilliant",
+  "ancestry:giant:endurance",
+  "ancestry:human:high-stamina",
+  "ancestry:clank:purposeful-design",
+]);
+
+const REPLACEABLE_SOURCES: ReadonlySet<HeldFeatureSource> = new Set<HeldFeatureSource>(["class", "subclass", "ancestry", "community"]);
+
+/**
+ * HB12b (Q1 a): the features a given homebrew feature can take the place of on this sheet: the class, subclass, ancestry
+ * and community features it holds now (in the campaign's version), never a given one, and none that runs outside
+ * `owned()` (`READ_OUTSIDE_OWNED`, the built-in ones). The server's check (`homebrewFeatures.give`) and the GM's select.
+ */
+export function replaceableFeatures(sheet: OwnedSheet, scope: OwnedScope = {}): OwnedFeature[] {
+  const given = new Set(sheet.homebrewFeatures ?? []);
+  return owned(sheet, scope).filter(
+    (f) => REPLACEABLE_SOURCES.has(f.source) && !given.has(f.featureId) && !BUILT_IN_FEATURES.has(f.featureId) && !READ_OUTSIDE_OWNED.has(f.featureId),
+  );
 }
 
 /**

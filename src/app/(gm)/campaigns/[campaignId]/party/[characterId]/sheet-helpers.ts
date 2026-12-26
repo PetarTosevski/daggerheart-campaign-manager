@@ -83,18 +83,30 @@ export function recallBlock(card: Pick<DomainCard, "level">, level: number, load
 /** The mark a homebrew feature's name carries on the sheet (docs/glossary.md, "Homebrew"). */
 export const HOMEBREW_MARK = " · Homebrew";
 
+type Replacing = Partial<Pick<CharacterSheet, "homebrewFeatures" | "homebrewReplaces">>;
+
+/** The name of the given feature that takes the place of `id` on this sheet (HB12b; the rule of `owned()`), or undefined. */
+export function replacedBy(overlay: HomebrewOverlay, sheet: Replacing, id: string): string | undefined {
+  const pair = sheet.homebrewReplaces?.find((p) => p.replaced === id && (sheet.homebrewFeatures ?? []).includes(p.given));
+  return pair === undefined ? undefined : resolveFeature(overlay, pair.given)?.name;
+}
+
 /**
  * Printed features as the campaign has them (plan homebrew HB12): a live replacing copy's name and text, its name
- * marked Homebrew; any other feature unchanged. `owner` is the class, subclass, ancestry or community id.
+ * marked Homebrew; one a given feature takes the place of on `sheet` says so and shows no text (HB12b); any other
+ * feature unchanged. `owner` is the class, subclass, ancestry or community id.
  */
 export function campaignFeatures(
   overlay: HomebrewOverlay,
   source: "class" | "subclass" | "ancestry" | "community",
   owner: string,
   features: readonly Feature[],
+  sheet: Replacing = {},
 ): Feature[] {
   return features.map((f) => {
     const id = featureId(source, owner, f.name);
+    const by = replacedBy(overlay, sheet, id);
+    if (by !== undefined) return { ...f, name: `${resolveFeature(overlay, id)?.name ?? f.name} · Replaced by ${by}`, text: "" };
     if (!overlay.features.has(id)) return f;
     const hb = resolveFeature(overlay, id);
     return hb ? { ...f, name: `${hb.name}${HOMEBREW_MARK}`, text: hb.text } : f;
@@ -117,10 +129,10 @@ export type HeritageCard = {
  * keeps only the chosen feature of its current form. With the campaign's homebrew
  * (plan homebrew HB12), a replaced ancestry or community feature shows the campaign's name and text.
  */
-export function heritageCards(sheet: Pick<CharacterSheet, "ancestry" | "communityId" | "transformationId">, overlay: HomebrewOverlay = NO_HOMEBREW): HeritageCard[] {
+export function heritageCards(sheet: Pick<CharacterSheet, "ancestry" | "communityId" | "transformationId"> & Replacing, overlay: HomebrewOverlay = NO_HOMEBREW): HeritageCard[] {
   const cards: HeritageCard[] = [];
   const a = sheet.ancestry;
-  const ancestryFeatures = (id: string, features: readonly Feature[]) => campaignFeatures(overlay, "ancestry", id, features);
+  const ancestryFeatures = (id: string, features: readonly Feature[]) => campaignFeatures(overlay, "ancestry", id, features, sheet);
   if (a.kind === "single") {
     const anc = getAncestry(a.id);
     if (anc) cards.push({ key: `anc-${anc.id}`, kind: "Ancestry", name: anc.name, features: ancestryFeatures(anc.id, anc.features), art: PORTRAITS[`anc-${anc.id}`] });
@@ -157,7 +169,7 @@ export function heritageCards(sheet: Pick<CharacterSheet, "ancestry" | "communit
       key: `com-${community.id}`,
       kind: "Community",
       name: community.name,
-      features: campaignFeatures(overlay, "community", community.id, [community.feature]),
+      features: campaignFeatures(overlay, "community", community.id, [community.feature], sheet),
       art: PORTRAITS[`com-${community.id}`],
       note: community.often ? `Members are often: ${community.often}` : undefined,
     });

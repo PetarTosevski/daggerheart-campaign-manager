@@ -21,7 +21,7 @@ import { campaignFeatures } from "../sheet-helpers";
 export function ClassFeaturesBox({ cls }: { cls: ClassDef | undefined }) {
   const { slot, sheet } = useSheet();
   const overlay = useHomebrewOverlay();
-  const features = cls ? campaignFeatures(overlay, "class", cls.id, cls.classFeatures) : [];
+  const features = cls ? campaignFeatures(overlay, "class", cls.id, cls.classFeatures, sheet) : [];
   return (
     <SheetBox title="Class Features">
       <ClassExtras {...slot} />
