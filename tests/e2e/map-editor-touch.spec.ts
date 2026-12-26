@@ -197,8 +197,21 @@ test("on a touch tablet every editor tool works with fingers: pinch, pan, paint,
     await finger.drag(await pointAt(stage, 18, 12), await pointAt(stage, 26, 18));
     await expect(furnish.getByTestId("combat-furnish-room")).toHaveText(/^Room: 8 x 6 squares/);
     const tavern = furnish.getByRole("group", { name: "Suggested themes" }).getByRole("button", { name: "tavern" });
+    // dcm-9atb: this tap now and then does nothing on a CI runner. The log says whether the press reached the button, landed
+    // elsewhere, or became no click.
+    await page.evaluate(() => {
+      const log: string[] = [];
+      (window as unknown as { tapLog: string[] }).tapLog = log;
+      for (const type of ["touchstart", "touchend", "touchcancel", "pointerdown", "pointerup", "pointercancel", "click", "scroll"])
+        window.addEventListener(type, (e) => log.push(`${Math.round(e.timeStamp)} ${type} ${e.target instanceof HTMLElement ? `${e.target.tagName} "${e.target.textContent.slice(0, 20)}"` : "document"}`), { capture: true, passive: true });
+    });
     await finger.press(tavern);
-    await expect(tavern).toHaveAttribute("aria-pressed", "true");
+    await expect(tavern)
+      .toHaveAttribute("aria-pressed", "true")
+      .catch(async (error: Error) => {
+        const log = await page.evaluate(() => (window as unknown as { tapLog: string[] }).tapLog);
+        throw new Error(`${error.message}\nEvents after the tap:\n  ${log.join("\n  ")}`);
+      });
     await expect(furnish.getByRole("textbox", { name: "Theme" })).toHaveValue("tavern");
     await expect(furnish.getByRole("button", { name: "✨ Furnish" })).toBeEnabled();
     await finger.press(furnish.getByRole("button", { name: "✨ Furnish" }));
