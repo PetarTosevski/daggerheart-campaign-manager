@@ -210,9 +210,7 @@ export function LevelUpDraftProvider({
   }, [clearDraft, fromAccount]);
 
   // After a goTo has rendered the step's page, bring its target into view and focus its heading.
-  useEffect(() => {
-    if (focusRequest) focusTarget(focusRequest.step);
-  }, [focusRequest]);
+  useEffect(() => (focusRequest ? focusTarget(focusRequest.step) : undefined), [focusRequest]);
 
   const goTo = useCallback(
     (step: LevelUpStepId) => {
@@ -392,14 +390,31 @@ function withOptional<K extends "trade" | "multiclass">(draft: LevelUpDraft, key
   return next;
 }
 
-/** Scrolls the step's target into view and focuses its heading; with no target, focuses the page tab. */
-function focusTarget(step: LevelUpStepId) {
+/**
+ * Scrolls the step's target into view and focuses its heading. Pages two and three load when they first open
+ * (sheet.tsx), so the target may not be there yet: the page tab has the focus until the target appears, and then the
+ * heading takes it, unless the player has moved the focus meanwhile. Returns the cleanup that stops the wait.
+ */
+function focusTarget(step: LevelUpStepId): (() => void) | undefined {
   const nav = NAV[step];
   const target = document.getElementById(nav.id);
-  if (!target) {
-    document.getElementById(nav.page ? `tab-${nav.page}` : "lu-ribbon-title")?.focus();
-    return;
+  if (target) {
+    focusHeading(target);
+    return undefined;
   }
+  document.getElementById(nav.page ? `tab-${nav.page}` : "lu-ribbon-title")?.focus();
+  const waitingAt = document.activeElement;
+  const observer = new MutationObserver(() => {
+    const arrived = document.getElementById(nav.id);
+    if (!arrived) return;
+    observer.disconnect();
+    if (document.activeElement === waitingAt) focusHeading(arrived);
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
+
+function focusHeading(target: HTMLElement) {
   const heading = target.matches("h1, h2, h3, h4") ? target : target.querySelector<HTMLElement>("h1, h2, h3, h4");
   const focusable = heading ?? target;
   if (!focusable.hasAttribute("tabindex")) focusable.setAttribute("tabindex", "-1");
