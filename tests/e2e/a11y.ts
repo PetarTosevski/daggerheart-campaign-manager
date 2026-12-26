@@ -43,6 +43,18 @@ function describe(violations: AxeViolation[]): string {
 }
 
 /**
+ * Waits until the entrance animations have run out (at most 3 s). A panel that is still fading in lets axe blend its ink
+ * and paper with what is behind it, and reports contrast failures the settled panel does not have (dcm-yyb0, dcm-9atb).
+ * Endless animations are left out.
+ */
+export async function entranceDone(page: Page) {
+  await page.evaluate(async () => {
+    const running = document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.race([Promise.allSettled(running.map((a) => a.finished)), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+  });
+}
+
+/**
  * Runs axe on the page (or `include`) with `A11Y_TAGS` and fails on any serious or critical violation, listing each
  * rule with up to five offending selectors. `exclude` without a non-empty `reason` throws before scanning.
  * Returns the remaining moderate and minor violations so the caller can list them in its task doc.
@@ -52,6 +64,7 @@ export async function expectNoSeriousA11yViolations(page: Page, options: A11yOpt
   if (exclude.length > 0 && !options.reason?.trim()) {
     throw new Error(`expectNoSeriousA11yViolations: exclude (${exclude.join(", ")}) needs a written reason.`);
   }
+  await entranceDone(page);
   let builder = new AxeBuilder({ page }).withTags([...A11Y_TAGS]);
   for (const selector of list(options.include)) builder = builder.include(selector);
   for (const selector of exclude) builder = builder.exclude(selector);

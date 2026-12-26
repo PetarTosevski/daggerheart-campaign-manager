@@ -639,12 +639,16 @@ waves:
   - wave: 7
     tracers:
       - id: HB16
-        # From HB5: widen the custom attack modifier to v.union(number, string) and the countdown to number|string in convex/lib/validators/encounters.ts + src/lib/adversaries/custom.ts (fromSrd keeps dice and label), and make the editor's NumberFields read typeof x === 'number' (editor.tsx ~271, ~333) - HELD: waiting for the user's OK (an agent's edit of these was blocked). Also: blocks made before homebrew refuse effects/mode/archive (INVALID) - convert them here. HB6: add the adversary entry to the library (library/**).
+        # From HB5: widen the custom attack modifier to v.union(number, string) and the countdown to number|string in convex/lib/validators/encounters.ts + src/lib/adversaries/custom.ts (fromSrd keeps dice and label), and make the editor's NumberFields read typeof x === 'number' (editor.tsx ~271, ~333) - APPROVED by the user 2026-12-26 (widen only; stored blocks unchanged). Also: blocks made before homebrew refuse effects/mode/archive (INVALID) - convert them here. HB6: add the adversary entry to the library (library/**).
         title: "Adversary editor with effects"
         size: L
         goal: "The custom adversary editor gains the effect editor per feature and the replace / beside choice; the catalogue, builder and tracker show the campaign's version."
         depends_on: [HB5, HB8, HB14, HB15]
         owns:
+          - convex/customAdversaries.ts
+          - convex/lib/validators/encounters.ts
+          - src/lib/adversaries/custom.ts
+          - tests/convex/custom-adversar*.test.ts
           - src/components/adversaries/**
           - src/components/homebrew/adversaries/**
           - src/components/homebrew/effect-editor/**
@@ -655,8 +659,6 @@ waves:
           - tests/e2e/homebrew-adversary.spec.ts
           - docs/tasks/TASK-HB16.md
         reads:
-          - convex/customAdversaries.ts
-          - src/lib/adversaries/custom.ts
           - src/lib/srd/adversary-index.ts
           - src/lib/domain/adversary-effects/types.ts
         acceptance:

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { api } from "../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "./a11y";
@@ -31,18 +31,6 @@ const SURE_BANDIT = {
   experiences: [{ name: "Ambusher", value: 2 }],
   features: [{ name: "Roar", kind: "action" as const, text: "Spend a Fear: every PC within Close range marks a Stress.", fearCost: 1 }],
 };
-
-/**
- * Waits until the entrance animations have run out. The HUD's side panel fades in from opacity 0 over 280 ms
- * (hud.css `hud-panel-in`), and axe blends the ink and the paper with the map behind by that opacity: a scan in the
- * first 0.1 s or so reports contrast failures that no settled panel has (bead dcm-yyb0). Endless ones are left out.
- */
-async function entranceDone(page: Page) {
-  await page.evaluate(async () => {
-    const running = document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
-    await Promise.allSettled(running.map((a) => a.finished));
-  });
-}
 
 for (const viewport of [
   { width: 1440, height: 900 },
@@ -92,7 +80,6 @@ for (const viewport of [
       // The player's hit window on the Combat Map (the HUD's "You were hit", plan combat-hud H4.2).
       const win = player.getByRole("dialog", { name: "You were hit" });
       await expect(win).toContainText("Bandit hit Mira", { timeout: 30_000 });
-      await entranceDone(player);
       await expectNoSeriousA11yViolations(player, { include: "[data-testid=hud-hit-window]" });
       await expectNoHorizontalScroll(player);
       await win.getByRole("button", { name: /^Mark Armor · take / }).click();
@@ -107,7 +94,6 @@ for (const viewport of [
       const block = page.getByRole("complementary", { name: "Bandit’s stat block" });
       const body = "[data-testid=hud-statblock-body]";
       await expect(block.getByTestId("hud-statblock-body")).toBeVisible();
-      await entranceDone(page);
       await expectNoSeriousA11yViolations(page, { include: body });
       await block.getByRole("button", { name: "Use Roar (1 Fear)" }).click();
       // Roar names its PCs: the purple picker "Roar" asks for them first (plan combat-hud H5.2).
@@ -116,11 +102,9 @@ for (const viewport of [
       await roar.getByRole("button", { name: /^Use on / }).click();
       const confirm = page.getByTestId("hud-fear-confirm");
       await expect(confirm).toContainText(/Spend \d Fear\?/);
-      await entranceDone(page);
       await expectNoSeriousA11yViolations(page, { include: "[data-testid=hud-fear-confirm]" });
       await confirm.getByRole("button", { name: /^Spend \d Fear$/ }).click();
       await expect(block.getByTestId("tracker-action-result")).toContainText("Bandit uses Roar", { timeout: 30_000 });
-      await entranceDone(page);
       await expectNoSeriousA11yViolations(page, { include: body });
       await expectNoHorizontalScroll(page);
     } finally {
