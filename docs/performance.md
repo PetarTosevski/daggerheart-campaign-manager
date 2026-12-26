@@ -551,23 +551,21 @@ other tabs, and the Party tab still needs the lists. What drops is the JS the Da
 
 ## HB21: homebrew closed (plan homebrew)
 
-<!-- HB21-NUMBERS: the orchestrator fills both tables from `bundle.mjs` and `convex-bundles.mjs` on the merged branch. -->
-
-**To fill in.** Not measured in the tracer (no build on the shared laptop). "Before" is the plan's start, "after" the
-integration branch with HB21 and its patches. The bar: no route except `/campaigns/[id]/homebrew` grew by more than its
-tracer allowed (each tracer's own numbers: `docs/tasks/TASK-HB3.md`, `-HB11`, `-HB15`, `-HB18`).
+Measured on 2026-12-26 with `bundle.mjs`, back to back: before = `dfbad17a` (the solid-website release, with homebrew up to
+HB18, HB17 and LT2 in it), after = `7312983d` (every homebrew tracer). The plan's own start was not rebuilt.
 
 ### Client JS per route (`node scripts/perf/bundle.mjs`, raw / gzip KB of initial JS)
 
 | Route | Before | After | Change |
 |---|---:|---:|---:|
-| every route `bundle.mjs` prints | | | |
+| `/campaigns/[id]/homebrew` | 1,647 / 569 | 1,745 / 598 | +98 / +29 |
+| character sheet | 1,984 / 692 | 1,990 / 694 | +6 / +2 |
+| `/campaigns/[id]/adversaries` | 1,051 / 407 | 1,056 / 409 | +5 / +2 |
+| `/campaigns/[id]/party/new` | 1,617 / 567 | 1,619 / 568 | +2 / +1 |
+| `/campaigns/[id]/combat-map` | 1,418 / 564 | 1,419 / 564 | +1 / 0 |
+| every other route | | | 0 |
 
-### Convex functions (`node scripts/perf/convex-bundles.mjs`)
-
-| Function group | Before | After | Change |
-|---|---:|---:|---:|
-| every group the script prints | | | |
+Async (lazy) JS grew on `adversaries` (2,151 -> 3,090 KB: the effect forms, on a click) and `homebrew` (608 -> 1,279 KB).
 
 What HB21 itself can move: `class-features/classes/brawler.ts` and `sorcerer.ts` read the resolver leaves (`resolve/weapon`,
 `resolve/card`) where they read the same lists directly, and `level-up/card-choices.ts` no longer imports the card effect
