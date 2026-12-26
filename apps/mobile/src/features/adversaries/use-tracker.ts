@@ -61,6 +61,7 @@ export function useTracker(campaignId: Id<"campaigns">, encounterId: string) {
   });
   const applyDamage = useMutation(api.encounterTracking.applyDamage);
   const defeatMinions = useMutation(api.encounterTracking.defeatMinions);
+  const updateNumbers = useMutation(api.encounterTracking.updateNumbers);
 
   async function run<T>(call: () => Promise<T>): Promise<T | undefined> {
     setError(null);
@@ -84,6 +85,7 @@ export function useTracker(campaignId: Id<"campaigns">, encounterId: string) {
     applyDamage: (instanceId: string, amount: number, resistant: boolean) =>
       run(() => applyDamage({ campaignId, instanceId, amount, resistant, idempotencyKey: newKey() })),
     defeatMinions: (instanceId: string, count: number) => run(() => defeatMinions({ campaignId, instanceId, count, idempotencyKey: newKey() })),
+    updateNumbers: (instanceId: string) => run(() => updateNumbers({ campaignId, instanceId, idempotencyKey: newKey() })),
   };
 }
 

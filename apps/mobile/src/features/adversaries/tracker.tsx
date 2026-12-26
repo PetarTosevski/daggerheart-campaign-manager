@@ -9,13 +9,13 @@ import { spotlightCostsFear, spotlightLimit, spotlightsThisTurn, spotlightStatus
 import { MAX_FEAR } from "../../../../../src/lib/domain/fear";
 import type { HomebrewOverlay } from "../../../../../src/lib/homebrew/overlay";
 import { resolveAdversary } from "../../../../../src/lib/homebrew/resolve/adversary";
-import { srdAdversary } from "../../../../../src/lib/srd/adversary-lookup";
 import { api, type Id } from "../../convex";
 import { useWritesEnabled } from "../../shell/offline";
 import { Button } from "../../ui/button";
 
 import { customLabel, useAdversaryOverlay } from "./campaign-blocks";
 import { Chip, ErrorLine, Stepper } from "./controls";
+import { staleNumbers } from "./stale-numbers";
 import { StatBlock } from "./stat-block";
 import { advStyles } from "./styles";
 import { STATUS_LABEL, type CustomAdversary, type EncounterInstance, type EncounterView, type StatBlockData } from "./types";
@@ -35,27 +35,21 @@ const REASONS: readonly { id: FearReason; label: string }[] = [
   { id: "interrupt", label: "Interrupt" },
 ];
 
-type Block = { data: StatBlockData; relentless: number | "X" | null; subtitle?: string };
-
-/** Whether the server's name, type or tier says that the campaign's copy answers for this book entry. */
-function namedByCampaign(instance: EncounterInstance): boolean {
-  if (instance.source.kind !== "srd" || instance.name === null) return false;
-  const book = srdAdversary(instance.source.adversaryId);
-  return book !== undefined && (book.name !== instance.name || book.type !== instance.type || book.tier !== instance.tier);
-}
+/** `editable`: the campaign can change it, so its numbers can differ from the instance's (`staleNumbers`). */
+type Block = { data: StatBlockData; relentless: number | "X" | null; subtitle?: string; editable: boolean };
 
 /** The instance's stat block as the campaign has it: a replacing copy under the book's id (HB19), or its own block. */
 function blockFor(instance: EncounterInstance, customs: readonly CustomAdversary[], overlay: HomebrewOverlay): Block | null {
   if (instance.source.kind === "srd") {
     const def = resolveAdversary(overlay, instance.source.adversaryId);
-    return def ? { data: def, relentless: relentlessValue(def), subtitle: def.homebrew ? "Homebrew" : undefined } : null;
+    return def ? { data: def, relentless: relentlessValue(def), subtitle: def.homebrew ? "Homebrew" : undefined, editable: def.homebrew !== undefined } : null;
   }
   const { customId } = instance.source;
   const custom = customs.find((c) => c._id === customId);
   if (!custom) return null;
   const x = custom.features.map((f) => /^Relentless \((.+)\)$/.exec(f.name)?.[1]).find((v) => v !== undefined);
   const subtitle = custom.mode === undefined ? undefined : customLabel(custom);
-  return { data: custom, subtitle, relentless: x === undefined ? null : /^\d+$/.test(x) ? Number(x) : "X" };
+  return { data: custom, subtitle, editable: true, relentless: x === undefined ? null : /^\d+$/.test(x) ? Number(x) : "X" };
 }
 
 function SpendFear({ fear, running, actions }: { fear: number; running: boolean; actions: TrackerActions }) {
@@ -210,20 +204,18 @@ function InstanceCard({
   gmTurn,
   nextCostsFear,
   actions,
-  onOpenBlock,
 }: {
   instance: EncounterInstance;
   block: Block | null;
   gmTurn: number;
   nextCostsFear: boolean;
   actions: TrackerActions;
-  /** The stat block was opened: the tracker reads the campaign's copies then. */
-  onOpenBlock: () => void;
 }) {
   const [showBlock, setShowBlock] = useState(false);
   const { hpMax, stressMax, difficulty, major, severe } = instance.stats;
   const spot = spotlightStatus(spotlightsThisTurn(instance, gmTurn), spotlightLimit(block?.relentless ?? null));
   const minion = instance.minionCount !== undefined;
+  const stale = block?.editable ? staleNumbers(instance, block.data) : [];
   return (
     <View accessibilityLabel={instance.label} style={[advStyles.card, instance.defeated ? advStyles.defeated : null]}>
       <View style={advStyles.between}>
@@ -244,6 +236,14 @@ function InstanceCard({
       <Text style={advStyles.stat}>
         Difficulty {difficulty} · Thresholds {major ?? "None"}/{severe ?? "None"}
       </Text>
+      {stale.length > 0 ? (
+        <View accessibilityLabel={`${instance.label}: numbers changed`} style={advStyles.paper}>
+          <Text style={advStyles.body}>The stat block changed: {stale.join(", ")}.</Text>
+          <Button accessibilityLabel={`Update ${instance.label}’s numbers`} onPress={() => void actions.updateNumbers(instance._id)} variant="outline">
+            Update numbers
+          </Button>
+        </View>
+      ) : null}
       <Text style={advStyles.label}>HP</Text>
       <Stepper
         downDisabled={instance.hp <= 0}
@@ -291,13 +291,7 @@ function InstanceCard({
         </Button>
       </View>
       {block ? (
-        <Button
-          onPress={() => {
-            if (!showBlock) onOpenBlock();
-            setShowBlock(!showBlock);
-          }}
-          variant="pill"
-        >
+        <Button onPress={() => setShowBlock(!showBlock)} variant="pill">
           {showBlock ? "Hide stat block" : "Stat block"}
         </Button>
       ) : null}
@@ -316,11 +310,10 @@ export function Tracker({ campaignId, view, fear, partyTier }: { campaignId: Id<
   const actions = useTracker(campaignId, encounter._id);
   const hasCustom = instances.some((i) => i.source.kind === "custom");
   const customs = useQuery(api.encounterTracking.customBlocks, hasCustom ? { campaignId, encounterId: encounter._id } : "skip");
-  // A replacing copy keeps the book's id, so the instance does not say that it changed (only a new name, type or tier
-  // does): the GM's blocks are read when that shows, or when a book entry's stat block is opened.
-  const [opened, setOpened] = useState(false);
-  const hasBook = instances.some((i) => i.source.kind === "srd");
-  const overlay = useAdversaryOverlay(campaignId, hasBook && (opened || instances.some(namedByCampaign)));
+  const overlay = useAdversaryOverlay(
+    campaignId,
+    instances.flatMap((i) => (i.source.kind === "srd" ? [i.source.adversaryId] : [])),
+  );
   const nextCostsFear = spotlightCostsFear(turnSpotlights(instances, encounter.gmTurn));
 
   return (
@@ -338,7 +331,6 @@ export function Tracker({ campaignId, view, fear, partyTier }: { campaignId: Id<
             instance={instance}
             key={instance._id}
             nextCostsFear={nextCostsFear}
-            onOpenBlock={() => setOpened(true)}
           />
         ))
       )}

@@ -9,12 +9,18 @@ import type { CustomAdversary } from "./types";
 
 /**
  * The campaign's own stat blocks on the GM's Adversaries screen (plan homebrew HB19): one `customAdversaries.list` for
- * the catalogue, the custom list, the environments and the builder's picker. `homebrew.content` never holds adversaries
- * (they are the GM's), so the overlay their stat blocks resolve through is built from this GM-only list.
+ * the catalogue, the custom list, the environments and the builder's picker, and one `homebrew.library` for whether
+ * homebrew is on. `homebrew.content` never holds adversaries (they are the GM's), so the overlay their stat blocks
+ * resolve through is built from this GM-only list.
  */
-type CampaignBlocks = { customs: readonly CustomAdversary[] | undefined; overlay: HomebrewOverlay };
+type CampaignBlocks = {
+  customs: readonly CustomAdversary[] | undefined;
+  overlay: HomebrewOverlay;
+  /** The campaign's homebrew switch; undefined while it loads. */
+  homebrewOn: boolean | undefined;
+};
 
-const NO_BLOCKS: CampaignBlocks = { customs: undefined, overlay: NO_HOMEBREW };
+const NO_BLOCKS: CampaignBlocks = { customs: undefined, overlay: NO_HOMEBREW, homebrewOn: undefined };
 
 /** null outside the Adversaries screen (the encounter route shows a tracker alone). */
 const CampaignBlocksContext = createContext<CampaignBlocks | null>(null);
@@ -31,7 +37,9 @@ export function adversaryOverlay(customs: readonly CustomAdversary[] | undefined
 
 export function CampaignBlocksProvider({ campaignId, children }: { campaignId: Id<"campaigns">; children: ReactNode }) {
   const customs = useQuery(api.customAdversaries.list, { campaignId });
-  const value = useMemo(() => ({ customs, overlay: adversaryOverlay(customs) }), [customs]);
+  const homebrewOn = useQuery(api.homebrew.library, { campaignId })?.enabled;
+  // Switched off, the server runs the book's blocks again, so the page shows those.
+  const value = useMemo(() => ({ customs, homebrewOn, overlay: homebrewOn === false ? NO_HOMEBREW : adversaryOverlay(customs) }), [customs, homebrewOn]);
   return <CampaignBlocksContext.Provider value={value}>{children}</CampaignBlocksContext.Provider>;
 }
 
@@ -39,11 +47,19 @@ export function useCampaignBlocks(): CampaignBlocks {
   return useContext(CampaignBlocksContext) ?? NO_BLOCKS;
 }
 
-/** The homebrew blocks' overlay: the screen's when it holds one, else read here once `needed`. */
-export function useAdversaryOverlay(campaignId: Id<"campaigns">, needed: boolean): HomebrewOverlay {
+/**
+ * The overlay for a tracker with the book entries `bookIds`: the screen's when it holds one. Alone, it asks
+ * `homebrew.library` whether the campaign replaces one of them, and reads the blocks only then: a replacing copy keeps the
+ * book's id, so the instance itself does not say so.
+ */
+export function useAdversaryOverlay(campaignId: Id<"campaigns">, bookIds: readonly string[]): HomebrewOverlay {
   const shared = useContext(CampaignBlocksContext);
-  const rows = useQuery(api.customAdversaries.list, shared === null && needed ? { campaignId } : "skip");
-  const own = useMemo(() => adversaryOverlay(rows), [rows]);
+  const library = useQuery(api.homebrew.library, shared === null && bookIds.length > 0 ? { campaignId } : "skip");
+  const replaced =
+    library?.enabled === true &&
+    library.entries.some((e) => e.type === "adversary" && e.mode === "replace" && !e.archived && e.basedOn !== undefined && bookIds.includes(e.basedOn));
+  const rows = useQuery(api.customAdversaries.list, shared === null && replaced ? { campaignId } : "skip");
+  const own = useMemo(() => adversaryOverlay(replaced ? rows : undefined), [replaced, rows]);
   return shared?.overlay ?? own;
 }
 

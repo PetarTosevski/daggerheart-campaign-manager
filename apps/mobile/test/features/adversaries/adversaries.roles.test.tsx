@@ -63,7 +63,7 @@ test("the GM sees the three tabs, the catalogue search and the custom adversarie
   expect(screen.getByLabelText("Search adversaries")).toBeTruthy();
   expect(screen.getByRole("header", { name: "Custom adversaries" })).toBeTruthy();
   expect(screen.getByText("No custom adversaries yet.")).toBeTruthy();
-  expect(screen.client.subscribed).toEqual(["campaigns:get", "encounters:list", "customAdversaries:list"]);
+  expect(screen.client.subscribed).toEqual(["campaigns:get", "encounters:list", "customAdversaries:list", "homebrew:library"]);
 });
 
 test("catalogue search narrows the list and Add to encounter sends an SRD source", async () => {
@@ -111,6 +111,7 @@ test("the Encounters tab loads the party, Fear and the selected encounter, and c
     "campaigns:get",
     "encounters:list",
     "customAdversaries:list",
+    "homebrew:library",
     "charactersReads:listByCampaign",
     "campaigns:fear",
     "encounters:get",
@@ -169,7 +170,7 @@ test("the GM encounter route shows the focused tracker", async () => {
   });
   expect(screen.getByRole("header", { name: "Ambush at the ford" })).toBeTruthy();
   expect(screen.getByText("GM turn 1")).toBeTruthy();
-  expect(screen.client.subscribed).toEqual(["campaigns:get", "encounters:get", "campaigns:fear"]);
+  expect(screen.client.subscribed).toEqual(["campaigns:get", "encounters:get", "campaigns:fear", "homebrew:library"]);
   await fireEvent.press(screen.getByRole("button", { name: "‹ Adversaries" }));
   expect(mockPush).toHaveBeenCalledWith(`/campaign/${campaignId}/adversaries`);
 });

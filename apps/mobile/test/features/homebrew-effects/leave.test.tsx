@@ -1,15 +1,12 @@
 import { expect, jest, test } from "@jest/globals";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { router, Stack } from "expo-router";
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Text } from "react-native";
 
-import { LeaveGuard, useUnsaved } from "../../../src/features/homebrew/leave";
+import { expectPath, renderRouter } from "../../harness/router";
 
-// Loaded without its types: they redeclare Jest's matchers for the whole project, and every other test then loses
-// toBeDisabled, toHaveTextContent, ...
-const { renderRouter } = jest.requireActual<{ renderRouter: (routes: Record<string, ComponentType>, options?: { initialUrl?: string }) => unknown }>("expo-router/testing-library");
-const expectPath = (path: string) => (expect(screen) as unknown as { toHavePathname: (path: string) => void }).toHavePathname(path);
+import { LeaveGuard, useUnsaved } from "../../../src/features/homebrew/leave";
 
 // Plan homebrew PH2: the guard against the real router (the editors' own tests mock it and show the app's sheet).
 

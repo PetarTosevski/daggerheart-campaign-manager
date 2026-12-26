@@ -47,14 +47,7 @@ export function Library() {
         onChange={setType}
         value={type}
       />
-      {type === "adversary" ? (
-        <View style={styles.section}>
-          <Text style={styles.muted}>Copy or make an adversary on the Adversaries page. It is listed here too.</Text>
-          <Button onPress={() => router.navigate(sectionHref(campaignId, "adversaries"))} variant="outline">
-            Open Adversaries
-          </Button>
-        </View>
-      ) : readOnly ? null : (
+      {readOnly ? null : (
         <View style={styles.wrap}>
           <Button accessibilityLabel={`Copy ${current.one} from the book`} onPress={() => router.push(copyHref(campaignId, type))}>
             Copy from the book
@@ -64,6 +57,11 @@ export function Library() {
           </Button>
         </View>
       )}
+      {type === "adversary" ? (
+        <Button onPress={() => router.navigate(sectionHref(campaignId, "adversaries"))} variant="outline">
+          Open Adversaries
+        </Button>
+      ) : null}
       <TextField label={`Search ${current.label.toLowerCase()}`} onChange={setSearch} value={search} />
       {ofType.length === 0 ? (
         <Text style={styles.muted}>{current.empty}</Text>

@@ -1,6 +1,6 @@
 import { Empty } from "../../ui/empty";
 
-import { AdversaryEntry } from "./adversary-entry";
+import { AdversaryEntry, CopyAdversary, NewAdversary } from "./adversary-entry";
 import { CardEditor } from "./card-editor";
 import { CopyFromBook } from "./copy";
 import { FeatureEditor } from "./feature-editor";
@@ -8,7 +8,7 @@ import { HomebrewRoute } from "./gate";
 import { ItemEditor } from "./item-editor";
 import { Library } from "./library";
 import { NewEntry } from "./new";
-import { readType, type MadeHere } from "./types";
+import { readType } from "./types";
 
 /** The Homebrew routes (GM and co-GMs, plan homebrew PH1). Each one is guarded on its own: any can be a deep link. */
 
@@ -20,20 +20,14 @@ export function HomebrewScreen() {
   );
 }
 
-/** The type of a copy or new route; adversaries are made on their own page. */
-function madeHere(param: string): MadeHere | null {
-  const type = readType(param);
-  return type === "adversary" ? null : type;
-}
-
 export function CopyScreen({ type }: { type: string }) {
-  const known = madeHere(type);
-  return <HomebrewRoute>{known === null ? <Empty title="Not found" /> : <CopyFromBook type={known} />}</HomebrewRoute>;
+  const known = readType(type);
+  return <HomebrewRoute>{known === null ? <Empty title="Not found" /> : known === "adversary" ? <CopyAdversary /> : <CopyFromBook type={known} />}</HomebrewRoute>;
 }
 
 export function NewScreen({ type }: { type: string }) {
-  const known = madeHere(type);
-  return <HomebrewRoute>{known === null ? <Empty title="Not found" /> : <NewEntry type={known} />}</HomebrewRoute>;
+  const known = readType(type);
+  return <HomebrewRoute>{known === null ? <Empty title="Not found" /> : known === "adversary" ? <NewAdversary /> : <NewEntry type={known} />}</HomebrewRoute>;
 }
 
 export function EntryScreen({ type, entryId }: { type: string; entryId: string }) {

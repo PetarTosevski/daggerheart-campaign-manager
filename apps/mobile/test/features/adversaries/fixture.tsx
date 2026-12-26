@@ -91,9 +91,24 @@ export function inCampaign(ui: ReactElement, offline = false) {
   );
 }
 
-/** Everything the GM screen can subscribe to, so every tab loads. */
+type Block = { _id: string; key?: string; mode?: string; name: string; basedOn?: string; version?: number; archivedAt?: number };
+
+/** `homebrew.library` for a campaign with these blocks (`customAdversaries.list`). */
+export function libraryOf(blocks: readonly Block[]) {
+  return {
+    enabled: true,
+    entries: blocks.flatMap(({ _id, key, mode, name, basedOn, version, archivedAt }) =>
+      key === undefined || mode === undefined
+        ? []
+        : [{ type: "adversary", entryId: _id, key, name, detail: "Tier 1 Bruiser", mode, ...(basedOn === undefined ? {} : { basedOn }), archived: archivedAt !== undefined, version: version ?? 1, updatedAt: 1 }],
+    ),
+  };
+}
+
+/** Everything the GM screen can subscribe to, so every tab loads. Homebrew is on, with the given blocks in its library. */
 export function gmQueries(overrides: Record<string, unknown> = {}) {
   return {
+    "homebrew:library": libraryOf((overrides["customAdversaries:list"] ?? []) as Block[]),
     "campaigns:get": campaignRecord("gm"),
     "encounters:list": encounterList(),
     "customAdversaries:list": [],

@@ -39,6 +39,10 @@ module.exports = defineConfig([
         {
           patterns: [
             {
+              group: ["expo-router/testing-library"],
+              message: "Its types break Jest's matchers for every test. Use test/harness/router.",
+            },
+            {
               group: ["next", "next/*"],
               message: "Next.js does not run in React Native.",
             },

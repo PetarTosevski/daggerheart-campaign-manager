@@ -506,3 +506,6 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 15. HB22: should a session-start use that waits for its player count once per session by itself? Default: only its own limit applies.
 16. HB22: "up to" / "you can choose" picks run by themselves when only one character is possible. OK? (The Use button still shows then, so it could be used twice; 15 would solve that.)
 17. HB22: on Manual, uses that would have waited also get a GM note. OK?
+18. PH3: should Experiences, a feature's Fear cost and the Evolution kind be editable on the phone too? Default: website only.
+19. PH3: a new adversary copy starts as "beside" (website and phone); the phone's cards, features and items start as "replaces". Match them? Default: as built.
+20. PH2: should "new entry" forms also ask before leaving, and removing a use or step ask first? Default: no.

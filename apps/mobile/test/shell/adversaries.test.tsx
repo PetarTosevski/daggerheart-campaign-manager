@@ -62,7 +62,7 @@ test("a GM query role opens the adversaries screen and subscribes to encounters:
   expect(screen.getByRole("header", { name: "Adversaries" })).toBeTruthy();
   expect(screen.queryByText("Not built yet.")).toBeNull();
   expect(screen.getByRole("tab", { name: "Catalogue" })).toBeTruthy();
-  expect(screen.client.subscribed).toEqual(["campaigns:get", "encounters:list", "customAdversaries:list"]);
+  expect(screen.client.subscribed).toEqual(["campaigns:get", "encounters:list", "customAdversaries:list", "homebrew:library"]);
 });
 
 test("the harness role does not decide the adversaries screen", async () => {

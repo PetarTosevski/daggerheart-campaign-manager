@@ -1,6 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 
-import type { CustomAdversaryInput } from "../../../../../src/lib/adversaries/custom";
+import { linkEffects, type CustomAdversaryInput } from "../../../../../src/lib/adversaries/custom";
 import type { AdversaryType } from "../../../../../src/lib/srd/types";
 import type { api, Id } from "../../convex";
 
@@ -55,3 +55,21 @@ export function inputOf(row: CustomAdversary): CustomAdversaryInput {
     features: row.features,
   };
 }
+
+/** A block that does not exist until it is saved: a copy (`basedOn` names its original in the book), or a blank one. */
+export type NewBlock = { initial: CustomAdversaryInput; basedOn?: string };
+
+/** A copy of one of the campaign's blocks, with its resistance and its effects (left out when they do not read). */
+export function copyOf(row: CustomAdversary): NewBlock {
+  return {
+    initial: {
+      ...inputOf(row),
+      ...(row.resistance === undefined ? {} : { resistance: row.resistance }),
+      ...(row.effects === undefined || linkEffects(row.features, row.effects) === null ? {} : { effects: row.effects }),
+    },
+    ...(row.basedOn === undefined ? {} : { basedOn: row.basedOn }),
+  };
+}
+
+/** What the page's editor has open: one of the campaign's blocks, or a new one. */
+export type Editing = { customId: Id<"customAdversaries"> } | { block: NewBlock };

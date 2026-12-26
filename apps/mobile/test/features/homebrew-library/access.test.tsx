@@ -103,16 +103,26 @@ test("the library lists entries by type with a search, and a row opens its edito
   expect(mockPush).toHaveBeenLastCalledWith("/campaign/campaign-1/homebrew/item/copy");
 });
 
-test("adversaries are listed and open in the phone's adversary editor; new ones are made on their page", async () => {
+test("adversaries are listed, copied and made like the rest, and open in the phone's adversary editor", async () => {
   const screen = await renderAsGm(mounted(<HomebrewPage />), { queries: gmQueries() });
   await fireEvent.press(screen.getByRole("radio", { name: "Adversaries (1)" }));
-  expect(screen.queryByRole("button", { name: /from the book/ })).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Copy an adversary from the book" }));
+  expect(mockPush).toHaveBeenLastCalledWith("/campaign/campaign-1/homebrew/adversary/copy");
   await fireEvent.press(screen.getByRole("button", { name: "Open Adversaries" }));
   expect(mockNavigate).toHaveBeenCalledWith("/campaign/campaign-1/adversaries");
   await screen.unmount();
 
+  mockParams = { type: "adversary" };
+  const copy = await renderAsGm(mounted(<CopyPage />), { queries: gmQueries() });
+  expect(copy.getByRole("header", { name: "Copy an adversary" })).toBeTruthy();
+  await copy.unmount();
+  const made = await renderAsGm(mounted(<NewPage />), { queries: gmQueries() });
+  expect(made.getByRole("header", { name: "New custom adversary" })).toBeTruthy();
+  await made.unmount();
+
   mockParams = { type: "adversary", entryId: "custom-Ash Bear" };
   const editor = await renderAsGm(mounted(<EntryPage />), { queries: gmQueries() });
   expect(editor.getByRole("header", { name: "Edit Ash Bear" })).toBeTruthy();
-  expect(editor.getByText(/edited on the website for now/)).toBeTruthy();
+  expect(editor.getByText("Homebrew, replaces Bear in this campaign.")).toBeTruthy();
+  expect(editor.queryByText(/on the website/)).toBeNull();
 });

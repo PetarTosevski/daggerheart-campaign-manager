@@ -9,11 +9,11 @@ import { Loading } from "../../ui/loading";
 
 import { customLabel, useCampaignBlocks } from "./campaign-blocks";
 import { ErrorLine } from "./controls";
-import { CustomEditor } from "./editor";
-import { useAct, useIntent } from "./intent";
+import { HomebrewControls } from "./homebrew-controls";
+import { useAct } from "./intent";
 import { StatBlock } from "./stat-block";
 import { advStyles } from "./styles";
-import type { AddTarget, CustomAdversary } from "./types";
+import { copyOf, type AddTarget, type CustomAdversary, type Editing } from "./types";
 
 export function customTarget(custom: CustomAdversary): AddTarget {
   return { source: { kind: "custom", customId: custom._id }, name: custom.name, type: custom.type, tier: custom.tier };
@@ -21,36 +21,26 @@ export function customTarget(custom: CustomAdversary): AddTarget {
 
 /**
  * The campaign's custom adversaries under the catalogue (D8 A5): a list, the selected stat block with Add to
- * encounter, Edit and Delete, and "+ New custom adversary" (a blank Tier 1 Standard with the improvised statistics).
+ * encounter, Edit, Duplicate & edit and Delete, what it is as homebrew (`HomebrewControls`), and "+ New custom adversary" (a
+ * blank Tier 1 Standard with the improvised statistics). `onEdit` opens the page's editor.
  */
 export function CustomAdversaries({
   campaignId,
   selectedId,
-  editingId,
   onSelect,
   onEdit,
   onAdd,
 }: {
   campaignId: Id<"campaigns">;
   selectedId: string | null;
-  editingId: string | null;
   onSelect: (id: string | null) => void;
-  onEdit: (id: string | null) => void;
+  onEdit: (editing: Editing) => void;
   onAdd: (target: AddTarget) => void;
 }) {
   const writes = useWritesEnabled();
-  const { customs } = useCampaignBlocks();
-  const create = useIntent(api.customAdversaries.create);
+  const { customs, homebrewOn } = useCampaignBlocks();
   const remove = useAct(api.customAdversaries.remove);
   const [confirming, setConfirming] = useState<string | null>(null);
-
-  async function newCustom() {
-    const created = await create.fire({ campaignId, adversary: blank(1, "Standard") });
-    if (created) {
-      onSelect(created.customId);
-      onEdit(created.customId);
-    }
-  }
 
   async function deleteCustom(custom: CustomAdversary) {
     if (confirming !== custom._id) {
@@ -68,10 +58,10 @@ export function CustomAdversaries({
         Custom adversaries
       </Text>
       <Text style={advStyles.muted}>Your own stat blocks: duplicate one from the catalogue, or start from a blank block.</Text>
-      <Button disabled={!writes || create.pending} onPress={() => void newCustom()} variant="outline">
+      <Button disabled={!writes} onPress={() => onEdit({ block: { initial: blank(1, "Standard") } })} variant="outline">
         + New custom adversary
       </Button>
-      <ErrorLine message={create.error ?? remove.error} />
+      <ErrorLine message={remove.error} />
       {customs === undefined ? (
         <Loading label="Loading custom adversaries" />
       ) : customs.length === 0 ? (
@@ -85,10 +75,7 @@ export function CustomAdversaries({
                 accessibilityLabel={custom.name}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: open }}
-                onPress={() => {
-                  onSelect(open ? null : custom._id);
-                  onEdit(null);
-                }}
+                onPress={() => onSelect(open ? null : custom._id)}
                 style={[advStyles.listRow, open ? advStyles.listRowOn : null]}
               >
                 <View style={advStyles.grow}>
@@ -98,9 +85,7 @@ export function CustomAdversaries({
                   </Text>
                 </View>
               </Pressable>
-              {open && editingId === custom._id ? (
-                <CustomEditor campaignId={campaignId} custom={custom} key={custom._id} onDone={() => onEdit(null)} />
-              ) : open ? (
+              {open ? (
                 <StatBlock
                   actions={
                     <>
@@ -109,12 +94,16 @@ export function CustomAdversaries({
                           + Add to encounter
                         </Button>
                       ) : null}
-                      <Button disabled={!writes} onPress={() => onEdit(custom._id)} variant="outline">
+                      <Button accessibilityLabel={`Edit ${custom.name}`} disabled={!writes} onPress={() => onEdit({ customId: custom._id })} variant="outline">
                         Edit
+                      </Button>
+                      <Button accessibilityLabel={`Duplicate and edit ${custom.name}`} disabled={!writes} onPress={() => onEdit({ block: copyOf(custom) })} variant="outline">
+                        Duplicate & edit
                       </Button>
                       <Button disabled={!writes || remove.pending} onPress={() => void deleteCustom(custom)} variant="danger">
                         {confirming === custom._id ? "Tap again to delete" : "Delete"}
                       </Button>
+                      <HomebrewControls on={homebrewOn === true} row={custom} />
                     </>
                   }
                   block={custom}

@@ -11,7 +11,7 @@ export const LIBRARY_TYPES = [
 
 export type LibraryType = (typeof LIBRARY_TYPES)[number]["id"];
 
-/** The types the library copies and makes itself; adversaries keep their own page. */
+/** The types with their own copy and new forms (copy.tsx, new.tsx); an adversary is made in its editor (adversary-entry.tsx). */
 export type MadeHere = Exclude<LibraryType, "adversary">;
 
 export function typeOf(id: LibraryType): (typeof LIBRARY_TYPES)[number] {
@@ -29,11 +29,11 @@ export function homebrewHref(campaignId: string): string {
   return sectionHref(campaignId, "homebrew");
 }
 
-export function copyHref(campaignId: string, type: MadeHere): string {
+export function copyHref(campaignId: string, type: LibraryType): string {
   return `${homebrewHref(campaignId)}/${type}/copy`;
 }
 
-export function newHref(campaignId: string, type: MadeHere): string {
+export function newHref(campaignId: string, type: LibraryType): string {
   return `${homebrewHref(campaignId)}/${type}/new`;
 }
 
