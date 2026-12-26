@@ -297,8 +297,21 @@ note and lets the commit through.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request:
+Two workflows (user decision 2026-12-26):
 
+- `.github/workflows/ci.yml`, on every push and pull request: `pnpm lint` and
+  `pnpm typecheck` (website and phone app). No tests.
+- `.github/workflows/nightly.yml`, every night at 00:07 Skopje time: every
+  test, but only when `master` has a commit the last nightly run did not test.
+  To run it at any other time, for any branch, use "Run workflow" on the
+  Actions page or `gh workflow run nightly.yml --ref <branch>`. GitHub emails
+  about a failed run, and switches schedules off after 60 days without
+  activity in the repository.
+
+The jobs of the nightly run:
+
+- **changes**: compares `master` with the commit of the last nightly run; the
+  other jobs are skipped when it is the same.
 - **checks**: `pnpm install --frozen-lockfile`, `pnpm lint:web`,
   `pnpm typecheck:web`, `pnpm test`.
 - **mobile**: the phone app's eslint, tsc and jest.

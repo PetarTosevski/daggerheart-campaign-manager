@@ -149,8 +149,9 @@ pnpm build
 Pre-commit hook (`.beads/hooks/pre-commit` -> `scripts/pre-commit.sh`): ESLint
 on staged files + web typecheck, plus `typecheck:mobile` when staged files can
 affect apps/mobile; skip once with `git commit --no-verify`. CI:
-`.github/workflows/ci.yml` (the phone check runs as its own job). Details:
-`docs/testing.md`.
+`.github/workflows/ci.yml` (lint and typecheck on every push) and
+`.github/workflows/nightly.yml` (every test, at night, when `master` changed).
+Details: `docs/testing.md`.
 
 What the suite enforces: the authorization matrix
 (`tests/convex/authz-matrix.test.ts` and `tests/convex/authz/<area>.entries.ts`;

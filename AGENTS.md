@@ -349,8 +349,9 @@ start the backend and the e2e build by hand and run Playwright with
 `E2E_REUSE_SERVERS=1` (`docs/performance.md`, `docs/testing.md`). The pre-commit hook runs
 ESLint on staged files (apps/mobile files with the app's config) plus the web
 typecheck, and `pnpm typecheck:mobile` when a staged file can affect the phone
-app (never e2e). CI (`.github/workflows/ci.yml`) runs the web lint, typecheck
-and test, the phone app's check in a parallel job, and e2e. Details:
+app (never e2e). CI (`.github/workflows/ci.yml`) runs lint and typecheck
+on every push; `.github/workflows/nightly.yml` runs every test (vitest, the
+phone app's check, e2e) at night when `master` changed. Details:
 `docs/testing.md`.
 
 If a listed script does not exist, report the discrepancy rather than inventing

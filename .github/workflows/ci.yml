@@ -1,5 +1,6 @@
 name: CI
 
+# The quick checks of every push and pull request. All tests run at night (nightly.yml).
 on:
   push:
   pull_request:
@@ -13,28 +14,7 @@ permissions:
 
 jobs:
   checks:
-    name: Lint, typecheck, unit + Convex tests
-    runs-on: ubuntu-latest
-    # About 12 min on 2026-12-24, of which vitest 8.6.
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # The web half of `pnpm lint` / `pnpm typecheck`; the mobile job runs
-      # the app's half, in parallel, so neither job nears its timeout.
-      - run: pnpm lint:web
-      - run: pnpm typecheck:web
-      - run: pnpm test
-
-  mobile:
-    name: Phone app (apps/mobile) lint, typecheck, jest
+    name: Lint and typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,89 +27,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Jest's transform cache and the harness's Convex validator export (apps/mobile/jest.config.js,
-      # test/harness/convex-returns.ts): a warm run skips the Babel transforms of React Native and Expo, most of a
-      # cold run. Keyed per commit, restored from the newest run on the same lockfile.
-      - name: Cache jest transforms and the Convex validator export
-        uses: actions/cache@v4
-        with:
-          path: apps/mobile/node_modules/.cache
-          key: mobile-jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: |
-            mobile-jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-      # eslint ., tsc --noEmit and jest --ci inside apps/mobile (the extra argument reaches jest, the script's last
-      # command): every core of the runner runs tests.
-      - run: pnpm --filter @dualityheart/mobile run check --maxWorkers=100%
-
-  # The whole Playwright suite, split over jobs that each have their own local Convex backend: specs in one run share
-  # one backend and some change app-wide state, so a run keeps one worker and the split is by job. docs/testing.md,
-  # "CI", has the numbers and how to change the shard count.
-  e2e-run:
-    name: e2e ${{ matrix.name }}
-    runs-on: ubuntu-latest
-    # Above Playwright's own limit in CI (globalTimeout, 22 min) plus about 3 min of setup, so a run that takes too
-    # long is ended by Playwright, which still writes its report, and not by this limit.
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: shard-1, args: "--project=chromium --no-deps --shard=1/8" }
-          - { name: shard-2, args: "--project=chromium --no-deps --shard=2/8" }
-          - { name: shard-3, args: "--project=chromium --no-deps --shard=3/8" }
-          - { name: shard-4, args: "--project=chromium --no-deps --shard=4/8" }
-          - { name: shard-5, args: "--project=chromium --no-deps --shard=5/8" }
-          - { name: shard-6, args: "--project=chromium --no-deps --shard=6/8" }
-          - { name: shard-7, args: "--project=chromium --no-deps --shard=7/8" }
-          - { name: shard-8, args: "--project=chromium --no-deps --shard=8/8" }
-          # The main project's teardown (--no-deps leaves it out of the shards), once, on a backend of its own.
-          - { name: read-only-mode, args: "--project=read-only" }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-
-      - name: Cache Playwright browsers and the Convex local backend binary
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/ms-playwright
-            ~/.cache/convex/binaries
-          key: e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm exec playwright install --with-deps chromium
-
-      # Creates the throwaway local backend with a freshly generated test
-      # secret and JWT key pair; no repository secrets are used.
-      - run: pnpm e2e:setup
-      - run: pnpm test:e2e ${{ matrix.args }}
-
-      - name: Upload Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-${{ matrix.name }}
-          path: |
-            playwright-report/
-            test-results/
-          retention-days: 14
-
-  # One stable name for "the whole e2e suite passed", whatever the number of shards.
-  e2e:
-    name: Playwright e2e (local Convex backend)
-    needs: e2e-run
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Every e2e job passed
-        env:
-          RESULT: ${{ needs.e2e-run.result }}
-        run: |
-          echo "e2e jobs: $RESULT"
-          test "$RESULT" = "success"
+      # Website and phone app.
+      - run: pnpm lint
+      - run: pnpm typecheck
