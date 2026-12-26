@@ -173,6 +173,14 @@ export function startPlan(use: CardUse, self: string, allies: readonly string[])
 }
 
 /**
+ * A use the session start runs by itself: nobody uses it by hand (the drawer and the hand offer no button), so a direct
+ * call is refused too. Luckbringer without this would give the party Hope at any time.
+ */
+export function runsAtSessionStart(use: CardUse): boolean {
+  return startsSession(use) && offeredActivation(use) !== "action";
+}
+
+/**
  * How the drawer and the hand offer a use: one that waits for its player at the start of a session is an action (they start
  * it), any other keeps its own activation. Party of three or more; a pick that a smaller party leaves no choice in may have run.
  */

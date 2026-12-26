@@ -132,7 +132,10 @@ const marked = (name: string) => `${name} (homebrew)`;
 function featuresOf(sheet: CharacterSheet, overlay: HomebrewOverlay): string[] {
   const nameOf = (source: "hope" | "class" | "subclass" | "ancestry" | "community", owner: string, name: string | undefined) => {
     if (name === undefined) return undefined;
-    const row = overlay.features.get(source === "hope" ? featureId("hope", owner) : featureId(source, owner, name));
+    const id = source === "hope" ? featureId("hope", owner) : featureId(source, owner, name);
+    // One a given feature took the place of (HB12b) is not theirs now.
+    if (sheet.homebrewReplaces?.some((p) => p.replaced === id && sheet.homebrewFeatures?.includes(p.given) && overlay.features.has(p.given))) return undefined;
+    const row = overlay.features.get(id);
     return row === undefined ? name : marked(row.name);
   };
   const cls = getClass(sheet.classId);

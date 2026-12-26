@@ -136,6 +136,17 @@ describe("which homebrew a question may use", () => {
     for (const who of ["otherPlayer", "gm", "coGm", "grantee"] as const) expect(await a.names(who, "What does Tempest Dance do?")).toEqual([]);
   });
 
+  it("the character line leaves out a feature that a given one took the place of (HB12b)", async () => {
+    const a = await world();
+    await a.edit(a.w.characterA, () => ({ ancestry: { kind: "single", id: "simiah" } }));
+    const { key: k } = await a.gm.mutation(api.homebrewFeatures.createNew, { campaignId: a.campaignId, source: "ancestry", name: "Quick Feet", text: "Fast.", idempotencyKey: key() });
+    await a.gm.mutation(api.homebrewFeatures.give, { campaignId: a.campaignId, characterId: a.w.characterA, featureId: `ancestry:homebrew:${k}`, replaces: "ancestry:simiah:nimble", idempotencyKey: key() });
+    const { features } = (await a.context("player")).characters[0]!;
+    expect(features).toContain("Quick Feet (homebrew)");
+    expect(features).toContain("Natural Climber");
+    expect(features).not.toContain("Nimble");
+  });
+
   it("a feature the GM made is named by nobody but its holder: not other players, not the GM", async () => {
     const a = await world();
     const { campaignId } = a;

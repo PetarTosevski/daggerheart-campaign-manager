@@ -46,6 +46,7 @@ import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overla
 import { resolveWeapon } from "../../src/lib/homebrew/resolve/weapon";
 import type { FeatureEffect } from "../../src/lib/domain/feature-effects/types";
 import { applyUpgrades } from "../../src/lib/domain/feature-effects/upgrades";
+import { runsAtSessionStart } from "../../src/lib/domain/session-features/start-uses";
 import type { OtherSheet } from "../../src/lib/domain/class-features/types";
 import type { NumberEnv } from "../../src/lib/domain/combat-actions/numbers";
 import { grantExtraMove } from "../../src/lib/domain/rest/feature-moves";
@@ -336,6 +337,7 @@ export function pickFeature(input: {
   const picked = pickUse({ ...card, uses: card.uses.filter((u) => feature.uses === undefined || feature.uses.includes(u.id)) }, input.useId);
   if (picked === undefined) throw homebrew && input.useId !== undefined ? homebrewChanged() : appError("INVALID", `${feature.name} has no "${input.useId ?? ""}".`);
   if (picked.activation.kind === "passive") throw appError("FEATURE_NOT_COMBAT", `${picked.name} is always on.`);
+  if (runsAtSessionStart(picked)) throw appError("FEATURE_NOT_COMBAT", `${picked.name} happens by itself at the start of a session.`);
   // Plan lanes-2 E8 (dcm-me3): the sheet's own numbers (Tide tokens, class dice, Armor Score, thresholds) are written into
   // the use as fixed numbers, until run.ts reads them from the actor (dcm-rs1z).
   const numbers = sheetNumbers(sheet, scopeOf(input.campaign, overlay));

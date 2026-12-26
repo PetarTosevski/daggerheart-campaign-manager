@@ -58,7 +58,9 @@ import { minionValue } from "../../src/lib/domain/adversaries/index";
 import { assertTypedModifier, criticalDamageNote, experienceBonus, experienceNote, spendHope, type Rng } from "../../src/lib/domain/dice/index";
 import { appError } from "../../src/lib/errors/app-error";
 import { alwaysOnResistance } from "../../src/lib/srd/adversary-resistance";
-import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
+import { homebrewCounts } from "../../src/lib/domain/feature-effects/owned";
+import { runsAtSessionStart } from "../../src/lib/domain/session-features/start-uses";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
 import { homebrewId } from "../../src/lib/homebrew/ids";
 import { resolveAdversary } from "../../src/lib/homebrew/resolve/adversary";
 import { resolveAdversaryEffects } from "../../src/lib/homebrew/resolve/adversary-effects";
@@ -161,6 +163,7 @@ export function pickCard(sheet: CharacterSheet, cardId: string, spell: string | 
   const use = pickUse(effect, spell);
   if (use === undefined) throw invalid(`${card.name} has no "${spell ?? ""}".`);
   if (use.activation.kind === "passive") throw appError("CARD_NOT_COMBAT", `${use.name} is always on.`);
+  if (runsAtSessionStart(use)) throw appError("CARD_NOT_COMBAT", `${use.name} happens by itself at the start of a session.`);
   return { effect, use, name: card.name, limitKey: cardId };
 }
 
@@ -182,7 +185,7 @@ function weaponInfo(weapon: Weapon | undefined, trait: TraitId | undefined): Wea
  * the thresholds (as `numbersScope`: Hope & Fear content on, no Ikonis). Without homebrew: no scope, as before.
  */
 export function pcCombatant(id: string, sheet: CharacterSheet, overlay: HomebrewOverlay = NO_HOMEBREW): Combatant & { armor: number; armorMax: number } {
-  const scope = isEmptyOverlay(overlay) ? undefined : { hopeAndFear: true, ikonis: false, overlay };
+  const scope = homebrewCounts(sheet, overlay) ? { hopeAndFear: true, ikonis: false, overlay } : undefined;
   const live = withEffects(sheet);
   const defense = derivedDefense(live, [], scope);
   return {
@@ -212,7 +215,7 @@ export function pcCombatant(id: string, sheet: CharacterSheet, overlay: Homebrew
 export function cardActor(id: string, sheet: CharacterSheet, cardId: string, trait: TraitId | undefined, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay = NO_HOMEBREW): ActorState {
   // DA19 (B1, dcm-bxp.99.19.19): traits with the passive features' bonuses (a Beastform's statistics, CB p.30).
   // Plan homebrew HBW: the campaign's features' trait bonuses too (no scope without homebrew, as before).
-  const live = withPassiveTraits(withEffects(sheet), isEmptyOverlay(overlay) ? undefined : { hopeAndFear: true, ikonis: false, overlay });
+  const live = withPassiveTraits(withEffects(sheet), homebrewCounts(sheet, overlay) ? { hopeAndFear: true, ikonis: false, overlay } : undefined);
   const domainsOf = (ids: readonly string[]) => ids.flatMap((c) => {
     const card = resolveCard(overlay, c);
     return card ? [card.domain as DomainId] : [];

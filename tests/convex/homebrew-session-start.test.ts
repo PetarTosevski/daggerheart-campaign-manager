@@ -161,6 +161,18 @@ describe("session-start effects (HB22)", () => {
     expect(await x.sheet(x.a)).toMatchObject({ stress: 1, hope: 0 });
   });
 
+  it("an effect that runs by itself can't be used by hand: no Hope for the party from the book's Luckbringer, no tokens from Unleash Chaos", async () => {
+    const x = await world();
+    await x.edit(x.a, { domainCards: { owned: ["unleash-chaos"], loadout: ["unleash-chaos"] } });
+    const player = x.w.as("player");
+    const refused = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => errorCode(e));
+    expect(await refused(player.mutation(api.combatFeatures.useFeature, { campaignId: x.campaignId, characterId: x.a, featureId: LUCK, useId: "main", targetTokenIds: [], choices: [], idempotencyKey: key() }))).toBe("FEATURE_NOT_COMBAT");
+    const { mapId } = await x.gm.mutation(api.combatMaps.create, { campaignId: x.campaignId, size: "medium", idempotencyKey: key() });
+    await x.t.run((ctx) => ctx.db.insert("combatTokens", { campaignId: x.campaignId, mapId, size: 1, light: "none", revealedTo: [], ref: { kind: "pc", characterId: x.a }, side: "pc", x: 5, y: 10, face: 0 }));
+    expect(await refused(player.mutation(api.combatCards.useCard, { campaignId: x.campaignId, characterId: x.a, mapId, cardId: "unleash-chaos", spell: "session-start", targetTokenIds: [], choices: [], idempotencyKey: key() }))).toBe("CARD_NOT_COMBAT");
+    expect([(await x.sheet(x.a)).hope, (await x.sheet(x.b)).hope]).toEqual([0, 0]);
+  });
+
   it("a card with a cost waits too, and is still played from the hand", async () => {
     const x = await world();
     const card = "cinder-grasp";

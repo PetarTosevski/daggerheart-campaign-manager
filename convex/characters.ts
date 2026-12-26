@@ -38,7 +38,8 @@ import {
   getSubclass,
 } from "../src/lib/srd/index";
 import { homebrewId } from "../src/lib/homebrew/ids";
-import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../src/lib/homebrew/overlay";
+import { homebrewCounts } from "../src/lib/domain/feature-effects/owned";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../src/lib/homebrew/overlay";
 import { resolveArmor } from "../src/lib/homebrew/resolve/armor";
 import { resolveCard } from "../src/lib/homebrew/resolve/card";
 import { resolveWeapon } from "../src/lib/homebrew/resolve/weapon";
@@ -372,7 +373,7 @@ export const updateSheet = userMutation({
     else if (armorId !== undefined) next.armorId = armorId;
     // Plan homebrew HB13: the campaign's weapons and armor (a beside armor's score, an edited one's), read once.
     const overlay = await contentOf(ctx, campaign);
-    next.armorMarked = Math.min(next.armorMarked, derivedDefense(next, await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, overlay)).armorScore);
+    next.armorMarked = Math.min(next.armorMarked, derivedDefense(next, await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, next, overlay)).armorScore);
     if ("primaryWeaponId" in clean || secondaryWeaponId !== undefined || armorId !== undefined) {
       const ikonis = campaign.frameId === FRAME_OF.motherboard;
       // CB 301: no new weapons in a Motherboard campaign (an empty primary is the Ikonis).
@@ -401,8 +402,8 @@ export const updateSheet = userMutation({
  * Plan homebrew HB13: the scope derived numbers read with the campaign's homebrew, or none without homebrew (the call
  * then reads exactly as before).
  */
-function homebrewScope(campaign: Doc<"campaigns">, overlay: HomebrewOverlay) {
-  return isEmptyOverlay(overlay) ? undefined : featureScope(campaign, overlay);
+function homebrewScope(campaign: Doc<"campaigns">, sheet: Pick<CharacterSheet, "homebrewReplaces">, overlay: HomebrewOverlay) {
+  return homebrewCounts(sheet, overlay) ? featureScope(campaign, overlay) : undefined;
 }
 
 /** Whether two portrait choices name the same picture. */
@@ -693,7 +694,7 @@ export const adjustResource = userMutation({
             ...s,
             armorMarked: Math.max(
               0,
-              Math.min(derivedDefense(s, await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, await contentOf(ctx, campaign))).armorScore, s.armorMarked + delta),
+              Math.min(derivedDefense(s, await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, s, await contentOf(ctx, campaign))).armorScore, s.armorMarked + delta),
             ),
           }
         : applyResourceDelta(s, resource, delta, modes);

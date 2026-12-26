@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { pcCombatant } from "../../convex/lib/cardRunner";
 import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
 import { ownedHere } from "../../convex/lib/featureOwned";
 import { featureScope } from "../../convex/lib/featureScope";
@@ -133,6 +134,25 @@ describe("a given feature takes the place of one the character has", () => {
     // Taking one back leaves the other's pair.
     await a.take(calm);
     expect((await a.sheetOf()).homebrewReplaces).toEqual([{ given: quick, replaced: NIMBLE }]);
+  });
+
+  it("with the switch off a fight reads the book's feature again too, as the sheet does", async () => {
+    const a = await world();
+    const fight = () =>
+      a.w.t.run(async (ctx) => {
+        const campaign = (await ctx.db.get("campaigns", a.campaignId))!;
+        return pcCombatant("a", readSheet((await ctx.db.get("characters", a.w.characterA))!.sheet), await contentOf(ctx, campaign)).evasion!;
+      });
+    const before = await fight();
+    const { featureId } = await a.make("Quick Feet");
+    await a.give(featureId, NIMBLE);
+    expect(await fight()).toBe(before - 1);
+    await a.w.t.run(async (ctx) => {
+      const row = (await ctx.db.query("featureSwitches").collect()).find((r) => r.key === "homebrew")!;
+      await ctx.db.patch("featureSwitches", row._id, { mode: "off" });
+    });
+    expect(await fight()).toBe(before);
+    expect((await a.derived()).evasion).toBe(before);
   });
 
   it("with the switch off the character has the book's feature again", async () => {

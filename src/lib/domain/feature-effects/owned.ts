@@ -41,7 +41,7 @@
 // // ["hope:guardian", "class:guardian:unstoppable", "subclass:stalwart:unwavering", …, "community:orderborne:dedicated"]
 // ```
 
-import { NO_HOMEBREW, markOf, type HomebrewOverlay } from "../../homebrew/overlay";
+import { NO_HOMEBREW, isEmptyOverlay, markOf, type HomebrewOverlay } from "../../homebrew/overlay";
 import { resolveFeature } from "../../homebrew/resolve/feature";
 import { entryEffectsOf } from "../../homebrew/resolve/effects";
 import type { HomebrewBase, HomebrewMark } from "../../homebrew/types";
@@ -127,6 +127,14 @@ function granted(id: string, overlay: HomebrewOverlay): OwnedFeature | null {
   const row = overlay.features.get(id);
   const usage = row !== undefined && row.basedOn !== id ? homebrewUsage(row) : featureUsage(id);
   return { featureId: id, source: parts.source, owner: parts.owner, name: resolved.name, text: resolved.text, usage, ...(resolved.homebrew ? { homebrew: resolved.homebrew } : {}) };
+}
+
+/**
+ * Whether derived numbers need the campaign's overlay: it holds something, or the sheet has a replaced feature, which only
+ * an overlay (an empty one while homebrew is off) can give back. False: the numbers read as they did before homebrew.
+ */
+export function homebrewCounts(sheet: Pick<OwnedSheet, "homebrewReplaces">, overlay: HomebrewOverlay): boolean {
+  return !isEmptyOverlay(overlay) || (sheet.homebrewReplaces ?? []).length > 0;
 }
 
 /** HB12b: the ids of the features given ones take the place of now (header). */
