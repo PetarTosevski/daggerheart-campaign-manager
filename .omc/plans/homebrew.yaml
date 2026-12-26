@@ -921,6 +921,7 @@ waves:
   - wave: 10
     tracers:
       - id: PH3
+        # From PH1 (2026-12-26): link the phone's Adversaries page to Homebrew (Q2 a); a stale save must take the new version and keep the typed text (today it refuses until the editor is reopened).
         title: "Phone: adversary editor with effects"
         size: M
         goal: "The phone's custom adversary editor gains replace / beside and the effect editor per feature, and the phone tracker offers 'Update numbers'."

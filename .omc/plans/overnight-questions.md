@@ -500,3 +500,5 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 9. HB19: if Beastform gets its own steps, the Druid's separate Beastform launcher still transforms (website too). Block it?
 10. HB19: the phone's Evasion, Armor Score and thresholds leave out ancestry, card and effect bonuses the website counts, for campaigns without homebrew. Fix?
 11. HB20: see bead dcm-jh6d.73.5 (GM's private chat naming an unheld feature; photographed loot linked to the loot list; answers when only the effect steps changed).
+12. PH1: weapons, armor and loot share one "Items" type on the phone, as on the website. Separate them? Default: keep.
+13. PH1: the phone's homebrew editors drop unsaved text when the GM leaves. Default taken: ask first (PH2 adds it).
