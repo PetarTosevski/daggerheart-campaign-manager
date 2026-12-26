@@ -20,6 +20,7 @@ import { RESET_LABEL } from "../card-effects/availability";
 import type { DelegateAnswer, DelegateHandler, DelegateRequest, DelegateSnapshot, HeldDieState } from "../card-effects/run";
 import { LUNAR_BUMP_KEY, phaseOf, raiseMoonDie } from "../session-features/lunar";
 import { spendTideTokens } from "../session-features/tide";
+import { applyResourceDelta } from "../characters/index";
 import type { CardUse, DieSides, Step } from "../card-effects/types";
 import type { RollRecord } from "../duality";
 import { findFeature } from "../class-features/hooks";
@@ -154,6 +155,14 @@ export function createDelegator(input: DelegatorInput): Delegator {
   const rolls: RollRecord[] = [];
 
   const handler: DelegateHandler = ({ feature, params, actor, roll: ownRoll, hit }): DelegateAnswer => {
+    // HB22 (Luckbringer, CB p.64: "everyone in your party gains a Hope"): a copy's use that keeps this step and waits for
+    // its player at the session start gives the Hope when the player uses it.
+    if (feature === "luckbringer") {
+      others = others.map((o) => ({ ...o, sheet: applyResourceDelta(o.sheet, "hope", 1) }));
+      for (const o of others) changed.add(o.characterId);
+      const next = applyResourceDelta({ ...sheet, hope: actor.hope }, "hope", 1);
+      return { ok: true, actor: { ...actor, hope: next.hope }, summary: "everyone in the party gains a Hope" };
+    }
     // Plan lanes E8 (dcm-78x, dcm-lk8): a session feature's key routes to its session-features rule.
     const session = SESSION_DELEGATES[feature];
     if (session) {

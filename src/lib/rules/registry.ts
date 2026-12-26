@@ -8,7 +8,7 @@
  * Kinds:
  * - `switch`: the GM picks a mode. Modes in order: `book`, the variants, `manual`. Manual = the app stops applying the
  *   rule and posts a GM-only feed note instead (`postRuleNote`, convex/lib/ruleModes.ts).
- * - `appRule`: as `switch`, but the default is the app's own rule, not a book rule (M2), so its `book` mode is labelled
+ * - `appRule`: as `switch`, but the default is the app's own rule, not a book rule (M2, Session-start effects), so its `book` mode is labelled
  *   "App rule" and marked not in the books.
  * - `bookOnly`: the app always does it; House rules shows a read-only row with its page.
  * - `optional`: an optional rule from the books, on or off (`default`), or a choice (`choices`, Shared domain cards).
@@ -150,6 +150,17 @@ export const RULES = [
     modes: [BOOK, { id: "extendedDowntime", label: "Extended downtime (several days)", notInBooks: false, ref: CB(181) }, MANUAL],
   },
   { id: "extraSpotlightFear", code: "F3", area: "hopeFear", kind: "switch", title: "Extra adversary spotlight costs Fear", does: "In the encounter tracker, each adversary after the first in a GM turn takes 1 Fear.", refs: [CB(153)], modes: BOOK_MANUAL },
+  {
+    // App rule (user 2026-12-24, plan homebrew HB22): not from the registry list, so no code. The books print the effects
+    // (Luckbringer, CB p.64), not who applies them, so its first mode is the app's own, as M2's.
+    id: "sessionStartEffects",
+    area: "hopeFear",
+    kind: "appRule",
+    title: "Session-start effects",
+    does: "Effects that happen at the start of a session run by themselves when the GM starts it; one that needs a choice or has a cost waits for its player.",
+    refs: [CB(64)],
+    modes: [{ id: "book", label: "App rule", notInBooks: true }, MANUAL],
+  },
   { id: "adversaryExperienceFear", code: "F4", area: "hopeFear", kind: "switch", title: "Adversary Experience costs Fear", does: "Adding an adversary's Experience to its roll takes 1 Fear.", refs: [CB(154)], modes: BOOK_MANUAL },
   { id: "fearFeatures", code: "F5", area: "hopeFear", kind: "switch", title: "Fear features cost Fear", does: "Using an adversary's or environment's Fear feature takes the Fear from the pool.", refs: [CB(154)], modes: BOOK_MANUAL },
 

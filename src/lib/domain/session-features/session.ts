@@ -15,9 +15,15 @@ import { clearTideAtEnd } from "./tide";
  * and log notes in order, e.g. "Luckbringer (Pip): everyone gains 1 Hope", "Mira's moon die: 4 (Full: +3 to
  * damage thresholds)". A sheet nothing applied to comes back as it came. Plan homebrew HB17 (Q4 a): with the scope's
  * overlay giving the campaign's Luckbringer (or Lunar Phases) steps of its own, its built-in part does not run here.
+ * `luckbringer: false` (HB22): House rules' Session-start effects is Manual, so the GM applies Luckbringer by hand.
  */
-export function sessionStartFeatures<T extends CharacterSheet>(activeSheets: readonly T[], rng: Rng, scope: FeatureScope = EVERYTHING): { sheets: T[]; notes: string[] } {
-  const luck = builtInOff(scope.overlay, LUCKBRINGER_FEATURE) ? { sheets: [...activeSheets], notes: [] } : applyLuckbringer(activeSheets);
+export function sessionStartFeatures<T extends CharacterSheet>(
+  activeSheets: readonly T[],
+  rng: Rng,
+  scope: FeatureScope = EVERYTHING,
+  { luckbringer = true }: { luckbringer?: boolean } = {},
+): { sheets: T[]; notes: string[] } {
+  const luck = !luckbringer || builtInOff(scope.overlay, LUCKBRINGER_FEATURE) ? { sheets: [...activeSheets], notes: [] } : applyLuckbringer(activeSheets);
   const notes = [...luck.notes];
   const sheets = luck.sheets.map((sheet) => {
     if (!holdsLunarPhases(sheet, scope)) return sheet;

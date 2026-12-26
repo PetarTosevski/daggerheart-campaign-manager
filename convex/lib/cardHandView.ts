@@ -9,6 +9,7 @@ import { cardAvailability, featureUseKey, keyAvailability, RESET_LABEL } from ".
 import type { CardUse, TargetSpec } from "../../src/lib/domain/card-effects/types";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { featureAvailability } from "../../src/lib/domain/feature-effects/run";
+import { offeredActivation } from "../../src/lib/domain/session-features/start-uses";
 import type { CardUsage } from "../../src/lib/domain/card-effects/types";
 import { cardUsage } from "../../src/lib/srd/card-effects/index";
 import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
@@ -79,7 +80,8 @@ export function handCard(sheet: CharacterSheet, cardId: string, place: "loadout"
     return {
       useId: u.id,
       name: u.name,
-      activation: u.activation.kind,
+      // HB22: a session-start use that waits for its player can be played.
+      activation: offeredActivation(u),
       ready: a.state === "ready",
       resetLabel: a.state === "exhausted" ? a.label : null,
       usesLeft: a.state === "ready" && a.usesLeft !== undefined ? a.usesLeft : null,

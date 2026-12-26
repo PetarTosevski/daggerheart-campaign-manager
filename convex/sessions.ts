@@ -17,6 +17,10 @@
  *   Slayer Dice for a Hope each, Tide tokens and the moon die (`sessionEndFeatures`, every PC). Both run inside the
  *   same sheet change as the class hooks, so they share the PC's row in the undoable group; their notes come back in
  *   `features` and join the log stamp.
+ * - Session-start effects (plan homebrew HB22): after those, `start` runs every active PC's cards, features and items with a
+ *   use that triggers at the start of a session (`runSessionStartUses`), on the resulting sheets and in the same rows; a
+ *   log line each. A use with something to decide waits for its player. House rules' `sessionStartEffects` on Manual runs
+ *   none of them, nor the built-in Luckbringer Hope, and posts a GM note for each instead.
  * - `start` also gives every present journal a 'Session N[: title]' log page linked to the session, once per session
  *   (dcm-bxp.111, `addSessionPages` in convex/lib/notes.ts).
  * - Both stamp the session's log with the board's auto lines (B10) and, in Journey to Horizon, report the Doom Track
@@ -56,16 +60,19 @@ import { readSheet, saveSheet } from "./lib/characterSheet";
 import { rollDie } from "./lib/dice";
 import { featureScope } from "./lib/featureScope";
 import { contentOf } from "./lib/homebrew";
-import { campaignFearState, gainFear } from "./lib/fear";
+import { campaignFearState, gainFear, spendFear } from "./lib/fear";
 import { campaignQuery, keyedGmMutation } from "./lib/functions";
-import { ruleMode, ruleModesOf } from "./lib/ruleModes";
+import { postRuleNote, ruleModesOf, type RuleNote } from "./lib/ruleModes";
 import { addSessionPages } from "./lib/notes";
+import { runSessionStartUses, sessionStartReminders, type StartLine } from "./lib/sessionStartUses";
 import { insertSession, liveSession, loadSession, newestPlannedSession, tallyRows } from "./lib/sessions";
 import { MAX_LOG_ENTRIES, SESSION_TEXT_MAX } from "./lib/validators/sessions";
 import { recordHistory } from "./tables/history";
 
-/** One party: a handful of characters (a group holds at most 50 rows, one is the campaign's). */
-const PARTY_MAX = 49;
+/** The most rows an undo group holds (`GROUP_MAX`, convex/lib/actionLog.ts): more could not be undone. */
+const GROUP_ROWS = 50;
+/** One party: a handful of characters (one row of the group is the campaign's). */
+const PARTY_MAX = GROUP_ROWS - 1;
 
 type Member = { character: Doc<"characters">; sheet: CharacterSheet };
 
@@ -109,17 +116,20 @@ async function saveChanged(
  * Writes one auto line ('Session started.' / 'Session ended.' plus what the party sync did, B10) into the session's
  * log. A full log (MAX_LOG_ENTRIES) gets no stamp rather than failing the start or end; a line past the log cap is
  * shortened with an ellipsis. `event` tags the line as the start or end of a live window (Journal J0), which
- * `liveWindows` (convex/lib/sessions.ts) reads; `at` is the session's `startedAt` / `endedAt`.
+ * `liveWindows` (convex/lib/sessions.ts) reads; `at` is the session's `startedAt` / `endedAt`. `more`: a line of its own
+ * each, after the stamp and as far as the log has room (the session-start effects, HB22).
  */
-async function stampLog(ctx: MutationCtx, session: Doc<"sessions">, by: Id<"users">, text: string, event: "start" | "end", at: number): Promise<void> {
+async function stampLog(ctx: MutationCtx, session: Doc<"sessions">, by: Id<"users">, text: string, event: "start" | "end", at: number, more: readonly string[] = []): Promise<void> {
   const rows = await ctx.db
     .query("sessionLog")
     .withIndex("by_session_at", (q) => q.eq("sessionId", session._id))
     .take(MAX_LOG_ENTRIES);
   if (rows.length >= MAX_LOG_ENTRIES) return;
   const max = SESSION_TEXT_MAX.log;
-  const line = text.length > max ? `${text.slice(0, max - 1)}…` : text;
-  await ctx.db.insert("sessionLog", { campaignId: session.campaignId, sessionId: session._id, at, text: line, by, auto: true, event });
+  const cut = (line: string) => (line.length > max ? `${line.slice(0, max - 1)}…` : line);
+  const row = { campaignId: session.campaignId, sessionId: session._id, at, by, auto: true };
+  await ctx.db.insert("sessionLog", { ...row, text: cut(text), event });
+  for (const line of more.slice(0, MAX_LOG_ENTRIES - rows.length - 1)) await ctx.db.insert("sessionLog", { ...row, text: cut(line) });
 }
 
 /** The board's log line: the stamp, then the notes joined by '; ' and closed with a full stop. */
@@ -167,6 +177,35 @@ async function fearAtStart(ctx: GmCtx, pcs: number): Promise<{ value: number; de
     await recordHistory(ctx, ctx.user._id, { campaignId, kind: "fear", action: "reset", before: state.fear, after: value });
   }
   return { value, delta: value - state.fear };
+}
+
+// ---------------------------------------------------------------- session-start effects (plan homebrew HB22)
+
+/** Adds the effects' change to the GM's Fear (already within 0 to 12) to the pool and its history. */
+async function applyFearDelta(ctx: GmCtx, delta: number): Promise<void> {
+  if (delta > 0) await gainFear(ctx, ctx.campaign._id, delta);
+  else if (delta < 0) await spendFear(ctx, ctx.campaign._id, -delta, "feature");
+}
+
+/**
+ * The GM's rows about the effects: for a hand the players may not see, a GM-only row per line with the line in full (the
+ * session log only says that an effect ran); then the rule notes. They join the start's undo group while it has room
+ * (`rows` used so far); a note past that stands alone, so the start can still be undone.
+ */
+async function postGmRows(ctx: GmCtx, groupId: string, rows: number, lines: readonly StartLine[], notes: readonly Pick<RuleNote, "ruleId" | "summary" | "characterId">[]): Promise<void> {
+  const actorId = ctx.user._id;
+  let room = GROUP_ROWS - rows;
+  const hidden = lines.filter((l) => l.hidden);
+  for (const line of hidden) {
+    const grouped = room > 0;
+    room -= 1;
+    await logAction(ctx, { campaignId: ctx.campaign._id, actorId, kind: "session", visibility: "gm", summary: `Session start: ${line.full}`, ...(grouped ? { groupId } : {}), undoable: grouped });
+  }
+  for (const { characterId, ...note } of notes) {
+    const grouped = room > 0;
+    room -= 1;
+    await postRuleNote(ctx, ctx.campaign, { ...note, actorId, ...(grouped ? { groupId, ...(characterId === undefined ? {} : { characterId }) } : {}) });
+  }
 }
 
 // ---------------------------------------------------------------- end (shared by `end` and `start`, B6)
@@ -367,7 +406,10 @@ const startResult = v.object({
   notes: v.optional(v.array(v.string())),
   /** Q8 reminders: kept for older callers, always empty (the features are automated, E2). */
   reminders: v.optional(v.array(v.string())),
-  /** Session features the Start did (U1, U6): 'Luckbringer (Pip, Rosa): everyone gains 2 Hope', "Mira's moon die: 4 (Full: +3 to damage thresholds)". */
+  /**
+   * Session features the Start did (U1, U6): 'Luckbringer (Pip, Rosa): everyone gains 2 Hope', "Mira's moon die: 4 (Full: +3
+   * to damage thresholds)"; then a line per session-start effect (HB22): "Ash's Unleash Chaos: Ash has 2 tokens on it".
+   */
   features: v.optional(v.array(v.string())),
   /** The session that was live and was ended first (B6), with its End report. */
   ended: v.optional(endResult),
@@ -408,14 +450,27 @@ export const start = keyedGmMutation({
       const active = members.filter(({ character }) => character.status === "active");
       // Class hooks first (Prayer Dice, Rally), then the session features on the result (F0: a changed sheet is a new reference).
       // House rule (dcm-jh6d.72): Prayer Dice count the effective (maybe halved) Spellcast value.
-      const spellcastMode = ruleMode(ctx.campaign, "multiclassSpellcast");
-      const hooked = active.map((c) => onSessionStart(c.sheet, rollDie, spellcastMode));
+      const modes = ruleModesOf(ctx.campaign);
+      const hooked = active.map((c) => onSessionStart(c.sheet, rollDie, modes.multiclassSpellcast));
       // Plan homebrew HB17 (Q4 a): with the overlay, a Luckbringer or Lunar Phases the campaign gave its own steps runs no built-in part here.
-      const { sheets, notes: features } = sessionStartFeatures(hooked, rollDie, featureScope(ctx.campaign, await contentOf(ctx, ctx.campaign)));
-      const changes = active.map((c, i) => ({ ...c, next: sheets[i] }));
-      await saveChanged(ctx, { campaignId, actorId: ctx.user._id, groupId, summary: "session start" }, changes);
-      // R3 counts only active, present PCs: away, retired and dead ones do not (dcm-owkv, user 2026-11-04).
+      const overlay = await contentOf(ctx, ctx.campaign);
+      const scope = featureScope(ctx.campaign, overlay);
+      const byHand = modes.sessionStartEffects === "manual";
+      const { sheets: built, notes: features } = sessionStartFeatures(hooked, rollDie, scope, { luckbringer: !byHand });
+      const ready = active.map((c, i) => ({ character: c.character, sheet: built[i] }));
+      // R3 counts only active, present PCs: away, retired and dead ones do not (dcm-owkv, user 2026-11-04). Before the
+      // session-start effects, so Fear one of them gives is not reset with the pool.
       const reset = await fearAtStart(ctx, active.length);
+      const gmFear = reset?.value ?? (await campaignFearState(ctx, campaignId)).fear;
+      // Plan homebrew HB22: the effects that trigger at the start of a session, on those sheets; on Manual a GM note each.
+      const ran = byHand ? null : runSessionStartUses({ campaign: ctx.campaign, active: ready, overlay, scope, modes, gmFear, rng: rollDie });
+      const lines = ran?.lines ?? [];
+      const changes = active.map((c, i) => ({ ...c, next: ran?.sheets[i] ?? built[i] }));
+      const saved = await saveChanged(ctx, { campaignId, actorId: ctx.user._id, groupId, summary: "session start" }, changes);
+      if (ran !== null) await applyFearDelta(ctx, ran.fearDelta);
+      const fearDelta = (reset?.delta ?? 0) + (ran?.fearDelta ?? 0);
+      const reminders = ran === null ? sessionStartReminders(ctx.campaign, ready, overlay).map((r) => ({ ...r, ruleId: "sessionStartEffects" as const })) : [];
+      await postGmRows(ctx, groupId, saved + 1, lines, [...reminders, ...(ran?.overflowNotes ?? []).map((summary) => ({ ruleId: "stressOverflow" as const, summary }))]);
       await logAction(ctx, {
         campaignId,
         actorId: ctx.user._id,
@@ -423,13 +478,13 @@ export const start = keyedGmMutation({
         visibility: "public",
         summary: reset === null ? "Session started" : `Session started; Fear reset to ${reset.value}`,
         groupId,
-        ...(reset !== null && reset.delta !== 0 ? { fearDelta: reset.delta } : {}),
+        ...(fearDelta !== 0 ? { fearDelta } : {}),
         undoable: true,
       });
 
       const notes = prayerNotes(changes);
       const resetNote = reset === null ? [] : [`Fear reset to ${reset.value}`];
-      await stampLog(ctx, target, ctx.user._id, logLine("Session started.", [...notes, ...features, ...resetNote]), "start", startedAt);
+      await stampLog(ctx, target, ctx.user._id, logLine("Session started.", [...notes, ...features, ...resetNote]), "start", startedAt, lines.map((l) => `${l.shown}.`));
       return {
         startedAt,
         alreadyStarted: false,
@@ -437,7 +492,7 @@ export const start = keyedGmMutation({
         n: target.n,
         notes,
         reminders: [],
-        features,
+        features: [...features, ...lines.map((l) => l.full)],
         ...(ended === undefined ? {} : { ended }),
         ...(reset === null ? {} : { fearReset: reset.value }),
       };

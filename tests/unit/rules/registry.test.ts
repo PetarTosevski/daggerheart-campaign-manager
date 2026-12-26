@@ -27,9 +27,9 @@ describe("the rule registry", () => {
     expect(optional.map((r) => r.id).sort()).toEqual(
       ["massiveDamage", "spotlightTracker", "fallingDamage", "underwater", "goldCoins", "fateRolls", "pcConflict", "horizonEncounterBonuses", "sharedDomainCards", "definedRanges"].sort(),
     );
-    // Plus the house rule without a registry code (dcm-jh6d.72).
-    expect(all.filter((r) => r.code === undefined && r.kind !== "optional").map((r) => r.id)).toEqual(["multiclassSpellcast"]);
-    expect(all).toHaveLength(72);
+    // Plus the app rule for session-start effects (HB22) and the house rule (dcm-jh6d.72), both without a registry code.
+    expect(all.filter((r) => r.code === undefined && r.kind !== "optional").map((r) => r.id)).toEqual(["sessionStartEffects", "multiclassSpellcast"]);
+    expect(all).toHaveLength(73);
   });
 
   it("has unique ids and codes, a book page for every rule, and codes per area as listed", () => {
@@ -91,6 +91,20 @@ describe("the rule registry", () => {
     for (const frameId of FRAME_IDS) {
       expect(rulesFor(frameId).map((r) => r.id), frameId).toContain("multiclassSpellcast");
       expect(resolveRuleModes(frameId, { multiclassSpellcast: "anyTraitHalved" }).multiclassSpellcast, frameId).toBe("anyTraitHalved");
+    }
+  });
+
+  it("gives Session-start effects the app's own rule and Manual, on in every frame without a stored value (HB22)", () => {
+    expect(ruleDef("sessionStartEffects")).toMatchObject({
+      kind: "appRule",
+      area: "hopeFear",
+      refs: [{ book: "CB", page: 64 }],
+      modes: [{ id: "book", label: "App rule", notInBooks: true }, { id: "manual" }],
+    });
+    for (const frameId of FRAME_IDS) {
+      expect(rulesFor(frameId).map((r) => r.id), frameId).toContain("sessionStartEffects");
+      expect(resolveRuleModes(frameId, undefined).sessionStartEffects, frameId).toBe("book");
+      expect(resolveRuleModes(frameId, { sessionStartEffects: "manual" }).sessionStartEffects, frameId).toBe("manual");
     }
   });
 

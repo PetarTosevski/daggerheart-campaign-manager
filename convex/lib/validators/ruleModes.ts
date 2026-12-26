@@ -77,6 +77,8 @@ const fields = {
   doomTrack: doomTrackModeValidator,
   // house rule (dcm-jh6d.72; widened)
   multiclassSpellcast: multiclassSpellcastModeValidator,
+  // app rule (plan homebrew HB22; widened)
+  sessionStartEffects: bookManual,
   // optional rules
   massiveDamage: v.boolean(),
   spotlightTracker: v.boolean(),
@@ -159,6 +161,7 @@ export const ruleChangeValidator = v.union(
   change("outOfRange"),
   change("doomTrack"),
   change("multiclassSpellcast"),
+  change("sessionStartEffects"),
   change("massiveDamage"),
   change("spotlightTracker"),
   change("fallingDamage"),

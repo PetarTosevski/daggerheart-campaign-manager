@@ -68,7 +68,7 @@ vi.mock("convex/react", () => ({
 }));
 
 const { HouseRulesSection } = await import("@/components/config/sections/rules");
-const { WIRED_RULES, pageTag, ruleGroups, ruleTag, applyRuleChange, RULE_ROWS_TEXT } = await import("@/components/config/sections/rules/model");
+const { WIRED_RULES, modeText, pageTag, ruleGroups, ruleTag, applyRuleChange, RULE_ROWS_TEXT } = await import("@/components/config/sections/rules/model");
 const { PreferenceRows } = await import("@/components/config/prefs");
 
 const C1 = "c1" as Id<"campaigns">;
@@ -137,6 +137,13 @@ describe("rule rows: model", () => {
     expect(ruleTag(groups.find((r) => r.id === "massiveDamage")!)).toBe("Optional rule · Core Rulebook p.91");
     expect(ruleTag(groups.find((r) => r.id === "fearCap")!)).toBe("Book · Core Rulebook p.154");
     expect(ruleTag(groups.find((r) => r.id === "fearFromRests")!)).toBe("Core Rulebook p.105");
+  });
+
+  it("Session-start effects is a wired app rule among the Hope & Fear rows (HB22)", () => {
+    const rule = ruleGroups("witherwild").find((g) => g.area === "hopeFear")!.rules.find((r) => r.id === "sessionStartEffects")!;
+    expect(WIRED_RULES.has(rule.id)).toBe(true);
+    expect(modeText(rule, view().modes)).toBe("App rule");
+    expect(modeText(rule, applyRuleChange(view(), { key: "sessionStartEffects", value: "manual" }).modes)).toBe("Manual");
   });
 
   it("applies a change the way the server resolves it (X2 turns Manual with X1)", () => {

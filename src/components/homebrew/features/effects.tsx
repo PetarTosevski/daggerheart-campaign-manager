@@ -5,17 +5,20 @@
 // run, the validator's messages, Save and Discard. Loaded with next/dynamic by ./index.tsx, so the descriptor and zod
 // stay off every route's first load.
 //
-// Above it, two notes on the saved effect:
+// Above it, three notes on the saved effect:
 // - Built-in features (Q4 a, src/lib/domain/class-features/built-in.ts; HB17): while the copy replaces the original,
 //   steps of its own (its uses differ from the book's) switch the built-in part off in this campaign; the note says
 //   whether it runs now, and what saving new steps does.
 // - Upgrades (`FeatureEffect.upgrades`) come with a copy: each with the use it changes. The validator refuses an upgrade
 //   whose use the draft removed, so that shows under the forms before saving.
+// - Uses that trigger at the start of a session (HB22): whether each runs by itself or waits for the player.
 
 import { useMemo } from "react";
 
 import { hasOwnSteps } from "@/lib/domain/class-features/built-in-off";
+import type { CardUse } from "@/lib/domain/card-effects/types";
 import { parseFeatureId } from "@/lib/domain/feature-effects/ids";
+import { startUseLines } from "@/lib/domain/session-features/start-uses";
 import { newEffect, type FeatureHead } from "@/lib/homebrew/editor/starters";
 import { openEffect } from "@/lib/homebrew/editor/state";
 import { HOMEBREW_FEATURE_OWNER } from "@/lib/homebrew/ids";
@@ -60,6 +63,16 @@ export function builtInLine(name: string, replacing: boolean, ownSteps: boolean)
   return `${name} runs on built-in code. Changing its name or text keeps that; saving steps of its own switches the built-in code off in this campaign.`;
 }
 
+/** What the panel says about the saved effect's session-start uses (HB22); none for an effect that does not read. */
+export function sessionStartLines(draft: unknown): ReturnType<typeof startUseLines> {
+  const uses = (draft as { uses?: unknown } | null)?.uses;
+  try {
+    return Array.isArray(uses) ? startUseLines({ uses: uses as CardUse[] }) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** What a new effect entry names: the feature's id, source and owner (the resolver sets all three again on read). */
 function headOf(featureId: string): FeatureHead {
   const parts = parseFeatureId(featureId);
@@ -72,6 +85,7 @@ export function FeatureEffectsPanel({ text, featureId, builtIn, replacing, readO
     return opened?.ok ? opened.draft : null;
   }, [text]);
   const upgrades = useMemo(() => upgradeLines(saved), [saved]);
+  const atStart = useMemo(() => sessionStartLines(saved), [saved]);
 
   return (
     <div className="flex flex-col gap-3" data-testid="homebrew-feature-effects">
@@ -79,6 +93,19 @@ export function FeatureEffectsPanel({ text, featureId, builtIn, replacing, readO
         <p className="m-0 text-[14px] text-[#e8c987]" data-testid="homebrew-built-in">
           {builtInLine(builtIn, replacing, hasOwnSteps(featureId, text))}
         </p>
+      ) : null}
+      {atStart.length > 0 ? (
+        <div className="flex flex-col gap-1" data-testid="homebrew-session-start">
+          <p className="m-0 text-[14px] font-semibold text-parchment">At the start of a session</p>
+          <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[14px] text-[#c9d2cf]" aria-label="At the start of a session">
+            {atStart.map((u) => (
+              <li key={u.useId}>
+                “{u.name}” {u.text}
+              </li>
+            ))}
+          </ul>
+          <p className="m-0 text-[14px] text-[#c9d2cf]">With Session-start effects on Manual in House rules, none of them runs: you get a note for each.</p>
+        </div>
       ) : null}
       {upgrades.length > 0 ? (
         <div className="flex flex-col gap-1">

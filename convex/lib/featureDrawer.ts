@@ -22,6 +22,7 @@ import { CLASS_STATE_LABELS } from "../../src/lib/domain/class-features/index";
 import { featureKey } from "../../src/lib/domain/feature-effects/ids";
 import { holdingsFor } from "../../src/lib/domain/feature-effects/owned";
 import { asCardEffect, featureAvailability } from "../../src/lib/domain/feature-effects/run";
+import { offeredActivation } from "../../src/lib/domain/session-features/start-uses";
 import { activeUpgrades, applyUpgrades } from "../../src/lib/domain/feature-effects/upgrades";
 import { featureEffectIn } from "../../src/lib/domain/feature-effects/passives";
 import { NO_HOMEBREW, type HomebrewOverlay } from "../../src/lib/homebrew/overlay";
@@ -190,7 +191,8 @@ export function drawerOf(
       return {
         useId: u.id,
         name: u.name,
-        activation: u.activation.kind,
+        // HB22: a session-start use that waits for its player gets a Use button.
+        activation: offeredActivation(u),
         ready: a.state === "ready" && !blocked,
         resetLabel: blocked ? holding.back : a.state === "exhausted" ? a.label : null,
         usesLeft: a.state === "ready" && a.usesLeft !== undefined ? a.usesLeft : null,

@@ -502,3 +502,7 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 11. HB20: see bead dcm-jh6d.73.5 (GM's private chat naming an unheld feature; photographed loot linked to the loot list; answers when only the effect steps changed).
 12. PH1: weapons, armor and loot share one "Items" type on the phone, as on the website. Separate them? Default: keep.
 13. PH1: the phone's homebrew editors drop unsaved text when the GM leaves. Default taken: ask first (PH2 adds it).
+14. HB22: session-start ranges ("within Close range"): the party counts as together. OK?
+15. HB22: should a session-start use that waits for its player count once per session by itself? Default: only its own limit applies.
+16. HB22: "up to" / "you can choose" picks run by themselves when only one character is possible. OK? (The Use button still shows then, so it could be used twice; 15 would solve that.)
+17. HB22: on Manual, uses that would have waited also get a GM note. OK?

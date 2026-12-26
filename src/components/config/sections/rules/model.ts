@@ -146,6 +146,8 @@ export const WIRED_RULES: ReadonlySet<string> = new Set([
   "outOfRange",
   // House rule MCS (dcm-jh6d.72): multiclass Spellcast trait.
   "multiclassSpellcast",
+  // App rule HB22 (plan homebrew): effects that trigger at the start of a session.
+  "sessionStartEffects",
 ]);
 
 export type RuleGroup = { area: RuleArea; label: string; rules: readonly RuleDef[] };
