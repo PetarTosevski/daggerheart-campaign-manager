@@ -134,7 +134,18 @@ function patchOf(prev: CustomAdversaryInput, next: CustomAdversaryInput): Custom
  * linked by position, so a rename or a move keeps it and a removed feature takes it along; `effects` is sent when that
  * changed them.
  */
-export function CustomEditor({ campaignId, custom, onDone }: { campaignId: Id<"campaigns">; custom: CustomAdversary; onDone: () => void }) {
+export function CustomEditor({
+  campaignId,
+  custom,
+  homebrewEnabled,
+  onDone,
+}: {
+  campaignId: Id<"campaigns">;
+  custom: CustomAdversary;
+  /** Whether homebrew is on, from a screen that already knows it (the Homebrew library); else the editor asks. */
+  homebrewEnabled?: boolean;
+  onDone: () => void;
+}) {
   const writes = useWritesEnabled();
   const update = useAct(api.customAdversaries.update);
   const [base] = useState(custom);
@@ -143,7 +154,8 @@ export function CustomEditor({ campaignId, custom, onDone }: { campaignId: Id<"c
   const [links, setLinks] = useState<LinkedEffect[] | null>(() => linkEffects(custom.features, custom.effects));
   // The server refuses `effects` while the campaign's homebrew is switched off, so Save waits for the answer.
   const homebrew = base.mode !== undefined;
-  const homebrewOn = useQuery(api.homebrew.library, homebrew ? { campaignId } : "skip")?.enabled;
+  const library = useQuery(api.homebrew.library, homebrew && homebrewEnabled === undefined ? { campaignId } : "skip");
+  const homebrewOn = homebrewEnabled ?? library?.enabled;
   const [formError, setFormError] = useState<string | null>(null);
 
   function set(next: Partial<CustomAdversaryInput>) {

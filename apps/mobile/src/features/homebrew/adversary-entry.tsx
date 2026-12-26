@@ -24,7 +24,8 @@ export function AdversaryEntry({ entryId }: { entryId: string }) {
             {row.archivedAt !== undefined ? "Archived" : row.basedOn === undefined || row.mode === undefined ? "New" : MODE_LABEL[row.mode]}. Its effects, and whether it
             replaces its original, are edited on the website for now.
           </Text>
-          <CustomEditor campaignId={campaignId} custom={row} key={row._id} onDone={() => router.back()} />
+          {/* The Homebrew screens open only while homebrew is on (gate.tsx), and already read that. */}
+          <CustomEditor campaignId={campaignId} custom={row} homebrewEnabled key={row._id} onDone={() => router.back()} />
         </FormScroll>
       )}
     </LoadedEntry>
