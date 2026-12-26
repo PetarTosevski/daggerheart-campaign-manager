@@ -486,3 +486,17 @@ Defaulted while working the ready queue (plan ready-batch-1126); confirm or chan
 4. CF2: rulings pinned before this change are only searched once their text is edited (no back-fill). Back-fill them once?
 5. CF2: suggestions show only in Campaign settings > House rules (not on the phone or the Lorekeeper page's Rulings card). Enough?
 6. LT1 loot list: the books print no rarity per row, only the rolling guide (Common 1d12/2d12 ... Legendary 4d12/5d12), so each row lists every rarity whose dice can roll its number (rows 4-24 carry all four). Keep, or show the dice count instead?
+
+## Homebrew wave 2026-12-26 (defaults taken; not blocking)
+
+1. HB12b: which features may a given homebrew one replace on one character? Default a) only those the app can switch off fully (of the class features: Arcane Sense, Minor Illusion, Prestidigitation); b) all (class hooks must read `homebrewReplaces`).
+2. HB12b: does a given feature with an extra Hit Point / Stress slot raise the maximum by itself? Default a) no, by hand on the sheet; recommended b) yes, and back when taken.
+3. HB16: rerolling an attack with bonus dice (Not This Time): roll the bonus dice again? Default: they keep the first roll (also for the book's Outer Realms Abomination).
+4. HB16: "Make it homebrew" adds no effects by itself; the GM takes the book's effect per feature. OK?
+5. HB16: attack bonus "+2d4+1" and negative dice are refused (no book prints them). OK?
+6. HB16: should a beside copy keep its attack's damage keyword (Minor Fire Elemental's fire)? Today it loses it.
+7. HB16: no dice limit on an adversary's damage text. Add one? (Could refuse stored blocks.)
+8. HB19: should the phone get a way to use features with their own steps (a feature drawer)? Today it points to the website.
+9. HB19: if Beastform gets its own steps, the Druid's separate Beastform launcher still transforms (website too). Block it?
+10. HB19: the phone's Evasion, Armor Score and thresholds leave out ancestry, card and effect bonuses the website counts, for campaigns without homebrew. Fix?
+11. HB20: see bead dcm-jh6d.73.5 (GM's private chat naming an unheld feature; photographed loot linked to the loot list; answers when only the effect steps changed).
