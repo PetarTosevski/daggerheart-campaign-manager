@@ -225,6 +225,7 @@ function LoadedSheet({
       {page === "story" ? (
         <StorySection
           canEdit={canEdit}
+          characterId={character._id}
           onAddExperience={(name) => void run(() => addExperience({ characterId: character._id, name }))}
           onAddItem={(name) => void run(() => addItem({ characterId: character._id, name }))}
           onChest={(chest) => void run(() => setChest({ characterId: character._id, chest }))}

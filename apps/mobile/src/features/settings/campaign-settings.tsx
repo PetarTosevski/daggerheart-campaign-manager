@@ -16,6 +16,7 @@ import { colors } from "../../theme/colors";
 import { type } from "../../theme/fonts";
 import { space } from "../../theme/spacing";
 import { QueryBoundary } from "../../ui/query-boundary";
+import { HomebrewLink } from "../homebrew/link";
 import { ChoiceRow, SectionTitle, SwitchRow, controlStyles } from "./controls";
 import { PreferenceRows } from "./preferences";
 
@@ -89,6 +90,11 @@ export function CampaignSettingsScreen() {
         {isGm ? CAMPAIGN_SETTINGS_TEXT.title : "Settings"}
       </Text>
       {isGm ? <TableSettings campaign={campaign} /> : null}
+      {isGm ? (
+        <QueryBoundary title="Homebrew">
+          <HomebrewLink campaignId={campaign._id} />
+        </QueryBoundary>
+      ) : null}
       <QueryBoundary title="Preferences">
         <PreferenceRows />
       </QueryBoundary>

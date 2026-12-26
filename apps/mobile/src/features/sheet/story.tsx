@@ -1,18 +1,18 @@
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
-import { resolveLoot } from "../../../../../src/lib/homebrew/resolve/loot";
-import { useHomebrewOverlay } from "../../shell/campaign-provider";
+import type { Id } from "../../convex";
 import { useWritesEnabled } from "../../shell/offline";
 import { colors } from "../../theme/colors";
 import { type } from "../../theme/fonts";
 import { radius, space } from "../../theme/spacing";
 import { Button } from "../../ui/button";
-import { homebrewTag } from "./catalog";
 import { Line, Section, Stepper } from "./chrome";
+import { InventoryLines } from "./inventory";
 import type { SheetData } from "./types";
 
 export function StorySection({
+  characterId,
   sheet,
   canEdit,
   onText,
@@ -24,6 +24,8 @@ export function StorySection({
   onExperience,
   onRemoveExperience,
 }: {
+  /** The sheet's character: the loot list, Use and Give write to it (without it the inventory is the plain list). */
+  characterId?: Id<"characters">;
   sheet: SheetData;
   canEdit: boolean;
   onText: (patch: { description?: string; background?: string[]; connections?: string[]; notes?: string }) => void;
@@ -36,7 +38,6 @@ export function StorySection({
   onRemoveExperience: (experienceId: string) => void;
 }) {
   const writes = useWritesEnabled();
-  const overlay = useHomebrewOverlay();
   return (
     <View style={styles.stack}>
       <Section title="Wealth">
@@ -64,22 +65,7 @@ export function StorySection({
         ) : null}
       </Section>
       <Section title="Inventory">
-        {sheet.inventory.length === 0 ? <Text style={styles.muted}>Nothing carried.</Text> : null}
-        {sheet.inventory.map((item) => {
-          // A line of the loot list shows the campaign's version of it (plan homebrew HB19).
-          const loot = item.ref === undefined ? undefined : resolveLoot(overlay, item.ref);
-          const name = loot?.name ?? item.name;
-          return (
-            <View key={item.id} style={styles.row}>
-              <Text style={styles.item}>{`${name}${homebrewTag(loot)}`}</Text>
-              {canEdit ? (
-                <Button disabled={!writes} onPress={() => onRemoveItem(item.id)} variant="outline">
-                  {`Remove ${name}`}
-                </Button>
-              ) : null}
-            </View>
-          );
-        })}
+        <InventoryLines canEdit={canEdit} characterId={characterId} inventory={sheet.inventory} onRemoveItem={onRemoveItem} />
         {canEdit ? <Adder disabled={!writes} label="Add item" onAdd={onAddItem} /> : null}
       </Section>
       <Section title="Experiences">
@@ -201,12 +187,6 @@ const styles = StyleSheet.create({
     color: colors.body,
     fontFamily: type.sans.fontFamily,
     fontSize: 16,
-  },
-  muted: {
-    color: colors.mutedText,
-    fontFamily: type.serif.fontFamily,
-    fontSize: 16,
-    fontStyle: type.serif.fontStyle,
   },
   input: {
     backgroundColor: colors.raised,

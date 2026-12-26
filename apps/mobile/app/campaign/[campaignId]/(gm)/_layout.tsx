@@ -9,6 +9,10 @@ export default function GmLayout() {
       <Stack.Screen name="adversaries" options={{ title: "Adversaries" }} />
       <Stack.Screen name="adversaries/[encounterId]" options={{ title: "Encounter" }} />
       <Stack.Screen name="packs" options={{ title: "Packs" }} />
+      <Stack.Screen name="homebrew" options={{ title: "Homebrew" }} />
+      <Stack.Screen name="homebrew/[type]/copy" options={{ title: "Copy from the book" }} />
+      <Stack.Screen name="homebrew/[type]/new" options={{ title: "New homebrew" }} />
+      <Stack.Screen name="homebrew/[type]/[entryId]" options={{ title: "Homebrew" }} />
     </Stack>
   );
 }
