@@ -197,3 +197,20 @@ waves:
           - "20 hard loads of the Combat Map and the Dashboard never have two app bars in the document, or never two visible ones with the reason written down"
           - "config-shell.spec.ts passes five times in a row"
           - "Retry in the settings panel loads the section again after a failed chunk (unit test and once in a browser)"
+      - id: SW9
+        beads: []
+        # The e2e run of 2026-12-25/26 on master 8ae922be: 463 of 506 passed, 34 more on a quiet rerun, 8 tests left. The two
+        # sign-up ones are fixed by 3e57f451 (password hashing out of the mutation). The laptop was throttled that night.
+        goal: "The browser tests that still failed on a quiet rerun pass, by fixing the app where it is wrong and the spec where it is out of date."
+        depends_on: [SW8]
+        owns:
+          - tests/e2e/**
+          - src/components/party/level-up/**
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/**
+          - docs/tasks/TASK-SW9.md
+        reads:
+          - src/components/combat-map/**
+          - src/components/party/lunar/**
+        acceptance:
+          - "level-up.spec.ts, lane4-vitality-level-up.spec.ts, session-features-sheet.spec.ts, sprite-generate.spec.ts, sprite-packs-flow.spec.ts, combat-map-hidpi.spec.ts and signup.spec.ts pass three times in a row"
+          - "Each cause is written down as app bug, outdated spec or slowness, with the evidence"
