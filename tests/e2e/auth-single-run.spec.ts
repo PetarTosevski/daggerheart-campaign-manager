@@ -126,15 +126,17 @@ test("a cached token the server rejects is replaced by a refreshed one", async (
   const { url, name } = await campaignDashboard(context);
 
   const page = await context.newPage();
-  // Simulate an expired cached token: corrupt the signature of the first
-  // Authenticate frame on its way to the server.
-  let tampered = false;
+  // Simulate an expired cached token: corrupt its signature on its way to the
+  // server, every time it is sent. The server closes the socket right after the
+  // AuthError, and a busy machine can lose that reply (close code 1006); the
+  // client then sends the cached token again, which must be rejected again.
+  let cached: string | null = null;
   await page.routeWebSocket(CONVEX_WS, (ws) => {
     const server = ws.connectToServer();
     ws.onMessage((message) => {
       const m = isAuthenticate(message);
-      if (m && m.tokenType === "User" && m.value && !tampered) {
-        tampered = true;
+      if (m && m.tokenType === "User" && m.value) cached ??= m.value;
+      if (m?.value && m.value === cached) {
         server.send(JSON.stringify({ ...JSON.parse(message as string), value: `${m.value.slice(0, -8)}AAAAAAAA` }));
         return;
       }
@@ -146,7 +148,7 @@ test("a cached token the server rejects is replaced by a refreshed one", async (
 
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect.poll(() => seen.authPosts.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
-  expect(tampered).toBe(true);
+  expect(cached).not.toBeNull();
   await expectFearWorks(page);
   await expect(page).toHaveURL(url);
 });
@@ -163,8 +165,9 @@ test("a refresh that returns the rejected token again is retried once", async ({
     const server = ws.connectToServer();
     ws.onMessage((message) => {
       const m = isAuthenticate(message);
-      if (m && m.tokenType === "User" && m.value && cached === null) {
-        cached = m.value;
+      if (m && m.tokenType === "User" && m.value) cached ??= m.value;
+      // Rejected every time it is sent, as in the test above.
+      if (m?.value && m.value === cached) {
         server.send(JSON.stringify({ ...JSON.parse(message as string), value: `${m.value.slice(0, -8)}AAAAAAAA` }));
         return;
       }
