@@ -6,10 +6,15 @@ import * as z from "../zod";
 
 import { tierForLevel } from "../domain/characters/index";
 import { offersOption, OPTION_RULES } from "../domain/level-up/index";
-import { ANCESTRIES, ARMOR, CLASSES, COMMUNITIES, DOMAIN_CARDS, SUBCLASSES, TRAIT_IDS, WEAPONS, type Source, type TraitId } from "../srd/index";
+import { ANCESTRIES, ARMOR, CLASSES, COMMUNITIES, SUBCLASSES, TRAIT_IDS, WEAPONS, type Source, type TraitId } from "../srd/index";
 import { ADVANCEMENT_OPTIONS } from "../validation/character-constants";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../homebrew/overlay";
 import type { AdvancementTick, ImportDraft, PhotoReadResult, Unmatched } from "./draft";
+import { importArmor, importCards, importWeapons, matchEntry, type ImportEntry } from "./homebrew";
+import { MATCH_THRESHOLD, similarity } from "./names";
 import { PHOTO_KINDS } from "./photo-types";
+
+export { MATCH_THRESHOLD, normalise, similarity } from "./names";
 
 // ---------------------------------------------------------------- what Claude returns
 
@@ -323,9 +328,9 @@ export function blankReadResult(hopeAndFear: boolean): PhotoReadResult {
 /**
  * Claude's reply text as a review form, never an error (PS2): JSON that fails the wire schema is salvaged field by
  * field (`salvageWire`); null (no usable reply), text that isn't JSON or a JSON object, or a reply with nothing read
- * gives `blankReadResult`.
+ * gives `blankReadResult`. `overlay`: the campaign's homebrew (plan homebrew HB20).
  */
-export function readResultFromReply(text: string | null, hopeAndFear: boolean): PhotoReadResult {
+export function readResultFromReply(text: string | null, hopeAndFear: boolean, overlay: HomebrewOverlay = NO_HOMEBREW): PhotoReadResult {
   if (text === null) return blankReadResult(hopeAndFear);
   let raw: unknown;
   try {
@@ -336,7 +341,7 @@ export function readResultFromReply(text: string | null, hopeAndFear: boolean): 
   const wire = salvageWire(raw);
   if (wire === null) return blankReadResult(hopeAndFear);
   const reading = readingFromWire(wire);
-  return anythingRead(reading) ? draftFromReading(reading, hopeAndFear, wire) : blankReadResult(hopeAndFear);
+  return anythingRead(reading) ? draftFromReading(reading, hopeAndFear, wire, overlay) : blankReadResult(hopeAndFear);
 }
 
 const string = { type: "string" };
@@ -417,42 +422,6 @@ export function sheetPrompt(hopeAndFear: boolean): string {
 
 // ---------------------------------------------------------------- fuzzy matching
 
-/** Lower case, accents and punctuation removed: "Elf / Half-Orc" → "elfhalforc". */
-export function normalise(s: string): string {
-  return s
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
-
-function editDistance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min((row[j] ?? 0) + 1, (next[j - 1] ?? 0) + 1, (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    row = next;
-  }
-  return row[b.length] ?? 0;
-}
-
-/** How close two names are, 0 to 1 (1 = the same once normalised). */
-export function similarity(a: string, b: string): number {
-  const x = normalise(a);
-  const y = normalise(b);
-  if (x === "" || y === "") return 0;
-  if (x === y) return 1;
-  const score = 1 - editDistance(x, y) / Math.max(x.length, y.length);
-  // A name written without its last word ("Gambeson" for "Gambeson Armor") still counts.
-  const [short, long] = x.length < y.length ? [x, y] : [y, x];
-  return short.length >= 4 && long.startsWith(short) ? Math.max(score, 0.9) : score;
-}
-
-/** Names this close or closer count as a match (one typo in a short word, a few in a long one). */
-export const MATCH_THRESHOLD = 0.75;
-
 /** The candidate whose name is closest to `text`, or undefined when none reaches `MATCH_THRESHOLD`. */
 export function bestMatch<T extends { name: string }>(text: string, candidates: readonly T[]): T | undefined {
   let best: T | undefined;
@@ -476,12 +445,21 @@ export function bestMatch<T extends { name: string }>(text: string, candidates: 
  * `flags` are the wire's `unreadable` and `uncertain` paths (PS2): they are turned into draft paths (`wireToDraftPaths`)
  * and added, so a list, the chest, the pronouns or the description Claude flagged shows red too; an uncertain field
  * that is also unreadable counts as unreadable only.
+ * `overlay` (plan homebrew HB20): domain cards, weapons and armor are matched to the campaign's entries (./homebrew); a
+ * name that fits a book entry and a homebrew one takes the book's and marks the field uncertain.
  */
-export function draftFromReading(reading: SheetReading, hopeAndFear: boolean, flags: { unreadable: string[]; uncertain: string[] } = { unreadable: [], uncertain: [] }): PhotoReadResult {
+export function draftFromReading(
+  reading: SheetReading,
+  hopeAndFear: boolean,
+  flags: { unreadable: string[]; uncertain: string[] } = { unreadable: [], uncertain: [] },
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): PhotoReadResult {
   const allowed = sources(hopeAndFear);
   const usable = <T extends { source: Source }>(list: readonly T[]) => list.filter((item) => allowed.includes(item.source));
   const unreadable: string[] = [];
   const unmatched: Unmatched[] = [];
+  /** Fields whose name fits a book entry and a homebrew one alike. */
+  const ambiguous: string[] = [];
 
   const str = (field: string, value: string | null, fallback = ""): string => {
     const v = value?.trim() ?? "";
@@ -506,6 +484,18 @@ export function draftFromReading(reading: SheetReading, hopeAndFear: boolean, fl
     if (!found) unmatched.push({ field, text: v });
     return found;
   };
+  /** As `match`, among the campaign's cards or equipment; an ambiguous name flags `flag`. */
+  const matchCampaign = <T extends ImportEntry>(field: string, value: string | null, candidates: readonly T[], flag = field): T | undefined => {
+    const v = value?.trim() ?? "";
+    if (v === "") {
+      unreadable.push(field);
+      return undefined;
+    }
+    const found = matchEntry(v, candidates);
+    if (found === null) unmatched.push({ field, text: v });
+    else if (found.ambiguous) ambiguous.push(flag);
+    return found?.entry;
+  };
 
   const cls = match("classId", reading.className, usable(CLASSES));
   const sub = match("subclassId", reading.subclassName, usable(SUBCLASSES).filter((s) => !cls || s.classId === cls.id));
@@ -525,19 +515,19 @@ export function draftFromReading(reading: SheetReading, hopeAndFear: boolean, fl
       : { kind: "single", id: match("ancestry.id", reading.ancestry, ancestries)?.id ?? "" };
   const community = match("communityId", reading.community, usable(COMMUNITIES));
 
-  const weapons = usable(WEAPONS).filter((w) => !w.classId || w.classId === classId);
-  const primary = match("primaryWeaponId", reading.primaryWeapon, weapons.filter((w) => w.slot === "primary"));
+  const weapons = usable(importWeapons(WEAPONS, overlay)).filter((w) => !w.classId || w.classId === classId);
+  const primary = matchCampaign("primaryWeaponId", reading.primaryWeapon, weapons.filter((w) => w.slot === "primary"));
   const secondaryText = reading.secondaryWeapon?.trim() ?? "";
-  const secondary = secondaryText === "" ? undefined : match("secondaryWeaponId", secondaryText, weapons.filter((w) => w.slot === "secondary"));
+  const secondary = secondaryText === "" ? undefined : matchCampaign("secondaryWeaponId", secondaryText, weapons.filter((w) => w.slot === "secondary"));
   const armorText = reading.armor?.trim() ?? "";
-  const armor = armorText === "" ? undefined : match("armorId", armorText, usable(ARMOR));
+  const armor = armorText === "" ? undefined : matchCampaign("armorId", armorText, usable(importArmor(ARMOR, overlay)));
 
   const classDomains = new Set<string>(CLASSES.find((c) => c.id === classId)?.domains ?? []);
-  const cardPool = usable(DOMAIN_CARDS).filter((c) => classDomains.size === 0 || classDomains.has(c.domain));
+  const cardPool = usable(importCards(overlay)).filter((c) => classDomains.size === 0 || classDomains.has(c.domain));
   const domainCards: string[] = [];
   reading.domainCards.forEach((name, i) => {
     if (name.trim() === "") return;
-    const card = match(`domainCards.${i}`, name, cardPool);
+    const card = matchCampaign(`domainCards.${i}`, name, cardPool, "domainCards");
     if (card && !domainCards.includes(card.id)) domainCards.push(card.id);
   });
 
@@ -549,13 +539,15 @@ export function draftFromReading(reading: SheetReading, hopeAndFear: boolean, fl
     photo.cardNames.forEach((name, j) => {
       const v = name.trim();
       if (v === "") return;
-      const card = bestMatch(v, cardPool);
-      if (!card) {
+      const found = matchEntry(v, cardPool);
+      if (found === null) {
         unmatched.push({ field: "photoCards", text: v });
         return;
       }
+      const card = found.entry;
+      if (found.ambiguous) ambiguous.push("domainCards");
       if (!domainCards.includes(card.id)) domainCards.push(card.id);
-      const uncertain = flaggedUncertain.has(`photos.${i}.cardNames.${j}`);
+      const uncertain = found.ambiguous || flaggedUncertain.has(`photos.${i}.cardNames.${j}`);
       const seen = photoCards.find((c) => c.id === card.id);
       if (seen) seen.uncertain ||= uncertain;
       else photoCards.push({ id: card.id, uncertain });
@@ -610,7 +602,7 @@ export function draftFromReading(reading: SheetReading, hopeAndFear: boolean, fl
   const mapped = (paths: string[]) =>
     wireToDraftPaths(paths, reading, ancestry.kind, ticks.index).filter((path) => !(level === 1 && path === "advancementTicks"));
   for (const path of mapped(flags.unreadable)) if (!unreadable.includes(path)) unreadable.push(path);
-  const uncertain = [...new Set(mapped(flags.uncertain))].filter((path) => !unreadable.includes(path));
+  const uncertain = [...new Set([...mapped(flags.uncertain), ...ambiguous])].filter((path) => !unreadable.includes(path));
   const photos = (reading.photos ?? []).map((p) => ({ kind: p.kind }));
   return { draft, unreadable, uncertain, unmatched, blank: false, photos, photoCards };
 }

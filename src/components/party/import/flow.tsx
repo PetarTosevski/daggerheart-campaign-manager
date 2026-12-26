@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 
 import { BrandButton, brandButton } from "@/components/brand/buttons";
+import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { UploadNotice } from "@/components/uploads/upload-notice";
 import { errorMessage } from "@/lib/convex-errors";
 import { photoImportMessages, unreachableReasonOf } from "@/lib/errors/photoImport";
@@ -49,6 +50,8 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
   const roster = useQuery(api.members.roster, { campaignId });
   // House rule (dcm-jh6d.72): the review checks a multiclass Spellcast pick as the server will.
   const multiclassSpellcast = useQuery(api.ruleSettings.get, { campaignId })?.modes.multiclassSpellcast ?? "book";
+  // Plan homebrew HB20: the review offers the campaign's cards, weapons and armor.
+  const overlay = useHomebrewOverlay();
   const input = useRef<HTMLInputElement>(null);
   /** The photos to read, chosen or taken with the camera, in order; `key` keeps a row's identity across removals. */
   const [files, setFiles] = useState<{ key: number; file: File }[]>([]);
@@ -159,6 +162,7 @@ export function ImportFlow({ campaignId, hopeAndFear, onClose }: { campaignId: I
         blank={step.result.blank}
         hopeAndFear={hopeAndFear}
         multiclassSpellcast={multiclassSpellcast}
+        overlay={overlay}
         owners={owners}
         defaultOwner={roster?.gm.userId}
         saving={create.pending}

@@ -5,6 +5,8 @@ import { appError } from "../src/lib/errors/app-error";
 import { unreachableMessage, type PhotoImportUnreachable, type UnreachableReason } from "../src/lib/errors/photoImport";
 import { resolveOptions } from "../src/lib/frames/options";
 import { MAX_PHOTOS, PHOTO_TYPES, type PhotoReadResult } from "../src/lib/import/draft";
+import { buildOverlay, isEmptyOverlay } from "../src/lib/homebrew/overlay";
+import type { HomebrewContent } from "../src/lib/homebrew/types";
 import { sheetFromImport } from "../src/lib/import/sheet";
 import { readResultFromReply, SHEET_READING_JSON_SCHEMA, sheetPrompt } from "../src/lib/import/sheet-photo";
 import { ADVANCEMENT_OPTIONS, characterSheetSchema } from "../src/lib/validation/characters";
@@ -16,11 +18,14 @@ import { refuseArchived } from "./lib/archived";
 import { apiKey, ClaudeFailure, defaultModel, messagesCreate, SONNET } from "./lib/claude";
 import { enforceClaudeDailyLimit } from "./lib/claudeDailyLimit";
 import { storedSheet } from "./lib/characterSheet";
+import { featureScope } from "./lib/featureScope";
 import { claimFile, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/files";
 import { gmMutation, gmQuery, keyedGmMutation, userAction } from "./lib/functions";
+import { contentOf, homebrewRowsOf } from "./lib/homebrew";
 import { campaignAccess } from "./lib/permissions";
 import { ruleMode } from "./lib/ruleModes";
 import { goldValidator, traitIdValidator, traitsValidator } from "./lib/validators/characters";
+import { homebrewArmorValidator, homebrewCardFields, homebrewWeaponValidator } from "./lib/validators/homebrew";
 
 /**
  * Photo import (D5 T7, decisions 13 and 14). The GM uploads up to four photos
@@ -171,10 +176,30 @@ export const discard = gmMutation({
   },
 });
 
-/** For `read`: the GM check and the photos, in one query (CF8). */
+/** What a homebrew row leaves behind on its way to the action: its campaign, times and effects (matching needs none). */
+const HIDDEN = ["campaignId", "createdAt", "updatedAt", "effects"] as const;
+const importHomebrewValidator = v.object({
+  cards: v.array(v.object(homebrewCardFields).omit(...HIDDEN)),
+  items: v.array(v.union(homebrewWeaponValidator.omit(...HIDDEN), homebrewArmorValidator.omit(...HIDDEN))),
+});
+
+const LEFT_OUT: ReadonlySet<string> = new Set(["_id", "_creationTime", ...HIDDEN]);
+function rowOf<T extends object>(doc: T): T {
+  return Object.fromEntries(Object.entries(doc).filter(([k]) => !LEFT_OUT.has(k))) as T;
+}
+
+/** Plan homebrew HB20: the homebrew a sheet photo can name (live domain cards, weapons and armor), without effects. */
+function importHomebrew({ cards, items }: HomebrewContent) {
+  return {
+    cards: cards.filter((c) => c.archivedAt === undefined).map(rowOf),
+    items: items.flatMap((i) => (i.kind === "loot" || i.archivedAt !== undefined ? [] : [rowOf(i)])),
+  };
+}
+
+/** For `read`: the GM check, the photos and the campaign's homebrew to match names with, in one query (CF8). */
 export const readContext = internalQuery({
   args: { userId: v.id("users"), campaignId: v.id("campaigns") },
-  returns: v.object({ hopeAndFear: v.boolean(), storageIds: v.array(v.id("_storage")) }),
+  returns: v.object({ hopeAndFear: v.boolean(), storageIds: v.array(v.id("_storage")), homebrew: importHomebrewValidator }),
   handler: async (ctx, { userId, campaignId }) => {
     const user = await ctx.db.get("users", userId);
     const access = user === null ? null : await campaignAccess(ctx, user, campaignId, "owner");
@@ -186,6 +211,7 @@ export const readContext = internalQuery({
     return {
       hopeAndFear: resolveOptions(access.campaign.frameId, access.campaign.options).hopeAndFear,
       storageIds: rows.slice(0, MAX_PHOTOS).map((r) => r.storageId),
+      homebrew: importHomebrew(await homebrewRowsOf(ctx, access.campaign)),
     };
   },
 });
@@ -286,7 +312,7 @@ async function askClaude(body: string): Promise<string | null> {
 /**
  * Reads the uploaded photos into a draft for the GM to review: one Messages
  * API call per click, no automatic retry, names fuzzy-matched to SRD ids
- * (classes limited by the campaign's Hope & Fear switch). A reply is never
+ * and the campaign's homebrew (classes limited by the campaign's Hope & Fear switch). A reply is never
  * rejected (PS2): an off-schema one is salvaged field by field, an empty,
  * refused or cut-off one gives the blank form (`readResultFromReply`). The
  * photos and their `files` rows are deleted in every outcome but one: when the
@@ -300,7 +326,7 @@ export const read = userAction({
   args: { campaignId: v.id("campaigns") },
   returns: readResultValidator,
   handler: async (ctx, { campaignId }): Promise<PhotoReadResult> => {
-    const { hopeAndFear, storageIds } = await ctx.runQuery(internal.photoImport.readContext, { userId: ctx.user._id, campaignId });
+    const { hopeAndFear, storageIds, homebrew } = await ctx.runQuery(internal.photoImport.readContext, { userId: ctx.user._id, campaignId });
     let keepPhotos = false;
     try {
       if (apiKey() === undefined) throw appError("PHOTO_IMPORT_UNAVAILABLE");
@@ -315,7 +341,7 @@ export const read = userAction({
       await enforceClaudeDailyLimit(ctx);
       const body = requestBody(images, hopeAndFear);
       images.length = 0; // drop the per-photo strings before the request is in flight
-      const result = readResultFromReply(await askClaude(body), hopeAndFear);
+      const result = readResultFromReply(await askClaude(body), hopeAndFear, buildOverlay({ ...homebrew, features: [] }));
       if (result.blank) console.error("Photo import: nothing usable in the reply; opening the blank form.");
       return result;
     } catch (error) {
@@ -353,8 +379,11 @@ export const create = keyedGmMutation({
   handler: async (ctx, { draft, ownerId }) => {
     const hopeAndFear = resolveOptions(ctx.campaign.frameId, ctx.campaign.options).hopeAndFear;
     // House rule (dcm-jh6d.72): off Book, a multiclass without an original Spellcast trait may have picked any trait.
-    const sheet = characterSheetSchema.parse(sheetFromImport(draft, hopeAndFear, () => crypto.randomUUID(), ruleMode(ctx.campaign, "multiclassSpellcast")));
-    sheet.armorMarked = Math.min(sheet.armorMarked, derivedDefense(sheet).armorScore);
+    // Plan homebrew HB20: the campaign's cards, weapons and armor.
+    const overlay = await contentOf(ctx, ctx.campaign);
+    const sheet = characterSheetSchema.parse(sheetFromImport(draft, hopeAndFear, () => crypto.randomUUID(), ruleMode(ctx.campaign, "multiclassSpellcast"), overlay));
+    const scope = isEmptyOverlay(overlay) ? undefined : featureScope(ctx.campaign, overlay);
+    sheet.armorMarked = Math.min(sheet.armorMarked, derivedDefense(sheet, [], scope).armorScore);
     const owner = await ownerFor(ctx, ctx.campaign, ctx.user._id, ownerId);
     return ctx.once("photo_import_create", { draft, owner }, async () => {
       const now = Date.now();

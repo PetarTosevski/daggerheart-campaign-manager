@@ -6,10 +6,12 @@ import type { MulticlassSpellcastMode } from "../domain/characters/spellcast";
 import { unlockLevel } from "../domain/level-up/index";
 import { assertEquipment, assertSource as assertSourceRule } from "../equipment-rules";
 import { RuleError } from "../errors/app-error";
-import { getAncestry, getClass, getCommunity, getDomainCard, getSubclass, type Source } from "../srd/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../homebrew/overlay";
+import { getAncestry, getClass, getCommunity, getSubclass, type Source } from "../srd/index";
 import type { CharacterSheetInput } from "../validation/characters";
 import { importAdvancements } from "./advancements";
 import { importDraftSchema, type ImportDraft } from "./draft";
+import { importCard } from "./homebrew";
 
 /** The most domain cards in a loadout (CB 101: "a maximum of five active domain cards"). */
 const LOADOUT_MAX = 5;
@@ -33,13 +35,16 @@ function assertSource(source: Source, allowExpansion: boolean, what: string) {
  * exactly what the level and ticks allow (`importAdvancements`; its first
  * problem is the refusal). Throws a `ZodError` for a malformed draft and a
  * `RuleError` (PHOTO_IMPORT_RULE) for a rules problem. `multiclassSpellcast`: the campaign's house rule (dcm-jh6d.72;
- * off Book, a multiclass without an original Spellcast trait may have picked any trait).
+ * off Book, a multiclass without an original Spellcast trait may have picked any trait). `overlay` (plan homebrew HB20):
+ * the campaign's cards, weapons and armor by the same rules; an archived one, or a replacing copy's own `hb-` id, is
+ * refused like an unknown one.
  */
 export function sheetFromImport(
   input: ImportDraft,
   allowExpansion: boolean,
   newId: () => string = () => crypto.randomUUID(),
   multiclassSpellcast: MulticlassSpellcastMode = "book",
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): CharacterSheetInput {
   const draft = importDraftSchema.parse(input);
   const cls = getClass(draft.classId);
@@ -68,7 +73,7 @@ export function sheetFromImport(
   assertEquipment(
     { level: draft.level, classId: cls.id, subclassId: sub.id, primaryWeaponId: draft.primaryWeaponId, secondaryWeaponId: draft.secondaryWeaponId, armorId: draft.armorId },
     allowExpansion,
-    { code: "PHOTO_IMPORT_RULE" },
+    { code: "PHOTO_IMPORT_RULE", overlay },
   );
 
   const ticks = draft.advancementTicks ?? [];
@@ -78,7 +83,7 @@ export function sheetFromImport(
   const reach = { classId: cls.id, multiclass };
   const domains = new Set<string>([...cls.domains, ...(multiclass ? [multiclass.domainId] : [])]);
   for (const id of draft.domainCards) {
-    const card = getDomainCard(id);
+    const card = importCard(id, overlay);
     if (!card || !domains.has(card.domain)) refuse(multiclass ? "Domain cards must come from the class's or the multiclass's domains." : "Domain cards must come from the class's domains.");
     // Book reach (CB 110): the class's domains at the level or lower, the multiclass domain at half the level rounded up.
     if ((unlockLevel(reach, card) ?? Infinity) > draft.level) refuse(`${card.name} is a level ${card.level} card.`);
@@ -93,6 +98,7 @@ export function sheetFromImport(
     { level: draft.level, classId: cls.id, subclassId: sub.id, ...(multiclass ? { multiclass } : {}), ticks, domainCards: draft.domainCards, experiences },
     allowExpansion,
     multiclassSpellcast,
+    overlay,
   );
   if (advanced.problems.length > 0) refuse(advanced.problems[0]!);
 
@@ -135,11 +141,16 @@ export function sheetFromImport(
 }
 
 /** The first problem with a draft as a message, or null when it would save. For the review screen. */
-export function importProblem(draft: ImportDraft, allowExpansion: boolean, multiclassSpellcast: MulticlassSpellcastMode = "book"): string | null {
+export function importProblem(
+  draft: ImportDraft,
+  allowExpansion: boolean,
+  multiclassSpellcast: MulticlassSpellcastMode = "book",
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): string | null {
   try {
     // Distinct ids: an "experiences" pick needs two different Experiences (PI2 found one shared id refused every one).
     let next = 0;
-    sheetFromImport(draft, allowExpansion, () => `check-${next++}`, multiclassSpellcast);
+    sheetFromImport(draft, allowExpansion, () => `check-${next++}`, multiclassSpellcast, overlay);
     return null;
   } catch (error) {
     if (error instanceof RuleError) return error.message;

@@ -1,17 +1,20 @@
 import { MENTION_TOKEN_RE } from "../../../src/lib/domain/notes/mentions";
+import { featureId } from "../../../src/lib/domain/feature-effects/ids";
+import { owned } from "../../../src/lib/domain/feature-effects/owned";
 import { getPublishedFrame } from "../../../src/lib/frames/index";
-import {
-  getAncestry,
-  getClass,
-  getCommunity,
-  getDomainCard,
-  getSubclass,
-  getTransformation,
-} from "../../../src/lib/srd/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../../src/lib/homebrew/overlay";
+import { resolveCard } from "../../../src/lib/homebrew/resolve/card";
+import { resolveFeature } from "../../../src/lib/homebrew/resolve/feature";
+import type { HomebrewArmorRow, HomebrewCardRow, HomebrewFeatureRow, HomebrewLootRow, HomebrewWeaponRow } from "../../../src/lib/homebrew/types";
+import { fitHomebrew, type PromptHomebrew } from "../../../src/lib/lorekeeper/prompt";
+import { getAncestry, getArmor, getClass, getCommunity, getSubclass, getTransformation, getWeapon } from "../../../src/lib/srd/index";
+import { LOOT } from "../../../src/lib/srd/loot";
+import type { Armor, DomainCard, Weapon } from "../../../src/lib/srd/types";
 import type { CharacterSheet } from "../../../src/lib/validation/characters";
 import type { Doc } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { partyOf, readSheet } from "../characterSheet";
+import { contentOf } from "../homebrew";
 import { pageAccess } from "../notes";
 import { atLeast, permissionFor } from "../permissions";
 import { BOOK_KEY_HOUSE_RULES, LOREKEEPER_LIMITS } from "../validators/lorekeeper";
@@ -22,9 +25,10 @@ import { BOOK_KEY_HOUSE_RULES, LOREKEEPER_LIMITS } from "../validators/lorekeepe
  * Never GM-only data, for anyone, the GM included.
  *
  * This module reads only: the campaign's characters (`partyOf`), the table rulings, the house-rules book switch
- * (`lorekeeperBooks` / `lorekeeperLibrary`) and the GM's journal pages with visibility `everyone`, each checked with
- * `pageAccess` as the asker. It never reads codex entries, encounters, custom adversaries, countdowns, session prep,
- * Fear or any other journal; tests/convex/lorekeeper-context.test.ts reads this file's imports and table reads to
+ * (`lorekeeperBooks` / `lorekeeperLibrary`), the GM's journal pages with visibility `everyone`, each checked with
+ * `pageAccess` as the asker, and the campaign's homebrew cards, features and items (`contentOf`, plan homebrew HB20;
+ * never the adversaries it also holds). It never reads codex entries, encounters, custom adversaries, countdowns,
+ * session prep, Fear or any other journal; tests/convex/lorekeeper-context.test.ts reads this file's imports and table reads to
  * keep it that way, and seeds canary strings in all of them.
  */
 
@@ -57,10 +61,12 @@ export type LorekeeperContext = {
   party: ContextPartyMember[];
   rulings: ContextRuling[];
   houseRules: ContextHouseRule[];
+  /** Plan homebrew HB20: the homebrew entries for this question, capped; absent when there are none. */
+  homebrew?: PromptHomebrew[];
 };
 
-/** The context of `user`'s question in `campaign`, with only what `user` may see. */
-export type BuildContext = (ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">) => Promise<LorekeeperContext>;
+/** The context of `user`'s question in `campaign`, with only what `user` may see. `question` picks the homebrew it names. */
+export type BuildContext = (ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">, question?: string) => Promise<LorekeeperContext>;
 
 /** Caps on what the context carries (the prompt's size, analysis 8). */
 export const CONTEXT_LIMITS = {
@@ -116,8 +122,19 @@ function heritageOf(sheet: CharacterSheet): string[] {
   return unique([...ancestry, transformation, getCommunity(sheet.communityId)?.name]);
 }
 
-/** The names of the features the character has now: class, subclass up to its rank, heritage, multiclass. */
-function featuresOf(sheet: CharacterSheet): string[] {
+/** A homebrew name in the asker's character line. */
+const marked = (name: string) => `${name} (homebrew)`;
+
+/**
+ * The names of the features the character has now: class, subclass up to its rank, heritage, multiclass, and the ones
+ * the GM gave (plan homebrew HB12). A replaced feature has the campaign's name.
+ */
+function featuresOf(sheet: CharacterSheet, overlay: HomebrewOverlay): string[] {
+  const nameOf = (source: "hope" | "class" | "subclass" | "ancestry" | "community", owner: string, name: string | undefined) => {
+    if (name === undefined) return undefined;
+    const row = overlay.features.get(source === "hope" ? featureId("hope", owner) : featureId(source, owner, name));
+    return row === undefined ? name : marked(row.name);
+  };
   const cls = getClass(sheet.classId);
   const sub = getSubclass(sheet.subclassId);
   const rank = sheet.subclassRank;
@@ -126,30 +143,36 @@ function featuresOf(sheet: CharacterSheet): string[] {
     : [];
   const a = sheet.ancestry;
   const ancestryFeatures =
-    a.kind === "single" ? (getAncestry(a.id)?.features ?? []) : a.kind === "shapeshifter" ? [{ name: a.feature }] : [];
-  const mixed = a.kind === "mixed" ? [getAncestry(a.first)?.features[0]?.name, getAncestry(a.second)?.features[1]?.name] : [];
+    a.kind === "single"
+      ? (getAncestry(a.id)?.features ?? []).map((f) => nameOf("ancestry", a.id, f.name))
+      : a.kind === "mixed"
+        ? [nameOf("ancestry", a.first, getAncestry(a.first)?.features[0]?.name), nameOf("ancestry", a.second, getAncestry(a.second)?.features[1]?.name)]
+        : [nameOf("ancestry", a.form, a.feature)];
   const transformation = sheet.transformationId === undefined ? [] : (getTransformation(sheet.transformationId)?.features ?? []);
   const multi = sheet.multiclass;
   const multiFeatures = multi
     ? [
         `Multiclass: ${getClass(multi.classId)?.name ?? multi.classId}`,
-        ...(getClass(multi.classId)?.classFeatures ?? []).map((f) => f.name),
-        ...(getSubclass(multi.subclassId)?.foundation ?? []).map((f) => f.name),
+        ...(getClass(multi.classId)?.classFeatures ?? []).map((f) => nameOf("class", multi.classId, f.name)),
+        ...(getSubclass(multi.subclassId)?.foundation ?? []).map((f) => nameOf("subclass", multi.subclassId, f.name)),
       ]
     : [];
   return unique([
-    cls?.hopeFeature.name,
-    ...(cls?.classFeatures ?? []).map((f) => f.name),
-    ...subFeatures.map((f) => f.name),
-    ...ancestryFeatures.map((f) => f.name),
-    ...mixed,
-    getCommunity(sheet.communityId)?.feature.name,
+    nameOf("hope", sheet.classId, cls?.hopeFeature.name),
+    ...(cls?.classFeatures ?? []).map((f) => nameOf("class", sheet.classId, f.name)),
+    ...subFeatures.map((f) => nameOf("subclass", sheet.subclassId, f.name)),
+    ...ancestryFeatures,
+    nameOf("community", sheet.communityId, getCommunity(sheet.communityId)?.feature.name),
     ...transformation.map((f) => f.name),
     ...multiFeatures,
+    ...(sheet.homebrewFeatures ?? []).map((id) => {
+      const row = overlay.features.get(id);
+      return row === undefined ? undefined : marked(row.name);
+    }),
   ]);
 }
 
-function characterOf(sheet: CharacterSheet): ContextCharacter {
+function characterOf(sheet: CharacterSheet, overlay: HomebrewOverlay): ContextCharacter {
   const line = classLine(sheet);
   return {
     name: sheet.name,
@@ -157,8 +180,13 @@ function characterOf(sheet: CharacterSheet): ContextCharacter {
     subclass: line.subclass,
     level: sheet.level,
     heritage: heritageOf(sheet),
-    domainCards: unique([...sheet.domainCards.loadout, ...sheet.domainCards.owned].map((id) => getDomainCard(id)?.name)),
-    features: featuresOf(sheet),
+    domainCards: unique(
+      [...sheet.domainCards.loadout, ...sheet.domainCards.owned].map((id) => {
+        const card = resolveCard(overlay, id);
+        return card?.homebrew === undefined ? card?.name : marked(card.name);
+      }),
+    ),
+    features: featuresOf(sheet, overlay),
   };
 }
 
@@ -167,7 +195,9 @@ function characterOf(sheet: CharacterSheet): ContextCharacter {
  * character is the asker's when they own it and `permissionFor` gives them edit on it, so the GM (who edits every
  * sheet) gets only the characters they own, never a player's sheet (Q4).
  */
-async function charactersAndParty(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">) {
+async function charactersAndParty(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">, overlay: HomebrewOverlay) {
+  /** The sheets of `characters` (plan homebrew HB20: what the asker holds). */
+  const sheets: CharacterSheet[] = [];
   const characters: ContextCharacter[] = [];
   const party: ContextPartyMember[] = [];
   for (const character of await partyOf(ctx, campaign._id)) {
@@ -177,9 +207,136 @@ async function charactersAndParty(ctx: QueryCtx, user: Doc<"users">, campaign: D
     party.push(classLine(sheet));
     if (character.ownerId !== user._id) continue;
     if (!atLeast(await permissionFor(ctx, user, { type: "character", campaign, character }, "edit"), "edit")) continue;
-    characters.push(characterOf(sheet));
+    characters.push(characterOf(sheet, overlay));
+    sheets.push(sheet);
   }
-  return { characters, party };
+  return { characters, party, sheets };
+}
+
+// ---------------------------------------------------------------- homebrew (plan homebrew HB20)
+
+/**
+ * Which homebrew a question may use, the same for every asker, the GM included, because a conversation is public to the
+ * campaign by default (docs/tasks/TASK-HB20.md "Secrecy"):
+ * - what the asker's own characters hold: cards, features (replaced or given), equipped weapons and armor, carried loot;
+ * - what the question names, among the entries every member meets in the app's pickers and sheets: live cards, weapons,
+ *   armor and loot, and live features that replace a book feature.
+ * An archived entry, or a beside feature the GM gave to somebody else or to nobody, is never named: no screen shows it to
+ * this asker. Homebrew adversaries are never read here.
+ */
+type HomebrewEntry =
+  | { kind: "card"; row: HomebrewCardRow }
+  | { kind: "feature"; row: HomebrewFeatureRow }
+  | { kind: "weapon"; row: HomebrewWeaponRow }
+  | { kind: "armor"; row: HomebrewArmorRow }
+  | { kind: "loot"; row: HomebrewLootRow };
+
+const cardFacts = (c: Pick<DomainCard, "level" | "domain" | "type" | "recallCost">) => `level ${c.level} ${c.domain} ${c.type}, Recall Cost ${c.recallCost}`;
+const weaponFacts = (w: Pick<Weapon, "tier" | "category" | "slot" | "trait" | "range" | "damage" | "burden">) =>
+  `Tier ${w.tier} ${w.category} ${w.slot} weapon, trait ${w.trait}, range ${w.range}, damage ${w.damage}, ${w.burden}`;
+const armorFacts = (a: Pick<Armor, "tier" | "baseThresholds" | "baseScore">) =>
+  `Tier ${a.tier} armor, base thresholds ${a.baseThresholds.major} / ${a.baseThresholds.severe}, base Armor Score ${a.baseScore}`;
+const featureLine = (f: { name: string; text: string } | null) => (f === null ? "No feature." : `${f.name}: ${f.text}`);
+
+function promptEntry({ kind, row }: HomebrewEntry, named: boolean): PromptHomebrew {
+  const base = { name: row.name, mode: row.mode, named };
+  const from = row.basedOn;
+  if (kind === "card") {
+    const book = from === undefined ? undefined : resolveCard(NO_HOMEBREW, from);
+    return { ...base, kind: "domain card", facts: cardFacts(row), text: row.text, ...(book ? { original: { name: book.name, facts: cardFacts(book), text: book.text } } : {}) };
+  }
+  if (kind === "feature") {
+    const book = from === undefined ? undefined : resolveFeature(NO_HOMEBREW, from);
+    return { ...base, kind: `${row.source === "hope" ? "Hope" : row.source} feature`, facts: "", text: row.text, ...(book ? { original: { name: book.name, facts: "", text: book.text } } : {}) };
+  }
+  if (kind === "weapon") {
+    const book = from === undefined ? undefined : getWeapon(from);
+    return { ...base, kind: "weapon", facts: weaponFacts(row), text: featureLine(row.feature), ...(book ? { original: { name: book.name, facts: weaponFacts(book), text: featureLine(book.feature) } } : {}) };
+  }
+  if (kind === "armor") {
+    const book = from === undefined ? undefined : getArmor(from);
+    return { ...base, kind: "armor", facts: armorFacts(row), text: featureLine(row.feature), ...(book ? { original: { name: book.name, facts: armorFacts(book), text: featureLine(book.feature) } } : {}) };
+  }
+  const book = from === undefined ? undefined : LOOT.find((l) => l.id === from);
+  return { ...base, kind: row.lootKind === "consumable" ? "consumable" : "loot item", facts: "", text: row.text, ...(book ? { original: { name: book.name, facts: "", text: book.text } } : {}) };
+}
+
+/** Lower-case words with single spaces around them, accents and apostrophes dropped: " wolf s bane " never splits a word. */
+function spaced(s: string): string {
+  const words = s
+    .normalize("NFKD")
+    .replace(/\p{M}|['’]/gu, "")
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu);
+  return ` ${(words ?? []).join(" ")} `;
+}
+
+/** Names shorter than this never count as named in a question. */
+const NAME_MIN = 3;
+
+/** Whether `question` (as `spaced`) holds `name` as whole words (a plural "s" allowed). */
+function names(question: string, name: string): boolean {
+  const n = spaced(name).trim();
+  return n.length >= NAME_MIN && (question.includes(` ${n} `) || question.includes(` ${n}s `));
+}
+
+/** The homebrew entries of one sheet: cards, features, equipped weapons and armor, carried loot. */
+function heldBy(sheet: CharacterSheet, overlay: HomebrewOverlay): HomebrewEntry[] {
+  const { cards, features, weapons, armor, loot } = overlay;
+  const out: HomebrewEntry[] = [];
+  for (const id of [...sheet.domainCards.loadout, ...sheet.domainCards.owned]) {
+    const row = cards.get(id);
+    if (row) out.push({ kind: "card", row });
+  }
+  for (const held of owned(sheet, { overlay })) {
+    const row = features.get(held.featureId);
+    if (row) out.push({ kind: "feature", row });
+  }
+  for (const id of [sheet.primaryWeaponId, sheet.secondaryWeaponId]) {
+    const row = id ? weapons.get(id) : undefined;
+    if (row) out.push({ kind: "weapon", row });
+  }
+  const worn = sheet.armorId ? armor.get(sheet.armorId) : undefined;
+  if (worn) out.push({ kind: "armor", row: worn });
+  for (const line of sheet.inventory) {
+    const row = line.ref === undefined ? undefined : loot.get(line.ref);
+    if (row) out.push({ kind: "loot", row });
+  }
+  return out;
+}
+
+/** The entries any member may ask about by name (see HomebrewEntry). */
+function askable({ cards, features, weapons, armor, loot }: HomebrewOverlay): HomebrewEntry[] {
+  const all: HomebrewEntry[] = [
+    ...[...cards.values()].map((row) => ({ kind: "card" as const, row })),
+    ...[...features.values()].filter((row) => row.mode === "replace").map((row) => ({ kind: "feature" as const, row })),
+    ...[...weapons.values()].map((row) => ({ kind: "weapon" as const, row })),
+    ...[...armor.values()].map((row) => ({ kind: "armor" as const, row })),
+    ...[...loot.values()].map((row) => ({ kind: "loot" as const, row })),
+  ];
+  return all.filter((e) => e.row.archivedAt === undefined);
+}
+
+/**
+ * The homebrew entries for `question`, within HOMEBREW_PROMPT_LIMITS: the ones it names (a replacing copy also by the
+ * book's name), the longest name first, then the ones the asker's characters hold.
+ */
+function homebrewOf(overlay: HomebrewOverlay, sheets: readonly CharacterSheet[], question: string): PromptHomebrew[] {
+  const asked = spaced(question);
+  const held = sheets.flatMap((sheet) => heldBy(sheet, overlay));
+  const seen = new Set<object>();
+  const named: PromptHomebrew[] = [];
+  const rest: PromptHomebrew[] = [];
+  for (const entry of [...held, ...askable(overlay)]) {
+    // A row answers to two ids (its own and its original's), and two characters may hold it: once is enough.
+    if (seen.has(entry.row)) continue;
+    seen.add(entry.row);
+    const prompt = promptEntry(entry, false);
+    if (names(asked, prompt.name) || (prompt.mode === "replace" && prompt.original !== undefined && names(asked, prompt.original.name))) named.push({ ...prompt, named: true });
+    else if (held.includes(entry)) rest.push(prompt);
+  }
+  named.sort((a, b) => b.name.length - a.name.length);
+  return fitHomebrew([...named, ...rest]);
 }
 
 /** The newest table rulings (all members read them). */
@@ -265,13 +422,16 @@ async function houseRulesOf(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"ca
 }
 
 /** The context of `user`'s question in `campaign`, with only what `user` may see (Q4, Q7). */
-export const buildContext: BuildContext = async (ctx, user, campaign) => {
-  const { characters, party } = await charactersAndParty(ctx, user, campaign);
+export const buildContext: BuildContext = async (ctx, user, campaign, question = "") => {
+  const overlay = await contentOf(ctx, campaign);
+  const { characters, party, sheets } = await charactersAndParty(ctx, user, campaign, overlay);
+  const homebrew = homebrewOf(overlay, sheets, question);
   return {
     frame: contextFrame(campaign),
     characters,
     party,
     rulings: await rulingsOf(ctx, campaign),
     houseRules: await houseRulesOf(ctx, user, campaign),
+    ...(homebrew.length > 0 ? { homebrew } : {}),
   };
 };

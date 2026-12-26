@@ -298,12 +298,15 @@ How the caps work:
 - **What goes to Anthropic with a question:**
   - the question and the last turns of that conversation;
   - the matching book excerpts (about 8k tokens);
+  - the campaign's homebrew cards, features and items that the question names or the asker's own characters hold, with the
+    book's version beside each (at most 12 entries and 6,000 characters, taken from the excerpts' room). A feature the
+    GM gave to somebody else, or to nobody yet, and an archived entry are sent only for their holder;
   - the table rulings;
   - the campaign's frame;
   - the asker's own characters (class, subclass, level, heritage, domain cards, features) and the party's
     classes;
   - the GM's journal pages shared with everyone, only when a GM turned 'House rules (notes)' on.
-- **Never sent, for anyone (the GM included):** codex entries and GM notes, other journal pages, adversaries,
+- **Never sent, for anyone (the GM included):** codex entries and GM notes, other journal pages, adversaries (homebrew ones too),
   encounters, countdowns, session prep, Fear and other players' sheets. No code path that builds a prompt reads
   them. The tests plant canary text in a hidden codex entry and GM notes and check that it never reaches a prompt
   or a player's browser.

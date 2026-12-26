@@ -10,6 +10,8 @@ import { MAX_PHOTOS } from "../../../../../src/lib/import/draft";
 import { unreachableMessage } from "../../../../../src/lib/errors/photoImport";
 import { api, type Id } from "../../../src/convex";
 import { fn, renderAsGm } from "../../harness";
+import { buildOverlay } from "../../../../../src/lib/homebrew/overlay";
+import { getDomainCard, getWeapon } from "../../../../../src/lib/srd";
 import { validDraft } from "../../../../../tests/fixtures/photo-import";
 
 // dcm-7njn: the phone's photo import review as the website's PI2 (tier grid, exact card count, card photos, flags) and
@@ -429,5 +431,49 @@ describe("photo import: importer can't be reached", () => {
     } finally {
       global.fetch = realFetch;
     }
+  });
+});
+
+// Plan homebrew HB20: the campaign's homebrew is offered, marked; an ambiguous name asks to choose.
+describe("photo import review: homebrew", () => {
+  const base = { schemaVersion: 1, version: 1 } as const;
+  const card = getDomainCard("reckless")!;
+  const sword = getWeapon("advanced-broadsword")!;
+  const cardRow = { ...base, name: card.name, domain: card.domain, level: card.level, type: card.type, recallCost: card.recallCost, text: "Campaign text.", basedOn: card.id };
+  const overlay = buildOverlay({
+    cards: [
+      { ...cardRow, key: "reckless", mode: "beside" },
+      { ...cardRow, key: "gone", mode: "beside", name: "Gone Card", archivedAt: 1 },
+    ],
+    features: [],
+    items: [
+      {
+        ...base,
+        kind: "weapon",
+        key: "sword",
+        mode: "beside",
+        basedOn: sword.id,
+        name: sword.name,
+        slot: sword.slot,
+        category: sword.category,
+        tier: sword.tier,
+        trait: sword.trait,
+        range: sword.range,
+        damage: sword.damage,
+        damageType: sword.damageType,
+        burden: sword.burden,
+        feature: null,
+      },
+    ],
+  });
+
+  test("live entries are offered with their mark, archived ones are not; a shared name asks to choose", async () => {
+    const { screen, onSave, save } = await renderForm({ initial: validDraft(), overlay, uncertain: ["primaryWeaponId"] });
+    expect(screen.getByRole("checkbox", { name: /^Reckless · Homebrew/ })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /^Gone Card/ })).toBeNull();
+    expect(screen.getByText(/more than one “Advanced Broadsword”, and one is homebrew/)).toBeTruthy();
+    await fireEvent.press(within(screen.getByLabelText("Primary weapon")).getByRole("button", { name: "Advanced Broadsword · Homebrew" }));
+    await fireEvent.press(save());
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ primaryWeaponId: "hb-sword" }), GM);
   });
 });

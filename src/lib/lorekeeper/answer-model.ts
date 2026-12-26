@@ -27,15 +27,24 @@ export function verdictClass(verdict: Verdict): string {
 /** Book titles by id (from `lorekeeperLibrary.list`). */
 export type BookTitles = ReadonlyMap<string, string>;
 
+/** `HOMEBREW_QUOTE_PREFIX` of ./prompt.ts, repeated: importing it would bring the system prompt into the browser. */
+const HOMEBREW_PREFIX = "Homebrew: ";
+
+/** Plan homebrew HB20: a quote of the campaign's homebrew is a table quote without a ruling, titled "Homebrew: <name>". */
+function isHomebrewQuote(quote: StoredQuote): boolean {
+  return quote.kind === "ruling" && quote.rulingId === undefined && quote.title.startsWith(HOMEBREW_PREFIX);
+}
+
 /** A book quote's chip: '📖 <book> · p.<page>'; a ruling quote's: '📌 Table ruling'. */
 export function quoteChip(quote: StoredQuote, titles: BookTitles): string {
-  if (quote.kind === "ruling") return `${RULING_ICON} Table ruling`;
+  if (quote.kind === "ruling") return `${RULING_ICON} ${isHomebrewQuote(quote) ? "Homebrew" : "Table ruling"}`;
   return `${QUOTE_BOOK_ICON} ${titles.get(quote.bookId) ?? "Rulebook"} · p.${quote.page}`;
 }
 
 /** The section under a quote: the book's section path, or the ruling's title. */
 export function quoteSection(quote: StoredQuote): string {
-  return quote.kind === "ruling" ? quote.title : quote.section;
+  if (quote.kind === "book") return quote.section;
+  return isHomebrewQuote(quote) ? quote.title.slice(HOMEBREW_PREFIX.length) : quote.title;
 }
 
 /** The first book quote (what 'Open in the book' opens), if any. */
@@ -99,7 +108,7 @@ export function answerCopyText(answer: Pick<MessageView, "text" | "parts">, titl
   const quotes: ParsedQuote[] = (answer.parts?.quotes ?? []).map((quote) =>
     quote.kind === "book"
       ? { kind: "book", text: quote.text, bookId: quote.bookId, book: titles.get(quote.bookId) ?? "Rulebook", page: quote.page, section: quote.section }
-      : { kind: "ruling", text: quote.text, book: "Table ruling", section: quote.title, ...(quote.rulingId ? { rulingId: quote.rulingId } : {}) },
+      : { kind: "ruling", text: quote.text, book: isHomebrewQuote(quote) ? "Homebrew" : "Table ruling", section: quote.title, ...(quote.rulingId ? { rulingId: quote.rulingId } : {}) },
   );
   return copyText({ prose: answer.text, quotes, call: answer.parts?.call, web: answer.parts?.web ?? [] });
 }

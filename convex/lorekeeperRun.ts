@@ -4,7 +4,7 @@ import { createAnswerParser, type AnswerSnapshot, type ApiCitation } from "../sr
 import { BOOKS_ONLY_MISS, STOPPED_EARLY_NOTE, WEB_MISS, WEB_UNAVAILABLE } from "../src/lib/lorekeeper/copy";
 import { modelForPass, nextStep, phaseForPass, streamsLive, type AnswerPhase, type Pass } from "../src/lib/lorekeeper/flow";
 import { addUsage, costMicros, SHORT_MAX_TOKENS, ZERO_USAGE, type TokenUsage } from "../src/lib/lorekeeper/pricing";
-import { REFUSAL_FALLBACK_BETA, requestBody, WEB_SEARCH_MAX_USES } from "../src/lib/lorekeeper/prompt";
+import { HOMEBREW_RULES, homebrewChars, REFUSAL_FALLBACK_BETA, requestBody, WEB_SEARCH_MAX_USES } from "../src/lib/lorekeeper/prompt";
 import type { HistoryTurn, PromptChunk, PromptContext, PromptRuling, Quote as ParsedQuote } from "../src/lib/lorekeeper/types";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -13,7 +13,7 @@ import { ClaudeFailure, messagesStream, modelFor, OPUS, SONNET, type StreamResul
 import { featureOn } from "./lib/features";
 import { buildContext } from "./lib/lorekeeper/context";
 import { reservePass, settle, type UsageScopes } from "./lib/lorekeeper/caps";
-import { retrieve } from "./lib/lorekeeper/retrieve";
+import { MAX_CHARS, retrieve } from "./lib/lorekeeper/retrieve";
 import { webPass } from "./lib/lorekeeper/web";
 import { answerPhaseValidator, LOREKEEPER_LIMITS, verdictValidator, webResultValidator, type AnswerParts, type FailureCode, type Quote } from "./lib/validators/lorekeeper";
 import { resolveTableSettings } from "../src/lib/config/campaign-settings";
@@ -74,6 +74,8 @@ export const WATCHDOG_MS = 3 * 60 * 1000;
 export const DELETE_BATCH = 100;
 /** History sent with a question: the last messages of the conversation (L1 keeps HISTORY_TURNS of them). */
 const HISTORY_READ = 8;
+/** Originals of the homebrew entries a question names whose book names join the search (plan homebrew HB20). */
+const BOOK_NAMES = 3;
 
 // ---------------------------------------------------------------- shared helpers (also used by lorekeeper.ts)
 
@@ -157,8 +159,18 @@ export const prepare = internalQuery({
       .reverse()
       .map((m) => ({ role: m.role, text: m.text }));
 
-    const context = await buildContext(ctx, user, campaign);
-    const retrieved = await retrieve(ctx, campaign, questionRow.text);
+    const context = await buildContext(ctx, user, campaign, questionRow.text);
+    const homebrew = context.homebrew ?? [];
+    // Plan homebrew HB20: a question about a renamed copy also searches the books for the original's name, so the book's
+    // own text can be quoted beside it.
+    const originals = homebrew.flatMap((e) => (e.named && e.original !== undefined ? [e.original.name] : [])).slice(0, BOOK_NAMES);
+    const retrieved = await retrieve(ctx, campaign, [...originals, questionRow.text].join(" "));
+    // Homebrew takes its room from the last (least relevant) excerpts, so a pass never carries more text than before.
+    if (homebrew.length > 0) {
+      const room = MAX_CHARS - HOMEBREW_RULES.length - homebrewChars(homebrew);
+      let chars = retrieved.reduce((sum, c) => sum + c.text.length, 0);
+      while (chars > room && retrieved.length > 1) chars -= retrieved.pop()!.text.length;
+    }
     const chunks: PromptChunk[] = retrieved.map((c) => ({ bookId: c.bookId, bookTitle: c.bookTitle, page: c.page, section: c.section, text: c.text }));
     // House-rule pages (Q7) are offered to the model as table rulings: GM calls shared with everyone.
     const rulings: PromptRuling[] = [
@@ -181,6 +193,8 @@ export const prepare = internalQuery({
       chunks,
       rulings,
       context: promptContext,
+      // The book passes only: the internet pass sends no campaign data (convex/lib/lorekeeper/web.ts).
+      homebrew,
       history,
       reservedMicros: answer.reserved?.micros ?? 0,
     };
@@ -621,6 +635,7 @@ export const run = internalAction({
       const { body, sources } = requestBody(prep.question, prep.chunks, prep.rulings, prep.context, prep.history, {
         model: passModel,
         refusalFallback: fallback,
+        homebrew: prep.homebrew,
         ...(prep.short ? { maxTokens: SHORT_MAX_TOKENS } : {}),
       });
       const parser = createAnswerParser(sources);

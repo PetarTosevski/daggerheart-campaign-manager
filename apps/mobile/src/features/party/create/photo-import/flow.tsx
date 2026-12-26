@@ -1,11 +1,12 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import * as ImagePicker from "expo-image-picker";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import { errorMessage } from "../../../../../../../src/lib/convex-errors";
 import { photoImportMessages, unreachableReasonOf } from "../../../../../../../src/lib/errors/photoImport";
 import { MAX_PHOTOS, type ImportDraft, type PhotoReadResult } from "../../../../../../../src/lib/import/draft";
+import { buildOverlay, NO_HOMEBREW } from "../../../../../../../src/lib/homebrew/overlay";
 import { api } from "../../../../convex";
 import type { Id } from "../../../../convex";
 import { Button } from "../../../../ui/button";
@@ -37,6 +38,10 @@ export function PhotoImportFlow({
   const roster = useQuery(api.members.roster, { campaignId });
   // House rule (dcm-jh6d.72): the review checks a multiclass Spellcast pick as the server will.
   const multiclassSpellcast = useQuery(api.ruleSettings.get, { campaignId })?.modes.multiclassSpellcast ?? "book";
+  // Plan homebrew HB20: the review offers the campaign's cards, weapons and armor; asked for only when there are any.
+  const hasHomebrew = useQuery(api.campaigns.get, { campaignId })?.hasHomebrew === true;
+  const homebrew = useQuery(api.homebrew.content, hasHomebrew ? { campaignId } : "skip");
+  const overlay = useMemo(() => (homebrew === undefined ? NO_HOMEBREW : buildOverlay(homebrew)), [homebrew]);
   const [uris, setUris] = useState<string[]>([]);
   const [step, setStep] = useState<Step>({ kind: "pick" });
   const [error, setError] = useState<string | null>(null);
@@ -154,6 +159,14 @@ export function PhotoImportFlow({
   }
 
   if (step.kind === "review") {
+    // The draft may hold homebrew ids, which the review can only show once their entries are here.
+    if (hasHomebrew && homebrew === undefined) {
+      return (
+        <Text accessibilityRole="progressbar" style={s.hint}>
+          Loading the campaign’s homebrew…
+        </Text>
+      );
+    }
     return (
       <ReviewForm
         defaultOwner={roster?.gm.userId}
@@ -162,6 +175,7 @@ export function PhotoImportFlow({
         blank={step.result.blank}
         initial={step.result.draft}
         multiclassSpellcast={multiclassSpellcast}
+        overlay={overlay}
         onSave={(draft, ownerId) => void save(draft, ownerId)}
         owners={owners}
         photoCards={step.result.photoCards}

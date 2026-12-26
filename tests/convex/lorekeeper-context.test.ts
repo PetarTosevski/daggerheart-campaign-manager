@@ -142,11 +142,11 @@ async function seed(w: World) {
   await gm.mutation(api.lorekeeperRulings.pin, { campaignId, ...RULING });
 }
 
-function contextOf(w: World, who: Asker): Promise<LorekeeperContext> {
+function contextOf(w: World, who: Asker | "coGm", question?: string): Promise<LorekeeperContext> {
   return w.t.run(async (ctx) => {
     const user = (await ctx.db.get("users", w.users[who]))!;
     const campaign = (await ctx.db.get("campaigns", w.campaignId))!;
-    return buildContext(ctx, user, campaign);
+    return buildContext(ctx, user, campaign, question);
   });
 }
 
@@ -245,6 +245,36 @@ describe("buildContext canaries (Q4: no GM-only data in any prompt)", () => {
   });
 });
 
+describe("homebrew adversaries (plan homebrew HB20)", () => {
+  test("no homebrew adversary reaches the context of anyone, the GM included, even when the question names it", async () => {
+    const w = await buildWorld();
+    const gm = w.as("gm");
+    const campaignId = w.campaignId;
+    // With the switch on, `create` makes homebrew rows (a key and a mode), which the overlay holds.
+    await w.t.run((ctx) => ctx.db.insert("featureSwitches", { key: "homebrew", mode: "everyone", changedAt: 1, changedBy: w.users.appOwner }));
+    const block = validateCustom(fromSrd(BEAR));
+    const text = "CANARY_HOMEBREW_ADVERSARY_TEXT";
+    const features = block.features.map((f) => ({ ...f, text }));
+    await gm.mutation(api.customAdversaries.create, { campaignId, adversary: { ...block, features, name: "CANARY_HOMEBREW_ADVERSARY" }, idempotencyKey: key() });
+    // The same row in every state the overlay knows: replacing the book's Bear, beside it, archived.
+    await w.t.run(async (ctx) => {
+      const row = (await ctx.db.query("customAdversaries").withIndex("by_campaign_key", (q) => q.eq("campaignId", campaignId).gte("key", "")).first())!;
+      expect(row.mode).toBeDefined();
+      const copy = { ...withoutSystemFields(row), basedOn: undefined };
+      await ctx.db.insert("customAdversaries", { ...copy, key: "canary-replace", mode: "replace", basedOn: "bear" });
+      await ctx.db.insert("customAdversaries", { ...copy, key: "canary-archived", mode: "beside", archivedAt: 1 });
+    });
+    // Homebrew a question may use, so the homebrew path runs.
+    await gm.mutation(api.homebrewCards.createNew, { campaignId, name: "Storm Edge", domain: "blade", level: 1, type: "ability", recallCost: 1, text: "Thunder.", idempotencyKey: key() });
+
+    for (const who of [...ASKERS, "coGm"] as const) {
+      const context = await contextOf(w, who, "What does CANARY_HOMEBREW_ADVERSARY do, and the Bear, and Storm Edge?");
+      expect(context.homebrew?.map((e) => e.name)).toEqual(["Storm Edge"]);
+      expect(JSON.stringify(context)).not.toContain("CANARY");
+    }
+  });
+});
+
 function withoutSystemFields<T extends { _id: unknown; _creationTime: unknown }>(doc: T): Omit<T, "_id" | "_creationTime"> {
   const { _id, _creationTime, ...rest } = doc;
   void _id;
@@ -255,17 +285,27 @@ function withoutSystemFields<T extends { _id: unknown; _creationTime: unknown }>
 describe("context.ts reads nothing GM-only (structural)", () => {
   const source = readFileSync(resolve(__dirname, "../../convex/lib/lorekeeper/context.ts"), "utf8");
 
-  test("imports only the characters, notes-page, permission, frame, SRD and lorekeeper modules", () => {
+  test("imports only the characters, homebrew, notes-page, permission, frame, SRD and lorekeeper modules", () => {
     const imports = [...source.matchAll(/^import[\s\S]*?from\s+"([^"]+)";/gm)].map((m) => m[1]!);
     expect(imports.sort()).toEqual(
       [
+        "../../../src/lib/domain/feature-effects/ids",
+        "../../../src/lib/domain/feature-effects/owned",
         "../../../src/lib/domain/notes/mentions",
         "../../../src/lib/frames/index",
+        "../../../src/lib/homebrew/overlay",
+        "../../../src/lib/homebrew/resolve/card",
+        "../../../src/lib/homebrew/resolve/feature",
+        "../../../src/lib/homebrew/types",
+        "../../../src/lib/lorekeeper/prompt",
         "../../../src/lib/srd/index",
+        "../../../src/lib/srd/loot",
+        "../../../src/lib/srd/types",
         "../../../src/lib/validation/characters",
         "../../_generated/dataModel",
         "../../_generated/server",
         "../characterSheet",
+        "../homebrew",
         "../notes",
         "../permissions",
         "../validators/lorekeeper",
@@ -274,6 +314,12 @@ describe("context.ts reads nothing GM-only (structural)", () => {
     for (const banned of [/codex/i, /encounter/i, /adversar/i, /countdown/i, /session/i, /fear/i, /journalState/, /notesJournals/]) {
       expect(imports.filter((i) => banned.test(i))).toEqual([]);
     }
+  });
+
+  test("never touches the overlay's adversaries (plan homebrew HB20)", () => {
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(code).not.toMatch(/adversar/i);
+    expect(code).not.toContain("homebrewRowsOf");
   });
 
   test("reads only the rulings, the house-rules switch and the GM's journal pages and entries", () => {

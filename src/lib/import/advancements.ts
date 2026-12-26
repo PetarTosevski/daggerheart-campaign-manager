@@ -32,7 +32,8 @@ import {
   type PickChoice,
   type Tier,
 } from "../domain/level-up/index";
-import { getDomainCard } from "../srd/index";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../homebrew/overlay";
+import { resolveCard } from "../homebrew/resolve/card";
 import { TRAIT_IDS } from "../srd/types";
 import { characterSheetSchema, type Advancement, type AdvancementOption, type CharacterSheet, type SubclassRank } from "../validation/characters";
 import type { AdvancementTick } from "./draft";
@@ -187,9 +188,15 @@ function pickOf(tick: AdvancementTick, input: ImportAdvancementsInput): PickChoi
 /**
  * The advancement record of an imported character at `input.level`, built level by level with the level-up rules, and
  * every problem with it. `allowExpansion`: the campaign uses Hope & Fear (cards and multiclass classes).
- * `multiclassSpellcast`: the campaign's house rule for the multiclass Spellcast trait (dcm-jh6d.72).
+ * `multiclassSpellcast`: the campaign's house rule for the multiclass Spellcast trait (dcm-jh6d.72). `overlay`: the
+ * campaign's homebrew (plan homebrew HB20), for the levels and domains of the cards.
  */
-export function importAdvancements(input: ImportAdvancementsInput, allowExpansion: boolean, multiclassSpellcast: MulticlassSpellcastMode = "book"): ImportedAdvancements {
+export function importAdvancements(
+  input: ImportAdvancementsInput,
+  allowExpansion: boolean,
+  multiclassSpellcast: MulticlassSpellcastMode = "book",
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): ImportedAdvancements {
   const empty: ImportedAdvancements = { advancements: [], traitMarks: {}, subclassRank: "foundation", problems: [] };
   if (!Number.isInteger(input.level) || input.level < 1 || input.level > 10) return { ...empty, problems: ["Fill in the level."] };
 
@@ -218,18 +225,18 @@ export function importAdvancements(input: ImportAdvancementsInput, allowExpansio
 
   // Lowest level first, ties in the imported order; each slot takes the first card within reach at its level (a
   // multiclass domain's cards only from the multiclass on), else the first left, which validateLevelUp then refuses.
-  const queue = [...input.domainCards].sort((a, b) => (getDomainCard(a)?.level ?? 99) - (getDomainCard(b)?.level ?? 99));
+  const queue = [...input.domainCards].sort((a, b) => (resolveCard(overlay, a)?.level ?? 99) - (resolveCard(overlay, b)?.level ?? 99));
   const takeCard = (level: number, multiclass: MulticlassChoice | undefined): string => {
     const reach = { classId: input.classId, multiclass };
     const at = queue.findIndex((id) => {
-      const card = getDomainCard(id);
+      const card = resolveCard(overlay, id);
       return card !== undefined && (unlockLevel(reach, card) ?? Infinity) <= level;
     });
     return queue.splice(Math.max(at, 0), 1)[0] ?? "";
   };
   const starting = Array.from({ length: STARTING_CARDS }, () => takeCard(1, undefined)).filter((id) => id !== "");
   let sheet = standIn(input, starting);
-  const ctx = { allowExpansion, domainCardLevels: "book" as const, multiclassSpellcast };
+  const ctx = { allowExpansion, domainCardLevels: "book" as const, multiclassSpellcast, overlay };
   let achievement = STARTING_EXPERIENCES;
 
   for (let level = 2; level <= input.level; level++) {

@@ -4,11 +4,13 @@ import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { tierForLevel } from "../../../../../../../src/lib/domain/characters";
 import type { MulticlassSpellcastMode } from "../../../../../../../src/lib/domain/characters/spellcast";
 import { unlockLevel } from "../../../../../../../src/lib/domain/level-up";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../../../../../../src/lib/homebrew/overlay";
+import { resolveCard } from "../../../../../../../src/lib/homebrew/resolve/card";
 import { experiencesNeeded, importCardsAllowed } from "../../../../../../../src/lib/import/advancements";
 import type { ImportDraft, Unmatched } from "../../../../../../../src/lib/import/draft";
+import { importArmor, importCards, importLabel, importWeapons, sameNameNote } from "../../../../../../../src/lib/import/homebrew";
 import { importProblem } from "../../../../../../../src/lib/import/sheet";
 import { CLASSES } from "../../../../../../../src/lib/srd/classes";
-import { DOMAIN_CARDS } from "../../../../../../../src/lib/srd/domain-cards";
 import { ARMOR, WEAPONS } from "../../../../../../../src/lib/srd/equipment";
 import { TIERED_ARMOR, TIERED_WEAPONS } from "../../../../../../../src/lib/srd/equipment-tiers";
 import { ANCESTRIES, COMMUNITIES } from "../../../../../../../src/lib/srd/heritage";
@@ -73,6 +75,8 @@ type Props = {
   hopeAndFear: boolean;
   /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72; unset = Book), as the server checks the draft. */
   multiclassSpellcast?: MulticlassSpellcastMode;
+  /** The campaign's homebrew (plan homebrew HB20): its cards, weapons and armor are offered, marked Homebrew. */
+  overlay?: HomebrewOverlay;
   owners: Owner[];
   defaultOwner?: Id<"users">;
   saving: boolean;
@@ -94,6 +98,7 @@ export function ReviewForm({
   blank = false,
   hopeAndFear,
   multiclassSpellcast = "book",
+  overlay = NO_HOMEBREW,
   owners,
   defaultOwner,
   saving,
@@ -125,7 +130,7 @@ export function ReviewForm({
     const miss = unmatched.find((u) => u.field === path);
     if (miss) return `Read as “${miss.text}”, which matched nothing: choose it.`;
     if (unreadable.includes(path)) return "Couldn't read this: fill it in.";
-    if (uncertain.includes(path)) return "Not sure this is right: check it against the sheet.";
+    if (uncertain.includes(path)) return offeredNote(path) ?? "Not sure this is right: check it against the sheet.";
     return null;
   };
   const flagged = unreadable.length > 0 || uncertain.length > 0 || unmatched.length > 0;
@@ -133,15 +138,25 @@ export function ReviewForm({
   const ancestries = usable(ANCESTRIES).map((a) => ({ id: a.id, name: a.name }));
   const tier = tierForLevel(Number.isInteger(draft.level) ? Math.min(10, Math.max(1, draft.level)) : 1);
   const cls = CLASSES.find((c) => c.id === draft.classId);
-  const weapons = usable(ALL_WEAPONS).filter((w) => w.tier <= tier && (!w.classId || w.classId === draft.classId));
+  const weapons = usable(importWeapons(ALL_WEAPONS, overlay)).filter((w) => w.tier <= tier && (!w.classId || w.classId === draft.classId));
   const ticks = draft.advancementTicks ?? [];
   // A multiclass counts only with its tick; its domain's cards come within reach at half the level (Book, CB 110).
   const multiclass = ticks.some((t) => t.option === "multiclass") ? draft.multiclass : undefined;
   const reach = { classId: draft.classId, multiclass };
-  const cards = usable(DOMAIN_CARDS)
+  const cards = usable(importCards(overlay))
     .filter((c) => (cls?.domains.includes(c.domain) || c.domain === multiclass?.domainId) && (unlockLevel(reach, c) ?? Infinity) <= draft.level)
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   // Chosen cards the class or level no longer reaches stay listed, ticked, so they can be unticked.
+  const primaries = weapons.filter((w) => w.slot === "primary");
+  const secondaries = weapons.filter((w) => w.slot === "secondary");
+  const armors = usable(importArmor(ALL_ARMOR, overlay)).filter((a) => a.tier <= tier);
+  // HB20: an uncertain name that a book entry and a homebrew one share: the note says to choose between them.
+  const offeredNote = (path: string): string | null => {
+    if (path === "primaryWeaponId") return sameNameNote([draft.primaryWeaponId], primaries);
+    if (path === "secondaryWeaponId") return sameNameNote([draft.secondaryWeaponId ?? ""], secondaries);
+    if (path === "armorId") return sameNameNote([draft.armorId ?? ""], armors);
+    return path === "domainCards" ? sameNameNote(draft.domainCards, cards) : null;
+  };
   const outOfReach = draft.domainCards.filter((id) => !cards.some((c) => c.id === id));
   const cardsAllowed = importCardsAllowed(draft.level, ticks);
   const cardsChosen = draft.domainCards.length;
@@ -149,7 +164,7 @@ export function ReviewForm({
   const cardsNote = note("domainCards");
   const cardsFlagged = cardsNote !== null || missedCards.length > 0;
   const needExperiences = Number.isInteger(draft.level) && draft.level >= 2 ? experiencesNeeded(draft.level) : null;
-  const problem = importProblem(draft, hopeAndFear, multiclassSpellcast) ?? (ownerId === "" ? "Choose who owns the character." : null);
+  const problem = importProblem(draft, hopeAndFear, multiclassSpellcast, overlay) ?? (ownerId === "" ? "Choose who owns the character." : null);
 
   /** Removing an Experience drops it from the "experiences" ticks' targets (positions) and moves later ones up. */
   function removeExperience(index: number) {
@@ -280,7 +295,7 @@ export function ReviewForm({
         label="Primary weapon"
         note={note("primaryWeaponId")}
         onPick={(primaryWeaponId) => set("primaryWeaponId", primaryWeaponId)}
-        options={weapons.filter((w) => w.slot === "primary").map((w) => ({ id: w.id, name: w.name }))}
+        options={primaries.map((w) => ({ id: w.id, name: importLabel(w) }))}
         value={draft.primaryWeaponId}
       />
       <PickRow
@@ -288,7 +303,7 @@ export function ReviewForm({
         none="None"
         note={note("secondaryWeaponId")}
         onPick={(id) => setDraft((d) => withOptional(d, "secondaryWeaponId", id))}
-        options={weapons.filter((w) => w.slot === "secondary").map((w) => ({ id: w.id, name: w.name }))}
+        options={secondaries.map((w) => ({ id: w.id, name: importLabel(w) }))}
         value={draft.secondaryWeaponId ?? ""}
       />
       <PickRow
@@ -296,9 +311,7 @@ export function ReviewForm({
         none="None"
         note={note("armorId")}
         onPick={(id) => setDraft((d) => withOptional(d, "armorId", id))}
-        options={usable(ALL_ARMOR)
-          .filter((a) => a.tier <= tier)
-          .map((a) => ({ id: a.id, name: a.name }))}
+        options={armors.map((a) => ({ id: a.id, name: importLabel(a) }))}
         value={draft.armorId ?? ""}
       />
       <Text style={s.label}>Gold</Text>
@@ -400,7 +413,7 @@ export function ReviewForm({
           </Text>
         ))}
         {cards.length === 0 ? <Text style={s.hint}>Choose a class to list its domain cards.</Text> : null}
-        {[...outOfReach.map((id) => ({ id, name: DOMAIN_CARDS.find((c) => c.id === id)?.name ?? id, level: null as number | null })), ...cards].map((c) => {
+        {[...outOfReach.map((id) => ({ id, name: resolveCard(overlay, id)?.name ?? id, level: null as number | null })), ...cards].map((c) => {
           const on = draft.domainCards.includes(c.id);
           return (
             <CardCheck
@@ -408,7 +421,7 @@ export function ReviewForm({
               detail={c.level === null ? "out of reach: untick it" : `level ${c.level}`}
               full={cardsChosen >= cardsAllowed}
               key={c.id}
-              name={c.name}
+              name={importLabel(c)}
               onChange={(next) => setDraft((d) => ({ ...d, domainCards: next ? [...d.domainCards, c.id] : d.domainCards.filter((id) => id !== c.id) }))}
               photo={photoCards.find((p) => p.id === c.id)}
             />

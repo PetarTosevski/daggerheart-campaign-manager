@@ -6,11 +6,13 @@ import { BrandButton } from "@/components/brand/buttons";
 import { tierForLevel } from "@/lib/domain/characters";
 import type { MulticlassSpellcastMode } from "@/lib/domain/characters/spellcast";
 import { unlockLevel } from "@/lib/domain/level-up";
+import { NO_HOMEBREW, type HomebrewOverlay } from "@/lib/homebrew/overlay";
+import { resolveCard } from "@/lib/homebrew/resolve/card";
 import { experiencesNeeded, importCardsAllowed } from "@/lib/import/advancements";
 import type { AdvancementTick, ImportDraft, Unmatched } from "@/lib/import/draft";
+import { importArmor, importCards, importLabel, importWeapons, sameNameNote, type ImportEntry } from "@/lib/import/homebrew";
 import { importProblem } from "@/lib/import/sheet";
 import { CLASSES } from "@/lib/srd/classes";
-import { DOMAIN_CARDS } from "@/lib/srd/domain-cards";
 import { ARMOR, WEAPONS } from "@/lib/srd/equipment";
 import { TIERED_ARMOR, TIERED_WEAPONS } from "@/lib/srd/equipment-tiers";
 import { ANCESTRIES, COMMUNITIES } from "@/lib/srd/heritage";
@@ -102,6 +104,8 @@ type Props = {
   hopeAndFear: boolean;
   /** The campaign's `multiclassSpellcast` house rule (dcm-jh6d.72; unset = Book), as the server checks the draft. */
   multiclassSpellcast?: MulticlassSpellcastMode;
+  /** The campaign's homebrew (plan homebrew HB20): its cards, weapons and armor are offered, marked Homebrew. */
+  overlay?: HomebrewOverlay;
   owners: Owner[];
   defaultOwner?: Id<"users">;
   saving: boolean;
@@ -114,7 +118,7 @@ type Props = {
  * (its guess kept) or couldn't match are red, each with a note asking for the GM's input (PS2). The GM picks the
  * owner, and Save stays disabled until the draft passes the same checks the server runs.
  */
-export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, photoCards = [], blank = false, hopeAndFear, multiclassSpellcast = "book", owners, defaultOwner, saving, error, onSave }: Props) {
+export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, photoCards = [], blank = false, hopeAndFear, multiclassSpellcast = "book", overlay = NO_HOMEBREW, owners, defaultOwner, saving, error, onSave }: Props) {
   const [draft, setDraft] = useState<ImportDraft>(() => withUnreadableEmpty(initial, unreadable));
   const [inventoryText, setInventoryText] = useState(initial.inventory.join("\n"));
   const [ownerId, setOwnerId] = useState<Id<"users"> | "">(defaultOwner ?? "");
@@ -129,14 +133,14 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
     const miss = unmatched.find((u) => u.field === path);
     if (miss) return `Read as “${miss.text}”, which matched nothing: choose it.`;
     if (unreadable.includes(path)) return "Couldn't read this: fill it in.";
-    if (uncertain.includes(path)) return "Not sure this is right: check it against the sheet.";
+    if (uncertain.includes(path)) return offeredNote(path) ?? "Not sure this is right: check it against the sheet.";
     return null;
   };
   const flagged = unreadable.length > 0 || uncertain.length > 0 || unmatched.length > 0;
 
   const tier = tierForLevel(Number.isInteger(draft.level) ? Math.min(10, Math.max(1, draft.level)) : 1);
   const cls = CLASSES.find((c) => c.id === draft.classId);
-  const weapons = usable(ALL_WEAPONS).filter((w) => w.tier <= tier && (!w.classId || w.classId === draft.classId));
+  const weapons = usable(importWeapons(ALL_WEAPONS, overlay)).filter((w) => w.tier <= tier && (!w.classId || w.classId === draft.classId));
   // A1: only the ticks of tiers the level reaches count; the others wait in state (reachedTier).
   const allTicks = draft.advancementTicks ?? [];
   const tierReached = reachedTier(draft.level);
@@ -145,12 +149,22 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
   // A multiclass counts only with its tick; its domain's cards come within reach at half the level (Book, CB 110).
   const multiclass = ticks.some((t) => t.option === "multiclass") ? draft.multiclass : undefined;
   const reach = { classId: draft.classId, multiclass };
-  const cards = usable(DOMAIN_CARDS)
+  const cards = usable(importCards(overlay))
     .filter((c) => (cls?.domains.includes(c.domain) || c.domain === multiclass?.domainId) && (unlockLevel(reach, c) ?? Infinity) <= draft.level)
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   // A2: chosen cards the class or level doesn't reach are left out of the import (named in a note). Like A1's ticks they
   // stay in state, so they come back when the class or level reaches them again.
   const chosenCards = draft.domainCards.filter((id) => cards.some((c) => c.id === id));
+  const primaries = weapons.filter((w) => w.slot === "primary");
+  const secondaries = weapons.filter((w) => w.slot === "secondary");
+  const armors = usable(importArmor(ALL_ARMOR, overlay)).filter((x) => x.tier <= tier);
+  // HB20: an uncertain name that a book entry and a homebrew one share: the note says to choose between them.
+  const offeredNote = (path: string): Note => {
+    if (path === "primaryWeaponId") return sameNameNote([draft.primaryWeaponId], primaries);
+    if (path === "secondaryWeaponId") return sameNameNote([draft.secondaryWeaponId ?? ""], secondaries);
+    if (path === "armorId") return sameNameNote([draft.armorId ?? ""], armors);
+    return path === "domainCards" ? sameNameNote(chosenCards, cards) : null;
+  };
   const leftOutCards = draft.domainCards.filter((id) => !cards.some((c) => c.id === id));
   // What the import saves and the checks see: the draft without the left-out ticks and cards.
   const reviewed: ImportDraft = { ...draft, domainCards: chosenCards, ...(draft.advancementTicks ? { advancementTicks: ticks } : {}) };
@@ -174,7 +188,7 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
   const fromPhoto = (id: string) => photoCards.find((p) => p.id === id);
   const needExperiences = Number.isInteger(draft.level) && draft.level >= 2 ? experiencesNeeded(draft.level) : null;
   const experiencesNote = note("experiences");
-  const problem = importProblem(reviewed, hopeAndFear, multiclassSpellcast) ?? (ownerId === "" ? "Choose who owns the character." : null);
+  const problem = importProblem(reviewed, hopeAndFear, multiclassSpellcast, overlay) ?? (ownerId === "" ? "Choose who owns the character." : null);
 
   const number = (label: string, key: (typeof NUMBER_KEYS)[number]) => (
     <Field label={label} note={note(key)}>
@@ -182,14 +196,14 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
     </Field>
   );
 
-  const select = (label: string, path: string, value: string, options: { id: string; name: string }[], onChange: (id: string) => void, none?: string) => (
+  const select = (label: string, path: string, value: string, options: ImportEntry[], onChange: (id: string) => void, none?: string) => (
     <Field label={label} note={note(path)}>
       {(p, red) => (
         <select {...p} className={cn(control, red)} value={value} onChange={(e) => onChange(e.target.value)}>
           <option value="">{none ?? "Choose…"}</option>
           {options.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.name}
+              {importLabel(o)}
             </option>
           ))}
         </select>
@@ -283,12 +297,12 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
       </Section>
 
       <Section title="Equipment">
-        {select("Primary weapon", "primaryWeaponId", draft.primaryWeaponId, weapons.filter((w) => w.slot === "primary"), (id) => set("primaryWeaponId", id))}
+        {select("Primary weapon", "primaryWeaponId", draft.primaryWeaponId, primaries, (id) => set("primaryWeaponId", id))}
         {select(
           "Secondary weapon",
           "secondaryWeaponId",
           draft.secondaryWeaponId ?? "",
-          weapons.filter((w) => w.slot === "secondary"),
+          secondaries,
           (id) => setDraft((d) => withOptional(d, "secondaryWeaponId", id)),
           "None",
         )}
@@ -296,7 +310,7 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
           "Armor",
           "armorId",
           draft.armorId ?? "",
-          usable(ALL_ARMOR).filter((x) => x.tier <= tier),
+          armors,
           (id) => setDraft((d) => withOptional(d, "armorId", id)),
           "None",
         )}
@@ -442,7 +456,7 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
         ) : null}
         {leftOutCards.length > 0 ? (
           <p id={leftOutNoteId} className="m-0 text-[14px] text-[#e0b84a]">
-            Left out, out of the class&apos;s or level&apos;s reach: {leftOutCards.map((id) => DOMAIN_CARDS.find((c) => c.id === id)?.name ?? id).join(", ")}.
+            Left out, out of the class&apos;s or level&apos;s reach: {leftOutCards.map((id) => resolveCard(overlay, id)?.name ?? id).join(", ")}.
           </p>
         ) : null}
         {cards.length === 0 ? <p className="m-0 text-[14px] text-[#9fb2b6]">Choose a class to list its domain cards.</p> : null}
@@ -450,7 +464,7 @@ export function ReviewForm({ initial, unreadable, uncertain = [], unmatched, pho
           {cards.map((c) => (
             <CardBox
               key={c.id}
-              name={c.name}
+              name={importLabel(c)}
               detail={`level ${c.level}`}
               checked={chosenCards.includes(c.id)}
               full={cardsChosen >= cardsAllowed}
