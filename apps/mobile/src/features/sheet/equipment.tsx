@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { useHomebrewOverlay } from "../../shell/campaign-provider";
 import { useWritesEnabled } from "../../shell/offline";
 import { space } from "../../theme/spacing";
 import { Button } from "../../ui/button";
@@ -21,9 +22,10 @@ export function EquipmentSection({
   onWeapon: (slot: "primary" | "secondary", id: string | null) => void;
   onArmor: (id: string | null) => void;
 }) {
-  const primary = weaponOf(sheet.primaryWeaponId);
-  const secondary = weaponOf(sheet.secondaryWeaponId);
-  const armor = armorOf(sheet.armorId);
+  const overlay = useHomebrewOverlay();
+  const primary = weaponOf(sheet.primaryWeaponId, overlay);
+  const secondary = weaponOf(sheet.secondaryWeaponId, overlay);
+  const armor = armorOf(sheet.armorId, overlay);
   const writes = useWritesEnabled();
   const [open, setOpen] = useState<"primary" | "secondary" | "armor" | null>(null);
   return (
@@ -65,7 +67,7 @@ export function EquipmentSection({
               Unequip secondary weapon
             </Button>
           ) : null}
-          {weaponChoices(open, sheet, hopeAndFear).map((weapon) => (
+          {weaponChoices(open, sheet, hopeAndFear, overlay).map((weapon) => (
             <Button
               disabled={!writes}
               key={weapon.id}
@@ -85,7 +87,7 @@ export function EquipmentSection({
           <Button disabled={!writes} onPress={() => onArmor(null)} variant="outline">
             Unequip armor
           </Button>
-          {armorChoices(sheet, hopeAndFear).map((item) => (
+          {armorChoices(sheet, hopeAndFear, overlay).map((item) => (
             <Button
               disabled={!writes}
               key={item.id}

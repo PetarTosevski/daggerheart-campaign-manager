@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -8,6 +7,7 @@ import { useWritesEnabled } from "../../shell/offline";
 import { Button } from "../../ui/button";
 import { Loading } from "../../ui/loading";
 
+import { customLabel, useCampaignBlocks } from "./campaign-blocks";
 import { ErrorLine } from "./controls";
 import { CustomEditor } from "./editor";
 import { useAct, useIntent } from "./intent";
@@ -39,7 +39,7 @@ export function CustomAdversaries({
   onAdd: (target: AddTarget) => void;
 }) {
   const writes = useWritesEnabled();
-  const customs = useQuery(api.customAdversaries.list, { campaignId });
+  const { customs } = useCampaignBlocks();
   const create = useIntent(api.customAdversaries.create);
   const remove = useAct(api.customAdversaries.remove);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -94,7 +94,7 @@ export function CustomAdversaries({
                 <View style={advStyles.grow}>
                   <Text style={advStyles.rowName}>{custom.name}</Text>
                   <Text style={advStyles.muted}>
-                    Tier {custom.tier} {custom.type} · Custom
+                    Tier {custom.tier} {custom.type} · {customLabel(custom)}
                   </Text>
                 </View>
               </Pressable>
@@ -104,9 +104,11 @@ export function CustomAdversaries({
                 <StatBlock
                   actions={
                     <>
-                      <Button accessibilityLabel={`Add ${custom.name} to an encounter`} onPress={() => onAdd(customTarget(custom))} variant="outline">
-                        + Add to encounter
-                      </Button>
+                      {custom.archivedAt === undefined ? (
+                        <Button accessibilityLabel={`Add ${custom.name} to an encounter`} onPress={() => onAdd(customTarget(custom))} variant="outline">
+                          + Add to encounter
+                        </Button>
+                      ) : null}
                       <Button disabled={!writes} onPress={() => onEdit(custom._id)} variant="outline">
                         Edit
                       </Button>
@@ -116,7 +118,7 @@ export function CustomAdversaries({
                     </>
                   }
                   block={custom}
-                  subtitle="Custom"
+                  subtitle={customLabel(custom)}
                 />
               ) : null}
             </View>

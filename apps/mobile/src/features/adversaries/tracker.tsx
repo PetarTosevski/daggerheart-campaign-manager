@@ -7,19 +7,20 @@ import { battlePoints } from "../../../../../src/lib/domain/encounters/budget";
 import { MAX_DAMAGE, SEVERITY_LABEL } from "../../../../../src/lib/domain/encounters/damage";
 import { spotlightCostsFear, spotlightLimit, spotlightsThisTurn, spotlightStatus, turnSpotlights } from "../../../../../src/lib/domain/encounters/spotlight";
 import { MAX_FEAR } from "../../../../../src/lib/domain/fear";
-import { ADVERSARIES } from "../../../../../src/lib/srd/adversaries";
-import type { AdversaryDef } from "../../../../../src/lib/srd/types";
+import type { HomebrewOverlay } from "../../../../../src/lib/homebrew/overlay";
+import { resolveAdversary } from "../../../../../src/lib/homebrew/resolve/adversary";
+import { srdAdversary } from "../../../../../src/lib/srd/adversary-lookup";
 import { api, type Id } from "../../convex";
 import { useWritesEnabled } from "../../shell/offline";
 import { Button } from "../../ui/button";
 
+import { customLabel, useAdversaryOverlay } from "./campaign-blocks";
 import { Chip, ErrorLine, Stepper } from "./controls";
 import { StatBlock } from "./stat-block";
 import { advStyles } from "./styles";
 import { STATUS_LABEL, type CustomAdversary, type EncounterInstance, type EncounterView, type StatBlockData } from "./types";
 import { useTracker, type Condition, type FearReason, type TrackerActions } from "./use-tracker";
 
-const SRD_BY_ID = new Map<string, AdversaryDef>(ADVERSARIES.map((a) => [a.id, a]));
 const CONDITIONS: readonly { id: Condition; label: string }[] = [
   { id: "hidden", label: "Hidden" },
   { id: "restrained", label: "Restrained" },
@@ -34,18 +35,27 @@ const REASONS: readonly { id: FearReason; label: string }[] = [
   { id: "interrupt", label: "Interrupt" },
 ];
 
-type Block = { data: StatBlockData; relentless: number | "X" | null };
+type Block = { data: StatBlockData; relentless: number | "X" | null; subtitle?: string };
 
-function blockFor(instance: EncounterInstance, customs: readonly CustomAdversary[]): Block | null {
+/** Whether the server's name, type or tier says that the campaign's copy answers for this book entry. */
+function namedByCampaign(instance: EncounterInstance): boolean {
+  if (instance.source.kind !== "srd" || instance.name === null) return false;
+  const book = srdAdversary(instance.source.adversaryId);
+  return book !== undefined && (book.name !== instance.name || book.type !== instance.type || book.tier !== instance.tier);
+}
+
+/** The instance's stat block as the campaign has it: a replacing copy under the book's id (HB19), or its own block. */
+function blockFor(instance: EncounterInstance, customs: readonly CustomAdversary[], overlay: HomebrewOverlay): Block | null {
   if (instance.source.kind === "srd") {
-    const def = SRD_BY_ID.get(instance.source.adversaryId);
-    return def ? { data: def, relentless: relentlessValue(def) } : null;
+    const def = resolveAdversary(overlay, instance.source.adversaryId);
+    return def ? { data: def, relentless: relentlessValue(def), subtitle: def.homebrew ? "Homebrew" : undefined } : null;
   }
   const { customId } = instance.source;
   const custom = customs.find((c) => c._id === customId);
   if (!custom) return null;
   const x = custom.features.map((f) => /^Relentless \((.+)\)$/.exec(f.name)?.[1]).find((v) => v !== undefined);
-  return { data: custom, relentless: x === undefined ? null : /^\d+$/.test(x) ? Number(x) : "X" };
+  const subtitle = custom.mode === undefined ? undefined : customLabel(custom);
+  return { data: custom, subtitle, relentless: x === undefined ? null : /^\d+$/.test(x) ? Number(x) : "X" };
 }
 
 function SpendFear({ fear, running, actions }: { fear: number; running: boolean; actions: TrackerActions }) {
@@ -200,12 +210,15 @@ function InstanceCard({
   gmTurn,
   nextCostsFear,
   actions,
+  onOpenBlock,
 }: {
   instance: EncounterInstance;
   block: Block | null;
   gmTurn: number;
   nextCostsFear: boolean;
   actions: TrackerActions;
+  /** The stat block was opened: the tracker reads the campaign's copies then. */
+  onOpenBlock: () => void;
 }) {
   const [showBlock, setShowBlock] = useState(false);
   const { hpMax, stressMax, difficulty, major, severe } = instance.stats;
@@ -278,11 +291,17 @@ function InstanceCard({
         </Button>
       </View>
       {block ? (
-        <Button onPress={() => setShowBlock((s) => !s)} variant="pill">
+        <Button
+          onPress={() => {
+            if (!showBlock) onOpenBlock();
+            setShowBlock(!showBlock);
+          }}
+          variant="pill"
+        >
           {showBlock ? "Hide stat block" : "Stat block"}
         </Button>
       ) : null}
-      {block && showBlock ? <StatBlock block={block.data} /> : null}
+      {block && showBlock ? <StatBlock block={block.data} subtitle={block.subtitle} /> : null}
     </View>
   );
 }
@@ -297,6 +316,11 @@ export function Tracker({ campaignId, view, fear, partyTier }: { campaignId: Id<
   const actions = useTracker(campaignId, encounter._id);
   const hasCustom = instances.some((i) => i.source.kind === "custom");
   const customs = useQuery(api.encounterTracking.customBlocks, hasCustom ? { campaignId, encounterId: encounter._id } : "skip");
+  // A replacing copy keeps the book's id, so the instance does not say that it changed (only a new name, type or tier
+  // does): the GM's blocks are read when that shows, or when a book entry's stat block is opened.
+  const [opened, setOpened] = useState(false);
+  const hasBook = instances.some((i) => i.source.kind === "srd");
+  const overlay = useAdversaryOverlay(campaignId, hasBook && (opened || instances.some(namedByCampaign)));
   const nextCostsFear = spotlightCostsFear(turnSpotlights(instances, encounter.gmTurn));
 
   return (
@@ -309,11 +333,12 @@ export function Tracker({ campaignId, view, fear, partyTier }: { campaignId: Id<
         instances.map((instance) => (
           <InstanceCard
             actions={actions}
-            block={blockFor(instance, customs ?? [])}
+            block={blockFor(instance, customs ?? [], overlay)}
             gmTurn={encounter.gmTurn}
             instance={instance}
             key={instance._id}
             nextCostsFear={nextCostsFear}
+            onOpenBlock={() => setOpened(true)}
           />
         ))
       )}

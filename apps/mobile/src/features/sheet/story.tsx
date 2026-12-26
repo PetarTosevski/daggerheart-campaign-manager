@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
+import { resolveLoot } from "../../../../../src/lib/homebrew/resolve/loot";
+import { useHomebrewOverlay } from "../../shell/campaign-provider";
 import { useWritesEnabled } from "../../shell/offline";
 import { colors } from "../../theme/colors";
 import { type } from "../../theme/fonts";
 import { radius, space } from "../../theme/spacing";
 import { Button } from "../../ui/button";
+import { homebrewTag } from "./catalog";
 import { Line, Section, Stepper } from "./chrome";
 import type { SheetData } from "./types";
 
@@ -33,6 +36,7 @@ export function StorySection({
   onRemoveExperience: (experienceId: string) => void;
 }) {
   const writes = useWritesEnabled();
+  const overlay = useHomebrewOverlay();
   return (
     <View style={styles.stack}>
       <Section title="Wealth">
@@ -61,16 +65,21 @@ export function StorySection({
       </Section>
       <Section title="Inventory">
         {sheet.inventory.length === 0 ? <Text style={styles.muted}>Nothing carried.</Text> : null}
-        {sheet.inventory.map((item) => (
-          <View key={item.id} style={styles.row}>
-            <Text style={styles.item}>{item.name}</Text>
-            {canEdit ? (
-              <Button disabled={!writes} onPress={() => onRemoveItem(item.id)} variant="outline">
-                {`Remove ${item.name}`}
-              </Button>
-            ) : null}
-          </View>
-        ))}
+        {sheet.inventory.map((item) => {
+          // A line of the loot list shows the campaign's version of it (plan homebrew HB19).
+          const loot = item.ref === undefined ? undefined : resolveLoot(overlay, item.ref);
+          const name = loot?.name ?? item.name;
+          return (
+            <View key={item.id} style={styles.row}>
+              <Text style={styles.item}>{`${name}${homebrewTag(loot)}`}</Text>
+              {canEdit ? (
+                <Button disabled={!writes} onPress={() => onRemoveItem(item.id)} variant="outline">
+                  {`Remove ${name}`}
+                </Button>
+              ) : null}
+            </View>
+          );
+        })}
         {canEdit ? <Adder disabled={!writes} label="Add item" onAdd={onAddItem} /> : null}
       </Section>
       <Section title="Experiences">

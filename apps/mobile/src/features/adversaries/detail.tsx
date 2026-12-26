@@ -1,4 +1,3 @@
-import { useQuery } from "convex/react";
 import { useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
@@ -10,7 +9,9 @@ import { useWritesEnabled } from "../../shell/offline";
 import { Button } from "../../ui/button";
 import { Sheet } from "../../ui/sheet";
 
+import { homebrewTag } from "../sheet/catalog";
 import { AddToEncounterForm } from "./add-sheet";
+import { useCampaignBlocks } from "./campaign-blocks";
 import { useVisibleAdversaries } from "./catalogue";
 import { Chip, ErrorLine, Stepper } from "./controls";
 import { customTarget } from "./custom";
@@ -54,13 +55,13 @@ function AddAdversaryPicker({
   onClose: () => void;
 }) {
   const campaign = useCampaign();
-  const visible = useVisibleAdversaries(campaign.options.hopeAndFear, campaign.frameId);
-  const customs = useQuery(api.customAdversaries.list, { campaignId });
+  const { customs, overlay } = useCampaignBlocks();
+  const visible = useVisibleAdversaries(campaign.options.hopeAndFear, campaign.frameId, overlay);
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<AddTarget | null>(null);
   const hits = useMemo(() => filterAdversaries(visible, { ...NO_FILTERS, query }).slice(0, PICK_LIMIT), [visible, query]);
   const q = query.trim().toLowerCase();
-  const customHits = (customs ?? []).filter((c) => q === "" || c.name.toLowerCase().includes(q)).slice(0, PICK_LIMIT);
+  const customHits = (customs ?? []).filter((c) => c.archivedAt === undefined && (q === "" || c.name.toLowerCase().includes(q))).slice(0, PICK_LIMIT);
 
   if (target) {
     return <AddToEncounterForm campaignId={campaignId} encounterId={encounterId} encounters={encounters} onClose={onClose} target={target} />;
@@ -81,6 +82,7 @@ function AddAdversaryPicker({
           <Text style={[advStyles.rowName, advStyles.grow]}>{c.name}</Text>
           <Text style={advStyles.muted}>
             T{c.tier} {c.type}
+            {homebrewTag({ homebrew: c.mode })}
           </Text>
         </Pressable>
       ))}
@@ -95,6 +97,7 @@ function AddAdversaryPicker({
           <Text style={[advStyles.rowName, advStyles.grow]}>{def.name}</Text>
           <Text style={advStyles.muted}>
             T{def.tier} {typeLabel(def)}
+            {homebrewTag(def)}
           </Text>
         </Pressable>
       ))}

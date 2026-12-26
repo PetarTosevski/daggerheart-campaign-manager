@@ -1,11 +1,20 @@
-import { hopeMax, scarsMax, tierForLevel } from "../../../../../src/lib/domain/characters";
+import { hopeMax, MAX_LEVEL, scarsMax, tierForLevel } from "../../../../../src/lib/domain/characters";
 import { derivedDefense, derivedThresholds } from "../../../../../src/lib/domain/characters/derived";
+import { withEffects } from "../../../../../src/lib/domain/characters/effects";
 import { spellcastTraitOf } from "../../../../../src/lib/domain/characters/spellcast";
+import type { FeatureScope } from "../../../../../src/lib/domain/class-features/types";
+import { cardsWithin } from "../../../../../src/lib/domain/level-up";
 import { MOVE_LABELS, REST_MOVES, type RestKind, type RestMove } from "../../../../../src/lib/domain/rest/moves";
+import { besideItemIds } from "../../../../../src/lib/equipment-rules";
+import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../../../../src/lib/homebrew/overlay";
+import { resolveArmor } from "../../../../../src/lib/homebrew/resolve/armor";
+import { resolveCard } from "../../../../../src/lib/homebrew/resolve/card";
+import { resolveWeapon } from "../../../../../src/lib/homebrew/resolve/weapon";
+import type { HomebrewMark } from "../../../../../src/lib/homebrew/types";
+import { sourcesFor } from "../../../../../src/lib/party/level-up";
 import { ARMOR as TIER1_ARMOR, WEAPONS as TIER1_WEAPONS } from "../../../../../src/lib/srd/equipment";
 import { TIERED_ARMOR, TIERED_WEAPONS } from "../../../../../src/lib/srd/equipment-tiers";
 import { CLASSES } from "../../../../../src/lib/srd/classes";
-import { DOMAIN_CARDS } from "../../../../../src/lib/srd/domain-cards";
 import { DOMAINS } from "../../../../../src/lib/srd/domains";
 import { ANCESTRIES, COMMUNITIES } from "../../../../../src/lib/srd/heritage";
 import { SUBCLASSES } from "../../../../../src/lib/srd/subclasses";
@@ -55,29 +64,73 @@ export function heritageLine(sheet: Pick<SheetData, "ancestry" | "communityId">)
   return [ancestryLabel(sheet.ancestry), communityName(sheet.communityId)].filter(Boolean).join(" · ");
 }
 
-export function cardName(id: string): string {
-  return DOMAIN_CARDS.find((card) => card.id === id)?.name ?? id;
+/** What a name on the sheet carries when the campaign's own version answers (docs/glossary.md, "Homebrew"). */
+export function homebrewTag(item: { homebrew?: unknown } | null | undefined): string {
+  return item?.homebrew ? " · Homebrew" : "";
 }
 
-export function cardRecall(id: string): number {
-  return DOMAIN_CARDS.find((card) => card.id === id)?.recallCost ?? 0;
+/** A card as the campaign has it (plan homebrew HB19); an unknown id shows as itself. */
+export function cardOf(id: string, overlay: HomebrewOverlay = NO_HOMEBREW): { name: string; recall: number; homebrew?: HomebrewMark } {
+  const card = resolveCard(overlay, id);
+  return card ? { name: card.name, recall: card.recallCost, homebrew: card.homebrew } : { name: id, recall: 0 };
 }
 
-export function weaponOf(id: string | undefined): { name: string; range: string; damage: string; trait: string } | null {
+/** A weapon as the campaign has it, its name marked when it is homebrew. */
+export function weaponOf(
+  id: string | undefined,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): { name: string; range: string; damage: string; trait: string } | null {
   if (!id) return null;
-  const weapon = WEAPONS.find((item) => item.id === id);
+  const weapon = resolveWeapon(overlay, id);
   if (!weapon) return { name: id, range: "", damage: "", trait: "" };
-  return { name: weapon.name, range: weapon.range, damage: weapon.damage, trait: weapon.trait };
+  return { name: `${weapon.name}${homebrewTag(weapon)}`, range: weapon.range, damage: weapon.damage, trait: weapon.trait };
 }
 
-export function armorOf(id: string | undefined): { name: string; score: number; major: number; severe: number } | null {
+/** An armor as the campaign has it, its name marked when it is homebrew. */
+export function armorOf(
+  id: string | undefined,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): { name: string; score: number; major: number; severe: number } | null {
   if (!id) return null;
-  const armor = ARMOR.find((item) => item.id === id);
+  const armor = resolveArmor(overlay, id);
   if (!armor) return { name: id, score: 0, major: 0, severe: 0 };
-  return { name: armor.name, score: armor.baseScore, major: armor.baseThresholds.major, severe: armor.baseThresholds.severe };
+  return {
+    name: `${armor.name}${homebrewTag(armor)}`,
+    score: armor.baseScore,
+    major: armor.baseThresholds.major,
+    severe: armor.baseThresholds.severe,
+  };
 }
 
-export function defenseOf(sheet: SheetData, augments: readonly string[] = []): { evasion: number; armorScore: number } {
+/** The scope only when the campaign has homebrew: the sheet's numbers without any stay as they were (as HB18's roster). */
+function homebrewScope(scope: FeatureScope | undefined): FeatureScope | undefined {
+  return scope?.overlay === undefined || isEmptyOverlay(scope.overlay) ? undefined : scope;
+}
+
+/**
+ * What a call without the campaign's overlay reads of given features that take another's place (HB12b): the pairs as
+ * they stand. With an empty overlay (no homebrew, switched off, or still loading) the replaced one is held, as `owned`.
+ */
+function replacesOf(sheet: SheetData, scope: FeatureScope | undefined): Pick<SheetData, "homebrewFeatures" | "homebrewReplaces"> {
+  if (scope?.overlay !== undefined) return {};
+  return { homebrewFeatures: sheet.homebrewFeatures, homebrewReplaces: sheet.homebrewReplaces };
+}
+
+/**
+ * Evasion, Armor Score and marked Armor Slots. With homebrew in `scope` they come from the whole sheet with its active
+ * effects, as the website's `useDefense` (campaign equipment, held features' passives, the features the GM gave), and
+ * marked slots above a lowered Armor Score are clamped on read.
+ */
+export function defenseOf(
+  sheet: SheetData,
+  augments: readonly string[] = [],
+  scope?: FeatureScope,
+): { evasion: number; armorScore: number; armorMarked: number } {
+  const homebrew = homebrewScope(scope);
+  if (homebrew) {
+    const live = derivedDefense(withEffects(sheet), augments, homebrew);
+    return { evasion: live.evasion, armorScore: live.armorScore, armorMarked: live.armorMarked };
+  }
   const defense = derivedDefense(
     {
       evasion: sheet.evasion,
@@ -86,6 +139,7 @@ export function defenseOf(sheet: SheetData, augments: readonly string[] = []): {
       armorId: sheet.armorId,
       subclassId: sheet.subclassId,
       subclassRank: sheet.subclassRank,
+      ...replacesOf(sheet, scope),
       classId: sheet.classId,
       proficiency: sheet.proficiency,
       ...(sheet.multiclass
@@ -100,15 +154,19 @@ export function defenseOf(sheet: SheetData, augments: readonly string[] = []): {
     },
     augments,
   );
-  return { evasion: defense.evasion, armorScore: defense.armorScore };
+  return { evasion: defense.evasion, armorScore: defense.armorScore, armorMarked: sheet.armorMarked };
 }
 
-export function thresholdsOf(sheet: SheetData): { major: number; severe: number } {
+/** Damage thresholds; `scope` as for `defenseOf`. */
+export function thresholdsOf(sheet: SheetData, scope?: FeatureScope): { major: number; severe: number } {
+  const homebrew = homebrewScope(scope);
+  if (homebrew) return derivedThresholds(sheet, homebrew);
   const thresholds = derivedThresholds({
     level: sheet.level,
     armorId: sheet.armorId,
     subclassId: sheet.subclassId,
     subclassRank: sheet.subclassRank,
+    ...replacesOf(sheet, scope),
     ...(sheet.multiclass
       ? {
           multiclass: {
@@ -122,10 +180,19 @@ export function thresholdsOf(sheet: SheetData): { major: number; severe: number 
   return { major: thresholds.major, severe: thresholds.severe };
 }
 
+/**
+ * The ids a picker offers: the book's (which answer with a live replacing copy), the live beside and new ones, and the
+ * equipped one (an archived homebrew item stays while it is held).
+ */
+function pickerIds(book: readonly { id: string }[], beside: readonly string[], current: string | undefined): string[] {
+  return [...new Set([...book.map((item) => item.id), ...beside, ...(current ? [current] : [])])];
+}
+
 export function weaponChoices(
   slot: "primary" | "secondary",
   sheet: SheetData,
   hopeAndFear: boolean,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
 ): { id: string; name: string }[] {
   const tier = tierForLevel(sheet.level);
   const spellcaster = spellcastTraitOf({
@@ -141,38 +208,43 @@ export function weaponChoices(
       : {}),
   });
   const current = slot === "primary" ? sheet.primaryWeaponId : sheet.secondaryWeaponId;
-  return WEAPONS.filter(
-    (weapon) =>
-      weapon.id === current ||
-      (weapon.slot === slot &&
-        weapon.tier <= tier &&
-        (hopeAndFear || weapon.source === "core") &&
-        (!weapon.classId || weapon.classId === sheet.classId) &&
-        (weapon.category !== "magic" || spellcaster !== null)),
-  ).map((weapon) => ({ id: weapon.id, name: weapon.name }));
+  return pickerIds(WEAPONS, besideItemIds(overlay.weapons), current)
+    .flatMap((id) => resolveWeapon(overlay, id) ?? [])
+    .filter(
+      (weapon) =>
+        weapon.id === current ||
+        (weapon.slot === slot &&
+          weapon.tier <= tier &&
+          (hopeAndFear || weapon.source === "core") &&
+          (!weapon.classId || weapon.classId === sheet.classId) &&
+          (weapon.category !== "magic" || spellcaster !== null)),
+    )
+    .map((weapon) => ({ id: weapon.id, name: `${weapon.name}${homebrewTag(weapon)}` }));
 }
 
-export function armorChoices(sheet: SheetData, hopeAndFear: boolean): { id: string; name: string }[] {
+export function armorChoices(
+  sheet: SheetData,
+  hopeAndFear: boolean,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): { id: string; name: string }[] {
   const tier = tierForLevel(sheet.level);
-  return ARMOR.filter(
-    (armor) => armor.id === sheet.armorId || (armor.tier <= tier && (hopeAndFear || armor.source === "core")),
-  ).map((armor) => ({ id: armor.id, name: armor.name }));
+  return pickerIds(ARMOR, besideItemIds(overlay.armor), sheet.armorId)
+    .flatMap((id) => resolveArmor(overlay, id) ?? [])
+    .filter((armor) => armor.id === sheet.armorId || (armor.tier <= tier && (hopeAndFear || armor.source === "core")))
+    .map((armor) => ({ id: armor.id, name: `${armor.name}${homebrewTag(armor)}` }));
 }
 
-/** Domain cards this class can take at the character's level that are not owned yet. */
-export function deckChoices(sheet: SheetData, hopeAndFear: boolean): { id: string; name: string; level: number }[] {
-  const domains = new Set(classDomains(sheet.classId));
-  if (sheet.multiclass) domains.add(sheet.multiclass.domainId);
-  const owned = new Set(sheet.domainCards.owned);
-  return DOMAIN_CARDS.filter(
-    (card) =>
-      !owned.has(card.id) &&
-      domains.has(card.domain) &&
-      card.level <= sheet.level &&
-      (hopeAndFear || card.source === "core"),
-  )
-    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-    .map((card) => ({ id: card.id, name: card.name, level: card.level }));
+/** Domain cards the character can take at their level and does not own yet, as the campaign has them (`cardsWithin`). */
+export function deckChoices(
+  sheet: SheetData,
+  hopeAndFear: boolean,
+  overlay: HomebrewOverlay = NO_HOMEBREW,
+): { id: string; name: string; level: number }[] {
+  return cardsWithin(sheet, sheet.level, MAX_LEVEL, sourcesFor(hopeAndFear), "book", overlay).map((card) => ({
+    id: card.id,
+    name: `${card.name}${homebrewTag(card)}`,
+    level: card.level,
+  }));
 }
 
 export function traitLabel(id: string): string {

@@ -3,15 +3,18 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { MAX_LEVEL } from "../../../../../../src/lib/domain/characters";
 import { cardsWithin, deckDomains, DOMAIN_CARD_CAP, isAboveLevel, type Tier } from "../../../../../../src/lib/domain/level-up";
+import type { ResolvedCard } from "../../../../../../src/lib/homebrew/resolve/card";
 import { cardName, sourcesFor } from "../../../../../../src/lib/party/level-up";
 import { DOMAINS } from "../../../../../../src/lib/srd/domain-cards";
 import type { DomainCard } from "../../../../../../src/lib/srd/types";
 import type { CharacterSheet } from "../../../../../../src/lib/validation/characters";
 
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { colors } from "../../../theme/colors";
 import { type } from "../../../theme/fonts";
 import { radius, space } from "../../../theme/spacing";
 import { Button } from "../../../ui/button";
+import { homebrewTag } from "../catalog";
 
 import { useLevelUpDraft } from "./draft";
 
@@ -21,7 +24,8 @@ import { useLevelUpDraft } from "./draft";
 // `cardsWithin` at the new level (card level within the reach, half the level for the multiclass domain; not owned; the
 // campaign's sources; L3 Manual: any level, marked "above level"). Choosing fills the level's card first, then an
 // "additional domain card" advancement's card (its tier's cap, DOMAIN_CARD_CAP), as the web's slotFor does; the draft
-// sends them in `levelUp.apply` (`choice.cardId`, the pick's `targets`).
+// sends them in `levelUp.apply` (`choice.cardId`, the pick's `targets`). Plan homebrew HB19: the cards are the campaign's
+// (a replacing copy in the book card's place, the live beside and new ones added), marked Homebrew.
 
 const TYPE_LABEL: Record<DomainCard["type"], string> = { ability: "Ability", spell: "Spell", grimoire: "Grimoire" };
 
@@ -32,12 +36,13 @@ const domainName = (id: string) => DOMAINS.find((d) => d.id === id)?.name ?? id;
 
 export function DomainCardStep({ sheet, hopeAndFear }: { sheet: CharacterSheet; hopeAndFear: boolean }) {
   const { level, draft, setCardId, setPickTargets, domainCardLevels: mode } = useLevelUpDraft();
+  const overlay = useHomebrewOverlay();
   const [filter, setFilter] = useState("all");
   const sources = sourcesFor(hopeAndFear);
   // Reach at the new level, with a multiclass domain picked this level (CB 110), as the web's deck.
   const multiclassing = draft.picks.some((p) => p.option === "multiclass");
   const reach = multiclassing && draft.multiclass ? { ...sheet, multiclass: draft.multiclass } : sheet;
-  const within = (cap: number) => cardsWithin(reach, level, cap, sources, mode);
+  const within = (cap: number) => cardsWithin(reach, level, cap, sources, mode, overlay);
   const reachable = within(MAX_LEVEL);
 
   const chosen = new Map<string, Slot>();
@@ -49,13 +54,13 @@ export function DomainCardStep({ sheet, hopeAndFear }: { sheet: CharacterSheet; 
   const openCount = (draft.cardId ? 0 : 1) + openPicks.length;
 
   /** The open slot a card would fill: the level's card first, then an "additional domain card" pick. */
-  function slotFor(card: DomainCard): Slot | null {
+  function slotFor(card: ResolvedCard): Slot | null {
     if (chosen.has(card.id)) return null;
     if (!draft.cardId) return { kind: "card" };
     const pick = openPicks.find((p) => p.ids.has(card.id));
     return pick ? { kind: "pick", tier: pick.tier } : null;
   }
-  function choose(card: DomainCard, slot: Slot) {
+  function choose(card: ResolvedCard, slot: Slot) {
     if (slot.kind === "card") setCardId(card.id);
     else setPickTargets("domainCard", slot.tier, [card.id]);
   }
@@ -97,7 +102,7 @@ export function DomainCardStep({ sheet, hopeAndFear }: { sheet: CharacterSheet; 
           const above = mode === "manual" && isAboveLevel(reach, card, level);
           return (
             <View key={card.id} style={[styles.card, slot ? styles.cardChosen : null]}>
-              <Text style={styles.cardName}>{card.name}</Text>
+              <Text style={styles.cardName}>{`${card.name}${homebrewTag(card)}`}</Text>
               <Text style={styles.muted}>
                 Level {card.level} {domainName(card.domain)} {TYPE_LABEL[card.type]} · Recall {card.recallCost}
                 {above ? " · Above level" : ""}
@@ -126,7 +131,7 @@ export function DomainCardStep({ sheet, hopeAndFear }: { sheet: CharacterSheet; 
           );
         })}
       </View>
-      <Text style={styles.muted}>Selected: {draft.cardId ? cardName(draft.cardId) : "None"}</Text>
+      <Text style={styles.muted}>Selected: {draft.cardId ? cardName(draft.cardId, overlay) : "None"}</Text>
     </View>
   );
 }

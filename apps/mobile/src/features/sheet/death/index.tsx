@@ -26,7 +26,7 @@ export function DeathSlot(props: SheetSlotProps) {
         {canEdit ? (
           <>
             <DeathMoveControls {...props} deathState={deathState} />
-            <TakeDamage augments={props.augments} character={character} />
+            <TakeDamage augments={props.augments} character={character} hopeAndFear={props.hopeAndFear} />
           </>
         ) : null}
       </DeathBoundary>

@@ -16,6 +16,7 @@ import {
 } from "../../../../../src/lib/domain/environments";
 import { FEAR_HIDDEN_LABEL, fearShown } from "../../../../../src/components/combat-map/hud/fear/hidden";
 import { MAX_FEAR } from "../../../../../src/lib/domain/fear";
+import { resolveAdversary } from "../../../../../src/lib/homebrew/resolve/adversary";
 import { ADVERSARIES } from "../../../../../src/lib/srd/adversaries";
 import { ENVIRONMENTS } from "../../../../../src/lib/srd/environments";
 import { ENVIRONMENT_TYPES, type AdversaryDef, type EnvironmentDef, type EnvironmentFeature } from "../../../../../src/lib/srd/types";
@@ -24,6 +25,7 @@ import { useWritesEnabled } from "../../shell/offline";
 import { Button } from "../../ui/button";
 import { Loading } from "../../ui/loading";
 
+import { useCampaignBlocks } from "./campaign-blocks";
 import { Chip } from "./controls";
 import { newKey } from "./intent";
 import { FeatureText, StatBlock } from "./stat-block";
@@ -215,7 +217,8 @@ export function EnvironmentsTab({
   const shown = useMemo(() => filterEnvironments(visible, filters), [visible, filters]);
   const groups = groupEnvironmentsByTier(shown, limit);
   const more = moreLabel(shown.length, limit);
-  const openedDef = opened ? ADVERSARY_BY_ID.get(opened.adversaryId) : undefined;
+  const { overlay } = useCampaignBlocks();
+  const openedDef = opened ? resolveAdversary(overlay, opened.adversaryId) : undefined;
 
   function setFilter(next: Partial<EnvironmentFilters>) {
     setFilters((current) => ({ ...current, ...next }));
@@ -229,7 +232,7 @@ export function EnvironmentsTab({
       {opened && openedDef ? (
         <View style={advStyles.section}>
           <Text style={advStyles.muted}>From {opened.from}</Text>
-          <StatBlock actions={renderAdversaryActions(openedDef)} block={openedDef} />
+          <StatBlock actions={renderAdversaryActions(openedDef)} block={openedDef} subtitle={openedDef.homebrew ? "Homebrew" : undefined} />
           <Button onPress={() => setOpened(null)} variant="outline">
             Close adversary
           </Button>

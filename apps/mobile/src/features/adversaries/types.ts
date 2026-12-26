@@ -32,7 +32,7 @@ export type StatBlockData = {
   stress: number | null;
   attack: { modifier: number | string; name: string; range: string; damage: string };
   experiences: readonly { name: string; value: number }[];
-  features: readonly { name: string; kind: string; text: string }[];
+  features: readonly { name: string; kind: string; text: string; countdown?: number | string }[];
 };
 
 export const STATUS_LABEL = { draft: "Draft", running: "Running", ended: "Ended" } as const;

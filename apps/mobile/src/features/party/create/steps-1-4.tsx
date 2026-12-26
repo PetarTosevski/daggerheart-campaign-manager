@@ -2,6 +2,9 @@ import { Text, TextInput, View } from "react-native";
 
 import { TRAIT_POOL } from "../../../../../../src/lib/domain/characters";
 import { getAncestry, getClass, getSubclass, getTransformation, PORTRAITS, subclassesForClass, TRAIT_IDS, type TraitId } from "../../../../../../src/lib/srd";
+import { featureId } from "../../../../../../src/lib/domain/feature-effects/ids";
+import { NO_HOMEBREW } from "../../../../../../src/lib/homebrew/overlay";
+import { resolveFeature } from "../../../../../../src/lib/homebrew/resolve/feature";
 import { pronounsFieldLabel } from "../../../../../../src/lib/validation/characters";
 
 import {
@@ -13,6 +16,7 @@ import {
   suggestedTraits,
 } from "../../../../../../src/lib/party/wizard-logic";
 import { Button } from "../../../ui/button";
+import { homebrewTag } from "../../sheet/catalog";
 import { wizardStyles as s } from "./styles";
 import { Choice, Group, HfMini, HopeFearTag, type StepProps } from "./wizard-ui";
 
@@ -172,17 +176,21 @@ export function HeritageStep({ state, update, opts }: StepProps) {
           </View>
           {form ? (
             <View style={s.chipRow}>
-              {form.features.map((f) => (
-                <Choice
-                  key={f.name}
-                  checked={state.shapeFeature === f.name}
-                  label={f.name}
-                  onPress={() => update({ shapeFeature: f.name })}
-                >
-                  <Text style={s.choiceTitle}>{f.name}</Text>
-                  <Text style={s.hint}>{f.text}</Text>
-                </Choice>
-              ))}
+              {form.features.map((f) => {
+                // The campaign's name and text; the sheet keeps the book's name (its feature id is built from it).
+                const shown = resolveFeature(opts.overlay ?? NO_HOMEBREW, featureId("ancestry", form.id, f.name));
+                return (
+                  <Choice
+                    key={f.name}
+                    checked={state.shapeFeature === f.name}
+                    label={shown?.name ?? f.name}
+                    onPress={() => update({ shapeFeature: f.name })}
+                  >
+                    <Text style={s.choiceTitle}>{`${shown?.name ?? f.name}${homebrewTag(shown)}`}</Text>
+                    <Text style={s.hint}>{shown?.text ?? f.text}</Text>
+                  </Choice>
+                );
+              })}
             </View>
           ) : null}
         </Group>

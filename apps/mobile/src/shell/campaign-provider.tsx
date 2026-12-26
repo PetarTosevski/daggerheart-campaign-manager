@@ -1,8 +1,9 @@
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { buildOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../../../src/lib/homebrew/overlay";
 import { api } from "../convex";
 import { colors } from "../theme/colors";
 import { space } from "../theme/spacing";
@@ -19,6 +20,18 @@ type CampaignState =
 
 const CampaignContext = createContext<CampaignState | null>(null);
 
+type HomebrewState = {
+  /** The campaign's cards, features and items (never adversaries: `homebrew.content` does not send them). */
+  overlay: HomebrewOverlay;
+  /** The campaign has homebrew that has not arrived yet (the overlay is empty until it does). */
+  loading: boolean;
+};
+
+const NONE: HomebrewState = { overlay: NO_HOMEBREW, loading: false };
+const LOADING: HomebrewState = { overlay: NO_HOMEBREW, loading: true };
+
+const HomebrewContext = createContext<HomebrewState>(NONE);
+
 export function firstParam(value: string | string[] | undefined): string {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value[0] ?? "";
@@ -28,6 +41,10 @@ export function firstParam(value: string | string[] | undefined): string {
 /**
  * Subscribes to `campaigns.get` once. A null result is "Not found".
  * The role on the result is the campaign role.
+ *
+ * While the campaign has homebrew (`hasHomebrew`) it also subscribes to `homebrew.content`, once for every screen
+ * (plan homebrew HB19, as the website's HomebrewProvider): readers call `useHomebrewOverlay()` and resolve through
+ * src/lib/homebrew/resolve. A campaign without homebrew costs no query.
  */
 export function CampaignProvider({
   campaignId,
@@ -43,7 +60,27 @@ export function CampaignProvider({
       : campaign === undefined
         ? { status: "loading" }
         : { status: "ready", campaign };
-  return <CampaignContext.Provider value={state}>{children}</CampaignContext.Provider>;
+  const hasHomebrew = campaign?.hasHomebrew === true;
+  const content = useQuery(api.homebrew.content, hasHomebrew ? { campaignId: campaign._id } : "skip");
+  const homebrew = useMemo<HomebrewState>(() => {
+    if (!hasHomebrew) return NONE;
+    return content === undefined ? LOADING : { overlay: buildOverlay(content), loading: false };
+  }, [hasHomebrew, content]);
+  return (
+    <CampaignContext.Provider value={state}>
+      <HomebrewContext.Provider value={homebrew}>{children}</HomebrewContext.Provider>
+    </CampaignContext.Provider>
+  );
+}
+
+/** The campaign's homebrew overlay; empty outside a campaign, while it loads, or for a campaign without any. */
+export function useHomebrewOverlay(): HomebrewOverlay {
+  return useContext(HomebrewContext).overlay;
+}
+
+/** Whether the campaign's homebrew is still on its way (for a screen that would drop unknown ids meanwhile). */
+export function useHomebrewLoading(): boolean {
+  return useContext(HomebrewContext).loading;
 }
 
 export function useCampaignState(): CampaignState {

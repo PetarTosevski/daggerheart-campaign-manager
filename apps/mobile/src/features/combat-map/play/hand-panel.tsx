@@ -2,11 +2,14 @@ import { useQuery } from "convex/react";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { resolveCard } from "../../../../../../src/lib/homebrew/resolve/card";
 import { api, type Id } from "../../../convex";
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useWritesEnabled } from "../../../shell/offline";
 import { colors } from "../../../theme/colors";
 import { radius, space } from "../../../theme/spacing";
 import { Button } from "../../../ui/button";
+import { homebrewTag } from "../../sheet/catalog";
 import { Stepper } from "../../sheet/chrome";
 import { useIntent } from "../../sheet/dice/intent";
 
@@ -56,7 +59,8 @@ function titleOf(card: Pick<HandCard, "name">, use: Pick<HandUse, "name">, many:
  * enemy in range" or without targets plays at once (the server fills the targets in); one that picks creatures opens
  * its picker (enemies, allies or anyone, as the card says); numbers the card asks first get steppers; a `choose` the
  * server asks for comes back as option chips. Exhausted cards and spent uses are disabled with their reset. Results
- * show the dice, Hit / Miss, damage, "waiting for the GM" and the Minion pick.
+ * show the dice, Hit / Miss, damage, "waiting for the GM" and the Minion pick. The server lists the campaign's version of
+ * each card (plan homebrew HB3), so its uses are what `useCard` gets; the overlay only marks the name here.
  */
 export function HandPanel({ campaignId, layout, view }: { campaignId: Id<"campaigns">; layout: CombatSlotProps["layout"]; view: OkView }) {
   const hand = useQuery(api.combatCardsReads.hand, { campaignId, characterId: view.characterId });
@@ -64,6 +68,7 @@ export function HandPanel({ campaignId, layout, view }: { campaignId: Id<"campai
   const writes = useWritesEnabled();
   const [form, setForm] = useState<Form | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
+  const overlay = useHomebrewOverlay();
 
   if (hand === undefined) {
     return (
@@ -124,7 +129,7 @@ export function HandPanel({ campaignId, layout, view }: { campaignId: Id<"campai
         const uses = actionUses(card);
         return (
           <View key={card.cardId} style={styles.card} testID={`combat-hand-card-${card.cardId}`}>
-            <Text style={dockText.title}>{card.name}</Text>
+            <Text style={dockText.title}>{`${card.name}${homebrewTag(resolveCard(overlay, card.cardId))}`}</Text>
             <Text style={dockText.hint}>{card.state === "exhausted" ? (card.resetLabel ?? "Exhausted") : "Ready"}</Text>
             {uses.map((use) => {
               const blocked = blockedReason(card, use);

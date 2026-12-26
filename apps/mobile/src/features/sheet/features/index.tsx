@@ -7,10 +7,12 @@ import { ClassFeaturesPanel } from "./class-features";
 import { ClassExtras } from "./extras/class-extras";
 import { FrameExtras } from "./extras/frame-extras";
 import { useExtrasView } from "./extras/use-extras-view";
+import { HomebrewFeaturesSection } from "./homebrew";
 import { LunarPhasesSection } from "./lunar";
 
 /**
  * The sheet's features slot (D5): the Class Features panel first, then the
+ * homebrew features the character holds (plan homebrew HB19), then the
  * class extras (Druid Beastform, Beastbound Companion), then the Lunar
  * Phases section (holder only, Hope & Fear on), then the frame extras
  * (Motherboard, Beast Feast, Castle High). Mirrors the website order:
@@ -30,6 +32,7 @@ export function FeaturesSlot(props: SheetSlotProps) {
       style={styles.stack}
     >
       <ClassFeaturesPanel {...props} />
+      <HomebrewFeaturesSection character={character} hopeAndFear={props.hopeAndFear} />
       {view ? <ClassExtras characterId={character._id} view={view} /> : null}
       <LunarPhasesSection {...props} />
       {view ? (

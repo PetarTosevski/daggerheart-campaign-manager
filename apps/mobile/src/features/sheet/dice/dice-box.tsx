@@ -10,17 +10,18 @@ import { TYPED_MODIFIER_MAX, weaponDice } from "../../../../../../src/lib/domain
 import { ikonisWeapon } from "../../../../../../src/lib/domain/dice/ikonis";
 import type { RollRecord } from "../../../../../../src/lib/domain/duality";
 import { holdsSlayer, holdsTide, slayerDice, tideTokens } from "../../../../../../src/lib/domain/session-features";
+import { resolveWeapon } from "../../../../../../src/lib/homebrew/resolve/weapon";
 import { consequence, earlierText, outcomeText, outcomeTone, partsText, poolLabel, signed } from "../../../../../../src/lib/party/roll-copy";
-import { WEAPONS } from "../../../../../../src/lib/srd/equipment";
 import { TRAIT_IDS, type TraitId } from "../../../../../../src/lib/srd/types";
 import { api, type Id } from "../../../convex";
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useWritesEnabled } from "../../../shell/offline";
 import { colors } from "../../../theme/colors";
 import { type } from "../../../theme/fonts";
 import { radius, space } from "../../../theme/spacing";
 import { Button } from "../../../ui/button";
 import { RollResult } from "../../../ui/roll-result";
-import { traitLabel } from "../catalog";
+import { homebrewTag, traitLabel } from "../catalog";
 import type { RollRules } from "../optimistic";
 import type { SheetCharacter } from "../types";
 import { useIntent } from "./intent";
@@ -104,20 +105,23 @@ export function DiceBox({
   const choices = useQuery(api.rolls.pendingChoices, { characterId: character._id });
 
   const motherboard = extras?.motherboard ?? null;
-  const scope: FeatureScope = { hopeAndFear, ikonis: motherboard !== null };
+  // Plan homebrew HB19: the campaign's weapons, features and effects (its version in the book's place).
+  const overlay = useHomebrewOverlay();
+  const scope: FeatureScope = { hopeAndFear, ikonis: motherboard !== null, overlay };
+  const weaponIn = (id: string | undefined) => (id ? resolveWeapon(overlay, id) : undefined);
   const ikonis = motherboard && sheet ? ikonisWeapon(motherboard.ikonis, motherboard.installed, sheet.level, sheet.proficiency) : null;
   const overrides = sheet ? weaponOverrides(sheet, CLASS_FEATURES, scope) : [];
   const allOptions = sheet ? rollOptions(sheet, mode, CLASS_FEATURES, scope) : [];
   const strikeOverride = overrides.some((o) => o.key === "brawlersStrike");
   const weapons = [
     { key: "primary", id: view.primaryWeaponId },
-    { key: "secondary", id: view.secondaryWeaponId ?? "" },
+    { key: "secondary", id: view.secondaryWeaponId },
   ].flatMap(({ key, id }) => {
-    const w = id ? WEAPONS.find((x) => x.id === id) : undefined;
+    const w = weaponIn(id);
     if (!w || (w.id === BRAWLERS_STRIKE && strikeOverride)) return [];
     try {
       const { dice, flat } = weaponDice(w.damage, view.proficiency, w.id === BRAWLERS_STRIKE);
-      return [{ key, label: `${key === "primary" ? "Primary" : "Secondary"}: ${w.name} (${poolLabel(dice, flat)})`, dice }];
+      return [{ key, label: `${key === "primary" ? "Primary" : "Secondary"}: ${w.name}${homebrewTag(w)} (${poolLabel(dice, flat)})`, dice }];
     } catch {
       return [];
     }
@@ -128,7 +132,7 @@ export function DiceBox({
   const magicSource =
     mode === "damage" &&
     ((damageSourceKey === "primary" || damageSourceKey === "secondary"
-      ? WEAPONS.find((w) => w.id === (damageSourceKey === "primary" ? view.primaryWeaponId : view.secondaryWeaponId))?.damageType
+      ? weaponIn(damageSourceKey === "primary" ? view.primaryWeaponId : view.secondaryWeaponId)?.damageType
       : overrides.find((o) => o.key === damageSourceKey)?.damageType) === "magic");
   const options = allOptions.filter((o) => !(o.physicalOnly && magicSource));
   const useIkonis = mode === "action" && ikonisAttack && ikonis !== null;

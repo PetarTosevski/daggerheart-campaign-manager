@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useMutation, useQuery } from "convex/react";
 
+import { BUILT_IN_KEYS } from "../../../../../../src/lib/domain/class-features/built-in";
+import { builtInKeyOff } from "../../../../../../src/lib/domain/class-features/built-in-off";
 import { rallyDieStress } from "../../../../../../src/lib/domain/class-features/held-dice";
 import { classActions, hopeFeature } from "../../../../../../src/lib/domain/class-features/hooks";
 import {
@@ -23,15 +25,21 @@ import {
   tideCapacity,
   tideTokens,
 } from "../../../../../../src/lib/domain/session-features";
+import { featureId } from "../../../../../../src/lib/domain/feature-effects/ids";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../../../../../src/lib/homebrew/overlay";
+import { resolveFeature } from "../../../../../../src/lib/homebrew/resolve/feature";
+import type { HomebrewMark } from "../../../../../../src/lib/homebrew/types";
 import { costLabel, inputMissing } from "../../../../../../src/lib/party/features";
 import type { CharacterSheet } from "../../../../../../src/lib/validation/characters";
 import { api } from "../../../convex";
 import type { Id } from "../../../convex";
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useWritesEnabled } from "../../../shell/offline";
 import { colors } from "../../../theme/colors";
 import { type } from "../../../theme/fonts";
 import { hit, radius, space } from "../../../theme/spacing";
 import { Button } from "../../../ui/button";
+import { homebrewTag } from "../catalog";
 import type { SheetSlotProps } from "../contract";
 import type { SheetData } from "../types";
 import { useFeatureIntent } from "./intent";
@@ -188,6 +196,20 @@ function DamageDicePicker({
   );
 }
 
+/** A D5 entry as the campaign prints it: `homebrew` when a copy with the book's steps renamed or reworded it. */
+type CampaignFeature = FeatureMeta & { homebrew?: HomebrewMark };
+
+/**
+ * The entry with the campaign's name and text (plan homebrew HB19): a text-only copy keeps the built-in code (HB17), so
+ * its button stays and says the campaign's words. An entry that is one part of a feature under its own name (Strange
+ * Patterns' benefit) keeps the book's.
+ */
+function asCampaignHas(overlay: HomebrewOverlay, feature: FeatureMeta, id: string | undefined): CampaignFeature {
+  const row = id === undefined ? undefined : resolveFeature(overlay, id);
+  if (id === undefined || row?.homebrew === undefined || resolveFeature(NO_HOMEBREW, id)?.name !== feature.name) return feature;
+  return { ...feature, name: row.name, text: row.text, homebrew: row.homebrew };
+}
+
 function FeatureCard({
   feature,
   parsed,
@@ -198,7 +220,7 @@ function FeatureCard({
   party,
   variant,
 }: {
-  feature: FeatureMeta;
+  feature: CampaignFeature;
   parsed: CharacterSheet;
   character: SheetSlotProps["character"];
   campaignId: Id<"campaigns">;
@@ -366,6 +388,7 @@ function FeatureCard({
         >
           {`✦ ${useLabel}`}
         </Button>
+        {feature.homebrew ? <FeatureNote>Homebrew</FeatureNote> : null}
         {feature.automation === "assist" ? (
           <FeatureNote>Reminder: the Hope is spent here; apply the effect at the table.</FeatureNote>
         ) : null}
@@ -377,7 +400,7 @@ function FeatureCard({
 
   return (
     <FeatureRow
-      title={feature.name}
+      title={`${feature.name}${homebrewTag(feature)}`}
       cost={cost ?? (feature.automation === "assist" ? "reminder" : undefined)}
       text={feature.text}
     >
@@ -487,7 +510,7 @@ function stateEntries(parsed: CharacterSheet): [string, string][] {
   );
 }
 
-function sessionChips(parsed: CharacterSheet, hopeAndFear: boolean): string[] {
+function sessionChips(parsed: CharacterSheet, hopeAndFear: boolean, overlay: HomebrewOverlay): string[] {
   const chips: string[] = [];
   const slayer = slayerDice(parsed);
   if (holdsSlayer(parsed) && slayer > 0) {
@@ -498,7 +521,7 @@ function sessionChips(parsed: CharacterSheet, hopeAndFear: boolean): string[] {
     chips.push(`Tide tokens ${tide}/${tideCapacity(parsed)}`);
   }
   const die = parsed.sessionFeatures?.moonDie;
-  const phase = currentPhase(parsed, { hopeAndFear, ikonis: false });
+  const phase = currentPhase(parsed, { hopeAndFear, ikonis: false, overlay });
   if (die !== undefined && phase) chips.push(`Moon die ${die}: ${phase.name}`);
   return chips;
 }
@@ -512,32 +535,36 @@ function blockedReason(parsed: CharacterSheet, character: SheetSlotProps["charac
   return null;
 }
 
-/** The combined Hope-feature block and Features-box (website: `HopeFeatureBlock` + `FeaturesBox`). */
+/**
+ * The combined Hope-feature block and Features-box (website: `HopeFeatureBlock` + `FeaturesBox`). Plan homebrew HB17 /
+ * HB19: a built-in feature whose campaign copy has its own steps is not offered (`builtInKeyOff`; the server refuses
+ * it); what it already put on the sheet still shows and ends here.
+ */
 export function ClassFeaturesPanel(props: SheetSlotProps) {
   const { campaignId, character, canEdit, hopeAndFear } = props;
   const parsed = useMemo(
     () => parseFeatureSheet(character.sheet as SheetData & Record<string, unknown>),
     [character.sheet],
   );
-  const hope = parsed
-    ? classFeaturesAvailable(parsed.classId, hopeAndFear)
-      ? hopeFeature(parsed)
-      : undefined
-    : undefined;
+  const overlay = useHomebrewOverlay();
+  const classHope = parsed && classFeaturesAvailable(parsed.classId, hopeAndFear) ? hopeFeature(parsed) : undefined;
+  const hope = classHope && !builtInKeyOff(overlay, classHope.key) ? classHope : undefined;
   const actions = useMemo(() => {
     if (!parsed) return [];
     const held = parsed.heldDice ?? [];
-    return classActions(parsed).filter((f) =>
-      f.key === rallyDieStress.key
-        ? held.some((d) => d.kind === "rally")
-        : [parsed.classId, parsed.multiclass?.classId].some(
-            (id) =>
-              id !== undefined &&
-              classFeaturesAvailable(id, hopeAndFear) &&
-              CLASS_FEATURES[id]?.classActions?.includes(f),
-          ),
+    return classActions(parsed).filter(
+      (f) =>
+        !builtInKeyOff(overlay, f.key) &&
+        (f.key === rallyDieStress.key
+          ? held.some((d) => d.kind === "rally")
+          : [parsed.classId, parsed.multiclass?.classId].some(
+              (id) =>
+                id !== undefined &&
+                classFeaturesAvailable(id, hopeAndFear) &&
+                CLASS_FEATURES[id]?.classActions?.includes(f),
+            )),
     );
-  }, [parsed, hopeAndFear]);
+  }, [parsed, hopeAndFear, overlay]);
 
   const needsParty =
     canEdit &&
@@ -556,7 +583,7 @@ export function ClassFeaturesPanel(props: SheetSlotProps) {
   const conditions = parsed.conditions ?? [];
   const held = parsed.heldDice ?? [];
   const state = stateEntries(parsed);
-  const session = sessionChips(parsed, hopeAndFear);
+  const session = sessionChips(parsed, hopeAndFear, overlay);
   const showHope = hope !== undefined && canEdit && hope.use !== undefined;
   const hasHopeBlock = showHope || effects.length > 0;
   const hasFeaturesBox =
@@ -576,7 +603,7 @@ export function ClassFeaturesPanel(props: SheetSlotProps) {
     >
       {hope && showHope ? (
         <FeatureCard
-          feature={hope}
+          feature={asCampaignHas(overlay, hope, featureId("hope", parsed.classId))}
           parsed={parsed}
           character={character}
           campaignId={campaignId as Id<"campaigns">}
@@ -590,7 +617,7 @@ export function ClassFeaturesPanel(props: SheetSlotProps) {
       {actions.map((f) => (
         <FeatureCard
           key={f.key}
-          feature={f}
+          feature={asCampaignHas(overlay, f, BUILT_IN_KEYS[f.key])}
           parsed={parsed}
           character={character}
           campaignId={campaignId as Id<"campaigns">}

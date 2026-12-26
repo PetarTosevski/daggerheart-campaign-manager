@@ -1,4 +1,5 @@
 import type { PcDamageRules } from "../../../../../src/lib/domain/characters/index";
+import type { FeatureScope } from "../../../../../src/lib/domain/class-features/types";
 import { armorOf, defenseOf, hopeMax, scarsMax, thresholdsOf } from "./catalog";
 import { Line, Section, Stepper } from "./chrome";
 import { canMarkStress } from "./optimistic";
@@ -7,20 +8,23 @@ import type { Resource, SheetData } from "./types";
 export function ResourcesSection({
   sheet,
   augments,
+  scope,
   readOnly,
   rules,
   onStep,
 }: {
   sheet: SheetData;
   augments: readonly string[];
+  /** The campaign's scope with its homebrew (plan homebrew HB19). */
+  scope: FeatureScope;
   readOnly: boolean;
   rules: PcDamageRules;
   onStep: (resource: Resource, delta: number) => void;
 }) {
-  const shown = (resource: Resource) => (resource === "armor" ? sheet.armorMarked : sheet[resource]);
-  const defense = defenseOf(sheet, augments);
-  const thresholds = thresholdsOf(sheet);
-  const armor = armorOf(sheet.armorId);
+  const defense = defenseOf(sheet, augments, scope);
+  const shown = (resource: Resource) => (resource === "armor" ? defense.armorMarked : sheet[resource]);
+  const thresholds = thresholdsOf(sheet, scope);
+  const armor = armorOf(sheet.armorId, scope.overlay);
   const hopeCap = hopeMax(shown("scars"), sheet.hopeSlotBonus);
   const scarCap = scarsMax(sheet.hopeSlotBonus);
   return (

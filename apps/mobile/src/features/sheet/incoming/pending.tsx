@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 
 import { api } from "../../../convex";
 import type { Id } from "../../../convex";
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useWritesEnabled } from "../../../shell/offline";
 import { colors } from "../../../theme/colors";
 import { type } from "../../../theme/fonts";
@@ -80,7 +81,7 @@ function HitCard({
   const mode = promptMode(view);
   const { kicker, title } = promptTitle(view, characterName);
   const question = promptQuestion(view);
-  const cards = cardsToPlay(view);
+  const cards = cardsToPlay(view, useHomebrewOverlay());
   const features = view.features ?? [];
   const grants = view.grants ?? [];
   const busy = respond.pending || !writes;
@@ -196,7 +197,7 @@ function Answers({ mode, view, busy, onAnswer }: { mode: ReturnType<typeof promp
 }
 
 function CardItem({ cardId, disabled, onUse }: { cardId: string; disabled: boolean; onUse: () => void }) {
-  const card = cardDisplay(cardId);
+  const card = cardDisplay(cardId, useHomebrewOverlay());
   return (
     <View style={[styles.item, { borderColor: card.color }]} testID="incoming-hit-card">
       <Text style={styles.itemName}>{card.name}</Text>

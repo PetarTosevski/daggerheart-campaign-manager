@@ -8,6 +8,11 @@ import type { StatBlockData } from "./types";
 
 const KIND_LABEL: Record<string, string> = { passive: "Passive", action: "Action", reaction: "Reaction", evolution: "Evolution" };
 
+/** A custom block's plain number as the book prints it ("Countdown (4)"); a printed label as it is. */
+function countdownLabel(countdown: number | string): string {
+  return typeof countdown === "number" ? `Countdown (${countdown})` : countdown;
+}
+
 export function FeatureText({ text }: { text: string }) {
   return (
     <>
@@ -70,6 +75,7 @@ export function StatBlock({ block, actions, subtitle }: { block: StatBlockData; 
         <View key={`${feature.name}-${i}`} style={advStyles.section}>
           <Text style={advStyles.h3}>
             {feature.name} - {KIND_LABEL[feature.kind] ?? feature.kind}
+            {feature.countdown === undefined ? "" : ` · ${countdownLabel(feature.countdown)}`}
           </Text>
           <FeatureText text={feature.text} />
         </View>

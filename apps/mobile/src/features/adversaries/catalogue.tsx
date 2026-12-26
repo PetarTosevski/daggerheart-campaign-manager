@@ -18,10 +18,14 @@ import {
   type CatalogueTier,
 } from "../../../../../src/lib/adversaries/catalogue";
 import { adversariesFor } from "../../../../../src/lib/domain/adversaries";
+import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../../../../src/lib/homebrew/overlay";
+import { resolveAdversary, type ResolvedAdversary } from "../../../../../src/lib/homebrew/resolve/adversary";
 import { ADVERSARIES } from "../../../../../src/lib/srd/adversaries";
-import { ADVERSARY_TYPES, type AdversaryDef } from "../../../../../src/lib/srd/types";
+import { ADVERSARY_TYPES } from "../../../../../src/lib/srd/types";
 import { Button } from "../../ui/button";
+import { homebrewTag } from "../sheet/catalog";
 
+import { useCampaignBlocks } from "./campaign-blocks";
 import { Chip } from "./controls";
 import { StatBlock } from "./stat-block";
 import { advStyles } from "./styles";
@@ -29,9 +33,15 @@ import { advStyles } from "./styles";
 const TIERS: readonly CatalogueTier[] = [1, 2, 3, 4];
 const NO_COLLAPSED: ReadonlySet<number> = new Set();
 
-/** The adversaries this campaign can use (Core, Hope & Fear with the switch on, frame-exclusive blocks in their frame). */
-export function useVisibleAdversaries(hopeAndFear: boolean, frameId: string): AdversaryDef[] {
-  return useMemo(() => adversariesFor(ADVERSARIES, { hopeAndFear, frameId }), [hopeAndFear, frameId]);
+/**
+ * The adversaries this campaign can use (Core, Hope & Fear with the switch on, frame-exclusive blocks in their frame).
+ * With the GM's homebrew blocks in `overlay` a replaced entry is listed once, as the campaign has it (HB19).
+ */
+export function useVisibleAdversaries(hopeAndFear: boolean, frameId: string, overlay: HomebrewOverlay = NO_HOMEBREW): ResolvedAdversary[] {
+  return useMemo(() => {
+    const book: ResolvedAdversary[] = adversariesFor(ADVERSARIES, { hopeAndFear, frameId });
+    return isEmptyOverlay(overlay) ? book : book.map((def) => resolveAdversary(overlay, def.id) ?? def);
+  }, [hopeAndFear, frameId, overlay]);
 }
 
 /**
@@ -45,9 +55,10 @@ export function Catalogue({
 }: {
   hopeAndFear: boolean;
   frameId: string;
-  renderActions: (def: AdversaryDef) => ReactNode;
+  renderActions: (def: ResolvedAdversary) => ReactNode;
 }) {
-  const visible = useVisibleAdversaries(hopeAndFear, frameId);
+  const { overlay } = useCampaignBlocks();
+  const visible = useVisibleAdversaries(hopeAndFear, frameId, overlay);
   const [filters, setFilters] = useState<CatalogueFilters>(NO_FILTERS);
   const [sort, setSort] = useState<CatalogueSort>("name");
   const [limit, setLimit] = useState(PAGE_FIRST);
@@ -126,10 +137,11 @@ export function Catalogue({
                     <Text style={advStyles.muted}>
                       {typeLabel(def)} · Difficulty {def.difficulty} · HP {def.hp}
                       {def.source === "hope-and-fear" ? " · H&F" : ""}
+                      {homebrewTag(def)}
                     </Text>
                   </View>
                 </Pressable>
-                {open ? <StatBlock actions={renderActions(def)} block={def} /> : null}
+                {open ? <StatBlock actions={renderActions(def)} block={def} subtitle={def.homebrew ? "Homebrew" : undefined} /> : null}
               </View>
             );
           })}

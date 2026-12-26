@@ -17,6 +17,7 @@ import { TRAIT_IDS } from "../../../../../../src/lib/srd/types";
 import { ADVANCEMENT_OPTIONS, type AdvancementOption, type CharacterSheet } from "../../../../../../src/lib/validation/characters";
 
 import { api, type Id } from "../../../convex";
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useIntent } from "../intent";
 import type { SheetSlotProps } from "../contract";
 
@@ -151,6 +152,8 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
   const ruleSettings = useQuery(api.ruleSettings.get, active ? { campaignId: campaignId as Id<"campaigns"> } : "skip");
   const multiclassSpellcast = ruleSettings?.modes.multiclassSpellcast ?? "book";
   const domainCardLevels = ruleSettings?.modes.domainCardLevels ?? "book";
+  // Plan homebrew HB19: the campaign's cards are known to the check, as to the server's.
+  const overlay = useHomebrewOverlay();
   const level = sheetLevel + 1;
   const ids = useMemo(() => stepIds(level), [level]);
 
@@ -169,7 +172,7 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
       ...(draft.trade?.out && draft.trade.in ? { trade: draft.trade } : {}),
       ...(takesMulticlass && draft.multiclass ? { multiclass: draft.multiclass } : {}),
     };
-    const problems = active && sheet ? validateLevelUp(sheet, choice, { allowExpansion: hopeAndFear, domainCardLevels, multiclassSpellcast }) : [];
+    const problems = active && sheet ? validateLevelUp(sheet, choice, { allowExpansion: hopeAndFear, domainCardLevels, multiclassSpellcast, overlay }) : [];
     const issues = sheet ? problems.map((message) => ({ message, target: issueTarget(message, sheet) })) : [];
     const stepOf = (target: LevelUpTarget): LevelUpStepId => (ids.includes(target) ? target : "advancements");
     const picksUsed = draft.picks.reduce((sum, p) => sum + OPTION_RULES[p.option].cost, 0);
@@ -249,7 +252,7 @@ export function LevelUpDraftProvider({ slot, children }: { slot: SheetSlotProps;
       domainCardLevels,
       goTo,
     };
-  }, [active, apply, canStart, characterId, domainCardLevels, goTo, hopeAndFear, ids, level, multiclassSpellcast, sheet, sheetLevel, state]);
+  }, [active, apply, canStart, characterId, domainCardLevels, goTo, hopeAndFear, ids, level, multiclassSpellcast, overlay, sheet, sheetLevel, state]);
 
   return <LevelUpDraftContext.Provider value={value}>{children}</LevelUpDraftContext.Provider>;
 }

@@ -3,6 +3,7 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { hitPointsToMark, type Severity, type Thresholds } from "../../../../../../src/lib/domain/characters";
 import { api } from "../../../convex";
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useWritesEnabled } from "../../../shell/offline";
 import { colors } from "../../../theme/colors";
 import { type } from "../../../theme/fonts";
@@ -32,14 +33,21 @@ function planDamage(damage: number, thresholds: Thresholds, useArmorSlot: boolea
  * Manual damage entry (`characters.applyDamage`), matching the website calculator. `augments`: the Motherboard
  * augments installed in the character's Ikonis (`characterExtras.get`), which the server counts into the Armor Score
  * (`derivedDefense(sheet, installedAugments)` in `characters.applyDamage`), so "Use an Armor Slot" offers the same slots.
+ * Plan homebrew HB19: thresholds and Armor Slots come from the campaign's armor, features and passives.
  */
-export function TakeDamage({ character, augments = [] }: Pick<SheetSlotProps, "character"> & { augments?: readonly string[] }) {
+export function TakeDamage({
+  character,
+  augments = [],
+  hopeAndFear = true,
+}: Pick<SheetSlotProps, "character"> & { augments?: readonly string[]; hopeAndFear?: boolean }) {
   const applyDamage = useIntent(api.characters.applyDamage);
   const writes = useWritesEnabled();
   const sheet = character.sheet;
-  const thresholds = thresholdsOf(sheet);
-  const armorScore = defenseOf(sheet, augments).armorScore;
-  const armorFree = Math.max(0, armorScore - sheet.armorMarked);
+  // `ikonis` only drops a dice-box option (Combat Training); the numbers here do not read it.
+  const scope = { hopeAndFear, ikonis: false, overlay: useHomebrewOverlay() };
+  const thresholds = thresholdsOf(sheet, scope);
+  const defense = defenseOf(sheet, augments, scope);
+  const armorFree = Math.max(0, defense.armorScore - defense.armorMarked);
   const [raw, setRaw] = useState("");
   const [useArmor, setUseArmor] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);

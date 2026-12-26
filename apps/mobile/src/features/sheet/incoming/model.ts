@@ -2,13 +2,14 @@ import type { FunctionArgs } from "convex/server";
 
 import {
   armorCounts,
+  reactionCard,
   SEVERITY_LABEL,
   stepFor,
   type FeatureView,
   type HitView,
 } from "../../../../../../src/lib/combat-map/reactions";
-import { cardEffect } from "../../../../../../src/lib/srd/card-effects";
-import { DOMAIN_CARDS } from "../../../../../../src/lib/srd/domain-cards";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../../../../../src/lib/homebrew/overlay";
+import { resolveCardEffect } from "../../../../../../src/lib/homebrew/resolve/card-effect";
 import { DOMAINS } from "../../../../../../src/lib/srd/domains";
 
 import type { api } from "../../../convex";
@@ -86,16 +87,17 @@ export function promptTitle(view: HitView, characterName: string): { kicker: str
   return { kicker: mode === "afterHit" ? "After the hit" : "You were hit", title: `${view.attackerLabel} hit ${characterName}` };
 }
 
-const CARDS = new Map(DOMAIN_CARDS.map((card) => [card.id, card]));
-
-/** A reaction card for display (the SRD's name, text and domain colour); an unknown id shows as itself. */
-export function cardDisplay(cardId: string) {
-  const card = CARDS.get(cardId);
-  const domain = card ? DOMAINS.find((d) => d.id === card.domain) : undefined;
+/**
+ * A reaction card for display: the campaign's version (`reactionCard`; plan homebrew HB19) with its domain's name and
+ * colour, marked when it is homebrew; an unknown id shows as itself.
+ */
+export function cardDisplay(cardId: string, overlay: HomebrewOverlay = NO_HOMEBREW) {
+  const card = reactionCard(cardId, overlay);
+  const domain = DOMAINS.find((d) => d.id === card.domain);
   return {
-    name: card?.name ?? cardId,
-    text: card?.text ?? "",
-    meta: card ? `${domain?.name ?? card.domain} ${card.level}` : "",
+    name: card.name,
+    text: card.text,
+    meta: card.domain ? `${domain?.name ?? card.domain} ${card.level}${card.homebrew ? " · Homebrew" : ""}` : "",
     color: domain?.color ?? colorFallback,
   };
 }
@@ -106,15 +108,15 @@ const colorFallback = "#5b2b2b";
  * Whether only an ally can play the card: every reaction it has answers damage to someone else (I Am Your Shield, CB
  * p.341: "When an ally within Very Close range would take damage"). After a redirect the hit PC may still see it listed.
  */
-function answersAllyOnly(cardId: string): boolean {
-  const reactions = (cardEffect(cardId)?.uses ?? []).filter((use) => use.activation.kind === "reaction");
+function answersAllyOnly(cardId: string, overlay: HomebrewOverlay): boolean {
+  const reactions = (resolveCardEffect(overlay, cardId)?.uses ?? []).filter((use) => use.activation.kind === "reaction");
   return reactions.length > 0 && reactions.every((use) => use.activation.kind === "reaction" && use.activation.trigger.kind.startsWith("whenAlly"));
 }
 
 /** The cards this character can play on the hit now (none before the roll: those are features). */
-export function cardsToPlay(view: HitView): string[] {
+export function cardsToPlay(view: HitView, overlay: HomebrewOverlay = NO_HOMEBREW): string[] {
   if (promptMode(view) === "preRoll") return [];
-  return view.role === "target" ? view.cardIds.filter((id) => !answersAllyOnly(id)) : [...view.cardIds];
+  return view.role === "target" ? view.cardIds.filter((id) => !answersAllyOnly(id, overlay)) : [...view.cardIds];
 }
 
 /** The smallest count a number control takes (at least 1). */

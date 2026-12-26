@@ -18,12 +18,12 @@ import {
   STEP_TITLES,
   stillNeeded,
   toCharacterDraft,
+  wizardCard,
   type WizardState,
 } from "../../../../../../src/lib/party/wizard-logic";
-import { getDomainCard } from "../../../../../../src/lib/srd";
 import { api } from "../../../convex";
 import type { Id } from "../../../convex";
-import { useCampaign } from "../../../shell/campaign-provider";
+import { useCampaign, useHomebrewLoading, useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useWritesEnabled } from "../../../shell/offline";
 import { Button } from "../../../ui/button";
 import { Loading } from "../../../ui/loading";
@@ -57,12 +57,14 @@ function partyCardHolders(
 
 /**
  * The 9-step character creation wizard (Core ch. 1). Its unsent draft lives on the account (`useAccountDraft`, config
- * U6f) like the website's, so the wizard opens once the draft has loaded and starts from it.
+ * U6f) like the website's, so the wizard opens once the draft has loaded and starts from it. It also waits for the
+ * campaign's homebrew (plan homebrew HB19): without it the first tap would drop a restored homebrew pick.
  */
 export function CharacterWizard() {
   const campaign = useCampaign();
   const draft = useAccountDraft({ kind: "characterWizard", campaignId: campaign._id });
-  if (draft.stored === undefined) return <Loading label="Loading character creation" />;
+  const homebrewLoading = useHomebrewLoading();
+  if (draft.stored === undefined || homebrewLoading) return <Loading label="Loading character creation" />;
   return <Wizard draft={draft} initial={wizardFromDraft(draft.stored)} />;
 }
 
@@ -73,7 +75,11 @@ function Wizard({ draft, initial }: { draft: ReturnType<typeof useAccountDraft>;
   const writes = useWritesEnabled();
   const isGm = campaign.role === "gm";
   const ikonis = campaign.frameId === FRAME_OF.motherboard;
-  const opts = useMemo(() => ({ hopeAndFear: campaign.options.hopeAndFear, ikonis }), [campaign.options.hopeAndFear, ikonis]);
+  const overlay = useHomebrewOverlay();
+  const opts = useMemo(
+    () => ({ hopeAndFear: campaign.options.hopeAndFear, ikonis, overlay }),
+    [campaign.options.hopeAndFear, ikonis, overlay],
+  );
   const roster = useQuery(api.members.roster, isGm ? { campaignId } : "skip");
   const party = useQuery(api.charactersReads.listByCampaign, { campaignId });
   const rules = useQuery(api.ruleSettings.get, { campaignId });
@@ -90,7 +96,7 @@ function Wizard({ draft, initial }: { draft: ReturnType<typeof useAccountDraft>;
   const missing = useMemo(() => {
     const base = missingByStep(state, opts);
     if (!shared) return base;
-    const refused = sharedCardsMissing(state.domainCards, shared.mode, shared.holders, (id) => getDomainCard(id)?.name ?? id);
+    const refused = sharedCardsMissing(state.domainCards, shared.mode, shared.holders, (id) => wizardCard(id, opts)?.name ?? id);
     return refused.length === 0 ? base : { ...base, 8: [...(base[8] ?? []), ...refused] };
   }, [state, opts, shared]);
   const step = state.step;

@@ -10,8 +10,10 @@ import {
   type MoonPhase,
 } from "../../../../../../src/lib/domain/session-features";
 import { bumpBlocked } from "../../../../../../src/lib/party/features";
+import type { HomebrewOverlay } from "../../../../../../src/lib/homebrew/overlay";
 import type { CharacterSheet } from "../../../../../../src/lib/validation/characters";
 import { api } from "../../../convex";
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useWritesEnabled } from "../../../shell/offline";
 import { colors } from "../../../theme/colors";
 import { type } from "../../../theme/fonts";
@@ -24,8 +26,9 @@ import { MoonArt } from "./moon-art";
 import { parseFeatureSheet } from "./parse-sheet";
 import { FeatureError, FeatureNote, FeatureSection } from "./ui";
 
-function scopeOf(hopeAndFear: boolean): FeatureScope {
-  return { hopeAndFear, ikonis: false };
+/** Lunar Phases answers only with Hope & Fear on and its built-in part not switched off by homebrew (HB17). */
+function scopeOf(hopeAndFear: boolean, overlay: HomebrewOverlay): FeatureScope {
+  return { hopeAndFear, ikonis: false, overlay };
 }
 
 function range(p: MoonPhase): string {
@@ -35,15 +38,16 @@ function range(p: MoonPhase): string {
 function LunarBody({
   props,
   parsed,
+  scope,
 }: {
   props: SheetSlotProps;
   parsed: CharacterSheet;
+  scope: FeatureScope;
 }) {
   const characterId = props.character._id;
   const bump = useIntent(api.sessionFeatures.bumpMoonDie);
   const writes = useWritesEnabled();
   const [error, setError] = useState<string | null>(null);
-  const scope = scopeOf(props.hopeAndFear);
 
   const die = moonDie(parsed);
   const phase = currentPhase(parsed, scope);
@@ -110,10 +114,11 @@ function LunarBody({
 }
 
 export function LunarPhasesSection(props: SheetSlotProps) {
+  const scope = scopeOf(props.hopeAndFear, useHomebrewOverlay());
   const parsed = parseFeatureSheet(props.character.sheet as SheetData & Record<string, unknown>);
   if (!parsed) return null;
-  if (!holdsLunarPhases(parsed, scopeOf(props.hopeAndFear))) return null;
-  return <LunarBody parsed={parsed} props={props} />;
+  if (!holdsLunarPhases(parsed, scope)) return null;
+  return <LunarBody parsed={parsed} props={props} scope={scope} />;
 }
 
 const styles = StyleSheet.create({

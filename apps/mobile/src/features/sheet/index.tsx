@@ -8,7 +8,7 @@ import type { TraitId } from "../../../../../src/lib/srd/types";
 import { FRAME_OF } from "../../../../../src/lib/frames/extras/common";
 import { api } from "../../convex";
 import type { Id } from "../../convex";
-import { useCampaign } from "../../shell/campaign-provider";
+import { useCampaign, useHomebrewOverlay } from "../../shell/campaign-provider";
 import { colors } from "../../theme/colors";
 import { type } from "../../theme/fonts";
 import { radius, space } from "../../theme/spacing";
@@ -122,6 +122,8 @@ function LoadedSheet({
   const removeExperience = useMutation(api.characters.removeExperience);
   const setStatus = useMutation(api.characters.setStatus);
   const sheet = character.sheet;
+  // Plan homebrew HB19: the sheet's numbers come from the campaign's equipment, features and passives.
+  const scope = { hopeAndFear, ikonis: motherboard, overlay: useHomebrewOverlay() };
 
   async function run(work: () => Promise<unknown>) {
     setError(null);
@@ -136,7 +138,7 @@ function LoadedSheet({
   const openRest = canEdit ? openRestFor(rest, character._id) : null;
   const augments = extras?.motherboard?.installed ?? [];
   const slot: SheetSlotProps = { campaignId, isGm, hopeAndFear, character, canEdit, augments, rollRules };
-  const armorMax = defenseOf(sheet, augments).armorScore;
+  const armorMax = defenseOf(sheet, augments, scope).armorScore;
 
   function onStep(resource: Resource, delta: number) {
     void run(() => adjustResource({ characterId: character._id, resource, delta }));
@@ -193,7 +195,7 @@ function LoadedSheet({
         <View style={styles.stack}>
           <IncomingSlot {...slot} />
           <IdentitySection canEdit={canEdit} character={character} isGm={isGm} onTrait={onTrait} onUpdate={onUpdate} />
-          <ResourcesSection augments={augments} onStep={onStep} readOnly={!canEdit} rules={rules} sheet={sheet} />
+          <ResourcesSection augments={augments} onStep={onStep} readOnly={!canEdit} rules={rules} scope={scope} sheet={sheet} />
           <DiceSlot {...slot} />
           <EquipmentSection
             canEdit={canEdit}

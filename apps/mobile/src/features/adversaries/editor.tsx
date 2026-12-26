@@ -49,6 +49,48 @@ function NumberField({ label, value, onChange }: { label: string; value: number 
   );
 }
 
+/**
+ * An attack bonus or a countdown (HB16): a whole number is kept as a number, anything else as the printed text
+ * ("+2d4", "Loop 1d6"), which `validateCustom` checks on Save. `empty` is what no text means. The keyboard follows the
+ * first value.
+ */
+function NumberOrTextField<E extends 0 | null>({
+  label,
+  value,
+  empty,
+  onChange,
+}: {
+  label: string;
+  value: number | string | E;
+  empty: E;
+  onChange: (value: number | string | E) => void;
+}) {
+  const read = (raw: string): number | string | E => {
+    const trimmed = raw.trim();
+    if (trimmed === "") return empty;
+    return /^[+-]?\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+  };
+  const [text, setText] = useState(value === null ? "" : String(value));
+  const [keyboard] = useState<"default" | "numbers-and-punctuation">(typeof value === "string" ? "default" : "numbers-and-punctuation");
+  return (
+    <View style={advStyles.grow}>
+      <Text style={advStyles.label}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        autoCorrect={false}
+        keyboardType={keyboard}
+        onChangeText={(next) => {
+          setText(next);
+          onChange(read(next));
+        }}
+        style={advStyles.input}
+        // A value set from elsewhere (improvised statistics) shows instead of the typed text.
+        value={read(text) === value ? text : String(value ?? "")}
+      />
+    </View>
+  );
+}
+
 function TextField({ label, value, onChange, multiline = false }: { label: string; value: string; onChange: (value: string) => void; multiline?: boolean }) {
   return (
     <View style={advStyles.section}>
@@ -73,11 +115,14 @@ function patchOf(prev: CustomAdversaryInput, next: CustomAdversaryInput): Custom
 
 /**
  * Edits a custom adversary (D8 A5): name, tier and type, the numbers, attack, texts and features. "Use improvised
- * stats" applies the tier's row of CB p.208. Save sends only the changed fields.
+ * stats" applies the tier's row of CB p.208. Save sends only the fields changed since the editor opened, with the
+ * homebrew version they are based on (another edit meanwhile refuses with HOMEBREW_CHANGED), so what this editor does
+ * not show (effects, mode, resistance) stays as it is (plan homebrew HB19).
  */
 export function CustomEditor({ campaignId, custom, onDone }: { campaignId: Id<"campaigns">; custom: CustomAdversary; onDone: () => void }) {
   const writes = useWritesEnabled();
   const update = useAct(api.customAdversaries.update);
+  const [base] = useState(custom);
   const [draft, setDraft] = useState<CustomAdversaryInput>(() => inputOf(custom));
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -85,8 +130,25 @@ export function CustomEditor({ campaignId, custom, onDone }: { campaignId: Id<"c
     setDraft((current) => ({ ...current, ...next }));
   }
 
+  /** The attack modifier or a countdown may be a number or its printed text (the shared type widens with HB16). */
+  function setModifier(modifier: number | string) {
+    setDraft((current) => ({ ...current, attack: { ...current.attack, modifier } as CustomAdversaryInput["attack"] }));
+  }
+
   function setFeature(index: number, next: Partial<CustomFeature>) {
     setDraft((current) => ({ ...current, features: current.features.map((f, i) => (i === index ? { ...f, ...next } : f)) }));
+  }
+
+  function setCountdown(index: number, countdown: number | string | null) {
+    setDraft((current) => ({
+      ...current,
+      features: current.features.map((f, i) => {
+        if (i !== index) return f;
+        const next = { ...f, countdown } as CustomFeature;
+        if (countdown === null) delete next.countdown;
+        return next;
+      }),
+    }));
   }
 
   async function save() {
@@ -98,12 +160,17 @@ export function CustomEditor({ campaignId, custom, onDone }: { campaignId: Id<"c
       setFormError(errorMessage(caught));
       return;
     }
-    const patch = patchOf(inputOf(custom), checked);
+    const patch = patchOf(inputOf(base), checked);
     if (Object.keys(patch).length === 0) {
       onDone();
       return;
     }
-    const done = await update.act({ campaignId, customId: custom._id, patch });
+    const done = await update.act({
+      campaignId,
+      customId: custom._id,
+      patch,
+      ...(base.mode !== undefined && base.version !== undefined ? { version: base.version } : {}),
+    });
     if (done !== undefined) onDone();
   }
 
@@ -146,7 +213,7 @@ export function CustomEditor({ campaignId, custom, onDone }: { campaignId: Id<"c
       </View>
       <TextField label="Attack name" onChange={(name) => set({ attack: { ...draft.attack, name } })} value={draft.attack.name} />
       <View style={advStyles.row}>
-        <NumberField label="Attack modifier" onChange={(modifier) => set({ attack: { ...draft.attack, modifier: modifier ?? 0 } })} value={draft.attack.modifier} />
+        <NumberOrTextField empty={0} label="Attack modifier" onChange={setModifier} value={draft.attack.modifier} />
         <View style={advStyles.grow}>
           <TextField label="Damage" onChange={(damage) => set({ attack: { ...draft.attack, damage } })} value={draft.attack.damage} />
         </View>
@@ -170,6 +237,12 @@ export function CustomEditor({ campaignId, custom, onDone }: { campaignId: Id<"c
             ))}
           </View>
           <TextField label={`Feature ${i + 1} text`} multiline onChange={(text) => setFeature(i, { text })} value={feature.text} />
+          <NumberOrTextField
+            empty={null}
+            label={`Feature ${i + 1} countdown`}
+            onChange={(countdown) => setCountdown(i, countdown)}
+            value={feature.countdown ?? null}
+          />
           <Button
             accessibilityLabel={`Remove feature ${i + 1}`}
             onPress={() => set({ features: draft.features.filter((_, j) => j !== i) })}

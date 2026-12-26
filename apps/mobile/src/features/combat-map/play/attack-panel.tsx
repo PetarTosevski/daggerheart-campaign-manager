@@ -9,8 +9,10 @@ import { TRAIT_LABEL } from "../../../../../../src/lib/frames/extras/common";
 import { TRAIT_IDS, type TraitId } from "../../../../../../src/lib/srd/types";
 
 import { api, type Id } from "../../../convex";
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { useWritesEnabled } from "../../../shell/offline";
 import { Button } from "../../../ui/button";
+import { homebrewTag } from "../../sheet/catalog";
 import { useIntent } from "../../sheet/dice/intent";
 
 import { Chip, ChipRow, dockText } from "../chip";
@@ -53,7 +55,8 @@ export function AttackPanel({ campaignId, layout, view }: { campaignId: Id<"camp
   const [targetId, setTargetId] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
 
-  const weapons = character ? attackWeapons(character.sheet) : [];
+  const overlay = useHomebrewOverlay();
+  const weapons = character ? attackWeapons(character.sheet, overlay) : [];
   const active = weapons.find((w) => w.slot === slot) ?? weapons[0] ?? null;
   const hints = useQuery(
     api.combatActionsReads.targets,
@@ -102,13 +105,14 @@ export function AttackPanel({ campaignId, layout, view }: { campaignId: Id<"camp
       {weapons.length > 1 ? (
         <ChipRow label="Weapons">
           {weapons.map((w) => (
-            <Chip key={w.slot} label={w.weapon.name} onPress={() => setSlot(w.slot)} selected={active?.slot === w.slot} testID={`combat-weapon-${w.slot}`} />
+            <Chip key={w.slot} label={`${w.weapon.name}${homebrewTag(w.weapon)}`} onPress={() => setSlot(w.slot)} selected={active?.slot === w.slot} testID={`combat-weapon-${w.slot}`} />
           ))}
         </ChipRow>
       ) : null}
       {active ? (
         <Text style={dockText.title}>
-          {active.weapon.name} · {damageLabel(active.weapon, character.sheet.proficiency)}
+          {active.weapon.name}
+          {homebrewTag(active.weapon)} · {damageLabel(active.weapon, character.sheet.proficiency)}
         </Text>
       ) : null}
       {needsTrait ? (

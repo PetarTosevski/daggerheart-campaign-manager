@@ -2,7 +2,9 @@ import { Text, TextInput, View } from "react-native";
 
 import { TRAIT_LABEL, traitIdSchema } from "../../../../../../src/lib/frames/extras/common";
 import { IKONIS_RANGES, IKONIS_TRAINING_CLASS_ID } from "../../../../../../src/lib/frames/extras/motherboard";
-import { EXPERIENCE_SUGGESTIONS, getClass, getDomain, getSubclass, getWeapon, type Armor, type Weapon } from "../../../../../../src/lib/srd";
+import { EXPERIENCE_SUGGESTIONS, getClass, getDomain, getSubclass } from "../../../../../../src/lib/srd";
+import type { ResolvedArmor } from "../../../../../../src/lib/homebrew/resolve/armor";
+import type { ResolvedWeapon } from "../../../../../../src/lib/homebrew/resolve/weapon";
 import { sharedCardNote, STARTING_EXPERIENCE_VALUE } from "../../../../../../src/lib/domain/characters";
 import { PURPOSEFUL_DESIGN_BONUS } from "../../../../../../src/lib/domain/dice";
 
@@ -18,16 +20,18 @@ import {
   suggestedLoadout,
   toggleCard,
   toggleExperience,
+  wizardWeapon,
 } from "../../../../../../src/lib/party/wizard-logic";
 import { Button } from "../../../ui/button";
+import { homebrewTag } from "../../sheet/catalog";
 import { wizardStyles as s } from "./styles";
 import { traitLabel } from "./steps-1-4";
 import { Choice, Group, type StepProps as BaseStepProps } from "./wizard-ui";
 
-function WeaponLines({ w }: { w: Weapon }) {
+function WeaponLines({ w }: { w: ResolvedWeapon }) {
   return (
     <>
-      <Text style={s.choiceTitle}>{w.name}</Text>
+      <Text style={s.choiceTitle}>{`${w.name}${homebrewTag(w)}`}</Text>
       <Text style={s.hint}>
         {w.trait === "choice" ? "Any trait" : traitLabel(w.trait as never)} · {w.range}
       </Text>
@@ -38,10 +42,10 @@ function WeaponLines({ w }: { w: Weapon }) {
   );
 }
 
-function ArmorLines({ a }: { a: Armor }) {
+function ArmorLines({ a }: { a: ResolvedArmor }) {
   return (
     <>
-      <Text style={s.choiceTitle}>{a.name}</Text>
+      <Text style={s.choiceTitle}>{`${a.name}${homebrewTag(a)}`}</Text>
       <Text style={s.hint}>
         Thresholds {a.baseThresholds.major}/{a.baseThresholds.severe} · Armor {a.baseScore}
       </Text>
@@ -111,7 +115,7 @@ function IkonisFields({ state, update }: Pick<BaseStepProps, "state" | "update">
 export function EquipmentStep({ state, update, opts }: BaseStepProps) {
   const cls = state.classId ? getClass(state.classId) : undefined;
   const sub = state.subclassId ? getSubclass(state.subclassId) : undefined;
-  const primary = state.primaryWeaponId ? getWeapon(state.primaryWeaponId) : undefined;
+  const primary = state.primaryWeaponId ? wizardWeapon(state.primaryWeaponId, opts) : undefined;
   const twoHanded = primary?.burden === "two-handed";
   const loadout = suggestedLoadout(state, opts);
   const items = classItemsFor(cls);
@@ -184,7 +188,7 @@ export function EquipmentStep({ state, update, opts }: BaseStepProps) {
         ))}
       </Group>
       <Text accessibilityLiveRegion="polite" style={s.hint}>
-        {gearSummary(state)}
+        {gearSummary(state, opts)}
       </Text>
       <Group legend="Potion">
         <View style={s.chipRow}>
@@ -377,7 +381,7 @@ export function DomainCardsStep({ state, update, opts, shared }: BaseStepProps) 
         const domain = getDomain(card.domain);
         return (
           <View key={card.id} style={[s.choice, full && { opacity: 0.5 }]}>
-            <Text style={s.choiceTitle}>{card.name}</Text>
+            <Text style={s.choiceTitle}>{`${card.name}${homebrewTag(card)}`}</Text>
             <Text style={s.hint}>
               {domain?.name ?? card.domain} · Recall {card.recallCost}
             </Text>

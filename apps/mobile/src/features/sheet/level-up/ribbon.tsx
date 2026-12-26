@@ -7,6 +7,7 @@ import { DOMAINS } from "../../../../../../src/lib/srd/domain-cards";
 import { SUBCLASSES } from "../../../../../../src/lib/srd/subclasses";
 import type { CharacterSheet } from "../../../../../../src/lib/validation/characters";
 
+import { useHomebrewOverlay } from "../../../shell/campaign-provider";
 import { colors } from "../../../theme/colors";
 import { type } from "../../../theme/fonts";
 import { radius, space } from "../../../theme/spacing";
@@ -17,6 +18,7 @@ import { useLevelUpDraft, type LevelUpDraftValue } from "./draft";
 
 function Summary({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet }) {
   const { draft, choice, level } = lu;
+  const overlay = useHomebrewOverlay();
   const mc = choice.multiclass;
   return (
     <View accessibilityLabel="Your choices" style={styles.summary}>
@@ -32,16 +34,16 @@ function Summary({ lu, sheet }: { lu: LevelUpDraftValue; sheet: CharacterSheet }
       {draft.picks.map((p, i) => (
         <Text key={`${p.tier}-${p.option}-${i}`} style={styles.summaryLine}>
           Tier {p.tier}: {OPTION_SHORT[p.option]}
-          {targetNames(p, sheet)}
+          {targetNames(p, sheet, overlay)}
           {p.option === "multiclass" && mc
             ? `: ${CLASSES.find((c) => c.id === mc.classId)?.name ?? mc.classId}, ${DOMAINS.find((d) => d.id === mc.domainId)?.name ?? mc.domainId}, ${SUBCLASSES.find((s) => s.id === mc.subclassId)?.name ?? mc.subclassId}`
             : ""}
         </Text>
       ))}
-      <Text style={styles.summaryLine}>{draft.cardId ? `Domain card: ${cardName(draft.cardId)}` : "Domain card: not chosen yet."}</Text>
+      <Text style={styles.summaryLine}>{draft.cardId ? `Domain card: ${cardName(draft.cardId, overlay)}` : "Domain card: not chosen yet."}</Text>
       {choice.trade ? (
         <Text style={styles.summaryLine}>
-          Exchange {cardName(choice.trade.out)} for {cardName(choice.trade.in)}
+          Exchange {cardName(choice.trade.out, overlay)} for {cardName(choice.trade.in, overlay)}
         </Text>
       ) : null}
     </View>

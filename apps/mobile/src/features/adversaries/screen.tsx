@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { fromSrd } from "../../../../../src/lib/adversaries/custom";
 import { countLine } from "../../../../../src/lib/adversaries/catalogue";
+import { srdAdversary } from "../../../../../src/lib/srd/adversary-lookup";
 import type { AdversaryDef } from "../../../../../src/lib/srd/types";
 import { api } from "../../convex";
 import { useCampaign } from "../../shell/campaign-provider";
@@ -13,6 +14,7 @@ import { Button } from "../../ui/button";
 import { Loading } from "../../ui/loading";
 
 import { AddToEncounterSheet } from "./add-sheet";
+import { CampaignBlocksProvider } from "./campaign-blocks";
 import { Catalogue, useVisibleAdversaries } from "./catalogue";
 import { ErrorLine, SlotBoundary } from "./controls";
 import { CustomAdversaries } from "./custom";
@@ -57,7 +59,8 @@ export function AdversariesView() {
   const visible = useVisibleAdversaries(hopeAndFear, campaign.frameId);
 
   async function duplicateAndEdit(def: AdversaryDef) {
-    const { basedOn, ...adversary } = fromSrd(def);
+    // A replaced entry is shown as the campaign has it; a new copy starts from the book's block and its effects.
+    const { basedOn, ...adversary } = fromSrd(srdAdversary(def.id) ?? def);
     const created = await duplicate.fire({ campaignId, adversary, basedOn });
     if (!created) return;
     setTab("catalogue");
@@ -105,42 +108,46 @@ export function AdversariesView() {
       </View>
       <ErrorLine message={duplicate.error} />
 
-      {tab === "catalogue" ? (
-        <>
-          <SlotBoundary label="The catalogue">
-            <Catalogue frameId={campaign.frameId} hopeAndFear={hopeAndFear} renderActions={renderActions} />
-          </SlotBoundary>
-          <SlotBoundary label="Custom adversaries">
-            <CustomAdversaries
-              campaignId={campaignId}
-              editingId={editingCustom}
-              onAdd={setAdding}
-              onEdit={setEditingCustom}
-              onSelect={setSelectedCustom}
-              selectedId={selectedCustom}
-            />
-          </SlotBoundary>
-        </>
-      ) : tab === "encounters" ? (
-        <SlotBoundary label="Encounters">
-          {encounters === undefined ? (
-            <Loading label="Loading encounters" />
+      <SlotBoundary label="Adversaries">
+        <CampaignBlocksProvider campaignId={campaignId}>
+          {tab === "catalogue" ? (
+            <>
+              <SlotBoundary label="The catalogue">
+                <Catalogue frameId={campaign.frameId} hopeAndFear={hopeAndFear} renderActions={renderActions} />
+              </SlotBoundary>
+              <SlotBoundary label="Custom adversaries">
+                <CustomAdversaries
+                  campaignId={campaignId}
+                  editingId={editingCustom}
+                  onAdd={setAdding}
+                  onEdit={setEditingCustom}
+                  onSelect={setSelectedCustom}
+                  selectedId={selectedCustom}
+                />
+              </SlotBoundary>
+            </>
+          ) : tab === "encounters" ? (
+            <SlotBoundary label="Encounters">
+              {encounters === undefined ? (
+                <Loading label="Loading encounters" />
+              ) : (
+                <EncountersTab campaignId={campaignId} encounters={encounters} onMoreEnded={() => setEndedLimit((n) => n + ENDED_PAGE)} />
+              )}
+            </SlotBoundary>
           ) : (
-            <EncountersTab campaignId={campaignId} encounters={encounters} onMoreEnded={() => setEndedLimit((n) => n + ENDED_PAGE)} />
+            <SlotBoundary label="Environments">
+              <EnvironmentsTab
+                campaignId={campaignId}
+                frameId={campaign.frameId}
+                hopeAndFear={hopeAndFear}
+                onSelect={setEnvironmentId}
+                renderAdversaryActions={renderActions}
+                selectedId={environmentId}
+              />
+            </SlotBoundary>
           )}
-        </SlotBoundary>
-      ) : (
-        <SlotBoundary label="Environments">
-          <EnvironmentsTab
-            campaignId={campaignId}
-            frameId={campaign.frameId}
-            hopeAndFear={hopeAndFear}
-            onSelect={setEnvironmentId}
-            renderAdversaryActions={renderActions}
-            selectedId={environmentId}
-          />
-        </SlotBoundary>
-      )}
+        </CampaignBlocksProvider>
+      </SlotBoundary>
       <AddToEncounterSheet campaignId={campaignId} encounters={encounters} onClose={() => setAdding(null)} target={adding} />
     </ScrollView>
   );

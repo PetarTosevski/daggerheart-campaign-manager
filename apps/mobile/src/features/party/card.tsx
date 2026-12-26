@@ -6,6 +6,7 @@ import { useMutation } from "convex/react";
 import { errorMessage } from "../../../../../src/lib/convex-errors";
 import { api } from "../../convex";
 import type { Id } from "../../convex";
+import { useCampaign, useHomebrewOverlay } from "../../shell/campaign-provider";
 import { useWritesEnabled } from "../../shell/offline";
 import { colors } from "../../theme/colors";
 import { type } from "../../theme/fonts";
@@ -37,7 +38,9 @@ export function RosterCard({
   const sheet = character.sheet;
   const dead = character.status === "dead";
   const hopeCap = hopeMax(sheet.scars, sheet.hopeSlotBonus);
-  const evasion = defenseOf(sheet).evasion;
+  const { options } = useCampaign();
+  const overlay = useHomebrewOverlay();
+  const evasion = defenseOf(sheet, [], { hopeAndFear: options.hopeAndFear, ikonis: false, overlay }).evasion;
   const owner = ownerLabel(character, table);
   const canEdit = character.canEdit && character.corrupt !== true;
   const benched = character.status === "away" && character.benched === true;
