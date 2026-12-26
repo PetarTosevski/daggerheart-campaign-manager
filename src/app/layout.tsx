@@ -25,7 +25,9 @@ const garamond = EB_Garamond({
 });
 
 export const metadata: Metadata = {
-  title: "Daggerheart · Campaign Ledger",
+  // No `title` here: Next.js puts a metadata title into the head again after hydration, in front of a page's own <title>,
+  // and the first one names the tab (measured 2026-12-26: 3 of 5 hard loads kept the app's name). The layout renders the
+  // default <title> below instead: once, and a page's own always goes before it.
   description: "Private live-play console for running Daggerheart campaigns.",
 };
 
@@ -46,6 +48,7 @@ export default function RootLayout({
         className={`${cinzel.variable} ${plex.variable} ${garamond.variable} h-full antialiased`}
       >
         <body className="flex min-h-full flex-col">
+          <title>Daggerheart · Campaign Ledger</title>
           <ConvexClientProvider>{children}</ConvexClientProvider>
         </body>
       </html>

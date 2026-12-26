@@ -8,7 +8,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
 import { allowWorldEmails, buildWorld } from "./authz/world";
-import { errorCode, key } from "./helpers";
+import { errorCode, key, withoutCritical } from "./helpers";
 
 type Stats = { difficulty: number; major: number | null; severe: number | null; hpMax: number; stressMax: number };
 
@@ -73,7 +73,7 @@ describe("dcm-uemx: an 'all within range' card reports every target", () => {
     // Out of Very Close: 4 squares from the edge.
     const far = await a.enemy("Far Bandit", { x: 9, y: 12 }, HIT);
     await a.holding(["rain-of-blades"]);
-    const r = await a.use("rain-of-blades");
+    const r = await withoutCritical(() => a.use("rain-of-blades"));
     if (r.status !== "resolved") throw new Error(r.status);
     expect(r.targets).toContainEqual({ tokenId: ogre.tokenId, hit: true, defeated: false });
     expect(r.targets).toContainEqual({ tokenId: dragon.tokenId, hit: false, defeated: false });

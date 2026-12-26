@@ -16,7 +16,7 @@ import { cardEffect } from "../../src/lib/srd/card-effects/index";
 import { getDomainCard } from "../../src/lib/srd/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld, type World } from "./authz/world";
-import { errorCode, key } from "./helpers";
+import { errorCode, key, withoutCritical } from "./helpers";
 
 const CARD = "cinder-grasp";
 const fail = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => errorCode(e));
@@ -100,7 +100,9 @@ describe("homebrewCards: copy, edit, use", () => {
     expect(hand.loadout.map((c) => c.cardId)).toEqual([CARD]);
 
     await gm.mutation(api.combatSpotlight.handToParty, { campaignId, idempotencyKey: key() });
-    const used = await player.mutation(api.combatCards.useCard, { campaignId, characterId: w.characterA, mapId, cardId: CARD, targetTokenIds: [bandit], choices: [], idempotencyKey: key() });
+    const used = await withoutCritical(() =>
+      player.mutation(api.combatCards.useCard, { campaignId, characterId: w.characterA, mapId, cardId: CARD, targetTokenIds: [bandit], choices: [], idempotencyKey: key() }),
+    );
     if (used.status !== "resolved") throw new Error(`expected a resolved use, got ${used.status}`);
     // Difficulty 1: always a hit; the damage is the campaign's 1d4+3, never the book's d20.
     expect(used.damage).toHaveLength(1);

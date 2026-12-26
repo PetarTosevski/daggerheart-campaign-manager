@@ -1,4 +1,5 @@
 import { getFunctionName } from "convex/server";
+import { vi } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -118,3 +119,25 @@ export function imageBytes(contentType = "image/png", size = 64): Uint8Array<Arr
 
 /** A Blob of `imageBytes(contentType, size)` with that type. */
 export const imageBlob = (contentType = "image/png", size = 64) => new Blob([imageBytes(contentType, size)], { type: contentType });
+
+/**
+ * Runs `fn` with server dice that count up (1, 2, 3, ...; `rollDie` draws from `crypto.getRandomValues`), so the two
+ * Duality Dice always differ: no critical, which about 1 real roll in 12 is (CB p.90) and which hits any Difficulty and
+ * raises the damage.
+ */
+export async function withoutCritical<T>(fn: () => Promise<T>): Promise<T> {
+  const real = crypto.getRandomValues.bind(crypto);
+  let next = 0;
+  const spy = vi.spyOn(crypto, "getRandomValues").mockImplementation(<A extends ArrayBufferView | null>(buf: A): A => {
+    if (buf instanceof Uint32Array && buf.length === 1) {
+      buf[0] = next++;
+      return buf;
+    }
+    return real(buf as never) as A;
+  });
+  try {
+    return await fn();
+  } finally {
+    spy.mockRestore();
+  }
+}
