@@ -1,11 +1,15 @@
 import { expect, jest, test } from "@jest/globals";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { router, Stack } from "expo-router";
-import { renderRouter } from "expo-router/testing-library";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { Text } from "react-native";
 
 import { LeaveGuard, useUnsaved } from "../../../src/features/homebrew/leave";
+
+// Loaded without its types: they redeclare Jest's matchers for the whole project, and every other test then loses
+// toBeDisabled, toHaveTextContent, ...
+const { renderRouter } = jest.requireActual<{ renderRouter: (routes: Record<string, ComponentType>, options?: { initialUrl?: string }) => unknown }>("expo-router/testing-library");
+const expectPath = (path: string) => (expect(screen) as unknown as { toHavePathname: (path: string) => void }).toHavePathname(path);
 
 // Plan homebrew PH2: the guard against the real router (the editors' own tests mock it and show the app's sheet).
 
@@ -49,17 +53,17 @@ test("Back is held only while something is unsaved, and goes through once the GM
   await renderRouter(routes, { initialUrl: "/" });
   await act(() => router.push("/entry"));
   await act(() => router.back());
-  expect(screen).toHavePathname("/");
+  expectPath("/");
 
   await act(() => router.push("/entry"));
   await fireEvent.press(screen.getByRole("button", { name: "Edit" }));
   await act(() => router.back());
-  expect(screen).toHavePathname("/entry");
+  expectPath("/entry");
   expect(screen.getByText(/^Your changes to the effects are not saved\./)).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "Keep editing" }));
-  expect(screen).toHavePathname("/entry");
+  expectPath("/entry");
 
   await act(() => router.back());
   await fireEvent.press(screen.getByRole("button", { name: "Leave without saving" }));
-  expect(screen).toHavePathname("/");
+  expectPath("/");
 });

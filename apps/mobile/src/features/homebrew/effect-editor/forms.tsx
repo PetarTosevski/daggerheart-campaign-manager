@@ -178,7 +178,7 @@ const KEYBOARD_ROOM = 0.5;
  * focused field is scrolled to the top of the view instead, with room under the last one to do it.
  */
 function Scroll({ title, place, start, onLeave, children }: { title: string; place: string; start: number; onLeave: (y: number) => void; children: ReactNode }) {
-  const heading = useRef<Text>(null);
+  const heading = useRef<HostInstance>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const content = useRef<HostInstance>(null);
   const [from] = useState(start);
