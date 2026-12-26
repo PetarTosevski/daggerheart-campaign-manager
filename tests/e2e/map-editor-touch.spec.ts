@@ -42,7 +42,16 @@ class Finger {
    */
   async press(target: Locator) {
     await target.scrollIntoViewIfNeeded();
-    const box = (await target.boundingBox())!;
+    // Where it is once it stands still: the tool cards grow and shrink with the draft's answers, and a tap at the place a
+    // button has just left does nothing (dcm-9atb).
+    let box = (await target.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const last = box;
+        box = (await target.boundingBox())!;
+        return box.x === last.x && box.y === last.y && box.height === last.height;
+      }, { intervals: [100] })
+      .toBe(true);
     await this.tap({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
   }
 

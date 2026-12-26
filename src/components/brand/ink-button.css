@@ -32,6 +32,10 @@
 .inkb:hover:not(:disabled) {
   background: rgba(138, 109, 59, 0.14);
 }
+/* the tint takes the ink to 4.5:1 on the darkest parchment (#e8d9b8): a darker one keeps 5.9:1 */
+.inkb:hover:not(:disabled):not(.inkb-main):not(.inkb-danger) {
+  color: #56421f;
+}
 .inkb:focus-visible {
   outline: 2px solid #6b5328;
   outline-offset: 2px;
