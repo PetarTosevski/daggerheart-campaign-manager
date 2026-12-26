@@ -19,6 +19,7 @@ export function TestRunPanel({ kind, draft, valid }: { kind: EffectKind; draft: 
   const [diceText, setDiceText] = useState(SAMPLE_DICE.join(", "));
   const [result, setResult] = useState<{ ran: Draft; result: TestRunResult } | null>(null);
   const [running, setRunning] = useState(false);
+  const [failed, setFailed] = useState(false);
   const diceId = useId();
   const messageId = useId();
   const dice = parseDice(diceText);
@@ -26,9 +27,13 @@ export function TestRunPanel({ kind, draft, valid }: { kind: EffectKind; draft: 
   async function run() {
     if (!dice.ok) return;
     setRunning(true);
+    setFailed(false);
     try {
       const { testRun } = await import("@/lib/homebrew/editor/test-run");
       setResult({ ran: draft, result: testRun(kind, draft, { dice: dice.dice }) });
+    } catch {
+      // Only the chunk can fail (testRun never throws); the next press asks for it again.
+      setFailed(true);
     } finally {
       setRunning(false);
     }
@@ -64,6 +69,11 @@ export function TestRunPanel({ kind, draft, valid }: { kind: EffectKind; draft: 
           {dice.message}
         </p>
       )}
+      {failed ? (
+        <p role="alert" className="m-0 text-[13px] text-[#f0a8a0]">
+          The test run failed to load. Press Test run to try again.
+        </p>
+      ) : null}
       {valid ? null : <p className="m-0 text-[13px] text-[#9fb0ab]">Fix the effect before a test run.</p>}
       {result === null ? null : (
         <div className="flex flex-col gap-2" role="status" aria-live="polite">

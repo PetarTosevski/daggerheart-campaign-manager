@@ -88,6 +88,9 @@ test("the GM starts a blank Tier 2 adversary from the improvised statistics; 390
   await expect(editor.getByLabel("Severe threshold")).toHaveValue("20");
   await expect(editor.getByLabel("Attack modifier")).toHaveValue("2");
   await editor.getByLabel("Name", { exact: true }).fill("Bog Wight");
+  // HB16: the modifier may be dice, as the book prints for one adversary ("+2d4").
+  await editor.getByLabel("Attack modifier").fill("+2d4");
+  await expect(editor.getByRole("article", { name: "Bog Wight stat block" }).getByText("+2d4")).toBeVisible();
   await editor.getByRole("button", { name: "+ Add feature" }).click();
   const feature = editor.getByRole("group", { name: "Feature 1" });
   await feature.getByLabel("Feature name").fill("Grasping Mire");
@@ -108,6 +111,7 @@ test("the GM starts a blank Tier 2 adversary from the improvised statistics; 390
   await editor.getByRole("button", { name: "Save adversary" }).click();
   await expect(editor).toBeHidden();
   await expect(custom.getByRole("article", { name: "Bog Wight stat block" }).getByText("Tier 2 Standard")).toBeVisible();
+  await expect(custom.getByRole("article", { name: "Bog Wight stat block" }).getByText("+2d4")).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalScroll(page);

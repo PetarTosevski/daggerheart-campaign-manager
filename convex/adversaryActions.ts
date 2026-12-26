@@ -461,6 +461,8 @@ export const startCountdown = keyedGmMutation({
     const bonus = label === undefined ? { label: "", plus: 0 } : countdownLabelBonus(label);
     const parsed = label === undefined ? null : parseCountdownLabel(bonus.label);
     if (label === undefined || parsed === null) throw appError("INVALID", "That feature has no such countdown.");
+    // A custom block's text is the GM's own and can name any dice ("Countdown (9999999d6)"); its countdown field is checked on save.
+    if (parsed.start.kind === "dice" && parsed.start.count > 10) throw appError("INVALID", "A countdown starts from at most 10 dice.");
     let pcName: string | undefined;
     if (args.characterId !== undefined) {
       const member = (await partyMembers(ctx, campaignId)).find((m) => m.character._id === args.characterId);

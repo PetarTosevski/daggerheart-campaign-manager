@@ -32,8 +32,10 @@ import { ADVERSARY_TYPES, type AdversaryDef, type AdversaryType } from "@/lib/sr
 import { prefersReducedMotion } from "@/lib/use-reduced-motion";
 import { screenQuery } from "@/lib/zoom-media.mjs";
 
+import { NO_VERSIONS } from "../../homebrew/adversaries/use-campaign-adversaries";
 import type { CatalogueProps } from "../slots";
-import { HopeFearPill, StatBlock } from "./stat-block";
+import { campaignVersion } from "./campaign";
+import { HomebrewPill, HopeFearPill, StatBlock } from "./stat-block";
 
 const TIERS: readonly CatalogueTier[] = [1, 2, 3, 4];
 
@@ -140,13 +142,32 @@ const TYPE_MEANING: Record<AdversaryType, string> = {
   Support: "Enhance their allies and disrupt their opponents.",
 };
 
-export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProps) {
+export function Catalogue({ hopeAndFear, frameId, renderActions, versions = NO_VERSIONS }: CatalogueProps) {
   const full = useSyncExternalStore(subscribeTable, () => table, () => NO_TABLE);
-  const visible = useMemo(() => adversariesFor(ADVERSARY_INDEX, { hopeAndFear, frameId }), [hopeAndFear, frameId]);
-  const visibleFull = useMemo(() => (full.list ? adversariesFor(full.list, { hopeAndFear, frameId }) : null), [full.list, hopeAndFear, frameId]);
+  // Plan homebrew HB16: a replaced entry is listed once, as the campaign's version (name, tier, type and texts included).
+  const visible = useMemo(
+    () =>
+      adversariesFor(ADVERSARY_INDEX, { hopeAndFear, frameId }).map((def) => {
+        const row = versions.get(def.id);
+        return row ? campaignVersion(def, row) : def;
+      }),
+    [hopeAndFear, frameId, versions],
+  );
+  const visibleFull = useMemo(
+    () =>
+      full.list
+        ? adversariesFor(full.list, { hopeAndFear, frameId }).map((def) => {
+            const row = versions.get(def.id);
+            return row ? campaignVersion(def, row) : def;
+          })
+        : null,
+    [full.list, hopeAndFear, frameId, versions],
+  );
   const [filters, setFilters] = useState<CatalogueFilters>(NO_FILTERS);
   const [limit, setLimit] = useState(PAGE_FIRST);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The replaced entry whose book version is open ("Read the original"); picking another entry closes it.
+  const [originalId, setOriginalId] = useState<string | null>(null);
   // Tier groups the GM folded away (click a tier's heading).
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set());
   // A–Z or book order, stored on the account (plan config U6e, Q15 b), so it follows the GM to every device.
@@ -181,6 +202,8 @@ export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProp
   const more = moreLabel(openCount(matches, collapsed), limit);
   const current = matches.find((def) => def.id === selectedId) ?? matches[0] ?? null;
   const selected = (current && fullMatches?.find((def) => def.id === current.id)) ?? null;
+  const replaced = selected !== null && versions.has(selected.id);
+  const original = replaced && originalId === selected.id ? (full.list?.find((def) => def.id === selected.id) ?? null) : null;
 
   function update(patch: Partial<CatalogueFilters>) {
     setFilters((current) => ({ ...current, ...patch }));
@@ -189,6 +212,7 @@ export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProp
 
   function pick(id: string) {
     setSelectedId(id);
+    setOriginalId(null);
     // One column (under 980 px; screenQuery scales it like the stylesheets, dcm-jkxa): the stat block sits below the list, so bring it into view.
     if (window.matchMedia(screenQuery("(max-width: 980px)")).matches) {
       const smooth = !prefersReducedMotion();
@@ -283,6 +307,7 @@ export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProp
                       <Thumb id={def.id} />
                       {def.name}
                       {def.source === "hope-and-fear" ? <HopeFearPill /> : null}
+                      {versions.has(def.id) ? <HomebrewPill /> : null}
                     </span>
                     <span className="adc-sub">{def.motives}</span>
                   </span>
@@ -318,7 +343,20 @@ export function Catalogue({ hopeAndFear, frameId, renderActions }: CatalogueProp
       </section>
       <aside ref={detailRef} className="adc-detail" aria-label="Stat block">
         {selected ? (
-          <StatBlock adversary={selected} actions={renderActions(selected)} />
+          <StatBlock
+            adversary={original ?? selected}
+            actions={
+              <>
+                {renderActions(original ?? selected, original ? "original" : replaced ? "campaign" : "book")}
+                {replaced ? (
+                  <BrandButton variant="neutral" ink onClick={() => setOriginalId(original ? null : selected.id)}>
+                    {original ? "Back to the campaign’s version" : "Read the original"}
+                  </BrandButton>
+                ) : null}
+                {original ? <p className="adc-orig">The book’s version. This campaign plays its homebrew version instead.</p> : null}
+              </>
+            }
+          />
         ) : full.failed ? (
           <div role="alert" className="adc-empty">
             <p className="m-0">The stat blocks failed to load.</p>

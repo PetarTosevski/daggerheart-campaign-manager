@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { useCampaignVersions } from "../../homebrew/adversaries/use-campaign-adversaries";
 import type { TrackerProps } from "../slots";
 import { brandButton } from "@/components/brand/buttons";
 import { TrackerSessionChip } from "@/components/sessions/session-chip";
@@ -116,10 +117,11 @@ function Tracker({ campaignId, view, fear }: { campaignId: Id<"campaigns">; view
   const acts = useAdversaryActions(campaignId);
   const hasCustom = instances.some((i) => i.source.kind === "custom");
   const customs = useQuery(api.encounterTracking.customBlocks, hasCustom ? { campaignId, encounterId: encounter._id } : "skip");
+  const versions = useCampaignVersions(campaignId);
   const [picked, setPicked] = useState<string | null>(null);
   const [targets, setTargets] = useState<string[]>([]);
   const selected = instances.find((i) => i._id === picked) ?? instances.find((i) => !i.defeated) ?? instances[0] ?? null;
-  const selectedRules = selected ? rulesFor(selected.source, customs ?? []) : null;
+  const selectedRules = selected ? rulesFor(selected.source, customs ?? [], versions) : null;
 
   function pickToken(token: MapToken) {
     if (token.kind === "pc" && token.characterId !== undefined) setTargets(toggled(targets, token.characterId));
@@ -149,7 +151,7 @@ function Tracker({ campaignId, view, fear }: { campaignId: Id<"campaigns">; view
               <li key={instance._id}>
                 <InstanceCard
                   instance={instance}
-                  rules={rulesFor(instance.source, customs ?? [])}
+                  rules={rulesFor(instance.source, customs ?? [], versions)}
                   gmTurn={encounter.gmTurn}
                   spotlightCostsFear={spotlightCostsFear(turnCount, modes?.extraSpotlightFear)}
                   extraSpotlight={modes?.extraSpotlightFear === "manual" && extraSpotlight(turnCount)}

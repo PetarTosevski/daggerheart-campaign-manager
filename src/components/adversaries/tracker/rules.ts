@@ -1,16 +1,20 @@
 import type { FunctionReturnType } from "convex/server";
 
 import { hordeDamage, maxDamage, minionValue, parseDamage, relentlessValue } from "@/lib/domain/adversaries";
+import { instanceStats } from "@/lib/domain/encounters/instances";
 import { ADVERSARIES } from "@/lib/srd/adversaries";
 import type { AdversaryDef } from "@/lib/srd/types";
 
 import type { api } from "../../../../convex/_generated/api";
+import type { CampaignVersions } from "../../homebrew/adversaries/use-campaign-adversaries";
+import { campaignVersion } from "../catalogue/campaign";
 import type { StatBlockAdversary } from "../catalogue/stat-block";
 
 /**
  * What the tracker reads from an instance's stat block (D8 A4): the parchment block itself, and the passives that
  * change play: Relentless (X) spotlights (CB p.195), Minion (X) (CB p.201) and Horde (X) damage (CB p.199). SRD blocks
- * use A1's parsers; a custom block (A5) is read by its feature names the same way.
+ * use A1's parsers; a custom block (A5) is read by its feature names the same way. Plan homebrew HB16: an SRD instance
+ * whose entry a homebrew block replaces reads the campaign's version, as the server does (`blockOf`).
  */
 
 export type CustomBlock = FunctionReturnType<typeof api.encounterTracking.customBlocks>[number];
@@ -21,6 +25,8 @@ export type BlockRules = {
   minionX: number | null;
   /** The Horde's damage once half its HP are marked, e.g. "1d4+1". */
   hordeX: string | null;
+  /** Its own numbers can differ from the instance's (a custom block, or a replaced entry): see `staleNumbers`. */
+  editable?: boolean;
 };
 
 const SRD_BY_ID = new Map<string, AdversaryDef>(ADVERSARIES.map((a) => [a.id, a]));
@@ -37,26 +43,52 @@ function featureValue(features: readonly { name: string }[], label: string): str
 function customRules(custom: CustomBlock): BlockRules {
   const relentless = featureValue(custom.features, "Relentless");
   const minion = featureValue(custom.features, "Minion");
-  const block: StatBlockAdversary = { ...custom, tier: TIERS.find((t) => t === custom.tier) ?? 1 };
+  const block: StatBlockAdversary = { ...custom, tier: TIERS.find((t) => t === custom.tier) ?? 1, homebrew: custom.mode !== undefined };
   return {
     block,
     relentless: relentless === null ? null : /^\d+$/.test(relentless) ? Number(relentless) : "X",
     minionX: minion !== null && /^\d+$/.test(minion) ? Number(minion) : null,
     hordeX: featureValue(custom.features, "Horde")?.replace(/[−–]/g, "-") ?? null,
+    editable: true,
   };
 }
 
-/** The instance's stat block and its play rules; null when a custom block was deleted. */
+/** The instance's stat block and its play rules; null when a custom block was deleted. `versions`: the campaign's replacing blocks. */
 export function rulesFor(
   source: { kind: "srd"; adversaryId: string } | { kind: "custom"; customId: string },
   customs: readonly CustomBlock[],
+  versions?: CampaignVersions,
 ): BlockRules | null {
   if (source.kind === "srd") {
     const def = SRD_BY_ID.get(source.adversaryId);
+    const version = versions?.get(source.adversaryId);
+    if (def && version) return { ...customRules(version), block: campaignVersion(def, version) };
     return def ? { block: def, relentless: relentlessValue(def), minionX: minionValue(def), hordeX: hordeDamage(def) } : null;
   }
   const custom = customs.find((c) => c._id === source.customId);
   return custom ? customRules(custom) : null;
+}
+
+const thresholds = (major: number | null, severe: number | null) => (major === null && severe === null ? "None" : `${major ?? "None"}/${severe ?? "None"}`);
+
+/**
+ * What "Update numbers" would change on a running instance (user answer Q7 a: an edit reaches its attack and features at
+ * once, its numbers only here): "Difficulty 14 → 16", …; empty when the instance has the block's numbers. The same
+ * numbers `encounterTracking.updateNumbers` writes; a Minion group keeps its size.
+ */
+export function staleNumbers(
+  instance: { stats: { difficulty: number; major: number | null; severe: number | null; hpMax: number; stressMax: number }; minionCount?: number },
+  rules: BlockRules | null,
+): string[] {
+  if (!rules?.editable) return [];
+  const { stats } = instance;
+  const fresh = instanceStats(rules.block, instance.minionCount);
+  const out: string[] = [];
+  if (fresh.difficulty !== stats.difficulty) out.push(`Difficulty ${stats.difficulty} → ${fresh.difficulty}`);
+  if (fresh.major !== stats.major || fresh.severe !== stats.severe) out.push(`Thresholds ${thresholds(stats.major, stats.severe)} → ${thresholds(fresh.major, fresh.severe)}`);
+  if (instance.minionCount === undefined && fresh.hpMax !== stats.hpMax) out.push(`HP ${stats.hpMax} → ${fresh.hpMax}`);
+  if (fresh.stressMax !== stats.stressMax) out.push(`Stress ${stats.stressMax} → ${fresh.stressMax}`);
+  return out;
 }
 
 export type DicePool = { count: number; sides: number }[];

@@ -62,9 +62,9 @@ describe("fromSrd", () => {
     expect(bear.features.map((f) => f.name)).toEqual(byId("bear").features.map((f) => f.name));
   });
 
-  it("keeps what the custom row cannot store as such: Stress None, a dice attack bonus, special countdowns", () => {
+  it("keeps a dice attack bonus and every countdown as printed (HB16); Stress None is 0", () => {
     const abomination = fromSrd(byId("outer-realms-abomination"));
-    expect(abomination.attack).toMatchObject({ modifier: 0, name: "Massive Pseudopod (+2d4)" });
+    expect(abomination.attack).toMatchObject({ modifier: "+2d4", name: "Massive Pseudopod" });
     const withCountdown = ADVERSARIES.flatMap((a) => a.features.map((f) => ({ a, f }))).filter(({ f }) => f.countdown !== undefined);
     const plain = withCountdown.find(({ f }) => /^Countdown \(\d+\)$/.test(f.countdown!))!;
     const loop = withCountdown.find(({ f }) => f.countdown!.includes("Loop"))!;
@@ -72,8 +72,8 @@ describe("fromSrd", () => {
     expect(plainCopy.countdown).toBe(Number(/\d+/.exec(plain.f.countdown!)![0]));
     expect(plainCopy.text).toBe(plain.f.text);
     const loopCopy = fromSrd(loop.a).features.find((f) => f.name === loop.f.name)!;
-    expect(loopCopy.countdown).toBeUndefined();
-    expect(loopCopy.text.startsWith(`${loop.f.countdown}: `)).toBe(true);
+    expect(loopCopy.countdown).toBe(loop.f.countdown);
+    expect(loopCopy.text).toBe(loop.f.text);
     const noStress = ADVERSARIES.find((a) => a.stress === null);
     if (noStress) expect(fromSrd(noStress).stress).toBe(0);
   });

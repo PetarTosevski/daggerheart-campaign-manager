@@ -19,6 +19,7 @@ import { FeatureChoices, type ChoiceArgs } from "../../../adversaries/tracker/ac
 import { FeatureUse } from "../../../adversaries/tracker/actions/feature-use";
 import { ActionResultView } from "../../../adversaries/tracker/actions/result";
 import { rulesFor } from "../../../adversaries/tracker/rules";
+import { useCampaignVersions } from "../../../homebrew/adversaries/use-campaign-adversaries";
 import { useTracker, type Condition, type TrackerInstance } from "../../../adversaries/tracker/use-tracker";
 import { useLiveSight } from "../../actions/adversary/sight";
 import type { CombatPageState } from "../../slots";
@@ -85,11 +86,13 @@ export function StatBlockPanel({ state, tokenId, acts, ask, onClose }: StatBlock
   const instance = token?.instanceId ? view?.instances.find((i) => i._id === token.instanceId) : undefined;
   const custom = instance?.source.kind === "custom";
   const customs = useQuery(api.encounterTracking.customBlocks, custom && running ? { campaignId, encounterId: running._id } : "skip");
+  // Plan homebrew HB16: a replaced SRD entry shows the campaign's version.
+  const versions = useCampaignVersions(campaignId);
   const titleRef = useRef<HTMLSpanElement>(null);
   const focused = useRef(false);
 
   const loading = tokens === undefined || list === undefined || (running !== null && view === undefined) || (custom && customs === undefined);
-  const rules = instance ? rulesFor(instance.source, customs ?? []) : null;
+  const rules = instance ? rulesFor(instance.source, customs ?? [], versions) : null;
   const name = instance?.label ?? token?.name ?? "Adversary";
 
   // Focus to the heading once loaded (SidePanel's effect has remembered the opener). Focus is not state.

@@ -9,9 +9,10 @@ import { Component, Suspense, useMemo, useRef, useState, type KeyboardEvent, typ
 
 import { AddToEncounter, EncounterBuilder } from "@/components/adversaries/builder";
 import { Catalogue } from "@/components/adversaries/catalogue";
-import { CustomAdversaries, DuplicateAdversary } from "@/components/adversaries/custom";
-import type { CatalogueEntryRef } from "@/components/adversaries/slots";
+import { CustomAdversaries, DuplicateAdversary, EditAdversary } from "@/components/adversaries/custom";
+import type { CatalogueEntryRef, ShownVersion } from "@/components/adversaries/slots";
 import { BrandButton } from "@/components/brand/buttons";
+import { useCampaignVersions, type CampaignVersions } from "@/components/homebrew/adversaries/use-campaign-adversaries";
 import { countLine } from "@/lib/adversaries/catalogue";
 import { adversariesFor } from "@/lib/domain/adversaries";
 import { ADVERSARY_INDEX } from "@/lib/srd/adversary-index";
@@ -44,7 +45,7 @@ function TabLoading() {
 // NB3 (CL8): the Encounters tab's tracker (the mini map: sprite packs, map view, tokens, zod) and the Environment tab
 // (the environment list) load when their tab first opens, so the Catalogue tab, the default, does not carry them.
 // The tracker and the environments stay inside their SlotBoundary (CL1), which also catches a chunk that fails to
-// load; the opened adversary has none, as before, so the route's error.tsx catches it.
+// load; so does the opened adversary, which reads the campaign's versions (plan homebrew HB16).
 const EncounterTracker = dynamic(() => import("@/components/adversaries/tracker").then((m) => m.EncounterTracker), { loading: TabLoading });
 const EnvironmentCatalogue = dynamic(() => import("@/components/adversaries/environments").then((m) => m.EnvironmentCatalogue), {
   loading: TabLoading,
@@ -88,22 +89,41 @@ class SlotBoundary extends Component<{ children: ReactNode; label: string }, { f
   }
 }
 
+/** Reads the campaign's replacing homebrew blocks (plan homebrew HB16) inside the caller's SlotBoundary (CL1). */
+function WithVersions({ campaignId, children }: { campaignId: Id<"campaigns">; children: (versions: CampaignVersions) => ReactNode }) {
+  return children(useCampaignVersions(campaignId));
+}
+
 /**
  * Catalogue tab: the SRD catalogue, whose stat blocks get "Add to encounter" (A3) and "Duplicate & edit" (A5), and
- * the campaign's custom adversaries below it; a saved duplicate is selected there.
+ * the campaign's custom adversaries below it; a saved duplicate is selected there. A replaced entry shows the
+ * campaign's version, which opens in its own editor; the book's version is there to read and to copy again.
  */
 function CatalogueTab({ campaign }: { campaign: CampaignSummary }) {
   const [selectedCustom, setSelectedCustom] = useState<string | null>(null);
-  const renderActions = (a: CatalogueEntryRef) => (
-    <>
-      <AddToEncounter campaignId={campaign._id} adversary={a} />
-      <DuplicateAdversary campaignId={campaign._id} adversary={a} onSaved={setSelectedCustom} />
-    </>
-  );
+  const renderActions = (versions: CampaignVersions, a: CatalogueEntryRef, shown: ShownVersion) => {
+    const row = shown === "campaign" ? versions.get(a.id) : undefined;
+    return (
+      <>
+        {shown === "original" ? null : <AddToEncounter campaignId={campaign._id} adversary={a} />}
+        {row ? <EditAdversary key={row._id} row={row} /> : <DuplicateAdversary campaignId={campaign._id} adversary={a} onSaved={setSelectedCustom} />}
+      </>
+    );
+  };
   return (
     <>
       <SlotBoundary label="The catalogue">
-        <Catalogue campaignId={campaign._id} hopeAndFear={campaign.options.hopeAndFear} frameId={campaign.frameId} renderActions={renderActions} />
+        <WithVersions campaignId={campaign._id}>
+          {(versions) => (
+            <Catalogue
+              campaignId={campaign._id}
+              hopeAndFear={campaign.options.hopeAndFear}
+              frameId={campaign.frameId}
+              versions={versions}
+              renderActions={(a, shown) => renderActions(versions, a, shown)}
+            />
+          )}
+        </WithVersions>
       </SlotBoundary>
       <SlotBoundary label="Custom adversaries">
         <CustomAdversaries campaignId={campaign._id} selectedId={selectedCustom} onSelect={setSelectedCustom} />
@@ -229,17 +249,27 @@ function GmAdversaries({ campaign, initialTab, initialEncounter }: { campaign: C
             <>
               {/* A Potential Adversary opens right here, above the environments (user 2026-10-19). */}
               {opened ? (
-                <OpenedAdversary
-                  adversaryId={opened.adversaryId}
-                  fromEnvironment={opened.environmentName}
-                  renderActions={(a) => (
-                    <>
-                      <AddToEncounter campaignId={campaign._id} adversary={a} />
-                      <DuplicateAdversary campaignId={campaign._id} adversary={a} onSaved={() => setTab("catalogue")} />
-                    </>
-                  )}
-                  onClose={() => setOpened(null)}
-                />
+                <SlotBoundary label="The adversary">
+                  <WithVersions campaignId={campaign._id}>
+                    {(versions) => (
+                      <OpenedAdversary
+                        adversaryId={opened.adversaryId}
+                        fromEnvironment={opened.environmentName}
+                        versions={versions}
+                        renderActions={(a) => {
+                          const row = versions.get(a.id);
+                          return (
+                            <>
+                              <AddToEncounter campaignId={campaign._id} adversary={a} />
+                              {row ? <EditAdversary row={row} /> : <DuplicateAdversary campaignId={campaign._id} adversary={a} onSaved={() => setTab("catalogue")} />}
+                            </>
+                          );
+                        }}
+                        onClose={() => setOpened(null)}
+                      />
+                    )}
+                  </WithVersions>
+                </SlotBoundary>
               ) : null}
               <SlotBoundary label="Environments">
                 <WithFear>

@@ -68,6 +68,7 @@ export function useTracker(campaignId: Id<"campaigns">, encounterId: string) {
   const applyDamage = useMutation(api.encounterTracking.applyDamage);
   const defeatMinions = useMutation(api.encounterTracking.defeatMinions);
   const setTags = useMutation(api.encounterTracking.setTags);
+  const updateNumbers = useMutation(api.encounterTracking.updateNumbers);
 
   async function run<T>(call: () => Promise<T>): Promise<T | undefined> {
     setError(null);
@@ -94,6 +95,8 @@ export function useTracker(campaignId: Id<"campaigns">, encounterId: string) {
     applyDamage: (instanceId: string, amount: number, resistant: boolean) =>
       run(() => applyDamage({ campaignId, instanceId, amount, resistant, idempotencyKey: idempotencyKey() })),
     markDefeated: (instanceId: string) => run(() => markDefeated({ campaignId, instanceId, idempotencyKey: idempotencyKey() })),
+    /** Plan homebrew HB16 (Q7 a): the stat block's current Difficulty, thresholds, HP and Stress on the instance. */
+    updateNumbers: (instanceId: string) => run(() => updateNumbers({ campaignId, instanceId, idempotencyKey: idempotencyKey() })),
     defeatMinions: (instanceId: string, count: number) => run(() => defeatMinions({ campaignId, instanceId, count, idempotencyKey: idempotencyKey() })),
     setTags: (instanceId: string, tags: string[]) => run(() => setTags({ campaignId, instanceId, tags, idempotencyKey: idempotencyKey() })),
   };

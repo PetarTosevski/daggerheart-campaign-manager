@@ -116,6 +116,7 @@
 .trk-badge { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .trk-badge-defeated { background: var(--adv-error-bg); color: var(--adv-error-text); border: 1px solid var(--adv-error-border); }
 .trk-note { margin: 0; font-size: 13px; color: var(--adv-muted); }
+.trk-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .trk-note-warn { color: var(--adv-acc); }
 
 .trk-track { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }

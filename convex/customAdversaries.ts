@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { validateCustom, type CustomAdversaryInput } from "../src/lib/adversaries/custom";
 import { appError } from "../src/lib/errors/app-error";
+import { homebrewMessages } from "../src/lib/errors/homebrew";
 import { dryRun } from "../src/lib/homebrew/effect-schema/dry-run";
 import { validateEffect } from "../src/lib/homebrew/effect-schema/validate";
 import { homebrewKeyFor, isHomebrewId } from "../src/lib/homebrew/ids";
@@ -29,9 +30,9 @@ import { customAdversaryFields, resistanceValidator } from "./lib/validators/enc
  * its original (`mode: "beside"`, the default, as custom blocks always did) or replaces it in the campaign
  * (`"replace"`: the SRD slug then answers with this block wherever the campaign names it). Its attack, features and
  * effects reach a running encounter at once; the instance's numbers change on the tracker's "Update numbers"
- * (`encounterTracking.updateNumbers`; user answer Q7 a). Rows made before homebrew (no mode) behave as before.
+ * (`encounterTracking.updateNumbers`; user answer Q7 a). Rows made before homebrew (no mode) behave as before, until the GM
+ * turns one into a homebrew block (`makeHomebrew`, HB16).
  */
-
 
 const f = customAdversaryFields;
 const inputFields = {
@@ -242,6 +243,32 @@ export const update = gmMutation({
     if (homebrew) next.version = await keepRevision(ctx, custom);
     await ctx.db.patch("customAdversaries", custom._id, next);
     return null;
+  },
+});
+
+/**
+ * Plan homebrew HB16: turns a block made before homebrew into a homebrew one beside its original: it gets a key, version 1
+ * and a place in the row cap (HOMEBREW_LIMIT), and can then hold effects, replace its original and be archived. Its
+ * printed fields do not change. A block that is one already comes back as it is; FEATURE_OFF with the switch off.
+ */
+export const makeHomebrew = gmMutation({
+  rateLimit: "homebrewEdit",
+  args: { customId: v.string() },
+  returns: v.object({ version: v.number() }),
+  handler: async (ctx, { customId }) => {
+    const row = await loadCustom(ctx, ctx.campaign._id, customId);
+    if (!(await homebrewOn(ctx, ctx.campaign))) throw appError("FEATURE_OFF");
+    if (row.mode !== undefined) return { version: row.version ?? 1 };
+    const counts = homebrewCountsOf(ctx.campaign);
+    if (counts.adversaries >= HOMEBREW_LIMITS.rowsPerTable) throw appError("HOMEBREW_LIMIT", homebrewMessages.HOMEBREW_LIMIT);
+    const rows = await ctx.db
+      .query("customAdversaries")
+      .withIndex("by_campaign_name", (q) => q.eq("campaignId", ctx.campaign._id))
+      .take(MAX_CUSTOM);
+    const key = homebrewKeyFor(row.name, rows.flatMap((r) => (r.key === undefined ? [] : [r.key])));
+    await ctx.db.patch("customAdversaries", row._id, { key, mode: "beside", schemaVersion: HOMEBREW_SCHEMA_VERSION, version: 1, updatedAt: Date.now() });
+    await ctx.db.patch("campaigns", ctx.campaign._id, { homebrewCounts: { ...counts, adversaries: counts.adversaries + 1 } });
+    return { version: 1 };
   },
 });
 

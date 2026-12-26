@@ -15,8 +15,11 @@
 // ```
 //
 // Plan homebrew HB5: `fromSrd` copies the entry's effect data (JSON text, HB2's adversary vocabulary) and its
-// resistance, so a copied block keeps its working features. A dice attack bonus and a non-plain countdown still fold
-// into the text until the stored row is widened (docs/tasks/TASK-HB5.md, open question 1).
+// resistance, so a copied block keeps its working features. HB16 (user decision 2026-12-26): the attack modifier is a
+// number or a dice bonus ("+2d4"), a feature's countdown a number or its printed label ("Countdown (Loop 1d6)"), so a copy
+// keeps what the book prints. `readAttackModifier` and `readCountdown` are the strict parsers every write goes through:
+// the server rolls both, so dice are bounded. The web editor and the phone's keep a feature and its effect together with
+// `linkEffects` / `effectsTextOf`.
 
 import { RuleError } from "../errors/app-error";
 import { adversaryTable } from "../srd/adversaries";
@@ -31,7 +34,8 @@ export type CustomFeature = {
   kind: AdversaryFeatureKind;
   text: string;
   fearCost?: number;
-  countdown?: number;
+  /** N of a plain "Countdown (N)", or the printed label of any other ("Countdown (Loop 1d6)", "Long-Term Countdown (8)"). */
+  countdown?: number | string;
 };
 
 /** Resistance and immunity per damage type (CB p.99; `customAdversaries.resistance`). */
@@ -53,7 +57,8 @@ export type CustomAdversaryInput = {
   thresholds: { major: number | null; severe: number | null };
   hp: number;
   stress: number;
-  attack: { modifier: number; name: string; range: string; damage: string };
+  /** `modifier`: a number, or a dice bonus as printed ("+2d4"). */
+  attack: { modifier: number | string; name: string; range: string; damage: string };
   experiences: { name: string; value: number }[];
   features: CustomFeature[];
   /** Plan homebrew HB5: resistance and immunity (absent = none). */
@@ -118,7 +123,53 @@ export const LIMITS = {
   hordePerHp: [1, 30],
   fearCost: [1, 12],
   countdown: [1, 100],
+  /** Dice of an attack bonus or a countdown's start: the server rolls them, so few and real ones. */
+  dice: [1, 10],
+  countdownLabel: 60,
+  /** The flat part of a countdown's dice ("1d6+1"). */
+  countdownPlus: [0, 100],
 } as const;
+
+/** The dice a stat block can name (the effect vocabulary's `DieSides`). */
+const DICE_SIDES: readonly number[] = [4, 6, 8, 10, 12, 20];
+
+const within = (n: number, [min, max]: readonly [number, number]) => Number.isInteger(n) && n >= min && n <= max;
+const diceFit = (count: number, sides: number) => within(count, LIMITS.dice) && DICE_SIDES.includes(sides);
+
+/**
+ * An attack modifier in its stored form, or null when it is not one: a whole number within LIMITS.modifier (typed text
+ * such as "+3" becomes the number), or a dice bonus of 1-10 real dice, written "+NdS". Nothing else reaches a roll.
+ */
+export function readAttackModifier(value: number | string): number | string | null {
+  if (typeof value === "number") return within(value, LIMITS.modifier) ? value : null;
+  const text = value.trim().replace(/[−–]/g, "-");
+  if (/^[+-]?\d{1,3}$/.test(text)) return within(Number(text), LIMITS.modifier) ? Number(text) : null;
+  const dice = /^\+?(\d{0,3})d(\d{1,3})$/i.exec(text);
+  if (!dice) return null;
+  const count = dice[1] ? Number(dice[1]) : 1;
+  return diceFit(count, Number(dice[2])) ? `+${count}d${Number(dice[2])}` : null;
+}
+
+const COUNTDOWN_LABEL = /^(?:[a-z][a-z-]*\s){0,2}countdown(?:\s?\((?:(loop|increasing|decreasing|long-term)\s)?(?:(\d{1,3})|(\d{1,3})d(\d{1,3})(?:\s?\+\s?(\d{1,3}))?)\))?$/i;
+const PLAIN_COUNTDOWN = /^countdown\s?\((\d+)\)$/i;
+
+/**
+ * A feature's countdown in its stored form, or null when it is not one: a whole number (N of "Countdown (N)"), or a label
+ * as the books print them: up to two words, "Countdown", and optionally Loop / Increasing / Decreasing / Long-Term with a
+ * start (a number, or 1-10 real dice with a flat bonus). A start is rolled on the server, hence the limits.
+ */
+export function readCountdown(value: number | string): number | string | null {
+  if (typeof value === "number") return within(value, LIMITS.countdown) ? value : null;
+  const label = value.trim().replace(/\s+/g, " ");
+  const plain = /^\d{1,3}$/.test(label) ? label : PLAIN_COUNTDOWN.exec(label)?.[1];
+  if (plain !== undefined) return within(Number(plain), LIMITS.countdown) ? Number(plain) : null;
+  const m = label.length <= LIMITS.countdownLabel ? COUNTDOWN_LABEL.exec(label) : null;
+  if (!m) return null;
+  if (m[2] !== undefined && !within(Number(m[2]), LIMITS.countdown)) return null;
+  if (m[3] !== undefined && !diceFit(Number(m[3]), Number(m[4]))) return null;
+  if (m[5] !== undefined && !within(Number(m[5]), LIMITS.countdownPlus)) return null;
+  return label;
+}
 
 function fail(message: string): never {
   throw new RuleError("ENCOUNTER_RULE", message);
@@ -134,6 +185,22 @@ function text(value: string, max: number, what: string, required = false): strin
 function whole(value: number, [min, max]: readonly [number, number], what: string): number {
   if (!Number.isInteger(value) || value < min || value > max) fail(`${what} must be a whole number from ${min} to ${max}.`);
   return value;
+}
+
+const DICE_WORDS = `${LIMITS.dice[0]} to ${LIMITS.dice[1]} dice, d4, d6, d8, d10, d12 or d20`;
+
+function attackModifier(value: number | string): number | string {
+  const read = readAttackModifier(value);
+  if (read === null) fail(`The attack modifier must be a whole number from ${LIMITS.modifier[0]} to ${LIMITS.modifier[1]}, or dice such as +2d4 (${DICE_WORDS}).`);
+  return read;
+}
+
+function countdown(value: number | string, feature: string): number | string {
+  const read = readCountdown(value);
+  if (read === null) {
+    fail(`The countdown of ${feature} must be a whole number from ${LIMITS.countdown[0]} to ${LIMITS.countdown[1]}, or a label such as Countdown (Loop 1d6) (${DICE_WORDS}).`);
+  }
+  return read;
 }
 
 /** The draft checked and trimmed, or a RuleError (ENCOUNTER_RULE) naming the first field that is wrong. */
@@ -160,7 +227,7 @@ export function validateCustom(draft: CustomAdversaryInput): CustomAdversaryInpu
     hp: whole(draft.hp, LIMITS.hp, "HP"),
     stress: whole(draft.stress, LIMITS.stress, "Stress"),
     attack: {
-      modifier: whole(draft.attack.modifier, LIMITS.modifier, "The attack modifier"),
+      modifier: attackModifier(draft.attack.modifier),
       name: text(draft.attack.name, LIMITS.attackName, "attack", true),
       range: draft.attack.range,
       damage: text(draft.attack.damage, LIMITS.damage, "damage"),
@@ -174,7 +241,7 @@ export function validateCustom(draft: CustomAdversaryInput): CustomAdversaryInpu
       kind: f.kind,
       text: text(f.text, LIMITS.featureText, `text of ${f.name.trim() || "a feature"}`),
       ...(f.fearCost !== undefined ? { fearCost: whole(f.fearCost, LIMITS.fearCost, `The Fear cost of ${f.name.trim()}`) } : {}),
-      ...(f.countdown !== undefined ? { countdown: whole(f.countdown, LIMITS.countdown, `The countdown of ${f.name.trim()}`) } : {}),
+      ...(f.countdown !== undefined ? { countdown: countdown(f.countdown, f.name.trim()) } : {}),
     })),
     // Plan homebrew HB5: carried as they are; Convex checks the resistance's shape and the server the effects text.
     ...(draft.resistance !== undefined ? { resistance: draft.resistance } : {}),
@@ -227,8 +294,6 @@ export function blank(tier: CustomTier, type: AdversaryType): CustomAdversaryInp
   return withImprovisedStats(base, tier);
 }
 
-const PLAIN_COUNTDOWN = /^Countdown \((\d+)\)$/;
-
 /** The SRD entry's resistance as a custom block stores it (CA2's table), or undefined when it has none. */
 function resistanceOf(id: string): CustomResistance | undefined {
   const r = ADVERSARY_RESISTANCE[id];
@@ -237,13 +302,11 @@ function resistanceOf(id: string): CustomResistance | undefined {
 }
 
 /**
- * A copy of an SRD stat block to edit ("Duplicate & edit"). Where the custom row is narrower than the SRD data, nothing
- * is dropped: Stress "None" becomes 0, a dice attack bonus ("+2d4") becomes 0 with the bonus kept in the attack's name,
- * and a countdown other than "Countdown (N)" (Loop, Decreasing, dice) is kept at the start of the feature's text. Plan
- * homebrew HB5: the entry's effect data (JSON text) and resistance come with it.
+ * A copy of an SRD stat block to edit ("Duplicate & edit"), as the book prints it: a dice attack bonus ("+2d4") and a
+ * countdown label (Loop, Decreasing, dice) are kept (HB16), a plain "Countdown (N)" is its number, Stress "None" becomes
+ * 0. Plan homebrew HB5: the entry's effect data (JSON text) and resistance come with it.
  */
 export function fromSrd(def: AdversaryDef): CustomAdversaryInput & { basedOn: string } {
-  const diceBonus = typeof def.attack.modifier === "string";
   const effects = adversaryEffects(def.id);
   const resistance = resistanceOf(def.id);
   return {
@@ -257,21 +320,16 @@ export function fromSrd(def: AdversaryDef): CustomAdversaryInput & { basedOn: st
     thresholds: { ...def.thresholds },
     hp: def.hp,
     stress: def.stress ?? 0,
-    attack: {
-      modifier: diceBonus ? 0 : (def.attack.modifier as number),
-      name: diceBonus ? `${def.attack.name} (${def.attack.modifier as string})` : def.attack.name,
-      range: def.attack.range,
-      damage: def.attack.damage,
-    },
+    attack: { modifier: def.attack.modifier, name: def.attack.name, range: def.attack.range, damage: def.attack.damage },
     experiences: def.experiences.map((e) => ({ ...e })),
     features: def.features.map((f) => {
-      const plain = f.countdown === undefined ? null : PLAIN_COUNTDOWN.exec(f.countdown);
+      const plain = f.countdown === undefined ? undefined : PLAIN_COUNTDOWN.exec(f.countdown)?.[1];
       return {
         name: f.name,
         kind: f.kind,
-        text: f.countdown !== undefined && !plain ? `${f.countdown}: ${f.text}` : f.text,
+        text: f.text,
         ...(f.fearCost !== undefined ? { fearCost: f.fearCost } : {}),
-        ...(plain ? { countdown: Number(plain[1]) } : {}),
+        ...(f.countdown !== undefined ? { countdown: plain === undefined ? f.countdown : Number(plain) } : {}),
       };
     }),
     ...(resistance !== undefined ? { resistance } : {}),
@@ -283,4 +341,56 @@ export function fromSrd(def: AdversaryDef): CustomAdversaryInput & { basedOn: st
 /** The fields of `next` that differ from `prev`: what an edit sends (CL3: only the edited fields). */
 export function changedFields(prev: CustomAdversaryInput, next: CustomAdversaryInput): CustomField[] {
   return CUSTOM_FIELDS.filter((field) => JSON.stringify(prev[field] ?? null) !== JSON.stringify(next[field] ?? null));
+}
+
+// ---------------------------------------------------------------- features and their effects (HB16)
+//
+// The stored effects name their feature by its printed name, so an editor links them by position while a draft is open:
+// a rename (even through a name another feature has) or a move keeps the link, a removed feature takes its effect with it.
+
+/** One entry of a block's effects text (an `AdversaryFeatureEffect` as JSON). */
+export type FeatureEffectEntry = Record<string, unknown>;
+
+/** An effect entry with the index of its feature in the draft; null when no feature has its name (it never runs). */
+export type LinkedEffect = { feature: number | null; entry: FeatureEffectEntry };
+
+/** The block's effects, each linked to the first free feature with its name; null when the text is not a list of entries. */
+export function linkEffects(features: readonly { name: string }[], effects: string | undefined): LinkedEffect[] | null {
+  if (effects === undefined) return [];
+  let entries: unknown;
+  try {
+    entries = JSON.parse(effects);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(entries) || !entries.every((e) => e !== null && typeof e === "object" && !Array.isArray(e))) return null;
+  const taken = new Set<number>();
+  return (entries as FeatureEffectEntry[]).map((entry) => {
+    const feature = features.findIndex((f, i) => !taken.has(i) && f.name.trim() === entry.feature);
+    if (feature === -1) return { feature: null, entry };
+    taken.add(feature);
+    return { feature, entry };
+  });
+}
+
+/** The links after feature `index` was removed: its effect goes with it. */
+export function unlinkFeature(links: readonly LinkedEffect[], index: number): LinkedEffect[] {
+  return links.filter((l) => l.feature !== index).map((l) => (l.feature !== null && l.feature > index ? { ...l, feature: l.feature - 1 } : l));
+}
+
+/** The links after features `a` and `b` changed places. */
+export function swapFeatures(links: readonly LinkedEffect[], a: number, b: number): LinkedEffect[] {
+  return links.map((l) => (l.feature === a ? { ...l, feature: b } : l.feature === b ? { ...l, feature: a } : l));
+}
+
+/** The effects text to store: every entry under its feature's current name, in its old order; undefined for none. */
+export function effectsTextOf(links: readonly LinkedEffect[], features: readonly { name: string }[]): string | undefined {
+  if (links.length === 0) return undefined;
+  return JSON.stringify(links.map(({ feature, entry }) => (feature === null ? entry : { ...entry, feature: features[feature]!.name.trim() })));
+}
+
+/** The book's effect of `basedOn`'s feature `name`, as an entry to edit; undefined when the book's block has none. */
+export function bookEffect(basedOn: string, name: string): FeatureEffectEntry | undefined {
+  const entry = adversaryEffects(basedOn).find((e) => e.feature === name.trim());
+  return entry === undefined ? undefined : (JSON.parse(JSON.stringify(entry)) as FeatureEffectEntry);
 }

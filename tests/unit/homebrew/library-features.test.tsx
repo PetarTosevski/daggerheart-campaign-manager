@@ -66,7 +66,7 @@ function answer(over: object = {}) {
 }
 
 describe("features in the library", () => {
-  it("opens the feature editor from the list; adversaries have no editor yet", () => {
+  it("opens the feature editor from the list", () => {
     answer();
     render(<HomebrewLibrary campaignId={campaignId} readOnly={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Features (1)" }));

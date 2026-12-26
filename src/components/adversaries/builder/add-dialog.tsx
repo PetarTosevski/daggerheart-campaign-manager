@@ -11,6 +11,8 @@ import { useIntent } from "@/lib/use-intent";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { useCampaignVersions } from "../../homebrew/adversaries/use-campaign-adversaries";
+import { campaignVersion } from "../catalogue/campaign";
 
 const MAX_COUNT = 10;
 const MAX_MINIONS = 30;
@@ -21,15 +23,28 @@ const DEFAULT_GROUP = 4;
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+/** An index entry as the campaign has it; `homebrew` marks a homebrew block in its original's place. */
+interface DialogEntry extends AdversaryIndexEntry {
+  homebrew?: boolean;
+}
+
 /**
  * The SRD adversaries this campaign can use (Hope & Fear switch, frame-exclusive blocks), or undefined while loading.
  * The light index (RD4c): the dialog reads only id, name, tier and type, so the full stat blocks stay off the route.
+ * Plan homebrew HB16: a replaced entry is the campaign's version, as the server adds it for the same id.
  */
-function useCatalogue(campaignId: Id<"campaigns">): AdversaryIndexEntry[] | undefined {
+function useCatalogue(campaignId: Id<"campaigns">): DialogEntry[] | undefined {
   const campaign = useQuery(api.campaigns.get, { campaignId });
+  const versions = useCampaignVersions(campaignId);
   return useMemo(
-    () => (campaign ? adversariesFor(ADVERSARY_INDEX, { hopeAndFear: campaign.options.hopeAndFear, frameId: campaign.frameId }) : undefined),
-    [campaign],
+    () =>
+      campaign
+        ? adversariesFor(ADVERSARY_INDEX, { hopeAndFear: campaign.options.hopeAndFear, frameId: campaign.frameId }).map((def): DialogEntry => {
+            const row = versions.get(def.id);
+            return row ? campaignVersion(def, row) : def;
+          })
+        : undefined,
+    [campaign, versions],
   );
 }
 
@@ -116,6 +131,7 @@ function AddForm({ campaignId, onClose, encounterId: fixedEncounter, adversaryId
           {adversary ? (
             <>
               <strong className="enc-item-name">{adversary.name}</strong> · Tier {adversary.tier} {adversary.type}
+              {adversary.homebrew ? " · Homebrew" : ""}
             </>
           ) : (
             "This adversary isn't in this campaign's catalogue."
@@ -140,10 +156,11 @@ function AddForm({ campaignId, onClose, encounterId: fixedEncounter, adversaryId
             <ul className="enc-picks" aria-label="Matching adversaries">
               {matches.map((a) => (
                 <li key={a.id}>
-                  <button type="button" className="enc-pick" aria-pressed={picked === a.id} aria-label={`${a.name}, Tier ${a.tier} ${a.type}`} onClick={() => setPicked(a.id)}>
+                  <button type="button" className="enc-pick" aria-pressed={picked === a.id} aria-label={`${a.name}, Tier ${a.tier} ${a.type}${a.homebrew ? ", Homebrew" : ""}`} onClick={() => setPicked(a.id)}>
                     <span>{a.name}</span>
                     <span className="enc-tag">
                       T{a.tier} {a.type}
+                      {a.homebrew ? " · Homebrew" : ""}
                     </span>
                   </button>
                 </li>

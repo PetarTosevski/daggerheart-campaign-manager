@@ -258,14 +258,19 @@ export const MAX_CREATURE_TOKEN_KINDS = 10;
 export const MAX_INSTANCE_FEATURE_USES = 40;
 
 const thresholdsValidator = v.object({ major: v.union(v.number(), v.null()), severe: v.union(v.number(), v.null()) });
-const attackValidator = v.object({ modifier: v.number(), name: v.string(), range: v.string(), damage: v.string() });
+/**
+ * Plan homebrew HB16 (widened, user decision 2026-12-26): `modifier` may also be a dice bonus ("+2d4"), as the book's
+ * `AdversaryDef.attack`. Writes go through `readAttackModifier` (src/lib/adversaries/custom.ts), which bounds the dice.
+ */
+const attackValidator = v.object({ modifier: v.union(v.number(), v.string()), name: v.string(), range: v.string(), damage: v.string() });
 const experienceValidator = v.object({ name: v.string(), value: v.number() });
 const featureValidator = v.object({
   name: v.string(),
   kind: featureKindValidator,
   text: v.string(),
   fearCost: v.optional(v.number()),
-  countdown: v.optional(v.number()),
+  /** N of a plain "Countdown (N)", or (HB16, widened) its printed label ("Countdown (Loop 1d6)"), bounded by `readCountdown`. */
+  countdown: v.optional(v.union(v.number(), v.string())),
 });
 
 /** A campaign's own stat block (open question 6: yes; "Duplicate & edit" or blank, tracer A5). */

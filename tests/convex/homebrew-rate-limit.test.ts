@@ -86,6 +86,7 @@ async function world() {
         update: () => gm.mutation(api.customAdversaries.update, { campaignId, customId, patch: { name: "New" } }),
         setMode: () => gm.mutation(api.customAdversaries.setMode, { campaignId, customId, version: 1, mode: "beside" }),
         archive: () => gm.mutation(api.customAdversaries.archive, { campaignId, customId, version: 1 }),
+        makeHomebrew: () => gm.mutation(api.customAdversaries.makeHomebrew, { campaignId, customId }),
         restore: () => gm.mutation(api.customAdversaries.restore, { campaignId, customId, version: 1 }),
         remove: () => gm.mutation(api.customAdversaries.remove, { campaignId, customId }),
       },

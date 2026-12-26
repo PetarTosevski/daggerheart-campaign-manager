@@ -7,7 +7,7 @@ import { Pip } from "@/components/party/sheet-ui";
 import { hordeHalved, lastHp, MAX_DAMAGE, SEVERITY_LABEL, stressFull, vulnerableFromStress, type DamageRules } from "@/lib/domain/encounters/damage";
 import { spotlightLimit, spotlightStatus, spotlightsThisTurn } from "@/lib/domain/encounters/spotlight";
 
-import type { BlockRules } from "./rules";
+import { staleNumbers, type BlockRules } from "./rules";
 import type { Condition, TrackerActions, TrackerInstance } from "./use-tracker";
 
 const CONDITIONS: readonly { id: Condition; label: string }[] = [
@@ -261,6 +261,7 @@ export function InstanceCard({
   const fullOnly = !autoVulnerable && stressFull(tracks);
   // D8 Manual (rule switches DEF): at its last HP it stays up until the GM presses Defeated (a Minion group falls by itself).
   const standing = !instance.defeated && !minions && modes.adversaryDefeated === "manual" && lastHp(tracks);
+  const stale = staleNumbers(instance, rules);
   const typeLine = instance.type ? `Tier ${instance.tier} ${instance.type}` : "deleted custom adversary";
 
   return (
@@ -286,6 +287,14 @@ export function InstanceCard({
         </span>
       </div>
 
+      {stale.length > 0 ? (
+        <div className="trk-note trk-stale" role="group" aria-label={`${instance.label}: numbers changed`}>
+          <span>The stat block changed: {stale.join(", ")}.</span>
+          <BrandButton variant="neutral" size="sm" aria-label={`Update ${instance.label}’s numbers`} onClick={() => void actions.updateNumbers(instance._id)}>
+            Update numbers
+          </BrandButton>
+        </div>
+      ) : null}
       {minions ? (
         <p className="trk-note">
           {remaining} of {instance.minionCount} Minions left{rules?.minionX ? ` · Minion (${rules.minionX})` : ""}

@@ -6,7 +6,7 @@ import { freshKey } from "./synth";
 
 /**
  * Authz matrix: homebrew adversaries (plan homebrew HB5; docs/tasks/TASK-HB5.md). `customAdversaries.setMode` / `archive`
- * / `restore` and `encounterTracking.updateNumbers` are GM wrappers like the rest of the adversary area (player, other
+ * / `restore` / `makeHomebrew` (HB16) and `encounterTracking.updateNumbers` are GM wrappers like the rest of the adversary area (player, other
  * player and edit grantee FORBIDDEN, outsider NOT_FOUND). The world turns the `homebrew` switch on for everyone and holds
  * one homebrew copy of the Bear (beside) in a running encounter. Writes name version 1; a second allowed role on a shared
  * world may meet the version the first one moved (HOMEBREW_CHANGED still means "access granted").
@@ -42,6 +42,8 @@ const area: Area = {
     gm({ fn: api.customAdversaries.setMode, args: (w) => ({ ...entry(w), mode: "beside" }), okCodes }),
     gm({ fn: api.customAdversaries.archive, args: entry, okCodes }),
     gm({ fn: api.customAdversaries.restore, args: entry, okCodes }),
+    // HB16: a block that is homebrew already comes back as it is.
+    gm({ fn: api.customAdversaries.makeHomebrew, args: (w) => ({ customId: w.ids.customId! }) }),
     gm({ fn: api.encounterTracking.updateNumbers, args: (w) => ({ instanceId: w.ids.instanceId! }) }),
   ],
 };

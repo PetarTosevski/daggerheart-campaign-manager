@@ -22,6 +22,8 @@ export type StatBlockAdversary = Pick<
   page?: number;
   id?: string;
   basedOn?: string;
+  /** Plan homebrew HB16: the campaign's homebrew version, or a homebrew block: shows the Homebrew pill. */
+  homebrew?: boolean;
 };
 
 export type StatBlockProps = {
@@ -43,6 +45,11 @@ export function HopeFearPill({ large }: { large?: boolean }) {
       <i className="adc-hf-fear">Fear</i>
     </span>
   );
+}
+
+/** Marks a homebrew block wherever its name shows (docs/glossary.md, "Homebrew"). */
+export function HomebrewPill({ large }: { large?: boolean }) {
+  return <span className={large ? "adc-hb adc-hb-lg" : "adc-hb"}>Homebrew</span>;
 }
 
 /** "Hope & Fear · Reign of the Weredragon · p. 143" for Hope & Fear entries; null for Core and custom ones. */
@@ -83,6 +90,7 @@ export function StatBlock({ adversary, actions, tracker }: StatBlockProps) {
         <div className="adc-sb-top">
           <h2 className="adc-sb-name">{adversary.name}</h2>
           {adversary.source === "hope-and-fear" ? <HopeFearPill large /> : null}
+          {adversary.homebrew ? <HomebrewPill large /> : null}
         </div>
         {art ? (
           <figure className="adc-sb-art" title={art.credit}>

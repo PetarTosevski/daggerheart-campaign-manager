@@ -15,9 +15,12 @@ import { prefersReducedMotion } from "@/lib/use-reduced-motion";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
-import { StatBlock, type StatBlockAdversary } from "../catalogue/stat-block";
+import { HomebrewControls } from "../../homebrew/adversaries/controls";
+import { useHomebrewOn } from "../../homebrew/adversaries/use-campaign-adversaries";
+import { HomebrewPill, StatBlock, type StatBlockAdversary } from "../catalogue/stat-block";
 import type { CatalogueEntryRef, CustomProps } from "../slots";
 import { AddCustomToEncounter } from "./add-to-encounter";
+import type { EditorTarget } from "./editor";
 import { useEditorOpener, type EditorParts } from "./editor-opener";
 
 export { AddCustomToEncounter } from "./add-to-encounter";
@@ -30,6 +33,7 @@ export function CustomPill({ large }: { large?: boolean }) {
   return <span className={large ? "adx-pill adx-pill-lg" : "adx-pill"}>Custom</span>;
 }
 
+/** The block as the editor opens it; its resistance and effects come along, so a duplicate keeps them (HB16). */
 function inputOf(row: Doc<"customAdversaries">, { validateCustom }: EditorParts): CustomAdversaryInput {
   return validateCustom({
     name: row.name,
@@ -45,10 +49,34 @@ function inputOf(row: Doc<"customAdversaries">, { validateCustom }: EditorParts)
     attack: row.attack,
     experiences: row.experiences,
     features: row.features,
+    ...(row.resistance !== undefined ? { resistance: row.resistance } : {}),
+    ...(row.effects !== undefined ? { effects: row.effects } : {}),
   });
 }
 
-const statBlockOf = (row: Doc<"customAdversaries">): StatBlockAdversary => ({ ...row, tier: row.tier as CustomTier });
+const editTarget = (row: Doc<"customAdversaries">, parts: EditorParts): EditorTarget => ({
+  mode: "edit",
+  customId: row._id,
+  initial: inputOf(row, parts),
+  ...(row.basedOn !== undefined ? { basedOn: row.basedOn } : {}),
+  ...(row.mode !== undefined ? { version: row.version ?? 1 } : {}),
+});
+
+export const statBlockOf = (row: Doc<"customAdversaries">): StatBlockAdversary => ({ ...row, tier: row.tier as CustomTier, homebrew: row.mode !== undefined });
+
+/** "Edit" for one block outside the custom section: the catalogue's campaign version, and the Homebrew library. */
+export function EditAdversary({ row, onSaved }: { row: Doc<"customAdversaries">; onSaved?: (customId: Id<"customAdversaries">) => void }) {
+  const { open, notice, editor } = useEditorOpener({ campaignId: row.campaignId, onSaved });
+  return (
+    <>
+      <BrandButton variant="neutral" ink onClick={(event) => open(event, (parts) => editTarget(row, parts))} aria-label={`Edit ${row.name}`}>
+        Edit
+      </BrandButton>
+      {notice}
+      {editor}
+    </>
+  );
+}
 
 function scrollToCustom() {
   const smooth = !prefersReducedMotion();
@@ -131,7 +159,8 @@ function DeleteCustom({ campaignId, custom, onDeleted }: { campaignId: Id<"campa
  * The campaign's custom adversaries (D8 A5), under the catalogue: a list with the "Custom" pill and the selected
  * block on parchment with Edit, Duplicate & edit, Delete and Add to encounter; "New adversary" starts a blank block
  * prefilled with the improvised statistics (CB p.208). `selectedId` / `onSelect` let the page select a block saved
- * from a catalogue duplicate.
+ * from a catalogue duplicate. Plan homebrew HB16: a homebrew block carries its pill and says whether it replaces its
+ * original, with the switch, Archive and Restore; a block made before homebrew can be turned into one.
  */
 export function CustomAdversaries({
   campaignId,
@@ -139,6 +168,7 @@ export function CustomAdversaries({
   onSelect,
 }: CustomProps & { selectedId: string | null; onSelect: (customId: string) => void }) {
   const rows = useQuery(api.customAdversaries.list, { campaignId });
+  const homebrewOn = useHomebrewOn(campaignId);
   const { open, notice, editor } = useEditorOpener({ campaignId, onSaved: onSelect });
 
   if (rows === undefined) {
@@ -186,6 +216,8 @@ export function CustomAdversaries({
                     <span className="adc-nm">
                       {row.name}
                       <CustomPill />
+                      {row.mode !== undefined ? <HomebrewPill /> : null}
+                      {row.archivedAt !== undefined ? <span className="adc-sub">Archived</span> : null}
                     </span>
                     <span className="adc-sub">{row.motives || `Tier ${row.tier}`}</span>
                   </span>
@@ -212,8 +244,9 @@ export function CustomAdversaries({
                 actions={
                   <>
                     <CustomPill large />
-                    <AddCustomToEncounter campaignId={campaignId} custom={selected} />
-                    <BrandButton variant="neutral" ink onClick={(event) => open(event, (parts) => ({ mode: "edit", customId: selected._id, initial: inputOf(selected, parts) }))}>
+                    {/* An archived block is out of the pickers (ADVERSARY_UNKNOWN). */}
+                    {selected.archivedAt === undefined ? <AddCustomToEncounter campaignId={campaignId} custom={selected} /> : null}
+                    <BrandButton variant="neutral" ink onClick={(event) => open(event, (parts) => editTarget(selected, parts))}>
                       Edit
                     </BrandButton>
                     <BrandButton
@@ -230,6 +263,7 @@ export function CustomAdversaries({
                       Duplicate &amp; edit
                     </BrandButton>
                     <DeleteCustom key={selected._id} campaignId={campaignId} custom={selected} onDeleted={() => onSelect("")} />
+                    <HomebrewControls key={`hb-${selected._id}`} row={selected} on={homebrewOn} ink />
                   </>
                 }
               />

@@ -16,6 +16,7 @@
 import type { ComponentType } from "react";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { AdversaryEditor, CopyAdversary, NewAdversary } from "../adversaries";
 import { CardEditor, CopyCard, NewCard } from "../cards";
 import { CopyFeature, FeatureEditor, NewFeature } from "../features";
 import { CopyItem, ItemEditor, NewItem } from "../items";
@@ -47,6 +48,5 @@ export const LIBRARY_TYPES: readonly LibraryTypeDef[] = [
   { id: "card", label: "Domain cards", empty: "No homebrew cards yet. Copy one or make a new one to start.", Copy: CopyCard, New: NewCard, Editor: editorOf(CardEditor) },
   { id: "feature", label: "Features", empty: "No homebrew features yet.", Copy: CopyFeature, New: NewFeature, Editor: editorOf(FeatureEditor) },
   { id: "item", label: "Items", empty: "No homebrew items yet.", Copy: CopyItem, New: NewItem, Editor: editorOf(ItemEditor) },
-  // HB16 adds Copy, New and Editor.
-  { id: "adversary", label: "Adversaries", empty: "No homebrew adversaries yet." },
+  { id: "adversary", label: "Adversaries", empty: "No homebrew adversaries yet.", Copy: CopyAdversary, New: NewAdversary, Editor: editorOf(AdversaryEditor) },
 ];

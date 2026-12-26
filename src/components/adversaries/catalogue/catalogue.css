@@ -112,6 +112,10 @@
 }
 .adc-hf i { font-style: normal; }
 .adc-hf-lg { margin-top: 6px; font-size: 12px; padding: 3px 10px; flex: none; }
+/* Homebrew (plan homebrew HB16): the Hope & Fear pill's shape in the accent colour. */
+.adc-hb { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--adv-acc); background: #2d2614; color: var(--adv-acc); font-family: var(--adv-font-head); font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; }
+.adc-orig { margin: 0; flex-basis: 100%; font-family: var(--adv-font-ui); font-size: 14px; color: var(--adv-ink-soft); }
+.adc-hb-lg { margin-top: 6px; font-size: 12px; padding: 3px 10px; flex: none; }
 .adc-hf-hope { color: var(--adv-hf-hope); }
 .adc-hf-amp { color: var(--adv-hf-amp); }
 .adc-hf-fear { color: var(--adv-hf-fear); }

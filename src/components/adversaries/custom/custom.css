@@ -82,6 +82,11 @@
 .adx-hint { margin: 0; font-size: 13px; color: var(--adv-ink-soft); line-height: 1.45; }
 .adx-item { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--adv-divider); border-radius: 6px; background: var(--adv-stat-bg); }
 .adx-item-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+/* One feature's effect (plan homebrew HB16): its uses in words on the parchment, its forms on the dark glass they are made for. */
+.adx-fx { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--adv-divider); }
+.adx-fx-uses { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.45; color: var(--adv-ink); }
+.adx-fx-forms { min-width: 0; padding: 12px; border-radius: 8px; background: var(--adv-page); color: var(--adv-text); }
+.adx-choice { display: flex; flex-wrap: wrap; gap: 8px; }
 .adx-exp { display: grid; grid-template-columns: minmax(0, 1fr) 90px auto; gap: 8px; align-items: end; }
 .adx-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 
