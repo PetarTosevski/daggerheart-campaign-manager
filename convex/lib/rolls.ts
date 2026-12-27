@@ -72,7 +72,9 @@ import { applyPcActionRoll, criticalModeOf, fearWithheldBy, hopeFearModeOf, outc
 import { helpersField, payHelpers, planHelp } from "./helpAnAlly";
 import { rollDie } from "./dice";
 import { campaignLight } from "./campaignLight";
-import { hiddenLabel, uncloakAfterAttack } from "./combatMovement";
+import { endableHides, hiddenLabel, uncloakAfterAttack } from "./combatMovement";
+import { openCloakPrompt } from "./cloakPrompts";
+import { pickedRollTargets } from "./rollTargets";
 import { featureScope } from "./featureScope";
 import { contentOf } from "./homebrew";
 import { postRuleNote, ruleMode, ruleModesOf } from "./ruleModes";
@@ -111,6 +113,8 @@ export const dualityFields = {
    * attack = no weapon (a non-weapon attack). Weapon-attack ends (Menacing Reach, HF p.15) and `weaponAttack` filters read it.
    */
   weapon: v.optional(v.union(v.literal("primary"), v.literal("secondary"))),
+  /** dcm-vx5n: the enemies the player says an action roll is made at (`pickedRollTargets`); no die changes. */
+  targetTokenIds: v.optional(v.array(v.id("combatTokens"))),
   /** Chosen `rollOptions` keys (auto options apply anyway). */
   options: v.array(v.string()),
   /** An Ikonis attack (Motherboard): its trait, Converge/Target bonus and Override's advantage apply. */
@@ -177,6 +181,7 @@ export type DualityArgs = {
   helpers?: Id<"characters">[];
   attack: boolean;
   weapon?: "primary" | "secondary";
+  targetTokenIds?: Id<"combatTokens">[];
   options: string[];
   ikonis?: boolean;
   slayerDice?: number;
@@ -897,6 +902,7 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   // Plan rule-switches OE2: M3's variant on an action roll with a Difficulty in dim light (a manual roll types the extra
   // disadvantage die in too, after the roll's own advantage dice, as with a bearer's disadvantage).
   const dark = await darknessOnRoll(ctx, campaign, rawArgs);
+  const at = await pickedRollTargets(ctx, campaign, character, rawArgs.kind, rawArgs.targetTokenIds ?? []);
   // Plan rule-switches WR (R7): the helpers named (Book) or counted (Manual), checked before anything is written.
   const help = await planHelp(ctx, campaign, { characterId: character._id, name: sheet.name }, rawArgs);
   const args = withDarkness({ ...rawArgs, help: help.help }, dark);
@@ -935,7 +941,7 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   const grants = grantEndsOnRoll(ends.sheet, usedGrants, ends.ended, others.map((m) => ({ key: m, sheet: m.sheet })), overlay);
   const next = grants.sheet;
   const advNames = advUses.bonuses.map((b) => `${b.feature} ${b.amount >= 0 ? "+" : ""}${b.amount} ${b.die === "hope" ? "Hope" : "Fear"} Die`);
-  const extras = [...resolved.extras, ...after.lines, ...darknessLabels(dark), ...advNames, ...autos.names, ...ends.labels, ...grants.labels];
+  const extras = [...(at !== null ? [`at ${at.targets.map((t) => t.name).join(" and ")}`] : []), ...resolved.extras, ...after.lines, ...darknessLabels(dark), ...advNames, ...autos.names, ...ends.labels, ...grants.labels];
   const { gained: rolledFear } = effects.fear > 0 ? await gainFear(ctx, campaign._id, effects.fear) : { gained: 0 };
   const gained = rolledFear + (autos.gmFearDelta > 0 ? (await gainFear(ctx, campaign._id, autos.gmFearDelta)).gained : 0);
   // dcm-z9rz.23: the roll's costs (Experiences, options, the bearer's riders) count as spent even when it gains Hope, so a
@@ -957,9 +963,10 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   });
   // WR: R6 / R7 Manual notes and R7 Book's helper rows join the roll's group too (undo takes them back).
   // dcm-rj8v (user 2026-10-31): an action roll marked as an attack ends an ordinary Cloaked / Hidden (CB p.42, CB p.102), in
-  // the roll's group. A roll without the mark names no target here, so there is no enemy to ask the GM about.
+  // the roll's group. Without the mark, a Cloaked PC's roll at a picked enemy asks the GM (dcm-vx5n).
   const attackedFromHiding = args.kind === "action" && args.attack && hiddenLabel(next, overlay) !== null;
-  const groupId = aftermath.notes.length > 0 || resolved.experienceManual !== null || help.note !== null || help.helpers.length > 0 || attackedFromHiding ? newGroupId() : undefined;
+  const askCloak = args.kind === "action" && !args.attack && at !== null && endableHides(next, overlay).includes("cloaked");
+  const groupId = aftermath.notes.length > 0 || resolved.experienceManual !== null || help.note !== null || help.helpers.length > 0 || attackedFromHiding || askCloak ? newGroupId() : undefined;
   const social = await rollIsSocial(ctx, campaign._id, args.social);
   const entryId = await logAction(ctx, {
     campaignId: campaign._id,
@@ -983,6 +990,19 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
     if (resolved.experienceManual !== null) await postRuleNote(ctx, campaign, { ruleId: "experienceCost", summary: resolved.experienceManual, groupId, actorId: ctx.user._id });
     await payHelpers(ctx, campaign, help, { groupId, actorId: ctx.user._id, rollerName: sheet.name });
     if (attackedFromHiding) await uncloakAfterAttack(ctx, campaign, character._id, ctx.user._id, attackName(sheet, args.weapon, overlay), { groupId });
+    if (askCloak) {
+      await openCloakPrompt(ctx, {
+        campaign,
+        characterId: character._id,
+        tokenId: at.tokenId,
+        mapId: at.mapId,
+        encounterId: at.targets[0]!.encounterId,
+        label: `${TRAIT_LABEL[trait]} roll`,
+        groupId,
+        targetTokenIds: at.targets.map((t) => t.tokenId),
+        createdBy: ctx.user._id,
+      });
+    }
   }
   // E1.3b (dcm-79v1): the other sheets whose shared grant ended, each a row with its sheet before (undo puts it back).
   for (const p of grants.party) {

@@ -583,9 +583,9 @@ export async function undoEntry(
       updatedAt: now,
     });
   }
-  // An attack's open Minion offer goes with it.
+  // An attack's open Minion offer goes with it, and a dice-box roll's Cloaked prompt (dcm-vx5n).
   // FP1: an adversary feature use's group (`adversary` rows) too: its path move (`serverMove`) goes back.
-  if (row.groupId !== undefined && group.some((r) => r.kind === "combat" || r.kind === "adversary")) await declineGroupOffers(ctx, row.campaignId, row.groupId, user._id);
+  if (row.groupId !== undefined && group.some((r) => r.kind === "combat" || r.kind === "adversary" || r.kind === "roll")) await declineGroupOffers(ctx, row.campaignId, row.groupId, user._id);
   // AA2b: the action's open incoming hits (reaction windows, after-hit offers) close with it.
   if (row.groupId !== undefined) await declineGroupHits(ctx, row.campaignId, row.groupId, user._id);
 

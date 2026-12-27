@@ -145,6 +145,10 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
   const [help, setHelp] = useState(0);
   // Rule switches WR, R7 Book (CB p.90): the PCs ticked as helping (each spends 1 Hope on the server).
   const [helpers, setHelpers] = useState<Id<"characters">[]>([]);
+  // dcm-vx5n: the enemies this action roll is made at (optional).
+  const [targetIds, setTargetIds] = useState<Id<"combatTokens">[]>([]);
+  // Whether Roll options was opened once: the target list is read from then on, so a pick stays when they fold.
+  const [optionsSeen, setOptionsSeen] = useState(false);
   const [attack, setAttack] = useState(false);
   const [attackWeaponPick, setAttackWeapon] = useState<AttackWeapon>("primary");
   const [ikonisAttack, setIkonisAttack] = useState(false);
@@ -193,6 +197,8 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
   const party = useQuery(api.charactersReads.listByCampaign, helpBook && mode === "action" ? { campaignId } : "skip");
   const helperChoices = helperCandidates(party ?? [], character._id);
   const pickedHelpers = helpers.filter((id) => helperChoices.some((h) => h.characterId === id));
+  const targetChoices = useQuery(api.combatActionsReads.forRoll, optionsSeen && mode === "action" && !unavailable ? { campaignId, characterId: character._id } : "skip") ?? [];
+  const pickedTargets = targetIds.filter((id) => targetChoices.some((t) => t.tokenId === id));
   const motherboard = extras?.motherboard ?? null;
   // Plan homebrew HB18: the campaign's weapons, features and effects (its version in the book's place).
   const scope: FeatureScope = { hopeAndFear, ikonis: motherboard !== null, overlay };
@@ -310,6 +316,7 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
       // WR (R7): Book names the helpers (intents only), Manual sends the counter.
       help: mode === "reaction" || helpBook ? 0 : help,
       ...(mode === "action" && helpBook && pickedHelpers.length > 0 ? { helpers: pickedHelpers } : {}),
+      ...(mode === "action" && pickedTargets.length > 0 ? { targetTokenIds: pickedTargets } : {}),
       attack: mode === "action" && (attack || useIkonis),
       // dcm-6qrn (user answer 2026-10-31): an attack roll names its weapon, or none (a non-weapon attack).
       ...(mode === "action" && attack && !useIkonis && weaponSlot !== null ? { weapon: weaponSlot } : {}),
@@ -327,6 +334,7 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
       setSituations([]);
       setSocial(false);
       setHelpers([]);
+      setTargetIds([]);
       await show(out.entryId, out.roll, out.prompts, label, slayerCount, out.fearGained);
     }
   }
@@ -464,7 +472,7 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
         {error}
       </p>
 
-      <details ref={opts} className="dc-opts">
+      <details ref={opts} className="dc-opts" onToggle={(e) => (e.currentTarget.open ? setOptionsSeen(true) : undefined)}>
         <summary className="sh-lbl">Roll options</summary>
         <div className="dc-opts-row">
           {mode !== "damage" && view.experiences.length > 0 ? (
@@ -508,6 +516,16 @@ export function DiceBox({ campaignId, character, hopeAndFear }: { campaignId: Id
               {helperChoices.map((h) => (
                 <Chip key={h.characterId} checked={pickedHelpers.includes(h.characterId)} onChange={(on) => setHelpers((ids) => (on ? [...ids, h.characterId] : ids.filter((id) => id !== h.characterId)))}>
                   {h.name} ({h.hope} Hope)
+                </Chip>
+              ))}
+            </fieldset>
+          ) : null}
+          {mode === "action" && targetChoices.length > 0 ? (
+            <fieldset className="dc-group" data-testid="dice-targets">
+              <legend className="sh-lbl">Rolling at (optional)</legend>
+              {targetChoices.map((t) => (
+                <Chip key={t.tokenId} checked={pickedTargets.includes(t.tokenId)} onChange={(on) => setTargetIds((ids) => (on ? [...ids, t.tokenId] : ids.filter((id) => id !== t.tokenId)))}>
+                  {t.name}
                 </Chip>
               ))}
             </fieldset>

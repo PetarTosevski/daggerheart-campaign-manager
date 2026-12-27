@@ -108,6 +108,7 @@ import {
 import { noteHopeSpent, saveSheet } from "./characterSheet";
 import { loadCombatMap } from "./combatMaps";
 import { loadScene, viewOf, type Scene, type Viewer } from "./combatVision";
+import { adversaryInstance, enemyInstance } from "./rollTargets";
 import { costText, limitText } from "./featureDrawer";
 import { factsOf, ownedHere, pickFeature, withCreatureAreas } from "./featureRunner";
 import { featureScope } from "./featureScope";
@@ -307,22 +308,6 @@ export async function attackScene(ctx: QueryCtx, campaign: Doc<"campaigns">, cha
   const viewer = viewOf(scene, character);
   if (viewer === null) throw appError("COMBAT_TOKEN_NOT_FOUND");
   return { map, scene, viewer, attacker: scene.tokens[viewer.index]!, definedRanges: ruleModesOf(campaign).definedRanges };
-}
-
-/** An enemy token's encounter instance, when it can be attacked: an enemy-side adversary token of a running encounter, not defeated. */
-async function enemyInstance(ctx: QueryCtx, campaignId: Id<"campaigns">, token: Doc<"combatTokens">): Promise<{ instance: Doc<"encounterAdversaries">; encounter: Doc<"encounters"> } | null> {
-  if (token.side !== "enemy") return null;
-  return adversaryInstance(ctx, campaignId, token);
-}
-
-/** An adversary token's encounter instance whatever its side (a GM ally too), when it is of a running encounter and standing. */
-async function adversaryInstance(ctx: QueryCtx, campaignId: Id<"campaigns">, token: Doc<"combatTokens">): Promise<{ instance: Doc<"encounterAdversaries">; encounter: Doc<"encounters"> } | null> {
-  if (token.ref.kind !== "adversary") return null;
-  const instance = await ctx.db.get("encounterAdversaries", token.ref.adversaryId);
-  if (instance === null || instance.campaignId !== campaignId || instance.defeated) return null;
-  const encounter = await ctx.db.get("encounters", instance.encounterId);
-  if (encounter === null || encounter.campaignId !== campaignId || encounter.status !== "running") return null;
-  return { instance, encounter };
 }
 
 /** Whether the viewer sees the token at all (dark, hidden, behind walls: no line of sight, CB p.104 "if you can see the target"). */

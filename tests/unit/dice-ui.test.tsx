@@ -108,6 +108,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("the optional target picker (dcm-vx5n)", () => {
+  it("offers the seen enemies on action rolls, sends the picked one once, and then clears it", async () => {
+    queries["combatActionsReads:forRoll"] = [{ tokenId: "t1", name: "Bear" }, { tokenId: "t2", name: "Ogre" }];
+    const roll: RollRecord = { kind: "action", dice: [{ role: "hope", sides: 12, value: 8 }, { role: "fear", sides: 12, value: 5 }], modifier: 0, total: 13, outcome: "successHope", manual: false };
+    results["rolls:actionRoll"] = { entryId: "e1", roll, prompts: [] };
+    try {
+      render(<DiceBox campaignId={"k1" as Id<"campaigns">} character={character()} hopeAndFear />);
+      const box = screen.getByRole("region", { name: "Dice" });
+      // Nothing is read until Roll options opens.
+      expect(within(box).queryByTestId("dice-targets")).toBeNull();
+      const details = within(box).getByText("Roll options").closest("details")!;
+      await act(async () => {
+        details.open = true;
+        fireEvent(details, new Event("toggle"));
+      });
+      const targets = within(box).getByRole("group", { name: "Rolling at (optional)" });
+      fireEvent.click(within(targets).getByRole("checkbox", { name: "Ogre" }));
+      await act(async () => void fireEvent.click(within(box).getByRole("button", { name: "Roll Hope & Fear" })));
+      expect(calls.filter((c) => c.name === "rolls:actionRoll").map((c) => (c.args as { targetTokenIds?: string[] }).targetTokenIds)).toEqual([["t2"]]);
+      expect(within(targets).getByRole("checkbox", { name: "Ogre" })).not.toBeChecked();
+      fireEvent.click(within(box).getByText("Reaction", { exact: true }));
+      expect(within(box).queryByTestId("dice-targets")).toBeNull();
+    } finally {
+      delete queries["combatActionsReads:forRoll"];
+    }
+  });
+});
+
 describe("dice pills and Roll options (dcm-bxp.40)", () => {
   it("names the pills 'Roll Hope & Fear' and 'Roll damage', and Roll options starts closed", () => {
     render(<DiceBox campaignId={"k1" as Id<"campaigns">} character={character()} hopeAndFear />);

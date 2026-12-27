@@ -196,6 +196,7 @@ import type * as lib_restHooks from "../lib/restHooks.js";
 import type * as lib_restMoves from "../lib/restMoves.js";
 import type * as lib_restView from "../lib/restView.js";
 import type * as lib_rollAftermath from "../lib/rollAftermath.js";
+import type * as lib_rollTargets from "../lib/rollTargets.js";
 import type * as lib_rolls from "../lib/rolls.js";
 import type * as lib_ruleModes from "../lib/ruleModes.js";
 import type * as lib_sessionStartUses from "../lib/sessionStartUses.js";
@@ -522,6 +523,7 @@ declare const fullApi: ApiFromModules<{
   "lib/restMoves": typeof lib_restMoves;
   "lib/restView": typeof lib_restView;
   "lib/rollAftermath": typeof lib_rollAftermath;
+  "lib/rollTargets": typeof lib_rollTargets;
   "lib/rolls": typeof lib_rolls;
   "lib/ruleModes": typeof lib_ruleModes;
   "lib/sessionStartUses": typeof lib_sessionStartUses;

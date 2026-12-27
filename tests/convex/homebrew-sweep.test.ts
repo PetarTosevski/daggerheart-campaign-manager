@@ -82,7 +82,7 @@ const SHOWS: Record<string, { gm?: string[]; player?: string[] }> = {
 };
 
 /** Where a player reads a revealed adversary's name, as for any adversary: its token, its attack on them, a use aimed at it, the feed. */
-const NAMED_TO_PLAYERS = ["adversaryActionsReads:pending", "combatCardsReads:pending", "combatVision:playerView", "featurePrompts:chargeOptions", "feed:list", "journalLog:list"];
+const NAMED_TO_PLAYERS = ["adversaryActionsReads:pending", "combatActionsReads:forRoll", "combatCardsReads:pending", "combatVision:playerView", "featurePrompts:chargeOptions", "feed:list", "journalLog:list"];
 
 /** Queries that refuse the GM or the player here whatever homebrew the campaign has, by code. */
 const OWNER_ONLY = "the app owner's admin pages: no campaign content but counts, and nobody else gets in";

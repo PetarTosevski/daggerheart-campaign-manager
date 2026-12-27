@@ -24,7 +24,7 @@ import { endableHides, hiddenSeenNote, uncloakAfterAttack } from "../../convex/l
 import { splitTargetDisadvantage, splitTargetEdge, vulnerableTargetNote } from "../../src/lib/domain/adversary-actions/index";
 import type { CharacterSheet } from "../../src/lib/validation/characters";
 import { allowWorldEmails, buildWorld } from "./authz/world";
-import { key } from "./helpers";
+import { errorCode, key } from "./helpers";
 import { NO_HOMEBREW } from "../../src/lib/homebrew/overlay";
 
 allowWorldEmails();
@@ -353,6 +353,83 @@ async function brawl(opts: { rules?: Change[]; ash?: string[]; bryn?: string[]; 
 
 type Die = { sides: number; value: number; dropped?: boolean };
 const d20s = (r: { roll: { dice: Die[] } | null }) => r.roll!.dice.filter((d) => d.sides === 20);
+
+// ---------------------------------------------------------------- the dice box's target picker
+
+describe("dcm-vx5n: a dice-box roll at a picked enemy (user 2026-10-31, 2026-12-27)", () => {
+  const ROLL = { kind: "action" as const, trait: "presence" as const, modifier: 0, experienceIds: [], advantage: 0, disadvantage: 0, help: 0, attack: false, options: [] };
+  async function scene(conditions: string[], rules?: Change[]) {
+    const a = await arena({ conditions, rules });
+    await a.setTime(DAY);
+    const bear = await a.enemy(6, 10);
+    const roll = (extra: Record<string, unknown> = {}) => a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...ROLL, ...extra, idempotencyKey: key() } as never);
+    const asked = () => a.gm.query(api.cloakPromptsReads.pending, { campaignId: a.campaignId });
+    return { ...a, bear, roll, asked };
+  }
+
+  it("lists the enemies the character sees, by name only; none once the encounter is over", async () => {
+    const a = await scene([]);
+    expect(await a.player.query(api.combatActionsReads.forRoll, { campaignId: a.campaignId, characterId: a.w.characterA })).toEqual([{ tokenId: a.bear, name: "Bear" }]);
+    await a.t.run((ctx) => ctx.db.patch(a.encounterId, { status: "ended" }));
+    expect(await a.player.query(api.combatActionsReads.forRoll, { campaignId: a.campaignId, characterId: a.w.characterA })).toEqual([]);
+  });
+
+  it("a Cloaked PC's roll at an enemy asks the GM; yes ends Cloaked in the roll's group", async () => {
+    const a = await scene(["cloaked"]);
+    dice([8, 5]);
+    const out = await a.roll({ targetTokenIds: [a.bear] });
+    expect((await a.sheet()).conditions).toEqual(["cloaked"]);
+    const asked = await a.asked();
+    expect(asked).toMatchObject([{ characterId: a.w.characterA, label: "Presence roll", targets: [{ tokenId: a.bear, name: "Bear" }] }]);
+    expect(await a.gm.mutation(api.cloakPrompts.answer, { campaignId: a.campaignId, requestId: asked[0]!.requestId, ends: true, idempotencyKey: key() })).toEqual({ status: "ended" });
+    expect((await a.sheet()).conditions).toEqual([]);
+    const rows = await a.rows();
+    const row = rows.find((r) => r._id === out.entryId)!;
+    expect(row.summary).toContain("at Bear");
+    expect(rows.find((r) => r.summary.includes("is no longer Cloaked"))!.groupId).toBe(row.groupId);
+  });
+
+  it("undoing the roll takes the question back", async () => {
+    const a = await scene(["cloaked"]);
+    dice([8, 5]);
+    const out = await a.roll({ targetTokenIds: [a.bear] });
+    expect(await a.asked()).toHaveLength(1);
+    await a.gm.mutation(api.actionLog.undo, { entryId: out.entryId, idempotencyKey: key() });
+    expect(await a.asked()).toEqual([]);
+  });
+
+  it("no question without a target, without Cloaked, or for an attack (which ends Cloaked itself)", async () => {
+    const a = await scene(["cloaked"]);
+    dice([8, 5, 8, 5]);
+    await a.roll();
+    expect(await a.asked()).toEqual([]);
+    await a.roll({ targetTokenIds: [a.bear], attack: true });
+    expect(await a.asked()).toEqual([]);
+    expect((await a.sheet()).conditions).toEqual([]);
+    const plain = await scene([]);
+    dice([8, 5]);
+    const out = await plain.roll({ targetTokenIds: [plain.bear] });
+    expect(await plain.asked()).toEqual([]);
+    expect((await plain.rows()).find((r) => r._id === out.entryId)!.groupId).toBeUndefined();
+  });
+
+  it("Manual: no question, one GM note", async () => {
+    const a = await scene(["cloaked"], [{ key: "hiddenEnds", value: "manual" }]);
+    dice([8, 5]);
+    await a.roll({ targetTokenIds: [a.bear] });
+    expect(await a.asked()).toEqual([]);
+    expect((await a.notes()).map((r) => r.summary)).toEqual([`${await a.name()} used Presence roll on an enemy while Cloaked: remove Cloaked?`]);
+  });
+
+  it("refuses an enemy it doesn't see, its own token and a reaction roll's target; nothing is rolled", async () => {
+    const a = await scene([]);
+    const behind = await a.enemy(0, 10); // Ash faces east
+    for (const extra of [{ targetTokenIds: [behind] }, { targetTokenIds: [a.ash] }, { targetTokenIds: [a.bear], kind: "reaction" }]) {
+      await expect(a.roll(extra)).rejects.toSatisfy((e) => errorCode(e) === "COMBAT_TARGET_INVALID");
+    }
+    expect((await a.rows()).filter((r) => r.kind === "roll")).toEqual([]);
+  });
+});
 
 describe("RFA 2: C1 Book, an adversary attack on a Vulnerable PC has advantage (CB p.102)", () => {
   it("pure: splitTargetEdge shares what every target has and keeps the rest per target, signed", () => {

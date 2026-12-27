@@ -81,6 +81,8 @@ export function DiceBox({
   const [experienceIds, setExperienceIds] = useState<string[]>([]);
   const [edge, setEdge] = useState(0);
   const [help, setHelp] = useState(0);
+  // dcm-vx5n: the enemies this action roll is made at (optional), like the website's dice box.
+  const [targetIds, setTargetIds] = useState<Id<"combatTokens">[]>([]);
   const [attack, setAttack] = useState(false);
   const [ikonisAttack, setIkonisAttack] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -103,6 +105,9 @@ export function DiceBox({
   const fear = useQuery(api.campaigns.fear, { campaignId });
   const extras = useQuery(api.characterExtras.get, { characterId: character._id });
   const choices = useQuery(api.rolls.pendingChoices, { characterId: character._id });
+
+  const targetChoices = useQuery(api.combatActionsReads.forRoll, mode === "action" && !unavailable ? { campaignId, characterId: character._id } : "skip") ?? [];
+  const pickedTargets = targetIds.filter((id) => targetChoices.some((t) => t.tokenId === id));
 
   const motherboard = extras?.motherboard ?? null;
   // Plan homebrew HB19: the campaign's weapons, features and effects (its version in the book's place).
@@ -211,6 +216,7 @@ export function DiceBox({
       disadvantage: Math.max(0, -edge),
       help: mode === "reaction" ? 0 : help,
       attack: mode === "action" && (attack || useIkonis),
+      ...(mode === "action" && pickedTargets.length > 0 ? { targetTokenIds: pickedTargets } : {}),
       options: picked,
       ...(useIkonis ? { ikonis: true } : {}),
       ...(slayerCount > 0 ? { slayerDice: slayerCount } : {}),
@@ -219,6 +225,7 @@ export function DiceBox({
     if (out) {
       setSlayerSpend(0);
       setTideSpend(0);
+      setTargetIds([]);
       show(out.entryId, out.roll, out.prompts, label, slayerCount, out.fearGained);
     }
   }
@@ -380,6 +387,19 @@ export function DiceBox({
                 />
               ) : null}
               <CountStepper label="Help dice" max={ADVANTAGE_LIMIT} onChange={setHelp} value={help} />
+            </View>
+          ) : null}
+          {mode === "action" && targetChoices.length > 0 ? (
+            <View style={styles.group}>
+              <Text style={styles.groupLabel}>Rolling at (optional)</Text>
+              {targetChoices.map((t) => (
+                <Toggle
+                  checked={pickedTargets.includes(t.tokenId)}
+                  key={t.tokenId}
+                  label={t.name}
+                  onChange={(on) => setTargetIds((ids) => (on ? [...ids, t.tokenId] : ids.filter((id) => id !== t.tokenId)))}
+                />
+              ))}
             </View>
           ) : null}
           {showSlayer || showTide ? (

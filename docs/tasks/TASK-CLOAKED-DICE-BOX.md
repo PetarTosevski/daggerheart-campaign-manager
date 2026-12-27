@@ -1,6 +1,6 @@
 # TASK: A dice-box attack roll ends Cloaked and Hidden (dcm-rj8v, dcm-vx5n)
 
-Status: Complete for attack rolls. The GM prompt for other dice-box rolls needs a target, see "Not covered".
+Status: Complete.
 
 ## Rules
 
@@ -20,11 +20,21 @@ the dice box (rolled or typed in) marked as an attack ended nothing.
 the roll's undo group. Vanishing Act's Cloaked and a card's own Hidden stay, as for every attack. With the "Hidden ends"
 rule on Manual nothing ends and the GM gets a note. Reaction rolls never count.
 
-## Not covered
+## The optional target picker (user 2026-12-27)
 
-A dice-box roll without the attack mark names no target, so the app cannot know that it targets an enemy and the GM is not
-asked. That needs a target choice in the dice box (user decision).
+A dice-box roll named no target, so the app could not know that it was made at an enemy.
+
+- "Rolling at (optional)" under Roll options, on the website and the phone, for action rolls: the standing enemies of the
+  running encounter that the character sees on the live map (`combatActionsReads.forRoll`, names only). Nothing is shown
+  without any. Several may be picked; the picks clear after the roll.
+- A picked target changes no die, Difficulty or range. The roll's feed line names it ("at Bear").
+- `targetTokenIds` on `rolls.actionRoll` / `manualRoll`, checked against the same list (`convex/lib/rollTargets.ts`):
+  COMBAT_TARGET_INVALID for anything else and for a reaction roll.
+- A Cloaked PC's roll at a target that is not an attack opens the GM's "Does <name>'s Cloaked end?" (`openCloakPrompt`) in
+  the roll's undo group. Undoing the roll closes it. With the rule on Manual the GM gets a note. Vanishing Act's Cloaked
+  asks nothing.
 
 ## Tests
 
-`tests/convex/rules-hidden-vulnerable.test.ts`.
+`tests/convex/rules-hidden-vulnerable.test.ts`, `tests/unit/dice-ui.test.tsx`, `tests/e2e/dice-target-cloak.spec.ts`,
+`apps/mobile/test/features/sheet-dice/dice.test.tsx`.

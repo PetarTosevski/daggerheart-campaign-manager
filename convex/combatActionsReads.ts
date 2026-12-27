@@ -10,6 +10,7 @@ import { loadScene, viewOf } from "./lib/combatVision";
 import { campaignQuery } from "./lib/functions";
 import { contentOf } from "./lib/homebrew";
 import type { Loaded } from "./lib/rolls";
+import { rollTargets } from "./lib/rollTargets";
 
 /**
  * The Combat HUD's attack reads (plan combat-actions, CA3 / SD5; moved out of `combatActions.ts` by dcm-uh6r so the
@@ -17,6 +18,7 @@ import type { Loaded } from "./lib/rolls";
  * as before.
  *
  * - `targets`: the enemy tokens the character sees, with band, range, line of sight and cover only (U1, CF6).
+ * - `forRoll`: the same enemies by name, for the dice box's optional target picker (dcm-vx5n).
  *
  * `riders` moved on to `combatRidersReads.ts` (dcm-uh6r, speed pass 4), so neither read loads the other's tables.
  *
@@ -47,5 +49,20 @@ export const targets = campaignQuery({
     const viewer = viewOf(scene, character);
     if (viewer === null) return [];
     return targetHints(ctx, ctx.campaign, { map, scene, viewer, attacker: scene.tokens[viewer.index]! }, weaponIn(sheet, slot ?? "primary", await contentOf(ctx, ctx.campaign)), { sheet, characterId: character._id });
+  },
+});
+
+/**
+ * dcm-vx5n (user 2026-12-27): the enemies the dice box offers as an action roll's targets: those the character sees on the
+ * live map, by name only (U1). Empty without a live map or a token on it.
+ */
+export const forRoll = campaignQuery({
+  need: "view",
+  args: { characterId: v.id("characters") },
+  returns: v.array(v.object({ tokenId: v.id("combatTokens"), name: v.string() })),
+  handler: async (ctx, { characterId }) => {
+    const { character } = await attacker(ctx, characterId);
+    const found = await rollTargets(ctx, ctx.campaign, character);
+    return (found?.targets ?? []).map(({ tokenId, name }) => ({ tokenId, name }));
   },
 });

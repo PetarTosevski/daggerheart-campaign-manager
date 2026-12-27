@@ -89,6 +89,7 @@ test("an editor rolls Hope and Fear through actionRoll", async () => {
     queries: {
       [fn(api.campaigns.fear)]: 2,
       [fn(api.characterExtras.get)]: NO_EXTRAS,
+      [fn(api.combatActionsReads.forRoll)]: [],
       [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
     },
     mutations: {
@@ -121,7 +122,37 @@ test("an editor rolls Hope and Fear through actionRoll", async () => {
   expect(screen.getByLabelText("Hope d12: 8")).toBeTruthy();
   expect(screen.getByLabelText("Fear d12: 3")).toBeTruthy();
   expect(screen.getByText("13")).toBeTruthy();
-  expect(screen.client.subscribed).toEqual([fn(api.campaigns.fear), fn(api.characterExtras.get), fn(api.rolls.pendingChoices)]);
+  expect(screen.client.subscribed).toEqual([fn(api.campaigns.fear), fn(api.characterExtras.get), fn(api.rolls.pendingChoices), fn(api.combatActionsReads.forRoll)]);
+  expectNoGm(screen);
+});
+
+test("an action roll can name the enemy it is made at (dcm-vx5n); the pick clears after the roll", async () => {
+  const seen: { targetTokenIds?: string[] }[] = [];
+  const screen = await renderAsPlayer(<DiceSlot {...slotProps()} />, {
+    queries: {
+      [fn(api.campaigns.fear)]: 2,
+      [fn(api.characterExtras.get)]: NO_EXTRAS,
+      [fn(api.combatActionsReads.forRoll)]: [
+        { tokenId: "token-1", name: "Bear" },
+        { tokenId: "token-2", name: "Ogre" },
+      ],
+      [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
+    },
+    mutations: {
+      [fn(api.rolls.actionRoll)]: (args) => {
+        seen.push(args as { targetTokenIds?: string[] });
+        const dice = [
+          { role: "hope", sides: 12, value: 8 },
+          { role: "fear", sides: 12, value: 3 },
+        ];
+        return { entryId: "log-1", roll: { kind: "action", dice, modifier: 0, total: 11, outcome: "successHope", manual: false }, prompts: [] };
+      },
+    },
+  });
+  await fireEvent.press(screen.getByRole("checkbox", { name: "Ogre" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Roll Hope & Fear" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Roll Hope & Fear" }));
+  expect(seen.map((a) => a.targetTokenIds)).toEqual([["token-2"], undefined]);
   expectNoGm(screen);
 });
 
@@ -131,6 +162,7 @@ test("an editor rolls damage through damageRoll", async () => {
     queries: {
       [fn(api.campaigns.fear)]: 1,
       [fn(api.characterExtras.get)]: NO_EXTRAS,
+      [fn(api.combatActionsReads.forRoll)]: [],
       [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
     },
     mutations: {
@@ -173,7 +205,8 @@ test("a Slayer holder sees the spend stepper and sends slayerDice on damage", as
       queries: {
         [fn(api.campaigns.fear)]: 0,
         [fn(api.characterExtras.get)]: NO_EXTRAS,
-        [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
+        [fn(api.combatActionsReads.forRoll)]: [],
+      [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
       },
       mutations: {
         [fn(api.rolls.damageRoll)]: (args) => {
@@ -217,7 +250,8 @@ test("only a Know the Tide holder sees Tide tokens on action rolls", async () =>
       queries: {
         [fn(api.campaigns.fear)]: 0,
         [fn(api.characterExtras.get)]: NO_EXTRAS,
-        [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
+        [fn(api.combatActionsReads.forRoll)]: [],
+      [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
       },
     },
   );
@@ -228,6 +262,7 @@ test("only a Know the Tide holder sees Tide tokens on action rolls", async () =>
     queries: {
       [fn(api.campaigns.fear)]: 0,
       [fn(api.characterExtras.get)]: NO_EXTRAS,
+      [fn(api.combatActionsReads.forRoll)]: [],
       [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
     },
   });
@@ -240,6 +275,7 @@ test("a pending Slayer choice renders the offer", async () => {
     queries: {
       [fn(api.campaigns.fear)]: 0,
       [fn(api.characterExtras.get)]: NO_EXTRAS,
+      [fn(api.combatActionsReads.forRoll)]: [],
       [fn(api.rolls.pendingChoices)]: {
         slayer: {
           entryId: "log-4",
@@ -272,6 +308,7 @@ test("Tag Team apply picks a roll for both characters", async () => {
     queries: {
       [fn(api.campaigns.fear)]: 0,
       [fn(api.characterExtras.get)]: NO_EXTRAS,
+      [fn(api.combatActionsReads.forRoll)]: [],
       [fn(api.rolls.pendingChoices)]: {
         slayer: null,
         tagTeam: {
@@ -336,6 +373,7 @@ async function rollAction(rollRules: SheetSlotProps["rollRules"], hope: number, 
     queries: {
       [fn(api.campaigns.fear)]: 2,
       [fn(api.characterExtras.get)]: NO_EXTRAS,
+      [fn(api.combatActionsReads.forRoll)]: [],
       [fn(api.rolls.pendingChoices)]: { slayer: null, tagTeam: null },
     },
     mutations: {
