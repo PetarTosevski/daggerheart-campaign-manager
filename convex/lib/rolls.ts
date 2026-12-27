@@ -72,6 +72,7 @@ import { applyPcActionRoll, criticalModeOf, fearWithheldBy, hopeFearModeOf, outc
 import { helpersField, payHelpers, planHelp } from "./helpAnAlly";
 import { rollDie } from "./dice";
 import { campaignLight } from "./campaignLight";
+import { hiddenLabel, uncloakAfterAttack } from "./combatMovement";
 import { featureScope } from "./featureScope";
 import { contentOf } from "./homebrew";
 import { postRuleNote, ruleMode, ruleModesOf } from "./ruleModes";
@@ -875,6 +876,12 @@ export function withDarkness<A extends { disadvantage: number; difficulty?: numb
   return { ...args, disadvantage: args.disadvantage + edge.disadvantage, ...(args.difficulty !== undefined ? { difficulty: args.difficulty + edge.difficulty } : {}) };
 }
 
+/** What an attack-marked roll attacks with, for the row that ends Cloaked / Hidden: the named weapon, else "an attack roll". */
+function attackName(sheet: CharacterSheet, slot: DualityArgs["weapon"], overlay: HomebrewOverlay): string {
+  const weaponId = slot === undefined ? null : slot === "primary" ? sheet.primaryWeaponId : sheet.secondaryWeaponId;
+  return (weaponId ? resolveWeapon(overlay, weaponId)?.name : undefined) ?? "an attack roll";
+}
+
 /** Rolls (or reads typed-in dice), applies Hope, Stress and Fear, saves and logs. */
 export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded: Loaded, rawArgs: DualityArgs, rng: Rng, manual: boolean) {
   const { campaign, character, sheet } = loaded;
@@ -937,7 +944,10 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
     critical: roll.outcome === "critical",
   });
   // WR: R6 / R7 Manual notes and R7 Book's helper rows join the roll's group too (undo takes them back).
-  const groupId = aftermath.notes.length > 0 || resolved.experienceManual !== null || help.note !== null || help.helpers.length > 0 ? newGroupId() : undefined;
+  // dcm-rj8v (user 2026-10-31): an action roll marked as an attack ends an ordinary Cloaked / Hidden (CB p.42, CB p.102), in
+  // the roll's group. A roll without the mark names no target here, so there is no enemy to ask the GM about.
+  const attackedFromHiding = args.kind === "action" && args.attack && hiddenLabel(next, overlay) !== null;
+  const groupId = aftermath.notes.length > 0 || resolved.experienceManual !== null || help.note !== null || help.helpers.length > 0 || attackedFromHiding ? newGroupId() : undefined;
   const social = await rollIsSocial(ctx, campaign._id, args.social);
   const entryId = await logAction(ctx, {
     campaignId: campaign._id,
@@ -960,6 +970,7 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   if (groupId !== undefined) {
     if (resolved.experienceManual !== null) await postRuleNote(ctx, campaign, { ruleId: "experienceCost", summary: resolved.experienceManual, groupId, actorId: ctx.user._id });
     await payHelpers(ctx, campaign, help, { groupId, actorId: ctx.user._id, rollerName: sheet.name });
+    if (attackedFromHiding) await uncloakAfterAttack(ctx, campaign, character._id, ctx.user._id, attackName(sheet, args.weapon, overlay), { groupId });
   }
   // E1.3b (dcm-79v1): the other sheets whose shared grant ended, each a row with its sheet before (undo puts it back).
   for (const p of grants.party) {

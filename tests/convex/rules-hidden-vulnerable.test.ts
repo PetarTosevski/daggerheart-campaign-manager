@@ -212,6 +212,45 @@ describe("RFA 1: C2 Book ends Hidden like Cloaked (CB p.102)", () => {
     expect((await a.rows()).some((r) => r.kind === "roll")).toBe(false);
   });
 
+  // dcm-rj8v (user 2026-10-31): the dice box's roll marked as an attack is an attack too (CB p.42, CB p.99, CB p.102).
+  const PLAIN = { kind: "action" as const, trait: "agility" as const, modifier: 0, experienceIds: [], advantage: 0, disadvantage: 0, help: 0, attack: false, options: [] };
+
+  it.each(["hidden", "cloaked"] as const)("Book: a dice-box attack roll ends %s in the roll's group; one undo brings it back", async (condition) => {
+    const a = await arena({ conditions: [condition] });
+    dice([8, 5]);
+    const out = await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...PLAIN, attack: true, idempotencyKey: key() });
+    expect((await a.sheet()).conditions).toEqual([]);
+    const rows = await a.rows();
+    const roll = rows.find((r) => r._id === out.entryId)!;
+    const ended = rows.find((r) => r.summary.includes("is no longer"))!;
+    expect(ended.summary).toBe(`${await a.name()} attacks with an attack roll and is no longer ${condition === "hidden" ? "Hidden" : "Cloaked"}`);
+    expect([ended.visibility, ended.groupId]).toEqual(["public", roll.groupId]);
+    expect(roll.groupId).toBeDefined();
+    await a.gm.mutation(api.actionLog.undo, { entryId: out.entryId, idempotencyKey: key() });
+    expect((await a.sheet()).conditions).toEqual([condition]);
+    expect((await a.sheet()).hope).toBe(2);
+  });
+
+  it("Book: typed-in attack dice end Cloaked too; a roll without the attack mark and a reaction roll do not", async () => {
+    const a = await arena({ conditions: ["cloaked"] });
+    const plain = await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...PLAIN, idempotencyKey: key() });
+    await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...PLAIN, kind: "reaction", idempotencyKey: key() });
+    expect((await a.sheet()).conditions).toEqual(["cloaked"]);
+    expect((await a.rows()).find((r) => r._id === plain.entryId)!.groupId).toBeUndefined();
+    await a.player.mutation(api.rolls.manualRoll, { characterId: a.w.characterA, values: [8, 5], roll: { ...PLAIN, attack: true }, idempotencyKey: key() });
+    expect((await a.sheet()).conditions).toEqual([]);
+  });
+
+  it("Manual: a dice-box attack roll keeps Hidden; one GM note in the roll's group", async () => {
+    const a = await arena({ rules: [{ key: "hiddenEnds", value: "manual" }] });
+    dice([8, 5]);
+    const out = await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...PLAIN, attack: true, idempotencyKey: key() });
+    expect((await a.sheet()).conditions).toEqual(["hidden"]);
+    const roll = (await a.rows()).find((r) => r._id === out.entryId)!;
+    const notes = (await a.notes()).filter((r) => r.ruleId === "hiddenEnds");
+    expect(notes.map((r) => [r.visibility, r.groupId, r.summary])).toEqual([["gm", roll.groupId, `${await a.name()} attacks with an attack roll: remove Hidden?`]]);
+  });
+
   it("Manual: an enemy seeing the PC in dim light makes no roll; the note says dim light", async () => {
     const a = await arena({ rules: [{ key: "hiddenEnds", value: "manual" }] });
     await a.setTime(NIGHT);
