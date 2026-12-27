@@ -37,6 +37,7 @@ import {
   getSubclass,
 } from "../src/lib/srd/index";
 import { homebrewId } from "../src/lib/homebrew/ids";
+import { withEffects } from "../src/lib/domain/characters/effects";
 import { homebrewCounts } from "../src/lib/domain/feature-effects/owned";
 import type { HomebrewOverlay } from "../src/lib/homebrew/overlay";
 import { resolveArmor } from "../src/lib/homebrew/resolve/armor";
@@ -372,7 +373,7 @@ export const updateSheet = userMutation({
     else if (armorId !== undefined) next.armorId = armorId;
     // Plan homebrew HB13: the campaign's weapons and armor (a beside armor's score, an edited one's), read once.
     const overlay = await contentOf(ctx, campaign);
-    next.armorMarked = Math.min(next.armorMarked, derivedDefense(next, await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, next, overlay)).armorScore);
+    next.armorMarked = Math.min(next.armorMarked, derivedDefense(withEffects(next), await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, next, overlay)).armorScore);
     if ("primaryWeaponId" in clean || secondaryWeaponId !== undefined || armorId !== undefined) {
       const ikonis = campaign.frameId === FRAME_OF.motherboard;
       // CB 301: no new weapons in a Motherboard campaign (an empty primary is the Ikonis).
@@ -693,7 +694,7 @@ export const adjustResource = userMutation({
             ...s,
             armorMarked: Math.max(
               0,
-              Math.min(derivedDefense(s, await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, s, await contentOf(ctx, campaign))).armorScore, s.armorMarked + delta),
+              Math.min(derivedDefense(withEffects(s), await installedAugments(ctx, campaign, character._id), homebrewScope(campaign, s, await contentOf(ctx, campaign))).armorScore, s.armorMarked + delta),
             ),
           }
         : applyResourceDelta(s, resource, delta, modes);
@@ -767,7 +768,8 @@ export const applyDamage = keyedUserMutation({
       if (withered) assertMechanicEnabled(campaign, "witherTokens");
       // Plan homebrew HB13: the campaign's armor (score and thresholds) and item features.
       const scope = featureScope(campaign, await contentOf(ctx, campaign));
-      const defense = derivedDefense(s, await installedAugments(ctx, campaign, character._id), scope);
+      // With effects, as the sheet shows it: a Strength effect counts in Bare Bones' Armor Score (dcm-i4h8).
+      const defense = derivedDefense(withEffects(s), await installedAugments(ctx, campaign, character._id), scope);
       // Armor base + level + always-on subclass bonuses (CB 36, 45; HF 10) + a Full moon's +3 (HF 17).
       const thresholds = derivedThresholds(s, scope);
       if (useArmorSlot && s.armorMarked >= defense.armorScore) invalid("No Armor Slot is free.");

@@ -475,6 +475,27 @@ describe("characters", () => {
       errorCode(await p1.mutation(api.characters.applyDamage, { characterId, damage: 1, useArmorSlot: false, idempotencyKey: k }).catch((e) => e)),
     ).toBe("IDEMPOTENCY_MISMATCH");
   });
+
+  it("dcm-i4h8: Bare Bones gives an unarmored character Armor Slots (3 + Strength, effects included) and its thresholds", async () => {
+    const { t, p1, campaignId } = await setup();
+    const { characterId } = await p1.mutation(api.characters.create, { campaignId, draft: draft(), idempotencyKey: key() });
+    await t.run(async (ctx) => {
+      const { armorId: _armor, ...sheet } = readSheet((await ctx.db.get(characterId))!.sheet);
+      void _armor;
+      await saveSheet(ctx, characterId, {
+        ...sheet,
+        domainCards: { owned: ["bare-bones"], loadout: ["bare-bones"] },
+        effects: [{ id: "x", source: "Test", text: "+1 Strength", until: "rest", mods: { trait: { id: "strength", delta: 1 } } }],
+      });
+    });
+    // Strength 1 + 1: five Armor Slots, all of them can be marked and no more.
+    expect((await p1.mutation(api.characters.adjustResource, { characterId, resource: "armor", delta: 9 })).armorMarked).toBe(5);
+    await p1.mutation(api.characters.adjustResource, { characterId, resource: "armor", delta: -1 });
+    // Base thresholds 9/19 + level 1: 10 damage is Major, and the last slot makes it Minor.
+    const hit = await p1.mutation(api.characters.applyDamage, { characterId, damage: 10, useArmorSlot: true, idempotencyKey: key() });
+    expect(hit).toMatchObject({ severity: "minor", marks: 1, armorMarked: 5 });
+    expect(errorCode(await p1.mutation(api.characters.applyDamage, { characterId, damage: 10, useArmorSlot: true, idempotencyKey: key() }).catch((e) => e))).toBe("INVALID");
+  });
 });
 
 describe("migrations/characters:versionSheets", () => {

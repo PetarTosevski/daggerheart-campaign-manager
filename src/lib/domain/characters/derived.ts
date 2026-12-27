@@ -14,7 +14,8 @@ import { overrideEvasion } from "../class-features/hooks";
 import type { FeatureScope } from "../class-features/types";
 import { lunarBonuses } from "../session-features/lunar";
 import type { CharacterSheet } from "../../validation/characters";
-import type { TraitId } from "../../srd/types";
+import { TRAIT_IDS, type TraitId } from "../../srd/types";
+import { cardPassives, cardTraitBonuses, type CardPassiveSheet } from "../feature-effects/card-passives";
 import { passiveMods, type PassiveSheet, type PassiveState } from "../feature-effects/passives";
 import { permanentThresholds } from "../level-up/on-choose";
 import { damageThresholds, equipmentModifiers, type Thresholds } from "./index";
@@ -23,6 +24,9 @@ type SubclassBonus = { thresholds?: number; severe?: number; evasion?: number };
 
 /** What the passive feature tables read from the sheet (all optional: partial sheets hold what they name). */
 type SubclassFields = Partial<Pick<CharacterSheet, "subclassId" | "subclassRank" | "multiclass">> & PassiveSheet;
+
+/** What the passives of the loadout's domain cards read (dcm-i4h8); a partial sheet without `domainCards` holds none. */
+type CardFields = Partial<Pick<CharacterSheet, "domainCards" | "traits">>;
 
 /** The Lunar Phases die (session-features): a Moon Witch's Waning adds Evasion, Full adds to both thresholds (HF 17). */
 type MoonFields = Partial<Pick<CharacterSheet, "sessionFeatures">>;
@@ -51,6 +55,12 @@ export function hasPassiveEffects(row: HomebrewBase | undefined): boolean {
   return Array.isArray(uses) && uses.some((u: unknown) => (u as { activation?: { kind?: unknown } } | null)?.activation?.kind === "passive");
 }
 
+/** The loadout's card passives, with the traits after every passive bonus (a sheet without traits reads 0). */
+function cards(sheet: CardPassiveSheet, scope: FeatureScope | undefined, state: PassiveState) {
+  const traits = () => derivedTraits({ ...sheet, traits: sheet.traits ?? (Object.fromEntries(TRAIT_IDS.map((id) => [id, 0])) as CharacterSheet["traits"]) }, scope, state);
+  return cardPassives(sheet, state, scope?.overlay ?? NO_HOMEBREW, traits);
+}
+
 const ownedScope = (scope: FeatureScope | undefined) => (scope === undefined ? undefined : { hopeAndFear: scope.hopeAndFear, overlay: scope.overlay });
 
 /**
@@ -60,10 +70,11 @@ const ownedScope = (scope: FeatureScope | undefined) => (scope === undefined ? u
  * Guard, Deny, Block, CB 301-303) and a Waning moon die (+1, Lunar Phases,
  * HF 17; `scope` as in `holdsLunarPhases`, default: allowed); `evasion` on the sheet is the base. A Beastform's
  * Evasion bonus is a passive of the drawer's table (DA9, B1: CB p.30 "add their Evasion bonus to your Evasion").
+ * The loadout's domain cards add their passive bonuses (Armorer, Untouchable); Bare Bones sets the base Armor Score.
  * `armorMarked`: the sheet's marked Armor Slots, at most the Armor Score (HB4: a lowered homebrew Armor Score).
  */
 export function derivedDefense(
-  sheet: Pick<CharacterSheet, "evasion" | "primaryWeaponId" | "secondaryWeaponId" | "armorId"> & SubclassFields & MoonFields & Partial<Pick<CharacterSheet, "classId" | "proficiency">>,
+  sheet: Pick<CharacterSheet, "evasion" | "primaryWeaponId" | "secondaryWeaponId" | "armorId"> & SubclassFields & MoonFields & CardFields & Partial<Pick<CharacterSheet, "classId" | "proficiency">>,
   installedAugments: readonly string[] = [],
   scope?: FeatureScope,
   state: PassiveState = {},
@@ -77,15 +88,16 @@ export function derivedDefense(
   const mods = equipmentModifiers([weaponLine(sheet.primaryWeaponId, items[0]), weaponLine(sheet.secondaryWeaponId, items[1]), armorLine]);
   const subclassEvasion = subclassBonuses(sheet, scope).evasion;
   const passives = passiveMods(sheet, state, ownedScope(scope));
+  const card = cards(sheet, scope, state);
   const augments = augmentDefense(installedAugments);
   const { classId, proficiency } = sheet;
   const weaponEvasion =
     classId !== undefined && proficiency !== undefined
       ? overrideEvasion({ classId, proficiency, primaryWeaponId: sheet.primaryWeaponId, secondaryWeaponId: sheet.secondaryWeaponId, multiclass: sheet.multiclass }, overlay)
       : 0;
-  const armorScore = Math.max(0, (armor?.baseScore ?? 0) + mods.armorScore + augments.armorScore + passives.armorScore);
+  const armorScore = Math.max(0, (card.base.armorScore ?? armor?.baseScore ?? 0) + mods.armorScore + augments.armorScore + passives.armorScore + card.armorScore);
   return {
-    evasion: sheet.evasion + mods.evasion + passives.evasion + weaponEvasion + augments.evasion + moon(sheet, scope).evasion,
+    evasion: sheet.evasion + mods.evasion + passives.evasion + card.evasion + weaponEvasion + augments.evasion + moon(sheet, scope).evasion,
     evasionModifier: mods.evasion + augments.evasion,
     subclassEvasion,
     armorScore,
@@ -100,19 +112,22 @@ export function derivedDefense(
  * through `passiveMods`, no longer from D5's Beastform effect. Pass the sheet after `withEffects` (Evolution's +1 and
  * other effects stay effects); an older sheet whose Beastform effect still carries the mods is not counted twice.
  *
+ * The loadout's cards add theirs too (Bone-Touched's +1 Agility).
+ *
  * ```ts
  * derivedTraits(withEffects(sheet)).agility;   // Agile Scout: + 1
  * ```
  */
-export function derivedTraits<T extends Pick<CharacterSheet, "traits"> & SubclassFields>(sheet: T, scope?: FeatureScope, state: PassiveState = {}): CharacterSheet["traits"] {
-  const bonus = passiveMods(sheet, state, ownedScope(scope)).traits;
+export function derivedTraits<T extends Pick<CharacterSheet, "traits"> & SubclassFields & CardFields>(sheet: T, scope?: FeatureScope, state: PassiveState = {}): CharacterSheet["traits"] {
   const traits = { ...sheet.traits };
-  for (const [id, delta] of Object.entries(bonus) as [TraitId, number][]) traits[id] += delta;
+  for (const bonus of [passiveMods(sheet, state, ownedScope(scope)).traits, cardTraitBonuses(sheet, state, scope?.overlay ?? NO_HOMEBREW)]) {
+    for (const [id, delta] of Object.entries(bonus) as [TraitId, number][]) traits[id] += delta;
+  }
   return traits;
 }
 
 /** The sheet with `derivedTraits` in place of its traits (for the callers that read `withEffects(sheet).traits`). */
-export function withPassiveTraits<T extends Pick<CharacterSheet, "traits"> & SubclassFields>(sheet: T, scope?: FeatureScope, state: PassiveState = {}): T {
+export function withPassiveTraits<T extends Pick<CharacterSheet, "traits"> & SubclassFields & CardFields>(sheet: T, scope?: FeatureScope, state: PassiveState = {}): T {
   return { ...sheet, traits: derivedTraits(sheet, scope, state) };
 }
 
@@ -120,16 +135,20 @@ export function withPassiveTraits<T extends Pick<CharacterSheet, "traits"> & Sub
  * Damage thresholds: armor base + level (CB 18, 111) + the passive features' bonuses (Unwavering, Shell, Stoneskin, Rugged,
  * ...; the Severe threshold alone for Ascendant and Rugged) + a Full moon die (+3 to both, HF 17) + the permanent bonuses
  * of chosen cards (plan lanes-2 E8.4, dcm-u9pv: Vitality's "+2 bonus to your damage thresholds", CB p.330, recorded in
- * `slotBonuses` by level-up/on-choose.ts).
+ * `slotBonuses` by level-up/on-choose.ts) + the passive bonuses of the loadout's cards (Fortified Armor, Rise Up). Bare Bones
+ * sets the base thresholds in place of the armor's.
  */
 export function derivedThresholds(
-  sheet: Pick<CharacterSheet, "level" | "armorId"> & SubclassFields & MoonFields & Partial<Pick<CharacterSheet, "slotBonuses">>,
+  sheet: Pick<CharacterSheet, "level" | "armorId"> & SubclassFields & MoonFields & CardFields & Partial<Pick<CharacterSheet, "slotBonuses">>,
   scope?: FeatureScope,
   state: PassiveState = {},
 ): Thresholds {
   const armor = sheet.armorId ? resolveArmor(scope?.overlay ?? NO_HOMEBREW, sheet.armorId) : undefined;
   const passives = passiveMods(sheet, state, ownedScope(scope));
   const chosen = permanentThresholds(sheet);
-  const t = damageThresholds(sheet.level, armor?.baseThresholds ?? null, passives.majorThreshold + moon(sheet, scope).thresholds + chosen.major);
-  return { major: t.major, severe: t.severe + (passives.severeThreshold - passives.majorThreshold) + (chosen.severe - chosen.major) };
+  const card = cards(sheet, scope, state);
+  const { majorThreshold, severeThreshold } = card.base;
+  const base = majorThreshold !== undefined && severeThreshold !== undefined ? { major: majorThreshold, severe: severeThreshold } : (armor?.baseThresholds ?? null);
+  const t = damageThresholds(sheet.level, base, passives.majorThreshold + moon(sheet, scope).thresholds + chosen.major + card.majorThreshold);
+  return { major: t.major, severe: t.severe + (passives.severeThreshold - passives.majorThreshold) + (chosen.severe - chosen.major) + (card.severeThreshold - card.majorThreshold) };
 }

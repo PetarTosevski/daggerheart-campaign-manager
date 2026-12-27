@@ -52,7 +52,7 @@ export function DefenceBox() {
     defense.subclassEvasion ? `(+${defense.subclassEvasion} subclass)` : null,
     effectEvasion ? `(${signed(effectEvasion)} effects)` : null,
   ].filter(Boolean);
-  const armorSummary = `Armor Slot: ${sheet.armorMarked} of ${armorSlots} marked`;
+  const armorSummary = `Armor Slot: ${defense.armorMarked} of ${armorSlots} marked`;
   return (
     <SheetBox title="Defence" className="dh-box">
       <div className="dh-def">

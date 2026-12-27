@@ -220,7 +220,8 @@ export function sheetFacts(sheet: PassiveSheet, overlay: HomebrewOverlay): State
   };
 }
 
-function requirementState(sheet: PassiveSheet, state: PassiveState, overlay: HomebrewOverlay): RequirementState {
+/** What a passive's `requires` reads of the sheet. The loadout's domains are card-passives.ts's to add. */
+export function requirementState(sheet: PassiveSheet, state: PassiveState, overlay: HomebrewOverlay): RequirementState {
   const hp = state.hp ?? sheet.hp ?? 0;
   const stress = state.stress ?? sheet.stress ?? 0;
   return {

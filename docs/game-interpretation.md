@@ -238,6 +238,17 @@ The application may store:
 The initial character slice may implement only an approved subset. Do not store
 the whole character sheet as an unvalidated JSON object.
 
+### Passive domain cards (dcm-i4h8)
+
+The always-on bonuses of the cards in the loadout count in Evasion, Armor Score, damage thresholds and traits, on both
+sheets, in hits and on the Combat Map. Cards in the vault never count.
+
+- **Bare Bones** (CB p.341) replaces the armor's base values while no armor is worn: Armor Score 3 + Strength, base
+  thresholds by tier. As with armor, the level and every other bonus are added on top.
+- **Untouchable** (CB p.331): half of Agility, rounded up (CB p.107). A negative Agility of -3 or lower gives a penalty
+  as the card reads; whether it should stop at 0 is open (`docs/tasks/TASK-CA-CE-bone.md`, question 1).
+- A bonus that hangs on the scene (Shadowhunter: "low light or darkness") is not in the sheet's number: the table adds it.
+
 ### Multiclass Spellcast trait (CB p.111) and its house rule
 
 Book: a multiclass whose foundation card has a Spellcast trait lets the player use either that trait or the original
