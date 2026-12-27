@@ -561,7 +561,9 @@ async function rollCloak(ctx: MutationCtx, loaded: Loaded, highest: Difficulty, 
   // applies as on the dice box (a disadvantage die and / or +N Difficulty; Book and Manual add nothing).
   const dark = await darknessOnRoll(ctx, campaign, cloakRollArgs(highest.value));
   const darkLabels = darknessLabels(dark);
-  const { paid, next, roll, effects, hopeFear, overlay } = await resolveDuality(ctx, loaded, withDarkness(cloakRollArgs(highest.value), dark), rollDie, false);
+  const { paid, next: rolledSheet, roll, effects, hopeFear, overlay, afterRiders, extras } = await resolveDuality(ctx, loaded, withDarkness(cloakRollArgs(highest.value), dark), rollDie, false);
+  // dcm-l715: the bearer's riders that run after an action roll (Envelop, Ignite); every rider's line joins the public row.
+  const { sheet: next, lines: afterLines } = afterRiders(rolledSheet);
   const difficulty = highest.value + dark.difficulty;
   const success = roll.outcome === "critical" || roll.outcome === "successHope" || roll.outcome === "successFear";
   // Lane C2: the roll ends the rogue's other sourced conditions it ends (a roll with Fear), as any roll does.
@@ -578,7 +580,7 @@ async function rollCloak(ctx: MutationCtx, loaded: Loaded, highest: Difficulty, 
     actorId,
     kind: "roll",
     visibility: "public",
-    summary: `${sheet.name} ${seenHow}: Finesse action roll ${roll.total}${darkLabels.length > 0 ? ` (${darkLabels.join(", ")})` : ""}, ${OUTCOME_LABEL[roll.outcome]}; ${success ? `stays ${label}` : `no longer ${label}`}`,
+    summary: `${sheet.name} ${seenHow}: Finesse action roll ${roll.total}${[...extras, ...afterLines, ...darkLabels].length > 0 ? ` (${[...extras, ...afterLines, ...darkLabels].join(", ")})` : ""}, ${OUTCOME_LABEL[roll.outcome]}; ${success ? `stays ${label}` : `no longer ${label}`}`,
     roll: publicRoll,
     groupId,
     ...(sheetChanged ? { before: sheet } : {}),

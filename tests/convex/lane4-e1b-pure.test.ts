@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Doc } from "../../convex/_generated/dataModel";
 import { attackerStepsRun, benefitSteps, instanceAttackedRiders, perTargetDeltas, riderBenefits, sameEdges, setupReach, type PickedRider } from "../../convex/lib/combatActions";
-import { bearerRiderFires, hopeDieSwitch, situationalHopeDie, withHopeSides, type LiveMod } from "../../convex/lib/rolls";
+import { bearerRiderFires, hopeDieSwitch, riderTiming, situationalHopeDie, withHopeSides, type LiveMod } from "../../convex/lib/rolls";
 import { readSheet } from "../../convex/lib/characterSheet";
 import type { RollRecord } from "../../src/lib/domain/duality";
 import type { AttackedRider, Step } from "../../src/lib/domain/card-effects/types";
@@ -85,6 +85,15 @@ describe("dcm-hqk1: Reliable Backup's d20 Hope Die only on a marked roll (CB p.4
     expect(asked).toEqual([20, 12]);
     const rec = withHopeSides(record(duality), 20);
     expect(rec.dice.find((d) => d.role === "hope")!.sides).toBe(20);
+  });
+});
+
+describe("dcm-l715: when a bearer rider runs", () => {
+  it("after the roll unless its data says before; a cost is always paid before", () => {
+    expect(riderTiming({})).toBe("after");
+    expect(riderTiming({ timing: "after" })).toBe("after");
+    expect(riderTiming({ timing: "before" })).toBe("before");
+    expect(riderTiming({ costs: [{ kind: "hope", amount: { kind: "fixed", value: 1 } }] })).toBe("before");
   });
 });
 

@@ -149,6 +149,20 @@ describe("RFA 1: C2 Book ends Hidden like Cloaked (CB p.102)", () => {
     expect((await a.sheet()).conditions).toContain("hidden");
   });
 
+  it("Book: the Finesse roll sets off Envelop's Stress after it, a critical doesn't clear it, and the public row names it (dcm-l715)", async () => {
+    const a = await arena();
+    await a.setTime(NIGHT);
+    await a.enemy(7, 10);
+    await a.t.run(async (ctx) => {
+      const s = readSheet((await ctx.db.get("characters", a.w.characterA))!.sheet);
+      await saveSheet(ctx, a.w.characterA, { ...s, effects: [{ id: "card:green-ooze/Envelop:1", source: "Green Ooze", text: "Enveloped", until: "manual" }] });
+    });
+    dice([6, 6]);
+    await a.move(4, 10);
+    expect((await a.rows()).find((r) => r.kind === "roll")!.summary).toContain("Enveloped: marks 1 Stress");
+    expect((await a.sheet()).stress).toBe(1);
+  });
+
   it("Book: an enemy token that moves to where it sees the Hidden PC ends Hidden", async () => {
     const a = await arena();
     await a.setTime(DAY);
@@ -233,6 +247,7 @@ describe("RFA 1: C2 Book ends Hidden like Cloaked (CB p.102)", () => {
 
   it("Book: typed-in attack dice end Cloaked too; a roll without the attack mark and a reaction roll do not", async () => {
     const a = await arena({ conditions: ["cloaked"] });
+    dice([8, 5, 8, 5]); // with Hope: a roll with Fear would hand the GM the spotlight and refuse the next one
     const plain = await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...PLAIN, idempotencyKey: key() });
     await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...PLAIN, kind: "reaction", idempotencyKey: key() });
     expect((await a.sheet()).conditions).toEqual(["cloaked"]);

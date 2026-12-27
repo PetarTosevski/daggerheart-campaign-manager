@@ -179,6 +179,47 @@ describe("dcm-l1er: a bearer's riders run on their own roll (Poisoned, CB p.211)
   });
 });
 
+describe("dcm-l715: a bearer's rider runs when its wording says", () => {
+  // CB p.211 "must roll a d6 before they make an action roll"; Envelop (Green Ooze) "must mark an additional Stress when they make
+  // an action roll". A critical clears a Stress (CB p.90): it takes back Poisoned's, marked before, and not Envelop's, marked after.
+  const poisoned: Effect = { id: "card:giant-scorpion/Venomous Stinger:1", source: "Giant Scorpion", text: "Poisoned", until: "rest" };
+  const enveloped: Effect = { id: "card:green-ooze/Envelop:1", source: "Green Ooze", text: "Enveloped", until: "manual" };
+  const ROLL = { kind: "action" as const, trait: "agility" as const, modifier: 0, experienceIds: [], advantage: 0, disadvantage: 0, help: 0, attack: false, options: [] };
+
+  it("dice box: Envelop's Stress stays after a critical, Poisoned's is cleared by it", async () => {
+    const a = await arena();
+    await a.edit(() => ({ effects: [enveloped], stress: 0 }));
+    serverDice(6, 6);
+    const out = await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...ROLL, idempotencyKey: key() });
+    expect(out.roll.outcome).toBe("critical");
+    expect((await a.sheet()).stress).toBe(1);
+    expect((await a.rows()).find((x) => x._id === out.entryId)!.summary).toMatch(/Enveloped: marks 1 Stress/);
+    await a.edit(() => ({ effects: [poisoned], stress: 0 }));
+    serverDice(3, 6, 6);
+    await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...ROLL, idempotencyKey: key() });
+    expect((await a.sheet()).stress).toBe(0);
+  });
+
+  it("dice box: a reaction roll leaves Envelop alone", async () => {
+    const a = await arena();
+    await a.edit(() => ({ effects: [enveloped], stress: 0 }));
+    serverDice(6, 2);
+    await a.player.mutation(api.rolls.actionRoll, { characterId: a.w.characterA, ...ROLL, kind: "reaction", idempotencyKey: key() });
+    expect((await a.sheet()).stress).toBe(0);
+  });
+
+  it("map attack: Envelop's Stress is marked once, after the critical, and named in the attack's row", async () => {
+    const a = await arena();
+    const victim = await a.enemy("Ogre");
+    await a.edit(() => ({ effects: [enveloped], stress: 0 }));
+    serverDice(6, 6);
+    const r = resolved(await a.attack(a.player, [victim.tokenId]));
+    expect(r.roll.outcome).toBe("critical");
+    expect((await a.sheet()).stress).toBe(1);
+    expect((await a.rows()).find((x) => x._id === r.entryId)!.summary.match(/Enveloped: marks 1 Stress/g)).toHaveLength(1);
+  });
+});
+
 describe("dcm-1sk4: a held attack keeps its Spirit Weapon box", () => {
   it("the out-of-range sanction stores spiritWeapon and the GM's approval reaches Close", async () => {
     const a = await arena();

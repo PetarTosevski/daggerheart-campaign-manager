@@ -92,8 +92,8 @@ const SPIDERS: Step = {
   otherwise: [],
 };
 /**
- * Silent reminders (dcm-s9md): a PC's own action rolls don't run bearer riders yet (dcm-mm0f, PC-roll half), so the d6 and
- * the player's pick stay a manual step until that lands.
+ * Silent reminders (dcm-s9md): the rider ends in the player's pick, which a roll can't ask for, so the d6 and the pick stay
+ * a manual step.
  */
 const SPIDERS_TEXT =
   "While Covered in Spiders, the target rolls a d6 each time they make an action roll; on 4 or higher the player picks: mark a Stress, or the GM gains a Fear.";

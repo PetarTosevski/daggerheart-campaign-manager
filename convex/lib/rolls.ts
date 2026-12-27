@@ -49,7 +49,7 @@ import type { EndRoll } from "../../src/lib/domain/characters/expiry";
 import { placeTideToken, rerollSlayerOnes, rollGaveHope, SLAYER_DIE_SIDES, spendSlayerDice, spendTideTokens, WITH_HOPE } from "../../src/lib/domain/session-features/index";
 import { requirementMet } from "../../src/lib/domain/card-effects/availability";
 import { run as runCardUse } from "../../src/lib/domain/card-effects/run";
-import type { CardUse, Mod, RollFilter, RollResult, Step } from "../../src/lib/domain/card-effects/types";
+import type { BearerRider, CardUse, Mod, RollFilter, RollResult, Step } from "../../src/lib/domain/card-effects/types";
 import { runFeature } from "../../src/lib/domain/feature-effects/run";
 import { owned } from "../../src/lib/domain/feature-effects/owned";
 import { appError } from "../../src/lib/errors/app-error";
@@ -529,6 +529,11 @@ export function bearerRiderFires(rider: Extract<Mod, { kind: "bearerRider" }>["r
   return fires && (rider.roll === undefined || filterCoversRoll(rider.roll, args));
 }
 
+/** When a rider runs (`BearerRider.timing`, default after). A cost is always paid before: it is what lets the bearer roll. */
+export function riderTiming(rider: Pick<BearerRider, "timing" | "costs">): "before" | "after" {
+  return rider.timing === "before" || (rider.costs ?? []).length > 0 ? "before" : "after";
+}
+
 /** "marks 1 Stress", "marks 2 HP", "spends 1 Hope": what a rider changed on the bearer. */
 function changesText(before: CharacterSheet, after: CharacterSheet): string {
   const parts: string[] = [];
@@ -545,17 +550,18 @@ function changesText(before: CharacterSheet, after: CharacterSheet): string {
 
 /**
  * Plan lanes-2 wave 10, E1.4b (dcm-l1er; user answer 2026-10-31: "Bearer riders on a PC's own rolls run automatically"):
- * the `bearerRider`s of what the PC carries that ride on this roll run as a plan on the bearer, before the roll, in the
- * roll's row: Poisoned's d6 before each action roll (CB p.211: on 4 or lower, mark a Stress), Envelop's Stress, Ignite's
- * 1d4 (CB p.215-216), Shadow Shackles' Hope (CB p.222: "must spend a Hope to make an action roll"). The rider's dice are
+ * the `bearerRider`s of what the PC carries that ride on this roll run as a plan on the bearer, in the roll's row, when
+ * their wording says (dcm-l715, user 2026-11-01; `riderTiming`). `before` the roll: Poisoned's d6 (CB p.211: "before they
+ * make an action roll"), Shadow Shackles' Hope (CB p.222: "must spend a Hope to make an action roll"). `after` it, on the
+ * sheet its Hope, Stress and Fear left: Envelop's Stress, Ignite's 1d4 (CB p.215-216). The rider's dice are
  * the server's (`rng`, as Slayer Dice: a typed-in roll types only its own dice). A cost the bearer can't pay refuses the
  * roll (DICE_RULE); a rider the runner can't run stays a reminder line.
  */
-export function bearerRiderRuns(sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay): { sheet: CharacterSheet; lines: string[] } {
+export function bearerRiderRuns(when: "before" | "after", sheet: CharacterSheet, args: Pick<DualityArgs, "kind" | "trait" | "attack" | "weapon">, rng: Rng, spellcastMode: MulticlassSpellcastMode, overlay: HomebrewOverlay): { sheet: CharacterSheet; lines: string[] } {
   let next = sheet;
   const lines: string[] = [];
   for (const { label, mod } of sheetBearerMods(sheet, overlay)) {
-    if (mod.kind !== "bearerRider" || !bearerRiderFires(mod.rider, args)) continue;
+    if (mod.kind !== "bearerRider" || riderTiming(mod.rider) !== when || !bearerRiderFires(mod.rider, args)) continue;
     const use: CardUse = { id: "bearer", name: label, activation: { kind: "action" }, ...(mod.rider.costs ? { costs: mod.rider.costs } : {}), steps: mod.rider.steps };
     const result = runCardUse({ cardId: `bearer-${label}`, uses: [use] } as never, { actor: cardActor("self", next, "", undefined, spellcastMode, overlay), gmFear: 0, useId: "bearer", targets: [], rng });
     if (!result.ok) {
@@ -749,7 +755,8 @@ async function criticalRolled(ctx: QueryCtx, characterId: Id<"characters">): Pro
 /**
  * The first half of `duality`: checks the character can act, pays the roll's costs, rolls (or reads typed-in dice) and
  * applies Hope, Stress and a Know the Tide token to the sheet. Saves and logs nothing: `paid` is the sheet after the
- * costs, `next` the sheet to save, `effects.fear` the Fear the GM should gain.
+ * costs, `next` the sheet to save, `effects.fear` the Fear the GM should gain. `afterRiders`: the bearer's riders that run
+ * after the roll (Envelop, Ignite), for the caller to run once on the sheet the final roll left.
  */
 export async function resolveDuality(ctx: QueryCtx, loaded: Loaded, args: DualityArgs, rng: Rng, manual: boolean) {
   const { campaign, character, sheet } = loaded;
@@ -758,8 +765,9 @@ export async function resolveDuality(ctx: QueryCtx, loaded: Loaded, args: Dualit
   const overlay = await contentOf(ctx, campaign);
   const scope = featureScope(campaign, overlay);
   const ikonis = args.ikonis ? await loadIkonis(ctx, campaign, character, sheet) : null;
-  // E1.4b (dcm-l1er): the bearer's riders on this roll run first, with the server's dice, on the sheet the roll pays from.
-  const riders = rules(() => bearerRiderRuns(sheet, args, rollDie, ruleMode(campaign, "multiclassSpellcast"), overlay));
+  // E1.4b (dcm-l1er): the bearer's `before` riders run first, with the server's dice, on the sheet the roll pays from.
+  // The `after` ones are the caller's (`afterRiders`), once nothing changes the roll any more (dcm-l715).
+  const riders = rules(() => bearerRiderRuns("before", sheet, args, rollDie, ruleMode(campaign, "multiclassSpellcast"), overlay));
   // Plan rule-switches WR: R6 (the Experiences' Hope) and R2 (the critical's Hope and Stress), read next to R3.
   const experienceCost = ruleMode(campaign, "experienceCost");
   const critical = criticalModeOf(campaign);
@@ -780,7 +788,8 @@ export async function resolveDuality(ctx: QueryCtx, loaded: Loaded, args: Dualit
   const next = placeTideToken(applyDualityEffects(paid, effects), roll.outcome, args.kind, scope).sheet;
   // R6 Manual: the GM's note for the Experiences used without their Hope (null in Book or without one).
   const experienceManual = experienceCost === "manual" ? experienceNote(sheet.name, experience) : null;
-  return { scope, overlay, paid, next, extras, trait, rolled, roll, effects, hopeFear, critical, experienceCost, experienceManual };
+  const afterRiders = (rolledSheet: CharacterSheet) => rules(() => bearerRiderRuns("after", rolledSheet, args, rollDie, ruleMode(campaign, "multiclassSpellcast"), overlay));
+  return { afterRiders, scope, overlay, paid, next, extras, trait, rolled, roll, effects, hopeFear, critical, experienceCost, experienceManual };
 }
 
 /**
@@ -907,6 +916,9 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
     effects = dualityEffects(args.kind, roll.outcome, hopeFear, critical);
     rolledNext = placeTideToken(applyDualityEffects(paid, effects), roll.outcome, args.kind, scope).sheet;
   }
+  // dcm-l715: the bearer's riders that say "when they make an action roll" (Envelop, Ignite), on what the roll left.
+  const after = resolved.afterRiders(rolledNext);
+  rolledNext = after.sheet;
   // Plan lanes, E1: the automatic uses the roll sets off (Courage), with the server's dice, in the same row (undo reverts them).
   const autos = plainRollAutos(rolledNext, args, roll, scope, (await campaignFearState(ctx, campaign._id)).fear, rollDie, ruleMode(campaign, "multiclassSpellcast"));
   // Plan lanes-2, E1 (dcm-wn7): the roller's effects and sourced conditions that end on this roll (Spectral Mist, HF p.181:
@@ -923,7 +935,7 @@ export async function duality(ctx: MutationCtx & { user: Doc<"users"> }, loaded:
   const grants = grantEndsOnRoll(ends.sheet, usedGrants, ends.ended, others.map((m) => ({ key: m, sheet: m.sheet })), overlay);
   const next = grants.sheet;
   const advNames = advUses.bonuses.map((b) => `${b.feature} ${b.amount >= 0 ? "+" : ""}${b.amount} ${b.die === "hope" ? "Hope" : "Fear"} Die`);
-  const extras = [...resolved.extras, ...darknessLabels(dark), ...advNames, ...autos.names, ...ends.labels, ...grants.labels];
+  const extras = [...resolved.extras, ...after.lines, ...darknessLabels(dark), ...advNames, ...autos.names, ...ends.labels, ...grants.labels];
   const { gained: rolledFear } = effects.fear > 0 ? await gainFear(ctx, campaign._id, effects.fear) : { gained: 0 };
   const gained = rolledFear + (autos.gmFearDelta > 0 ? (await gainFear(ctx, campaign._id, autos.gmFearDelta)).gained : 0);
   // dcm-z9rz.23: the roll's costs (Experiences, options, the bearer's riders) count as spent even when it gains Hope, so a

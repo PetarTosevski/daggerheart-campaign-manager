@@ -2648,6 +2648,9 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
     finalSheet = placeTideToken(applyDualityEffects(effectsBase, effects), roll.outcome, "action", duality.scope).sheet;
     hits = forced ? hits.map((h) => ({ ...h, hit: true })) : hitsOf(roll);
   }
+  // dcm-l715: the bearer's riders that run after the roll (Envelop, Ignite), once, on the final roll's sheet (never on a held attack).
+  const bearerAfter = duality.afterRiders(finalSheet);
+  finalSheet = bearerAfter.sheet;
   sheet = finalSheet;
   const critical = roll.outcome === "critical";
   const hostRoll = hostRollOf(roll, hits);
@@ -3009,7 +3012,7 @@ export async function resolveAttack(ctx: MutationCtx, req: AttackRequest): Promi
   const riderNames = [...new Set([...(afterRun ? [featureName(afterRun)] : []), ...runs.map((r) => r.name), ...posts.map((r) => r.name), ...(damageOptions.includes(SNEAK_ATTACK) ? ["Sneak Attack"] : []), ...(spirit ? ["Spirit Weapon"] : []), ...(resonance && damageRecord !== null ? ["Sacred Resonance"] : []), ...publicExtras])];
   // E1.4b (dcm-m7tm): the adversary bonuses on the roll's dice, named in the public row ("Ill Omen +3 Fear Die").
   const advBonusNames = advUses.bonuses.map((b) => `${b.feature} ${b.amount >= 0 ? "+" : ""}${b.amount} ${b.die === "hope" ? "Hope" : "Fear"} Die`);
-  const usingList = [...duality.extras, ...riderNames, ...advBonusNames, ...environment.labels];
+  const usingList = [...duality.extras, ...bearerAfter.lines, ...riderNames, ...advBonusNames, ...environment.labels];
   const using = usingList.length > 0 ? ` (${usingList.join(", ")})` : "";
   // E1.4b (dcm-svux): the per-target totals when the targets' edges differ ("edge d6 4: Shade 15, Brute 7").
   const perTarget = deltas.size > 0 && [...deltas.values()].some((d) => d !== 0) ? ` [edge d6 ${edgeDie ?? "-"}: ${allTargets.map((t) => `${t.instance.label} ${totalFor(roll, t)}`).join(", ")}]` : "";

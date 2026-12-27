@@ -106,6 +106,7 @@ Branch `lane4-e1b`, label `lane:w1-e1-triggers-rolls`. Owns: `convex/lib/combatA
 2. **Bearer riders' timing.** Poisoned (CB p.211: "must roll a d6 before they make an action roll"), Ignite (CB p.215-216).
    Every bearer rider runs before the roll (its own dice, then the roll), whatever its `timing`; none of them reads the
    roll's result. Fine, or should `timing: "after"` riders wait until after the roll?
+   **Answered (user 2026-11-01): each rider runs when its wording says (`docs/tasks/TASK-RIDER-TIMING.md`).**
 3. **Lead by Example with no pick.** The Attack bar preselects the first option. A call without `benefit` (an old client,
    a GM sanction) uses the rider up with no benefit taken. Fine, or should it default to the first option?
 

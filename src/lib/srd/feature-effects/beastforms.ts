@@ -170,7 +170,7 @@ const temporarily = (condition: typeof VULNERABLE | typeof RESTRAINED | typeof P
  * Temporarily Poisoned with what it does (plan lanes V, dcm-bxp.99.19.3): a `bearerRider` on the condition, "1d10 direct
  * physical damage each time they act" (`self` in the rider is the bearer). The bearer's engines run it, so there is no
  * manual prompt beside it (dcm-bxp.99.19.3): an adversary takes the damage when it acts (convex/lib/adversaryActions.ts,
- * `selfRiderSteps`; the instance's "Poisoned" tag finds this rider through `tagEntry`), a PC before each of its action
+ * `selfRiderSteps`; the instance's "Poisoned" tag finds this rider through `tagEntry`), a PC after each of its action
  * rolls (convex/lib/rolls.ts `bearerRiderRuns`).
  */
 const poisoned: Step = {
