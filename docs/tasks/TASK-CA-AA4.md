@@ -11,8 +11,8 @@ Status: Review.
 | `reactions/prompt.tsx` | `PendingHits` (one character's open hits, shared by map and sheet), `HitBoundary` (rule 11), `useRespond` (`adversaryActions.respond` once per tap, fresh idempotency key, `.withOptimisticUpdate` on `adversaryActions.pending`). |
 | `reactions/index.tsx` | `IncomingHit` (the page's player-column slot): for each of the player's own characters (`characters.listByCampaign`, `mine`) the open hits, plus the sheet's `DeathMoveModal` mounted while a death move is due. Nothing for the GM. |
 | `reactions/reactions.css` | Map variant (the board's dark `cm-card` palette, Cinzel heading, letter-spaced label); sheet variant (parchment, wine buttons, gold rule); at <=760 px on the map the owed prompts dock as a fixed bottom sheet above CA5's actions sheet (z-index 80 over 70); all buttons 44 px. |
-| `party/[characterId]/incoming-hit.tsx` | `SheetIncomingHit`: the same prompt at the top of the Sheet page, for the player and the GM (`canEdit`). |
-| `party/[characterId]/page-one.tsx` | Mounts `SheetIncomingHit` first in the page. |
+| `party/[characterId]/incoming-hit.tsx` | `SheetIncomingHit`: the same prompt above the sheet's pages (every tab since dcm-zh1h), for the player and the GM (`canEdit`). |
+| `party/[characterId]/page-one.tsx` | Mounted `SheetIncomingHit` first in the page; since dcm-zh1h `sheet.tsx` mounts it above the pages. |
 | `actions/index.tsx` | Re-exports `IncomingHit`; the AA5 slot comment in `Resolutions` (below). |
 | `tests/unit/incoming-hit.test.tsx` | 18 tests (model, prompt with Convex mocked, map slot, sheet slot). |
 | `tests/e2e/incoming-hit.spec.ts` | 3 specs in up to three browsers (GM, Mira's player at 1440, Tabby's player at 390); axe on each prompt; shots in `test-results/visual/CA-AA4/`. |

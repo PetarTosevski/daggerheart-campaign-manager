@@ -12,6 +12,7 @@ import { getClass } from "@/lib/srd";
 import { api } from "../../../../../../../convex/_generated/api";
 import { useCampaign } from "../../campaign-shell";
 
+import { SheetIncomingHit } from "./incoming-hit";
 import { LevelUpDraftProvider, useLevelUpDraft, type SheetCollection, type SheetPage } from "./level-up-draft";
 import { LevelUpRibbon } from "./level-up-ribbon";
 import { PageOne } from "./page-one";
@@ -56,7 +57,7 @@ function SheetBody({ rosterHref }: { rosterHref: string }) {
   );
 }
 
-/** The board's sheet shell: header row (banner | tabs | level | close), the level-up ribbon, the live error, three pages, footer, status row. */
+/** The board's sheet shell: header row (banner | tabs | level | close), the level-up ribbon, the live error, an incoming hit to answer, three pages, footer, status row. */
 function SheetPaper({
   rosterHref,
   page,
@@ -116,6 +117,9 @@ function SheetPaper({
       <p role="alert" aria-live="assertive" className="cs-error">
         {error}
       </p>
+
+      {/* An open adversary hit to answer (plan combat-actions AA4) stands above the pages, so every tab shows it (dcm-zh1h). */}
+      <SheetIncomingHit />
 
       {PAGES.map((p) => (
         <div key={p.id} id={`panel-${p.id}`} role="tabpanel" aria-labelledby={`tab-${p.id}`} hidden={page !== p.id}>

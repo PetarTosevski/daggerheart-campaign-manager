@@ -132,8 +132,8 @@ test("edits in a live session reach the player's open sheet and hand, and an ope
     if (held.status === "confirmFear") held = await attack(held.fear);
     expect(held.status).toBe("resolved");
     expect(held.status === "resolved" && held.held).toBeTruthy();
-    // The sheet asks on its first page only (dcm-zh1h); the player was left on Domains above.
-    await player.getByRole("tab", { name: "Character Sheet", exact: true }).click();
+    // The player was left on Domains above; the sheet asks on every page (dcm-zh1h).
+    await expect(player.getByRole("tab", { name: "Domains", exact: true })).toHaveAttribute("aria-selected", "true");
     const question = player.getByRole("region", { name: /^Before the roll: .* attacks Moss$/ });
     await expect(question.getByRole("button", { name: `Use ${FEATURE}` })).toBeVisible();
     await client.mutation(api.homebrewFeatures.update, { campaignId, entryId: made.entryId, version: v3.version, change: { field: "effects", value: stance(featureId, 3, false) } });

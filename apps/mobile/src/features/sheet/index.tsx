@@ -191,9 +191,10 @@ function LoadedSheet({
           {error}
         </Text>
       ) : null}
+      {/* Above the pages, so an open hit shows on every tab, as on the website (dcm-zh1h). */}
+      <IncomingSlot {...slot} />
       {page === "sheet" ? (
         <View style={styles.stack}>
-          <IncomingSlot {...slot} />
           <IdentitySection canEdit={canEdit} character={character} isGm={isGm} onTrait={onTrait} onUpdate={onUpdate} />
           <ResourcesSection augments={augments} onStep={onStep} readOnly={!canEdit} rules={rules} scope={scope} sheet={sheet} />
           <DiceSlot {...slot} />

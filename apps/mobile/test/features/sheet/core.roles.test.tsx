@@ -213,3 +213,33 @@ test("story, cards, heritage, and the downtime reference are on the sheet", asyn
   await fireEvent.press(screen.getByRole("button", { name: "Increase Handfuls" }));
   expect(calls[1]).toEqual({ characterId: "char-1", coin: "handfuls", delta: 1 });
 });
+
+test("an open hit shows on every page of the sheet (dcm-zh1h)", async () => {
+  const hit = {
+    requestId: "req-1",
+    attackerLabel: "Bandit",
+    targetCharacterId: "char-1",
+    targetName: "Mira",
+    awaiting: true,
+    cardIds: [],
+    createdAt: 1,
+    role: "target",
+    damage: 14,
+    severity: "major",
+    direct: false,
+    maxSlots: 1,
+    armorPreview: [
+      { slots: 0, severity: "major", hp: 2 },
+      { slots: 1, severity: "minor", hp: 1 },
+    ],
+  };
+  const screen = await renderAsPlayer(inCampaign("player", <CharacterSheet characterId="char-1" />), {
+    queries: { ...sheetQueries("player", characterRecord({ canEdit: true })), [fn(api.adversaryActionsReads.pending)]: [hit] },
+  });
+  const tabs = screen.getAllByRole("tab");
+  expect(tabs).toHaveLength(3);
+  for (const tab of tabs) {
+    await fireEvent.press(tab);
+    expect(screen.getAllByTestId("incoming-hit")).toHaveLength(1);
+  }
+});
