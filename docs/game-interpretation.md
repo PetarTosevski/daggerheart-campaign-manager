@@ -245,8 +245,8 @@ sheets, in hits and on the Combat Map. Cards in the vault never count.
 
 - **Bare Bones** (CB p.341) replaces the armor's base values while no armor is worn: Armor Score 3 + Strength, base
   thresholds by tier. As with armor, the level and every other bonus are added on top.
-- **Untouchable** (CB p.331): half of Agility, rounded up (CB p.107). A negative Agility of -3 or lower gives a penalty
-  as the card reads; whether it should stop at 0 is open (`docs/tasks/TASK-CA-CE-bone.md`, question 1).
+- **Untouchable** (CB p.331): half of Agility, rounded up (CB p.107). The bonus stops at 0: a negative
+  Agility never lowers Evasion (user ruling 2026-12-27).
 - A bonus that hangs on the scene (Shadowhunter: "low light or darkness") is not in the sheet's number: the table adds it.
 
 ### Multiclass Spellcast trait (CB p.111) and its house rule

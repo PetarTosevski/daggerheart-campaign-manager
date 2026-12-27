@@ -1,6 +1,6 @@
 # TASK: Passive domain cards count in the sheet's numbers (dcm-i4h8)
 
-Status: Complete (Untouchable with negative Agility is open, see docs/game-interpretation.md).
+Status: Complete.
 
 ## Problem
 

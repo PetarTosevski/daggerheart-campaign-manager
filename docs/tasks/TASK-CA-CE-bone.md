@@ -70,7 +70,7 @@ could feasibly support … roll a d6 advantage die". CB p.97 Tag Team Rolls: "Yo
 ## QUESTIONS
 
 1. **Untouchable with negative Agility** ("Gain a bonus to your Evasion equal to half your Agility", CB p.331). Half rounds up
-   (CB p.107), so Agility −1 gives 0 and −3 gives −1 (a penalty). Should a negative Agility give 0 instead?
+   (CB p.107), so Agility −1 gives 0 and −3 gives −1 (a penalty). Should a negative Agility give 0 instead? **Yes (user, 2026-12-27): it stops at 0.**
 2. **Splintering Strike's limit** ("Spend a Hope and make an attack against all adversaries within your weapon's range. Once
    per long rest, on a success against any targets, roll your weapon's damage and distribute …", CB p.332). Read as: the whole
    card is once per long rest, used up only by a success (the CA0 example). The literal text would let you attack without

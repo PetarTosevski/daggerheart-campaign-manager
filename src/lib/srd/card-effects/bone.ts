@@ -58,6 +58,7 @@ function buildTable(): CardEffect[] {
     },
 
     // Untouchable (Bone 1, CB p.331): "Gain a bonus to your Evasion equal to half your Agility." Half rounds up (CB p.107).
+    // User ruling 2026-12-27: a bonus never lowers Evasion, so a negative Agility gives 0.
     {
       cardId: "untouchable",
       uses: [
@@ -65,7 +66,7 @@ function buildTable(): CardEffect[] {
           id: "main",
           name: "Untouchable",
           activation: { kind: "passive" },
-          mods: [{ kind: "stat", stat: "evasion", delta: { kind: "calc", of: { kind: "trait", trait: "agility" }, divide: 2 } }],
+          mods: [{ kind: "stat", stat: "evasion", delta: { kind: "calc", of: { kind: "trait", trait: "agility" }, divide: 2, min: 0 } }],
           steps: [],
         },
       ],

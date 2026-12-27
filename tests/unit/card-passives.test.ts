@@ -58,9 +58,9 @@ describe("the other passive cards", () => {
     expect(thresholds({ ...armored, stress: 3, ...holding("eldritch-flesh") })).toEqual({ major: 11, severe: 19 });
   });
 
-  it("Untouchable adds half of Agility, rounded up (CB p.107)", () => {
+  it("Untouchable adds half of Agility, rounded up (CB p.107), and never lowers Evasion (user ruling 2026-12-27)", () => {
     const at = (agility: number) => evasion({ ...armored, traits: { ...traits, agility }, ...holding("untouchable") }) - evasion(armored);
-    expect([at(0), at(1), at(2), at(3), at(-1)]).toEqual([0, 1, 1, 2, 0]);
+    expect([at(0), at(1), at(2), at(3), at(-1), at(-3)]).toEqual([0, 1, 1, 2, 0, 0]);
   });
 
   it("the Touched cards need four cards of their domain", () => {
