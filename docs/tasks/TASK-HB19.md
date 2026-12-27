@@ -78,3 +78,4 @@ existing adversary editor keeps an adversary's effects and mode (its effect edit
    half the level (CB p.111), which the server refused. This changes campaigns without homebrew too.
 8. **Numbers without homebrew**: the phone's old Evasion / Armor Score / threshold call leaves out ancestry, card and
    effect bonuses that the website counts. Kept, so that nothing changes for those campaigns; worth its own fix.
+   Fixed in dcm-uuhb (2026-12-27): `catalog.ts` reads the whole sheet with its effects, with or without homebrew.

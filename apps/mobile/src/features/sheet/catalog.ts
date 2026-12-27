@@ -6,7 +6,7 @@ import type { FeatureScope } from "../../../../../src/lib/domain/class-features/
 import { cardsWithin } from "../../../../../src/lib/domain/level-up";
 import { MOVE_LABELS, REST_MOVES, type RestKind, type RestMove } from "../../../../../src/lib/domain/rest/moves";
 import { besideItemIds } from "../../../../../src/lib/equipment-rules";
-import { isEmptyOverlay, NO_HOMEBREW, type HomebrewOverlay } from "../../../../../src/lib/homebrew/overlay";
+import { NO_HOMEBREW, type HomebrewOverlay } from "../../../../../src/lib/homebrew/overlay";
 import { resolveArmor } from "../../../../../src/lib/homebrew/resolve/armor";
 import { resolveCard } from "../../../../../src/lib/homebrew/resolve/card";
 import { resolveWeapon } from "../../../../../src/lib/homebrew/resolve/weapon";
@@ -102,82 +102,24 @@ export function armorOf(
   };
 }
 
-/** The scope only when the campaign has homebrew: the sheet's numbers without any stay as they were (as HB18's roster). */
-function homebrewScope(scope: FeatureScope | undefined): FeatureScope | undefined {
-  return scope?.overlay === undefined || isEmptyOverlay(scope.overlay) ? undefined : scope;
-}
-
 /**
- * What a call without the campaign's overlay reads of given features that take another's place (HB12b): the pairs as
- * they stand. With an empty overlay (no homebrew, switched off, or still loading) the replaced one is held, as `owned`.
- */
-function replacesOf(sheet: SheetData, scope: FeatureScope | undefined): Pick<SheetData, "homebrewFeatures" | "homebrewReplaces"> {
-  if (scope?.overlay !== undefined) return {};
-  return { homebrewFeatures: sheet.homebrewFeatures, homebrewReplaces: sheet.homebrewReplaces };
-}
-
-/**
- * Evasion, Armor Score and marked Armor Slots. With homebrew in `scope` they come from the whole sheet with its active
- * effects, as the website's `useDefense` (campaign equipment, held features' passives, the features the GM gave), and
- * marked slots above a lowered Armor Score are clamped on read.
+ * Evasion, Armor Score and marked Armor Slots from the whole sheet with its active effects, as the website's `useDefense`:
+ * equipment, held features' passives (ancestry, class, subclass, cards), effects and installed augments, each in the
+ * campaign's version (`scope.overlay`). Never pick sheet fields by hand here: a field left out is a bonus left out
+ * (dcm-uuhb). Marked slots above a lowered Armor Score are clamped on read.
  */
 export function defenseOf(
   sheet: SheetData,
   augments: readonly string[] = [],
   scope?: FeatureScope,
 ): { evasion: number; armorScore: number; armorMarked: number } {
-  const homebrew = homebrewScope(scope);
-  if (homebrew) {
-    const live = derivedDefense(withEffects(sheet), augments, homebrew);
-    return { evasion: live.evasion, armorScore: live.armorScore, armorMarked: live.armorMarked };
-  }
-  const defense = derivedDefense(
-    {
-      evasion: sheet.evasion,
-      primaryWeaponId: sheet.primaryWeaponId,
-      secondaryWeaponId: sheet.secondaryWeaponId,
-      armorId: sheet.armorId,
-      subclassId: sheet.subclassId,
-      subclassRank: sheet.subclassRank,
-      ...replacesOf(sheet, scope),
-      classId: sheet.classId,
-      proficiency: sheet.proficiency,
-      ...(sheet.multiclass
-        ? {
-            multiclass: {
-              classId: sheet.multiclass.classId,
-              domainId: sheet.multiclass.domainId,
-              subclassId: sheet.multiclass.subclassId,
-            },
-          }
-        : {}),
-    },
-    augments,
-  );
-  return { evasion: defense.evasion, armorScore: defense.armorScore, armorMarked: sheet.armorMarked };
+  const { evasion, armorScore, armorMarked } = derivedDefense(withEffects(sheet), augments, scope);
+  return { evasion, armorScore, armorMarked };
 }
 
-/** Damage thresholds; `scope` as for `defenseOf`. */
+/** Damage thresholds from the whole sheet; `scope` as for `defenseOf`. */
 export function thresholdsOf(sheet: SheetData, scope?: FeatureScope): { major: number; severe: number } {
-  const homebrew = homebrewScope(scope);
-  if (homebrew) return derivedThresholds(sheet, homebrew);
-  const thresholds = derivedThresholds({
-    level: sheet.level,
-    armorId: sheet.armorId,
-    subclassId: sheet.subclassId,
-    subclassRank: sheet.subclassRank,
-    ...replacesOf(sheet, scope),
-    ...(sheet.multiclass
-      ? {
-          multiclass: {
-            classId: sheet.multiclass.classId,
-            domainId: sheet.multiclass.domainId,
-            subclassId: sheet.multiclass.subclassId,
-          },
-        }
-      : {}),
-  });
-  return { major: thresholds.major, severe: thresholds.severe };
+  return derivedThresholds(sheet, scope);
 }
 
 /**
