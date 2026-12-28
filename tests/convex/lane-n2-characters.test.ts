@@ -75,7 +75,7 @@ describe("dcm-bxp.38: creation cap and read bound", () => {
 
   it("create refuses the next character at the creation cap (INVALID)", async () => {
     const { t, ids, gm, campaignId, a } = await setup();
-    const sheet = (await t.run(async (ctx) => (await ctx.db.get("characters", a))!.sheet)) as unknown;
+    const sheet = await t.run(async (ctx) => (await ctx.db.get("characters", a))!.sheet);
     await t.run(async (ctx) => {
       // Ash is one; fill up to the cap with the GM's (unassigned, exempt from one-active) characters.
       for (let i = 1; i < MAX_CHARACTERS_CREATED_PER_CAMPAIGN; i++) {

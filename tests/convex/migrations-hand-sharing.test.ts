@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { setupWithCampaign, useAllowlist } from "./helpers";
+import { setupWithCampaign, stubSheet, useAllowlist } from "./helpers";
 
 /**
  * F8-I1 (dcm-bxp.99.27): `migrations/handSharing` moves F7-H4's hand sharing into typed fields (TE5: old shape in,
@@ -26,7 +26,7 @@ async function run(t: T, fn: string, dryRun = false) {
 async function character(t: T, campaignId: Id<"campaigns">, name: string): Promise<Id<"characters">> {
   return t.run(async (ctx) => {
     const campaign = (await ctx.db.get("campaigns", campaignId))!;
-    return ctx.db.insert("characters", { campaignId, ownerId: campaign.ownerId, createdBy: campaign.ownerId, status: "active", sheet: { name }, createdAt: 0, updatedAt: 0 });
+    return ctx.db.insert("characters", { campaignId, ownerId: campaign.ownerId, createdBy: campaign.ownerId, status: "active", sheet: stubSheet({ name }), createdAt: 0, updatedAt: 0 });
   });
 }
 

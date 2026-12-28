@@ -20,7 +20,7 @@ import {
 } from "../../convex/lib/notes";
 import { upsertGrant } from "../../convex/lib/permissions";
 import { MAX_PAGES } from "../../convex/lib/validators/notes";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // D11 N0: the Notes helpers (convex/lib/notes.ts, convex/lib/journalState.ts). N0 adds no public function, so these
@@ -65,7 +65,7 @@ async function setup() {
     });
   }
   async function character(owner: Who, status: Doc<"characters">["status"] = "active", createdAt = Date.now()) {
-    return t.run((ctx) => ctx.db.insert("characters", { campaignId, ownerId: ids[owner], createdBy: ids[owner], status, sheet: {}, createdAt, updatedAt: createdAt }));
+    return t.run((ctx) => ctx.db.insert("characters", { campaignId, ownerId: ids[owner], createdBy: ids[owner], status, sheet: stubSheet(), createdAt, updatedAt: createdAt }));
   }
   async function pages(journalId: Id<"journals">) {
     return t.run((ctx) => ctx.db.query("journalPages").withIndex("by_journal_binned", (q) => q.eq("journalId", journalId)).collect());

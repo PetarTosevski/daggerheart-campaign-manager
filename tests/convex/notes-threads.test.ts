@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { EXPORT_PAGES } from "../../convex/notesThreads";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // D11 N4: open threads, search and the export (convex/notesThreads.ts). Role table (function x role -> expected
@@ -40,7 +40,7 @@ async function setup() {
   async function character(owner: Who, name: string) {
     const now = Date.now();
     return t.run((ctx) =>
-      ctx.db.insert("characters", { campaignId, ownerId: ids[owner], createdBy: ids[owner], status: "active", sheet: { name }, createdAt: now, updatedAt: now }),
+      ctx.db.insert("characters", { campaignId, ownerId: ids[owner], createdBy: ids[owner], status: "active", sheet: stubSheet({ name }), createdAt: now, updatedAt: now }),
     );
   }
   const call = {

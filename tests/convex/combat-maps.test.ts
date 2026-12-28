@@ -10,7 +10,7 @@ import { toPaintSpec } from "../../src/components/combat-map/map-view/paint-spec
 import { generateFallbackLayout } from "../../src/lib/combat-map/fallback-layout";
 import type { PaintSpec } from "../../src/lib/combat-map/raster";
 import { clean, TERRAINS, type MapSpec } from "../../src/lib/domain/combat-map/spec";
-import { errorCode, imageBlob, key, OTHER_EMAIL, setupWithCampaign, useAllowlist } from "./helpers";
+import { errorCode, imageBlob, key, OTHER_EMAIL, setupWithCampaign, stubSheet, useAllowlist } from "./helpers";
 
 // D9 C3: combat maps (list, create, rename, duplicate, delete, live, image upload, grid). Every write and the GM
 // reads are GM-only (anonymous UNAUTHENTICATED, outsider NOT_FOUND, player FORBIDDEN); `live` is every member's.
@@ -218,7 +218,7 @@ describe("combat maps: duplicate and delete", () => {
         ownerId: userId,
         createdBy: userId,
         status: "active",
-        sheet: {},
+        sheet: stubSheet(),
         createdAt: now,
         updatedAt: now,
       } as never);

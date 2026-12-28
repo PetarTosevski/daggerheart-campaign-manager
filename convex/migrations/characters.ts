@@ -45,8 +45,9 @@ export function sheetNarrowingProblem(raw: unknown): string | null {
 
 /**
  * The narrowing audit (dcm-bxp.28, CD4): writes nothing, and logs each character whose stored sheet fails
- * `storedSheetValidator` (an unmigrated or unreadable sheet). Run it on every deployment after `versionSheets`, and
- * narrow `characters.sheet` only once it logs nothing anywhere. Read-only, so `reset: true` is always safe:
+ * `storedSheetValidator`. It ran clean on production and dev on 2026-12-28 and `characters.sheet` is narrowed, so a
+ * stored row can't fail it any more; kept for a deployment whose schema push is refused. Read-only, so `reset: true`
+ * is always safe:
  *   npx convex run migrations/run:run '{fn: "migrations/characters:auditSheets", reset: true}'
  */
 export const auditSheets = migrations.define({

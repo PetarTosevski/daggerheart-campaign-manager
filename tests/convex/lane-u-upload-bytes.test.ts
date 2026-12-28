@@ -6,7 +6,7 @@ import { readSheet } from "../../convex/lib/characterSheet";
 import { storedEntry } from "../../convex/lib/codex";
 import { sniffImageType } from "../../convex/lib/files";
 import { writableMap } from "../../convex/lib/maps";
-import { key, setupWithCampaign } from "./helpers";
+import { key, setupWithCampaign, stubSheet } from "./helpers";
 
 // Lane U (bead dcm-bxp.93, CF16): every upload path schedules a byte check after its size and recorded-type check.
 // A file whose first bytes are not the recorded image type (an SVG or HTML body sent as image/png) is taken off its
@@ -43,35 +43,6 @@ describe("sniffImageType", () => {
   });
 });
 
-const sheet = {
-  name: "Ash",
-  pronouns: "",
-  description: "",
-  level: 1,
-  classId: "warrior",
-  subclassId: "call-of-the-brave",
-  ancestry: { kind: "single", id: "human" },
-  communityId: "wildborne",
-  traits: { agility: 2, strength: 1, finesse: 1, instinct: 0, presence: 0, knowledge: -1 },
-  traitMarks: {},
-  evasion: 11,
-  hpMax: 6,
-  hp: 0,
-  stressMax: 6,
-  stress: 0,
-  hope: 2,
-  scars: 0,
-  armorMarked: 0,
-  proficiency: 1,
-  primaryWeaponId: "broadsword",
-  inventory: [],
-  gold: { handfuls: 1, bags: 0, chest: false },
-  experiences: [],
-  domainCards: { owned: [], loadout: [] },
-  background: [],
-  connections: [],
-  notes: "",
-};
 
 const LABELS = {
   name: "Standing stone",
@@ -151,7 +122,7 @@ const PATHS: UploadPath[] = [
     prepare: async ({ t, gm, campaignId }) => {
       const characterId = await t.run(async (c) => {
         const ownerId = (await c.db.get("campaigns", campaignId))!.ownerId;
-        return c.db.insert("characters", { campaignId, ownerId, createdBy: ownerId, status: "active", sheet, createdAt: 0, updatedAt: 0 });
+        return c.db.insert("characters", { campaignId, ownerId, createdBy: ownerId, status: "active", sheet: stubSheet(), createdAt: 0, updatedAt: 0 });
       });
       return {
         attach: (storageId) => gm.mutation(api.characters.attachPortrait, { characterId, storageId }),

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { formatToken } from "../../convex/lib/validators/notes";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // D11 N3: entries (convex/notesEntries.ts). Role table (function x role -> expected ConvexError code, D12 folds it into
@@ -36,7 +36,7 @@ async function setup() {
   async function character(owner: Who, name: string, status: Doc<"characters">["status"] = "active") {
     const now = Date.now();
     return t.run((ctx) =>
-      ctx.db.insert("characters", { campaignId, ownerId: ids[owner], createdBy: ids[owner], status, sheet: { name }, createdAt: now, updatedAt: now }),
+      ctx.db.insert("characters", { campaignId, ownerId: ids[owner], createdBy: ids[owner], status, sheet: stubSheet({ name }), createdAt: now, updatedAt: now }),
     );
   }
   const call = {

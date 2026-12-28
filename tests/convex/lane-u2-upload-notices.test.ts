@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_UPLOAD_NOTICES } from "../../convex/lib/files";
-import { errorCode, imageBytes, key, setupWithCampaign } from "./helpers";
+import { errorCode, imageBytes, key, setupWithCampaign, stubSheet } from "./helpers";
 
 // Tracer U2 (bead dcm-vqs0): the byte check (CF16) leaves the uploader a notice when it removes a file whose bytes are
 // no allowed image; a real image recorded as another type is kept and its type recorded on its `files` row (a
@@ -11,35 +11,6 @@ import { errorCode, imageBytes, key, setupWithCampaign } from "./helpers";
 
 const SVG = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`);
 
-const sheet = {
-  name: "Ash",
-  pronouns: "",
-  description: "",
-  level: 1,
-  classId: "warrior",
-  subclassId: "call-of-the-brave",
-  ancestry: { kind: "single", id: "human" },
-  communityId: "wildborne",
-  traits: { agility: 2, strength: 1, finesse: 1, instinct: 0, presence: 0, knowledge: -1 },
-  traitMarks: {},
-  evasion: 11,
-  hpMax: 6,
-  hp: 0,
-  stressMax: 6,
-  stress: 0,
-  hope: 2,
-  scars: 0,
-  armorMarked: 0,
-  proficiency: 1,
-  primaryWeaponId: "broadsword",
-  inventory: [],
-  gold: { handfuls: 1, bags: 0, chest: false },
-  experiences: [],
-  domainCards: { owned: [], loadout: [] },
-  background: [],
-  connections: [],
-  notes: "",
-};
 
 async function setup() {
   const s = await setupWithCampaign();
@@ -107,7 +78,7 @@ describe("upload notices (dcm-vqs0)", () => {
     const s = await setup();
     const characterId = await s.t.run(async (c) => {
       const ownerId = (await c.db.get("campaigns", s.campaignId))!.ownerId;
-      return c.db.insert("characters", { campaignId: s.campaignId, ownerId, createdBy: ownerId, status: "active", sheet, createdAt: 0, updatedAt: 0 });
+      return c.db.insert("characters", { campaignId: s.campaignId, ownerId, createdBy: ownerId, status: "active", sheet: stubSheet(), createdAt: 0, updatedAt: 0 });
     });
     await s.gm.mutation(api.characters.attachPortrait, { characterId, storageId: await s.store("image/png", SVG) });
     const { packId } = await s.gm.mutation(api.spritePacks.createPack, { campaignId: s.campaignId, name: "Moors", extends: "forest", idempotencyKey: key() });

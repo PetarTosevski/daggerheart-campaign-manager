@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_TALLY_FEED_ROWS } from "../../convex/journalTally";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // Journal JD3a (plan .omc/plans/journal.yaml): the session tally's six numbers over the session's live windows.
@@ -79,7 +79,7 @@ async function setup() {
       return ids;
     });
   const character = (name: string) =>
-    t.run((ctx) => ctx.db.insert("characters", { campaignId, ownerId: gmId, createdBy: gmId, status: "active", sheet: { name }, createdAt: NOW, updatedAt: NOW } as never));
+    t.run((ctx) => ctx.db.insert("characters", { campaignId, ownerId: gmId, createdBy: gmId, status: "active", sheet: stubSheet({ name }), createdAt: NOW, updatedAt: NOW } as never));
   const stats = (characterId: Id<"characters">, hopeSpent: number, hpMarked: number, session: Id<"sessions"> = sessionId) =>
     t.run((ctx) => ctx.db.insert("sessionCharacterStats", { campaignId, sessionId: session, characterId, hopeSpent, hpMarked }));
   return { t, gm, gmId, campaignId, sessionId, start, end, tally, fear, roll, encounter, character, stats };

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Id } from "../../convex/_generated/dataModel";
 import { makeTest } from "./setup";
+import { stubSheet } from "./helpers";
 
 /**
  * Plan lanes-2, tracer V4 (docs/tasks/TASK-LN4-V4.md): the widened `combatRequests` shapes store and read back through the
@@ -13,7 +14,7 @@ async function seed() {
   const ids = await t.run(async (ctx) => {
     const userId = await ctx.db.insert("users", { email: "v4@example.com", emailVerificationTime: 1 });
     const campaignId = await ctx.db.insert("campaigns", { ownerId: userId, frameId: "witherwild", name: "V4", nameKey: "v4", tier: 1, level: 1, createdAt: 1, lastOpenedAt: 1 });
-    const characterId = await ctx.db.insert("characters", { campaignId, ownerId: userId, createdBy: userId, status: "active", sheet: {}, createdAt: 1, updatedAt: 1 });
+    const characterId = await ctx.db.insert("characters", { campaignId, ownerId: userId, createdBy: userId, status: "active", sheet: stubSheet(), createdAt: 1, updatedAt: 1 });
     const encounterId = await ctx.db.insert("encounters", { campaignId, name: "Ambush", status: "running", pcs: 4, adjustments: [], gmTurn: 1, createdAt: 1, updatedAt: 1 });
     const instanceId = await ctx.db.insert("encounterAdversaries", {
       campaignId,

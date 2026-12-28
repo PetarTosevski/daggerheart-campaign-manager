@@ -6,7 +6,7 @@ import type { Doc, Id, TableNames } from "../../convex/_generated/dataModel";
 import schema from "../../convex/schema";
 import { ACTION_LOG_STRIP_BATCH, BATCH } from "../../convex/cleanup";
 import { deleteSessionRows } from "../../convex/lib/sessions";
-import { errorCode, GM_EMAIL, imageBlob, key, useAllowlist } from "./helpers";
+import { errorCode, GM_EMAIL, imageBlob, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 const HOUR = 60 * 60 * 1000;
@@ -63,7 +63,7 @@ async function seedCampaign(t: Test, userId: Id<"users">, deletedAt: number | un
       combatImage: await blob(ctx),
       sprite: await blob(ctx),
     };
-    const characterId = await ins("characters", { campaignId: c, ownerId: userId, createdBy: userId, status: "active", sheet: {}, createdAt: now, updatedAt: now });
+    const characterId = await ins("characters", { campaignId: c, ownerId: userId, createdBy: userId, status: "active", sheet: stubSheet(), createdAt: now, updatedAt: now });
     const entryId = await ins("codexEntries", { campaignId: c, kind: "character", data: {}, createdAt: now, updatedAt: now });
     await ins("campaignOpens", { userId, campaignId: c, lastOpenedAt: now });
     await ins("campaignMembers", { campaignId: c, userId, joinedAt: now, lastOpenedAt: now });

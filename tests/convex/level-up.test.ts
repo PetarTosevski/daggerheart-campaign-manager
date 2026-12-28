@@ -229,7 +229,7 @@ describe("levelUp", () => {
         const last = sheet.advancements.at(-1)!;
         const { at, ...rest } = last;
         const next = { ...rest, ...change(at) };
-        await ctx.db.patch("characters", id, { sheet: { ...c.sheet, advancements: [...sheet.advancements.slice(0, -1), next] } });
+        await ctx.db.patch("characters", id, { sheet: { ...c.sheet, advancements: [...sheet.advancements.slice(0, -1), next] } as typeof c.sheet });
       });
     }
 

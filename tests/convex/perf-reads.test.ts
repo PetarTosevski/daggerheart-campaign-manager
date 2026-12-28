@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // PF10 (.omc/plans/performance.yaml): server reads stay bounded at scale. Each query is measured inside one transaction
@@ -103,7 +103,7 @@ async function journal(t: T, campaignId: Id<"campaigns">, owner: Id<"users">, ti
 
 async function character(t: T, campaignId: Id<"campaigns">, owner: Id<"users">, status: Doc<"characters">["status"], name: string) {
   const now = Date.now();
-  return t.run((ctx) => ctx.db.insert("characters", { campaignId, ownerId: owner, createdBy: owner, status, sheet: { name }, createdAt: now, updatedAt: now }));
+  return t.run((ctx) => ctx.db.insert("characters", { campaignId, ownerId: owner, createdBy: owner, status, sheet: stubSheet({ name }), createdAt: now, updatedAt: now }));
 }
 
 describe("PF10: Notes lists stay under the read budget with 600 pages per journal", () => {

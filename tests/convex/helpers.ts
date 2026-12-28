@@ -3,6 +3,8 @@ import { vi } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { storedSheet } from "../../convex/lib/characterSheet";
+import type { CharacterSheetInput } from "../../src/lib/validation/characters";
 import { makeTest } from "./setup";
 
 export const GM_EMAIL = "gm@example.com";
@@ -140,4 +142,43 @@ export async function withoutCritical<T>(fn: () => Promise<T>): Promise<T> {
   } finally {
     spy.mockRestore();
   }
+}
+
+/** A level-1 Warrior as `characterSheetSchema` takes it; the base of `stubSheet`. */
+const STUB_SHEET: CharacterSheetInput = {
+  name: "Ash",
+  pronouns: "",
+  description: "",
+  level: 1,
+  classId: "warrior",
+  subclassId: "call-of-the-brave",
+  ancestry: { kind: "single", id: "human" },
+  communityId: "wildborne",
+  traits: { agility: 2, strength: 1, finesse: 1, instinct: 0, presence: 0, knowledge: -1 },
+  traitMarks: {},
+  evasion: 11,
+  hpMax: 6,
+  hp: 0,
+  stressMax: 6,
+  stress: 0,
+  hope: 2,
+  scars: 0,
+  armorMarked: 0,
+  proficiency: 1,
+  primaryWeaponId: "broadsword",
+  inventory: [],
+  gold: { handfuls: 1, bags: 0, chest: false },
+  experiences: [],
+  domainCards: { owned: [], loadout: [] },
+  background: [],
+  connections: [],
+  notes: "",
+};
+
+/**
+ * A sheet the `characters` table stores (dcm-bxp.28: `characters.sheet` is `storedSheetValidator`, so a test that
+ * inserts a character row by hand needs a whole sheet): a level-1 Warrior with `patch` over it, in its stored form.
+ */
+export function stubSheet(patch: Partial<CharacterSheetInput> = {}) {
+  return storedSheet({ ...STUB_SHEET, ...patch });
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_SESSIONS } from "../../convex/lib/validators/sessions";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // D10 S2: session records (B1, Q4, Q10). The GM creates, titles, dates, marks played and deletes sessions; everyone
@@ -141,7 +141,7 @@ describe("session records", () => {
     const seeded = await env.t.run(async (ctx) => {
       const now = Date.now();
       const encounterId = await ctx.db.insert("encounters", { campaignId: env.campaignId, name: "Session 1 encounter", status: "draft", pcs: 4, adjustments: [], gmTurn: 0, createdAt: now, updatedAt: now });
-      const characterId = await ctx.db.insert("characters", { campaignId: env.campaignId, ownerId: env.ids.gm, createdBy: env.ids.gm, status: "active", sheet: {}, createdAt: now, updatedAt: now });
+      const characterId = await ctx.db.insert("characters", { campaignId: env.campaignId, ownerId: env.ids.gm, createdBy: env.ids.gm, status: "active", sheet: stubSheet(), createdAt: now, updatedAt: now });
       for (const id of [sessionId, other]) {
         await ctx.db.insert("sessionPrep", { campaignId: env.campaignId, sessionId: id, scenes: [], encounterId, updatedAt: 0 });
         await ctx.db.insert("sessionLog", { campaignId: env.campaignId, sessionId: id, at: 1, text: "Hello", by: env.ids.gm, auto: false });

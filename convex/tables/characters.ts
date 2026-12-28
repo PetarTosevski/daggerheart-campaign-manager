@@ -2,18 +2,17 @@ import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 import { characterExtraValidator } from "../lib/validators/characterExtras";
-import { awayValidator, storedCharacterStatusValidator } from "../lib/validators/characters";
+import { awayValidator, storedCharacterStatusValidator, storedSheetValidator } from "../lib/validators/characters";
 
 export const characterTables = {
   /**
    * Player characters. `sheet` is a versioned blob `{ schemaVersion, ...sheet }`
-   * (`characterSheetSchema` in src/lib/validation/characters.ts), read only
-   * through `readSheet` in convex/lib/characterSheet.ts, which upgrades older versions
-   * (version 1 has no `schemaVersion`; `migrations/characters:versionSheets`
-   * rewrites them). It stays `v.any()` until every deployment is migrated,
-   * then narrows to `sheetValidator`. The owner (a player, or the GM for an
-   * unassigned character) and the GM can edit; everyone in the campaign can
-   * read every sheet (user decision 2026-10-17).
+   * (`characterSheetSchema` in src/lib/validation/characters.ts), typed by `storedSheetValidator` (narrowed from
+   * `v.any()` on 2026-12-28, dcm-bxp.28, after `migrations/characters:auditSheets` logged no failing row on any
+   * deployment). Read it only through `readSheet` in convex/lib/characterSheet.ts: the zod schema is stricter than
+   * the validator (ids, limits), and a sheet that fails it reads as corrupt. The owner (a player, or the GM for an
+   * unassigned character) and the GM can edit; everyone in the campaign can read every sheet (user decision
+   * 2026-10-17).
    */
   characters: defineTable({
     campaignId: v.id("campaigns"),
@@ -50,7 +49,7 @@ export const characterTables = {
      * `migrations/handSharing:moveHidden` moved it here from the `frameTrackers` `handPrivacy` blob.
      */
     handHidden: v.optional(v.literal(true)),
-    sheet: v.any(),
+    sheet: storedSheetValidator,
     createdAt: v.number(),
     updatedAt: v.number(),
   })

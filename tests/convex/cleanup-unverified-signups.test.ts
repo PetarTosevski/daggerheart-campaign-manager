@@ -4,6 +4,7 @@ import { internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { UNVERIFIED_SIGNUP_BATCH, UNVERIFIED_SIGNUP_TTL_MS } from "../../convex/cleanup";
 import { makeTest } from "./setup";
+import { stubSheet } from "./helpers";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -82,7 +83,7 @@ describe("expireUnverifiedSignups", () => {
       });
       await ctx.db.insert("campaignMembers", { campaignId, userId: member, joinedAt: now, lastOpenedAt: now });
       // The sheet blob is `v.any()` and the job only looks the row up by its owner index.
-      await ctx.db.insert("characters", { campaignId, ownerId: player, createdBy: player, status: "active", sheet: {}, createdAt: 0, updatedAt: 0 });
+      await ctx.db.insert("characters", { campaignId, ownerId: player, createdBy: player, status: "active", sheet: stubSheet(), createdAt: 0, updatedAt: 0 });
     });
     await runAfterDays(t, 30);
     for (const id of [verified, owner, member, player, google]) expect(await exists(t, id)).toBe(true);

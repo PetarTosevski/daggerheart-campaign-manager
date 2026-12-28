@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { setupWithCampaign } from "./helpers";
+import { setupWithCampaign, stubSheet } from "./helpers";
 
 /**
  * dcm-bxp.99.32.17: `migrations/combatRequestWithdrawn` moves HD3's withdrawals (a sanction `declined` by its own
@@ -30,7 +30,7 @@ describe("migrations/combatRequestWithdrawn:markWithdrawn", () => {
       const campaign = (await ctx.db.get("campaigns", campaignId))!;
       const gm = campaign.ownerId;
       const player = await ctx.db.insert("users", { email: "p@example.com", emailVerificationTime: 1 });
-      const characterId = await ctx.db.insert("characters", { campaignId, ownerId: player, createdBy: player, status: "active", sheet: { name: "Ash" }, createdAt: 0, updatedAt: 0 });
+      const characterId = await ctx.db.insert("characters", { campaignId, ownerId: player, createdBy: player, status: "active", sheet: stubSheet({ name: "Ash" }), createdAt: 0, updatedAt: 0 });
       const sanction = { schemaVersion: 1 as const, kind: "sanction" as const, characterId, action: { kind: "attack" as const, slot: "primary" as const, targetTokenIds: [], roll: {} }, outOfRange: [] };
       const base = { campaignId, kind: "sanction" as const, createdBy: player, createdAt: 0, responses: [], payload: sanction };
       const targetCount = { schemaVersion: 1 as const, kind: "targetCount" as const, characterId, featureId: "f", useId: "main", count: 2 };

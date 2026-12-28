@@ -298,7 +298,7 @@ describe("characters", () => {
     const bad = (await p2.mutation(api.characters.create, { campaignId, draft: draft({ name: "Bryn" }), idempotencyKey: key() })).characterId;
     await t.run(async (ctx) => {
       const c = (await ctx.db.get(bad))!;
-      await ctx.db.patch(bad, { sheet: { ...c.sheet, hp: "lots" } });
+      await ctx.db.patch(bad, { sheet: { ...c.sheet, level: 99 } }); // stored, but over the schema's level cap
     });
     const list = await gm.query(api.charactersReads.listByCampaign, { campaignId });
     expect(list).toHaveLength(2);
@@ -507,43 +507,42 @@ describe("migrations/characters:versionSheets", () => {
     vi.useRealTimers();
   });
 
-  it("backfills schemaVersion and the ids an unmigrated read already showed; skips corrupt sheets; is idempotent", async () => {
-    const { t, gm, p1, campaignId } = await setup();
+  // dcm-bxp.28: `characters.sheet` is typed now, so a version 1 sheet (no schemaVersion, string inventory) can't be stored
+  // any more; the migration leaves every stored row alone. `readSheet` still upgrades an old blob (an `actionLog.before`).
+  it("readSheet gives a version 1 blob the ids by position; the migration leaves current and corrupt rows alone; is idempotent", async () => {
+    const { t, p1, campaignId } = await setup();
     const { characterId } = await p1.mutation(api.characters.create, { campaignId, draft: draft(), idempotencyKey: key() });
-    // Rewrite it as a version 1 sheet: no schemaVersion, string inventory, Experiences without ids.
-    const corruptId = await t.run(async (ctx) => {
+    const { stored, corruptId, corrupt } = await t.run(async (ctx) => {
       const c = (await ctx.db.get(characterId))!;
-      const { schemaVersion: _version, ...rest } = c.sheet;
-      void _version;
-      await ctx.db.patch(characterId, {
-        sheet: {
-          ...rest,
-          inventory: ["Torch", "Rope"],
-          experiences: [
-            { name: "Sellsword", value: 2 },
-            { name: "Lockpick", value: 3 },
-          ],
-        },
-      });
       const { campaignId: cid, ownerId, createdBy } = c;
-      return ctx.db.insert("characters", { campaignId: cid, ownerId, createdBy, status: "active", sheet: { name: "Broken" }, createdAt: 0, updatedAt: 0 });
+      // Stored, but over the schema's level cap: unreadable.
+      const corrupt = { ...c.sheet, name: "Broken", level: 99 };
+      const corruptId = await ctx.db.insert("characters", { campaignId: cid, ownerId, createdBy, status: "active", sheet: corrupt, createdAt: 0, updatedAt: 0 });
+      return { stored: c.sheet, corruptId, corrupt };
     });
-    const before = (await gm.query(api.charactersReads.get, { characterId }))!.sheet;
-    expect(before.inventory).toEqual([
+    const { schemaVersion: _version, ...rest } = stored;
+    void _version;
+    const upgraded = readSheet({
+      ...rest,
+      inventory: ["Torch", "Rope"],
+      experiences: [
+        { name: "Sellsword", value: 2 },
+        { name: "Lockpick", value: 3 },
+      ],
+    });
+    expect(upgraded.inventory).toEqual([
       { id: "inv-0", name: "Torch" },
       { id: "inv-1", name: "Rope" },
     ]);
-    expect(before.experiences).toEqual([
+    expect(upgraded.experiences).toEqual([
       { id: "exp-0", name: "Sellsword", value: 2 },
       { id: "exp-1", name: "Lockpick", value: 3 },
     ]);
 
     await t.mutation(internal.migrations.characters.versionSheets, { batchSize: 1 });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    const stored = await t.run(async (ctx) => (await ctx.db.get(characterId))!.sheet);
-    expect(stored).toMatchObject({ schemaVersion: 2, inventory: before.inventory, experiences: before.experiences });
-    expect((await gm.query(api.charactersReads.get, { characterId }))!.sheet).toEqual(before);
-    expect(await t.run(async (ctx) => (await ctx.db.get(corruptId))!.sheet)).toEqual({ name: "Broken" });
+    expect(await t.run(async (ctx) => (await ctx.db.get(characterId))!.sheet)).toEqual(stored);
+    expect(await t.run(async (ctx) => (await ctx.db.get(corruptId))!.sheet)).toEqual(corrupt);
 
     await t.mutation(internal.migrations.characters.versionSheets, { reset: true });
     await t.finishAllScheduledFunctions(vi.runAllTimers);

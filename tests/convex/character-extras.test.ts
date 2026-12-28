@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 type Frame = "witherwild" | "motherboard" | "beast-feast" | "castle-high";
@@ -27,12 +27,7 @@ async function setup(frameId: Frame, sheet: { classId?: string; subclassId?: str
       ownerId: ids.p1,
       createdBy: ids.p1,
       status: "active",
-      sheet: {
-        level: sheet.level ?? 1,
-        classId: sheet.classId ?? "warrior",
-        subclassId: sheet.subclassId ?? "call-of-the-brave",
-        traits: { agility: 2, strength: 1, finesse: 1, instinct: 0, presence: 0, knowledge: -1 },
-      },
+      sheet: stubSheet({ level: sheet.level ?? 1, classId: sheet.classId ?? "warrior", subclassId: sheet.subclassId ?? "call-of-the-brave" }),
       createdAt: 0,
       updatedAt: 0,
     }),

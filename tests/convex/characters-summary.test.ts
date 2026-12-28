@@ -175,7 +175,7 @@ describe("characters.partySummary", () => {
       await t.run(async (ctx) => {
         for (const [k, { change }] of batch.entries()) {
           const row = (await ctx.db.get("characters", ids[k]!))!;
-          await ctx.db.patch("characters", row._id, { sheet: { ...(row.sheet as object), ...change } });
+          await ctx.db.patch("characters", row._id, { sheet: { ...row.sheet, ...change } as typeof row.sheet });
         }
       });
       const cards = await as("gm").query(api.charactersReads.partySummary, { campaignId });
@@ -188,7 +188,7 @@ describe("characters.partySummary", () => {
     await as("p1").mutation(api.characters.adjustResource, { characterId: characters.p1!, resource: "hp", delta: 2 });
     await t.run(async (ctx) => {
       const row = (await ctx.db.get("characters", characters.p2!))!;
-      await ctx.db.patch("characters", row._id, { sheet: { ...(row.sheet as object), wither: 3, levelUpPending: true, conditions: ["unconscious"], journeyEnds: true } });
+      await ctx.db.patch("characters", row._id, { sheet: { ...row.sheet, wither: 3, levelUpPending: true, conditions: ["unconscious"], journeyEnds: true } });
     });
     await as("gm").mutation(api.characters.setStatus, { characterId: characters.p3!, status: "away" });
     const byId = new Map((await as("p1").query(api.charactersReads.partySummary, { campaignId })).map((c) => [c._id, c]));
@@ -203,7 +203,7 @@ describe("characters.partySummary", () => {
     const storageId = await t.run((ctx) => ctx.storage.store(imageBlob("image/png")));
     await t.run(async (ctx) => {
       const row = (await ctx.db.get("characters", characters.p1!))!;
-      await ctx.db.patch("characters", row._id, { sheet: { ...(row.sheet as object), portrait: { kind: "upload", storageId } } });
+      await ctx.db.patch("characters", row._id, { sheet: { ...row.sheet, portrait: { kind: "upload", storageId } } });
     });
     const portraitOf = async (who: "p1" | "p2" | "gm") =>
       (await as(who).query(api.charactersReads.partySummary, { campaignId })).find((c) => c._id === characters.p1)!.sheet.portrait;
@@ -214,7 +214,11 @@ describe("characters.partySummary", () => {
 
   it("marks a sheet that fails to read as corrupt instead of failing the party", async () => {
     const { t, as, campaignId, characters } = await party();
-    await t.run((ctx) => ctx.db.patch("characters", characters.p2!, { sheet: { name: "Brin", hp: "lots" } }));
+    // A sheet the table stores but `readSheet` refuses (the zod schema caps the level; dcm-bxp.28).
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.get("characters", characters.p2!))!;
+      await ctx.db.patch("characters", row._id, { sheet: { ...row.sheet, name: "Brin", level: 99 } });
+    });
     const summary = await as("gm").query(api.charactersReads.partySummary, { campaignId });
     expect(summary.find((c) => c._id === characters.p2)).toMatchObject({ corrupt: true, canEdit: false, sheet: { name: "Brin" } });
     expect(summary).toHaveLength(4);

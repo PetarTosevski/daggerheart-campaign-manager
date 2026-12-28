@@ -4,7 +4,7 @@ import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_ENCOUNTERS } from "../../convex/lib/encounters";
 import { MAX_SCENES } from "../../convex/lib/validators/sessions";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // D10 S4: session prep (B3, K6, K10, Q1). The GM plans scenes and writes hooks; the session's one D8 encounter is
@@ -49,7 +49,7 @@ async function failure(run: Promise<unknown>): Promise<unknown> {
 async function addPcs(env: Awaited<ReturnType<typeof setup>>, statuses: ("active" | "away")[]) {
   await env.t.run(async (ctx) => {
     for (const status of statuses) {
-      await ctx.db.insert("characters", { campaignId: env.campaignId, ownerId: env.ids.p1, createdBy: env.ids.p1, status, sheet: {} as never, createdAt: 0, updatedAt: 0 });
+      await ctx.db.insert("characters", { campaignId: env.campaignId, ownerId: env.ids.p1, createdBy: env.ids.p1, status, sheet: stubSheet(), createdAt: 0, updatedAt: 0 });
     }
   });
 }

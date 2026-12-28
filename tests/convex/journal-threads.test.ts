@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // Journal JD6: 'Threads raised' (convex/journalThreads.ts raised, user Q1 / Q2): the open threads on the caller's own
@@ -37,7 +37,7 @@ async function setup() {
   const now = Date.now();
   for (const [who, name] of [["p1", "Ash"], ["p2", "Bryn"]] as const) {
     await t.run((ctx) =>
-      ctx.db.insert("characters", { campaignId, ownerId: ids[who], createdBy: ids[who], status: "active", sheet: { name }, createdAt: now, updatedAt: now }),
+      ctx.db.insert("characters", { campaignId, ownerId: ids[who], createdBy: ids[who], status: "active", sheet: stubSheet({ name }), createdAt: now, updatedAt: now }),
     );
   }
   async function session(played: boolean) {

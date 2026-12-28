@@ -5,7 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { scenePrompt, toLayout } from "../../convex/combatMapGenerate";
 import { DEFAULT_MODEL } from "../../convex/photoImport";
 import { mapSpecSchema } from "../../src/lib/domain/combat-map/spec";
-import { errorCode, imageBlob, key, OTHER_EMAIL, setupWithCampaign, useAllowlist } from "./helpers";
+import { errorCode, imageBlob, key, OTHER_EMAIL, setupWithCampaign, stubSheet, useAllowlist } from "./helpers";
 
 // D9 C4: Claude lays out a map from the GM's description. `generate` (userAction, GM via an internal access check,
 // rate limit combatMapGenerate) and `stop` (gmMutation). fetch is stubbed: no test reaches the Messages API.
@@ -199,7 +199,7 @@ describe("combat map generation", () => {
         ownerId: userId,
         createdBy: userId,
         status: "active",
-        sheet: {} as never,
+        sheet: stubSheet(),
         createdAt: 0,
         updatedAt: 0,
       });

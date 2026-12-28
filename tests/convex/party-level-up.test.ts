@@ -59,7 +59,8 @@ async function setup() {
     await saveSheet(ctx, chars.cael, { ...cael, level: 10 });
     const dara = readSheet((await ctx.db.get("characters", chars.dara))!.sheet);
     await saveSheet(ctx, chars.dara, { ...dara, levelUpPending: true });
-    await ctx.db.patch("characters", chars.eir, { sheet: { broken: true } });
+    // Stored, but unreadable: over the schema's level cap (dcm-bxp.28: the table no longer stores a shapeless blob).
+    await ctx.db.patch("characters", chars.eir, { sheet: { ...(await ctx.db.get("characters", chars.eir))!.sheet, level: 99 } });
   });
   return { t, gm, p1, out, ids, campaignId, chars };
 }

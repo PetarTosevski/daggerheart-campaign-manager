@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { TABLE_SETTING_DEFAULTS } from "../../src/lib/config/campaign-settings";
-import { GM_EMAIL, setupWithCampaign } from "./helpers";
+import { GM_EMAIL, setupWithCampaign, stubSheet } from "./helpers";
 
 /** Config S0: the data foundation of Part A (table settings, archive stamp, co-GM fields, the per-user tables). */
 describe("config foundation (S0)", () => {
@@ -67,7 +67,7 @@ describe("config foundation (S0)", () => {
         ownerId: userId,
         createdBy: userId,
         status: "active",
-        sheet: {},
+        sheet: stubSheet(),
         createdAt: 0,
         updatedAt: 0,
       } as never);

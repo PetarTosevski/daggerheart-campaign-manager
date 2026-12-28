@@ -141,23 +141,10 @@ describe("character intents", () => {
     expect(errorCode(await stranger.mutation(api.characters.setTrait, { characterId, trait: "agility", value: 1 }).catch((e) => e))).toBe("NOT_FOUND");
     expect(errorCode(await t.mutation(api.characters.setGoldChest, { characterId, chest: true }).catch((e) => e))).toBe("UNAUTHENTICATED");
   });
-
-  it("intents on an unmigrated version 1 sheet address the ids its reads showed", async () => {
-    const { t, p1, characterId, sheet } = await setup();
-    await t.run(async (ctx) => {
-      const c = (await ctx.db.get(characterId))!;
-      const { schemaVersion: _version, ...rest } = c.sheet;
-      void _version;
-      await ctx.db.patch(characterId, { sheet: { ...rest, inventory: ["Torch", "Rope"], experiences: [{ name: "Sellsword", value: 2 }] } });
-    });
-    await p1.mutation(api.characters.removeInventory, { characterId, itemId: "inv-0" });
-    await p1.mutation(api.characters.setExperience, { characterId, experienceId: "exp-0", value: 4 });
-    const now = await sheet();
-    expect(now.inventory).toEqual([{ id: "inv-1", name: "Rope" }]);
-    expect(now.experiences).toEqual([{ id: "exp-0", name: "Sellsword", value: 4 }]);
-    expect(await t.run(async (ctx) => (await ctx.db.get(characterId))!.sheet.schemaVersion)).toBe(2);
-  });
 });
+
+// dcm-bxp.28: a version 1 sheet (no schemaVersion) can no longer be stored (`characters.sheet` is typed), so the test of
+// intents on an unmigrated row is gone; `readSheet`'s upgrade of an old blob is covered in characters.test.ts.
 
 describe("characters.toggleCondition", () => {
   useAllowlist(EMAILS);

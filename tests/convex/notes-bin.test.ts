@@ -4,7 +4,7 @@ import { api, internal } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { PURGE_PAGE_BATCH, PURGE_ROW_BUDGET } from "../../convex/notesBin";
 import { BIN_TTL_MS } from "../../convex/lib/validators/notes";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // D11 N7: the bin (convex/notesBin.ts). Role table (function x role -> expected ConvexError code, D12 folds it into
@@ -41,7 +41,7 @@ async function setup() {
   async function character(owner: Who, name: string) {
     const now = Date.now();
     return t.run((ctx) =>
-      ctx.db.insert("characters", { campaignId, ownerId: ids[owner], createdBy: ids[owner], status: "active", sheet: { name }, createdAt: now, updatedAt: now }),
+      ctx.db.insert("characters", { campaignId, ownerId: ids[owner], createdBy: ids[owner], status: "active", sheet: stubSheet({ name }), createdAt: now, updatedAt: now }),
     );
   }
   const call = {

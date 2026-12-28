@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 
 import schema from "../../convex/schema";
 import { makeTest, modules } from "./setup";
+import { stubSheet } from "./helpers";
 
 /**
  * Locks in the schema and function rules a reviewer would otherwise have to
@@ -68,7 +69,7 @@ const ANY_ALLOWED = ["operations.result"];
  * Narrowing one removes it here; the guard fails while a listed field is no
  * longer `v.any()`, so the list only shrinks.
  */
-const ANY_PENDING_NARROW = ["characters.sheet", "codexEntries.data", "frameTrackers.data", "maps.data"];
+const ANY_PENDING_NARROW = ["codexEntries.data", "frameTrackers.data", "maps.data"];
 
 /**
  * Prefix-duplicate indexes whose table file this tracer does not own. Each
@@ -520,7 +521,7 @@ describe("combat requests (AA0)", () => {
         ownerId: userId,
         createdBy: userId,
         status: "active",
-        sheet: {},
+        sheet: stubSheet(),
         createdAt: 1,
         updatedAt: 1,
       });

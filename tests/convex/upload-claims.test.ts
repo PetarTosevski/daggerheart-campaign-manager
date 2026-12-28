@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { errorCode, imageBlob, key, useAllowlist } from "./helpers";
+import { errorCode, imageBlob, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 const GM = "gm@example.com";
@@ -28,38 +28,8 @@ describe("uploads claimed elsewhere", () => {
     return { t, ids, gm, victim, player, campaignId, theirs };
   }
 
-  // A minimal sheet that passes characterSheetSchema (the ids aren't checked against the SRD here).
-  const sheet = {
-    name: "Ash",
-    pronouns: "",
-    description: "",
-    level: 1,
-    classId: "warrior",
-    subclassId: "call-of-the-brave",
-    ancestry: { kind: "single", id: "human" },
-    communityId: "wildborne",
-    traits: { agility: 2, strength: 1, finesse: 1, instinct: 0, presence: 0, knowledge: -1 },
-    traitMarks: {},
-    evasion: 11,
-    hpMax: 6,
-    hp: 0,
-    stressMax: 6,
-    stress: 0,
-    hope: 2,
-    scars: 0,
-    armorMarked: 0,
-    proficiency: 1,
-    primaryWeaponId: "broadsword",
-    inventory: [],
-    gold: { handfuls: 1, bags: 0, chest: false },
-    experiences: [],
-    domainCards: { owned: [], loadout: [] },
-    background: [],
-    connections: [],
-    notes: "",
-  };
   const character = (t: ReturnType<typeof makeTest>, campaignId: Id<"campaigns">, ownerId: Id<"users">) =>
-    t.run((ctx) => ctx.db.insert("characters", { campaignId, ownerId, createdBy: ownerId, status: "active", sheet, createdAt: 0, updatedAt: 0 }));
+    t.run((ctx) => ctx.db.insert("characters", { campaignId, ownerId, createdBy: ownerId, status: "active", sheet: stubSheet(), createdAt: 0, updatedAt: 0 }));
 
   it("no attach mutation can claim (or delete) a file another table recorded", async () => {
     const { t, ids, gm, victim, campaignId, theirs } = await setup();

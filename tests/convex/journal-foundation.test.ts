@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../convex/_generated/api";
 import { deleteSessionRows, liveWindows } from "../../convex/lib/sessions";
 import { appError } from "../../src/lib/errors/app-error";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 // Journal J0 (plan .omc/plans/journal.yaml): the widened session shapes, the start / end stamps' `event`, the played
@@ -142,7 +142,7 @@ describe("journal foundation", () => {
   it("deleting the session deletes its overrides and per-PC stats", async () => {
     const env = await setup();
     await env.t.run(async (ctx) => {
-      const characterId = await ctx.db.insert("characters", { campaignId: env.campaignId, ownerId: env.ids.gm, createdBy: env.ids.gm, status: "active", sheet: {}, createdAt: NOW, updatedAt: NOW });
+      const characterId = await ctx.db.insert("characters", { campaignId: env.campaignId, ownerId: env.ids.gm, createdBy: env.ids.gm, status: "active", sheet: stubSheet(), createdAt: NOW, updatedAt: NOW });
       await ctx.db.insert("sessionLogOverrides", { campaignId: env.campaignId, sessionId: env.sessionId, source: "feed", sourceId: "x", hidden: true, updatedAt: NOW });
       await ctx.db.insert("sessionCharacterStats", { campaignId: env.campaignId, sessionId: env.sessionId, characterId, hopeSpent: 1, hpMarked: 2 });
     });

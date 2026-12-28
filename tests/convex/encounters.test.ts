@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_ENCOUNTERS, MAX_INSTANCES } from "../../convex/lib/encounters";
-import { errorCode, key, OTHER_EMAIL, setupWithCampaign, useAllowlist } from "./helpers";
+import { errorCode, key, OTHER_EMAIL, setupWithCampaign, stubSheet, useAllowlist } from "./helpers";
 
 // D8 A3: encounters and the Battle Points inputs. GM-only: anonymous UNAUTHENTICATED, outsider NOT_FOUND, player
 // FORBIDDEN, for every function (TE2's matrix does not exist yet; hardening H25 folds these rows in).
@@ -95,7 +95,7 @@ describe("encounters: builder", () => {
     await t.run(async (ctx) => {
       const user = (await ctx.db.query("users").first())!;
       for (const status of ["active", "active", "active", "dead"] as const) {
-        await ctx.db.insert("characters", { campaignId, ownerId: user._id, createdBy: user._id, status, sheet: {}, createdAt: 0, updatedAt: 0 });
+        await ctx.db.insert("characters", { campaignId, ownerId: user._id, createdBy: user._id, status, sheet: stubSheet(), createdAt: 0, updatedAt: 0 });
       }
     });
     const { encounterId } = await gm.mutation(api.encounters.create, { campaignId, name: "Party", idempotencyKey: key() });

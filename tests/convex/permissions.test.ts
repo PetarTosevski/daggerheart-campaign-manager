@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { permissionFor, upsertGrant, type Permission } from "../../convex/lib/permissions";
-import { errorCode, key, useAllowlist } from "./helpers";
+import { errorCode, key, stubSheet, useAllowlist } from "./helpers";
 import { makeTest } from "./setup";
 
 const GM = "gm@example.com";
@@ -175,7 +175,7 @@ describe("journal pages (D11): visibility x reader x departure", () => {
     for (const id of [ids.owner, ids.chosen, ids.unchosen]) await join(id);
     const made = await t.run(async (ctx) => {
       const now = Date.now();
-      const characterId = await ctx.db.insert("characters", { campaignId, ownerId: ids.owner, createdBy: ids.owner, status: "active", sheet: {}, createdAt: now, updatedAt: now });
+      const characterId = await ctx.db.insert("characters", { campaignId, ownerId: ids.owner, createdBy: ids.owner, status: "active", sheet: stubSheet(), createdAt: now, updatedAt: now });
       const counts = { pageCount: 0, entryCount: 0, openCount: 0, createdAt: now, updatedAt: now };
       const playerJournal = await ctx.db.insert("journals", { campaignId, userId: ids.owner, characterId, ...counts });
       const gmJournal = await ctx.db.insert("journals", { campaignId, userId: ids.gm, ...counts });

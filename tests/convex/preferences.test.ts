@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { PREFERENCE_DEFAULTS } from "../../src/lib/config/preferences";
-import { errorCode, GM_EMAIL, key, setupWithCampaign } from "./helpers";
+import { errorCode, GM_EMAIL, key, setupWithCampaign, stubSheet } from "./helpers";
 
 /** Config P1: the account's preferences, the single-field setter, the one-time legacy import and hand folds. */
 describe("preferences (P1)", () => {
@@ -35,7 +35,7 @@ describe("preferences (P1)", () => {
           ownerId,
           createdBy: ownerId,
           status: "active",
-          sheet: {},
+          sheet: stubSheet(),
           createdAt: 0,
           updatedAt: 0,
         } as never);
