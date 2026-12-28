@@ -838,6 +838,11 @@ describe("Gobstalker (HF p.75)", () => {
     const slow = plan("gobstalker", "Tentacle Rays", [13, 8], { options: { how: ["roll"] } });
     expect(creature(slow, "mira")).toMatchObject({ conditions: ["vulnerable"], tags: ["Slowed"] });
     expect(conditionStep("gobstalker", "Tentacle Rays", "Slowed")!.mods).toEqual([{ kind: "bearerRider", rider: { on: "moves", steps: [], timing: "before", costs: [{ kind: "stress", amount: fx(1) }] } }]);
+    // d8 1 Beguile (RB1, dcm-a2he): any PC's roll with Fear asks the Beguiled PC: a Stress, or an attack the GM aims.
+    const beguiled = conditionStep("gobstalker", "Tentacle Rays", "Beguiled")!.mods as { kind: string; rider?: { on: string; steps: { kind: string; options: { id: string; steps: { kind: string }[] }[] }[] } }[];
+    expect(beguiled.map((m) => m.kind)).toEqual(["cannotAttackTarget", "bearerRider"]);
+    expect(beguiled[1]!.rider!.on).toBe("pcRollsWithFear");
+    expect(beguiled[1]!.rider!.steps[0]!.options.map((o) => [o.id, o.steps[0]!.kind])).toEqual([["stress", "markStress"], ["attack", "forcedAttack"]]);
     // The table runs 1-8, a row each.
     const table = partsOf("gobstalker", "Tentacle Rays", "check")[0]!.table as { atLeast: number; atMost: number; label: string }[];
     expect(table.map((r) => [r.atLeast, r.atMost, r.label])).toEqual([

@@ -293,20 +293,47 @@ const resistance = (type: DamageType) => passive([{ kind: "mod", mod: { kind: "r
 // ---------------------------------------------------------------- the table
 
 /**
+ * Beguiled (Tentacle Rays, HF p.75): "when a PC rolls with Fear, a Beguiled PC must mark a Stress or attack a target chosen
+ * by the Gobstalker." The bearer's pick on any PC's action roll with Fear (dcm-a2he): `self` is the Beguiled PC; the
+ * forced attack names no target, so the GM (the Gobstalker) picks it.
+ */
+const beguiledPick = (via: "roll" | "pick"): Step => ({
+  kind: "choose",
+  // Tentacle Rays lists the beams twice (the d8 table and the Fear pick): ids are unique within a use.
+  id: `beguiled-${via}`,
+  label: "A PC rolled with Fear: mark a Stress, or attack a target the Gobstalker chooses",
+  options: [
+    { id: "stress", label: "Mark a Stress", steps: [{ kind: "markStress", to: "self", amount: one }] },
+    { id: "attack", label: "Attack", steps: [{ kind: "forcedAttack", to: "self", against: { side: "any", range: "unlimited", count: { kind: "one" } } }] },
+  ],
+});
+
+/**
  * Gobstalker Tentacle Rays (HF p.75): the eight beams, the rows of its d8 table and the options of a Fear-bought pick
  * (dcm-27j). A row holds card steps; every step is gated on the use's hit.
  */
-const TENTACLE_BEAMS: readonly { id: string; label: string; steps: readonly Step[] }[] = [
+const tentacleBeams = (via: "roll" | "pick"): readonly { id: string; label: string; steps: readonly Step[] }[] => [
   {
     // "The Gobstalker Beguiles the target. While Beguiled, the target sees the Gobstalker as a friend and can't attack it.
     // Additionally, when a PC rolls with Fear, a Beguiled PC must mark a Stress or attack a target chosen by the Gobstalker.
-    // A Beguiled PC must succeed on an Instinct Roll (16) to clear the condition." No mod bars attacking one creature or
-    // forces an attack on the GM's pick (dcm-zi3k).
+    // A Beguiled PC must succeed on an Instinct Roll (16) to clear the condition." Plan ready-batch-1228 RB1 (dcm-a2he;
+    // user 2026-11-01, 2026-12-28): on ANY PC's action roll with Fear the Beguiled PC's player picks, in a two-half popup,
+    // "Mark a Stress" or "Attack"; the attack opens a forced-attack request whose target the GM picks (`beguiledPick`,
+    // convex/lib/fearRollRiders.ts). No server check bars attacking the Gobstalker yet (`cannotAttackTarget`, dcm-zi3k):
+    // that half stays a reminder.
     id: "1",
     label: "Beguile",
     steps: [
-      { kind: "condition", to: "targets", when: ["hit"], condition: tag("Beguiled"), duration: "manual", endsWhen: "they succeed on an Instinct Roll (16)" },
-      { kind: "manual", to: "targets", when: ["hit"], text: "Beguiled: can't attack the Gobstalker; when a PC rolls with Fear, mark a Stress or attack a target the Gobstalker chooses." },
+      {
+        kind: "condition",
+        to: "targets",
+        when: ["hit"],
+        condition: tag("Beguiled"),
+        duration: "manual",
+        endsWhen: "they succeed on an Instinct Roll (16)",
+        mods: [{ kind: "cannotAttackTarget", target: "caster" }, rider("pcRollsWithFear", [beguiledPick(via)])],
+      },
+      { kind: "manual", to: "targets", when: ["hit"], text: "Beguiled: can't attack the Gobstalker. When any PC rolls with Fear, the Beguiled PC's player picks: mark a Stress, or attack a target the Gobstalker chooses." },
     ],
   },
   {
@@ -1534,7 +1561,7 @@ function buildTable(): AdversaryFeatureEffect[] {
     },
     // Tentacle Rays - Action: "Mark a Stress to attack a target within Far range. On a success, roll a d8 for a random beam
     // attack or spend a Fear to choose instead: 1. Beguile. … 2. Corrode. … 3. Doom. … 4. Hypnosis. … 5. Paralyze. … 6.
-    // Sear. … 7. Scare. … 8. Slow. …" (full beam texts in ../adversaries.ts and at `TENTACLE_BEAMS` above)
+    // Sear. … 7. Scare. … 8. Slow. …" (full beam texts in ../adversaries.ts and at `tentacleBeams` above)
     // On a hit the GM rolls the d8 (a check table, dcm-27j) or spends a Fear to pick the beam.
     {
       adversaryId: "gobstalker",
@@ -1559,7 +1586,7 @@ function buildTable(): AdversaryFeatureEffect[] {
                       kind: "check",
                       dice: diceExpr(1, 8),
                       test: { kind: "totalAtLeast", value: 1 },
-                      table: TENTACLE_BEAMS.map((b, i) => ({ atLeast: i + 1, atMost: i + 1, label: b.label, steps: b.steps })),
+                      table: tentacleBeams("roll").map((b, i) => ({ atLeast: i + 1, atMost: i + 1, label: b.label, steps: b.steps })),
                       then: [],
                       otherwise: [],
                       note: "Random beam (d8)",
@@ -1571,7 +1598,7 @@ function buildTable(): AdversaryFeatureEffect[] {
                   label: "Spend a Fear to choose the beam",
                   steps: [
                     { kind: "pay", costs: [fear()] },
-                    { kind: "choose", id: "beam", label: "Beam", options: TENTACLE_BEAMS.map((b) => ({ id: b.id, label: b.label, steps: b.steps as readonly AdversaryStep[] })) },
+                    { kind: "choose", id: "beam", label: "Beam", options: tentacleBeams("pick").map((b) => ({ id: b.id, label: b.label, steps: b.steps as readonly AdversaryStep[] })) },
                   ],
                 },
               ],

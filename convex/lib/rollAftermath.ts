@@ -58,6 +58,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { logAction } from "./actionLog";
 import { plannedSpends, recordTokenSpends, spendActionTokens, type Spent } from "./actionTokens";
 import { readSheet, saveSheet } from "./characterSheet";
+import { openFearRollPicks, planFearRollPicks, type FearRollPick } from "./fearRollRiders";
 import { liveCombatMap, MAX_COMBAT_TOKENS } from "./combatMaps";
 import { applyTick } from "./countdownTicks";
 import { ruleMode, ruleModesOf, postRuleNote } from "./ruleModes";
@@ -123,6 +124,8 @@ export type PcActionRoll = {
  */
 type Note =
   | { ruleId: "spotlightToGm" | "hopeFearFromRolls" | "criticalSuccess"; summary: string }
+  /** RB1 (dcm-a2he): the picks a roll with Fear opens for the PCs carrying a `pcRollsWithFear` rider (Beguiled, HF p.75). Never shown as a note. */
+  | { ruleId: "fearRollPicks"; summary: string; picks: FearRollPick[] }
   | { ruleId: "spotlightTracker"; summary: string; tokenOf: Id<"characters"> }
   | { ruleId: "underwater"; summary: string; breath: BreathStep };
 
@@ -203,6 +206,10 @@ export async function planPcActionRoll(ctx: QueryCtx, campaign: Doc<"campaigns">
   }
   const breath = roll.followUp === true ? null : await planBreath(ctx, campaign, out.spenders, roll);
   if (breath !== null) out.notes.push({ ruleId: "underwater", summary: `${roll.name}: breath`, breath });
+  // RB1 (dcm-a2he, user 2026-12-28): any PC's action roll with Fear asks each Beguiled PC (./fearRollRiders.ts). In
+  // `notes`, so a plain roll gets a group for the picks (undoing the roll declines them).
+  const picks = roll.withFear ? await planFearRollPicks(ctx, campaign) : [];
+  if (picks.length > 0) out.notes.push({ ruleId: "fearRollPicks", summary: `${roll.name} rolled with Fear: ${picks.map((p) => `${p.name} (${p.label})`).join(", ")}`, picks });
   const fear = roll.fearWithheld ?? (roll.withFear ? fearWithheldBy(hopeFearModeOf(campaign), roll.kind, "successFear") : 0);
   if (fear > 0) out.notes.push({ ruleId: "hopeFearFromRolls", summary: `${roll.name} rolled with Fear: gain ${fear} Fear?` });
   if (roll.critical === true && criticalModeOf(campaign) === "manual") out.notes.push({ ruleId: "criticalSuccess", summary: criticalNote(roll.name, roll.pcs) });
@@ -238,12 +245,15 @@ export async function applyPcActionRoll(
   for (const note of aftermath.notes) {
     if (note.ruleId === "underwater" && row.groupId !== undefined) await applyBreath(ctx, campaign, note.breath, { groupId: row.groupId, actorId: row.actorId });
   }
+  for (const note of aftermath.notes) {
+    if (note.ruleId === "fearRollPicks" && row.groupId !== undefined) await openFearRollPicks(ctx, campaign, note.picks, { groupId: row.groupId, actorId: row.actorId });
+  }
   if (aftermath.move !== null) {
     const before = await spotlightOf(ctx, campaign._id);
     if (await moveToGm(ctx, campaign, aftermath.move, aftermath.rollBy)) await recordSpotlightBefore(ctx, campaign, aftermath.rollBy, row.groupId, before);
   }
   for (const note of aftermath.notes) {
-    if (note.ruleId === "spotlightTracker" || note.ruleId === "underwater") continue;
+    if (note.ruleId === "spotlightTracker" || note.ruleId === "underwater" || note.ruleId === "fearRollPicks") continue;
     await postRuleNote(ctx, campaign, { ruleId: note.ruleId, summary: note.summary, groupId: row.groupId, actorId: row.actorId });
   }
 }

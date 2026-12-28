@@ -15,6 +15,8 @@
  * - Undoing the use's group declines the row (`declineGroupHits` in ./actionLog.ts); ending the encounter declines it
  *   with every other open request of the encounter (`closeEncounterRequests`), as reaction windows end today. A row whose
  *   group was undone or whose encounter ended is declined when someone answers it.
+ * - Plan ready-batch-1228 RB1 (dcm-a2he): a third source, `bearer`: a lasting condition's rider its bearer answers (Beguiled,
+ *   HF p.75: mark a Stress or attack), one chooser per row, opened and run by ./fearRollRiders.ts.
  * - Plan homebrew HB7 (docs/tasks/TASK-HB7.md): a rider runs as the campaign has its card or feature now (`contentOf`). A
  *   pick whose rider use an edit removed refuses with HOMEBREW_CHANGED (`answerAllyPick`); the actor or the GM dismisses it
  *   with `send` (`sendAllyPicks` declines it whatever its review state); nothing is paid.
@@ -41,6 +43,7 @@ import { attackScene, riderFacts, runRiderPart, type AttackScene, type PickedRid
 import { closeRequest, encounterRunning } from "./combatRequests";
 import { rollDie } from "./dice";
 import { pickFeature } from "./featureRunner";
+import { completeBearerPick } from "./fearRollRiders";
 import { campaignFearState } from "./fear";
 import { contentOf } from "./homebrew";
 import { groupUndone } from "./incomingHits";
@@ -345,6 +348,8 @@ export async function answerAllyPick(ctx: MutationCtx, row: AllyPickRow, pick: {
   await ctx.db.patch("combatRequests", row._id, { payload });
   if (!p.choosers.every((c) => answers.some((a) => a.stepId === c.stepId && a.chooserId === c.chooserId))) return "open";
   const full: AllyPickRow = { ...row, payload };
+  // RB1 (dcm-a2he): a condition's rider its bearer answered (Beguiled): convex/lib/fearRollRiders.ts.
+  if (p.source.kind === "bearer") return completeBearerPick(ctx, full, by);
   return p.source.kind === "rider" ? completeRider(ctx, full, by) : completeAdversary(ctx, full, by);
 }
 

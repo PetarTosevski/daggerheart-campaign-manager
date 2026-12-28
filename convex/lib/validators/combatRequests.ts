@@ -737,6 +737,20 @@ export const allyPickAdversarySourceValidator = v.object({
   dice: v.array(v.number()),
 });
 
+/**
+ * A lasting condition's rider that asks its bearer to pick (plan ready-batch-1228 RB1, widened; dcm-a2he, user
+ * 2026-12-28; Beguiled, Tentacle Rays, HF p.75: "when a PC rolls with Fear, a Beguiled PC must mark a Stress or attack a
+ * target chosen by the Gobstalker"). `characterId` is the bearer (the row's only chooser), `label` the condition as the
+ * sheet names it ("Beguiled"), `effectId` the sheet effect that carries it (`card:<adversaryId>/<feature>:<n>`). The pick
+ * runs the rider's steps on the bearer with the option picked (convex/lib/fearRollRiders.ts).
+ */
+export const allyPickBearerSourceValidator = v.object({
+  kind: v.literal("bearer"),
+  characterId: v.id("characters"),
+  label: v.string(),
+  effectId: v.string(),
+});
+
 export const allyPickPayloadValidator = v.object({
   schemaVersion: v.literal(1),
   kind: v.literal("allyPick"),
@@ -745,7 +759,7 @@ export const allyPickPayloadValidator = v.object({
   actorName: v.string(),
   /** The use's actionLog group: the run joins it, and undoing it closes the picks. */
   groupId: v.string(),
-  source: v.union(allyPickRiderSourceValidator, allyPickAdversarySourceValidator),
+  source: v.union(allyPickRiderSourceValidator, allyPickAdversarySourceValidator, allyPickBearerSourceValidator),
   choosers: v.array(allyPickChooserValidator),
   answers: v.array(allyPickAnswerValidator),
   /**
