@@ -58,3 +58,20 @@ waves:
           - characters.sheet is storedSheetValidator in the schema; pnpm typecheck:web passes
           - every public path that writes a sheet still works (pnpm test passes); a stored sheet that fails the zod schema still reads as corrupt (convex test)
           - pnpm lint:web passes
+  - wave: 3
+    tracers:
+      - id: RB3
+        beads: [dcm-jkxa]
+        goal: "The last specs that open phone and tablet sizes as mouse windows run them as touch screens (zoom 1, breakpoints as written; user decision 2026-11-12): the first test of a11y-combat-hand, hud-spotlight's phone and tablet parts after its tablet-floor test, and the tablet part of hud-queue's first test."
+        depends_on: []
+        owns:
+          - tests/e2e/a11y-combat-hand.spec.ts
+          - tests/e2e/hud-spotlight.spec.ts
+          - tests/e2e/hud-queue.spec.ts
+          - docs/tasks/TASK-RB3-ZOOM-SPECS.md
+        reads:
+          - tests/e2e/zoom.ts
+          - tests/e2e/a11y.ts
+        acceptance:
+          - the three specs pass with their phone and tablet parts under emulateTouch (Playwright, hand-started servers)
+          - pnpm lint:web and pnpm typecheck:web pass
