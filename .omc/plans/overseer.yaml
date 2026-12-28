@@ -86,3 +86,39 @@ waves:
           - "GM: tabs Sessions / Notes / Overseer (ARIA tabs, ?tab=overseer); players never see Overseer (a player URL ?tab=overseer falls back to Sessions)"
           - "Overseer: left 'Notetaker sessions' (newest first, Live chip), centre heading + transcript (time, Room/Call, text; live, paged), right Notes sections, Summary parchment, link to the linked D10 session, Connect notetaker card (create code shown once with Copy, list, revoke)"
           - "Loading, empty and error states; each slot in a SlotBoundary"
+  # Wave 3 (2026-12-28, user: "fix it in both repos"). The notetaker now records first and processes after: a finished
+  # recording is sent whole ('Send to dualityheart'), and sent again after naming speakers or transcribing again. Its
+  # contract (notetaker-app packages/protocol, Delivery 'segments') carries `transcriptVersion` on every batch of one
+  # sending (the time of the sending); the receiver keeps only the lines of the highest version it has seen.
+  #   O-D8 Lines carry the `transcriptVersion` they came with (absent: a live batch). A higher version replaces the
+  #        session's lines: the transcript shows the new ones at once, the old rows are deleted in scheduled batches.
+  #        A batch older than the session's version, and a live batch for a session that has a version, is
+  #        acknowledged and dropped.
+  #   O-D4 (changed) The link is to the D10 session that was running while the notetaker session was recorded (by
+  #        time), not the one live when the first delivery arrives: a recording is often sent days later.
+  - wave: 3
+    tracers:
+      - id: O3
+        title: "Sending a session again replaces its lines; a late recording links to its own D10 session"
+        goal: "A whole transcript sent again replaces the old lines and speaker names; a recording sent later links to the D10 session it was recorded during; the keynote stands on its own line"
+        size: S
+        depends_on: [O1, O2]
+        owns:
+          - convex/tables/overseer.ts
+          - convex/overseer.ts
+          - convex/lib/overseer.ts
+          - src/lib/validation/overseer.ts
+          - src/components/journal/overseer/overseer.css
+          - tests/unit/overseer-validation.test.ts
+          - tests/convex/overseer.test.ts
+          - docs/data-model.md
+          - docs/tasks/TASK-OVERSEER-O3.md
+        reads:
+          - convex/tables/sessions.ts
+          - convex/lib/validators/sessions.ts
+          - src/components/journal/overseer/index.tsx
+        acceptance:
+          - "segments with a higher transcriptVersion replace the session's lines (text and speaker names); the transcript query returns only the newest version's lines; the old rows are deleted in batches"
+          - "a batch with an older transcriptVersion, and a live batch after a versioned one, is acknowledged and changes nothing"
+          - "a session whose first delivery arrives after its D10 session ended links to that D10 session; a live one still links to the live D10 session"
+          - "the overview keeps its line breaks"
