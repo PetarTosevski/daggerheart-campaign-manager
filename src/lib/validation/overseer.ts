@@ -69,6 +69,11 @@ export const overseerDeliverySchema = z.discriminatedUnion("kind", [
     idempotencyKey: key,
     session: overseerSessionSchema,
     segments: z.array(overseerSegmentSchema).min(1).max(L.BATCH_MAX),
+    /**
+     * Set on every batch of a whole transcript sent at once (a recording, or a session sent again): the time of that
+     * sending. The lines of the highest version replace the session's other lines (O-D8). Absent on live batches.
+     */
+    transcriptVersion: z.number().int().positive().optional(),
   }),
   z.object({
     kind: z.literal("notes"),

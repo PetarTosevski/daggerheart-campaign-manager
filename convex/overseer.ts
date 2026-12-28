@@ -26,6 +26,7 @@ import { overseerChannelValidator, overseerSectionValidator, overseerStatusValid
  * | connectionByToken | internalQuery    | GET /notetaker/v1/connection                           |
  * | ingest            | internalMutation | POST /notetaker/v1/deliveries                          |
  * | deleteBatch       | internalMutation | deleteSession's batched cleanup                        |
+ * | dropOldLines      | internalMutation | lines of a replaced transcript, in batches (O-D8)      |
  */
 
 const LIST_LIMIT = 100;
@@ -185,7 +186,7 @@ export const transcript = gmQuery({
     const row = await loadSession(ctx, ctx.campaign._id, overseerSessionId);
     const page = await ctx.db
       .query("overseerSegments")
-      .withIndex("by_session_seq", (q) => q.eq("overseerSessionId", row._id))
+      .withIndex("by_session_version_seq", (q) => q.eq("overseerSessionId", row._id).eq("transcriptVersion", row.transcriptVersion))
       .paginate(paginationOpts);
     return {
       ...page,
@@ -220,7 +221,7 @@ export const deleteBatch = internalMutation({
   handler: async (ctx, { overseerSessionId }) => {
     const segments = await ctx.db
       .query("overseerSegments")
-      .withIndex("by_session_seq", (q) => q.eq("overseerSessionId", overseerSessionId))
+      .withIndex("by_session_version_seq", (q) => q.eq("overseerSessionId", overseerSessionId))
       .take(BATCH);
     for (const s of segments) await ctx.db.delete("overseerSegments", s._id);
     if (segments.length === BATCH) {
@@ -233,6 +234,28 @@ export const deleteBatch = internalMutation({
       .take(BATCH);
     for (const n of notes) await ctx.db.delete("overseerNotes", n._id);
     if ((await ctx.db.get("overseerSessions", overseerSessionId)) !== null) await ctx.db.delete("overseerSessions", overseerSessionId);
+    return null;
+  },
+});
+
+/**
+ * Deletes the lines a newer whole transcript replaced (O-D8): the ones of an older version and the live ones, which
+ * have none (a missing version sorts before every number). The transcript query never shows them meanwhile.
+ */
+export const dropOldLines = internalMutation({
+  args: { overseerSessionId: v.id("overseerSessions") },
+  returns: v.null(),
+  handler: async (ctx, { overseerSessionId }) => {
+    const session = await ctx.db.get("overseerSessions", overseerSessionId);
+    const version = session?.transcriptVersion;
+    // No version: nothing was replaced. A session being deleted is emptied by deleteBatch.
+    if (session === null || version === undefined || session.deletingAt !== undefined) return null;
+    const old = await ctx.db
+      .query("overseerSegments")
+      .withIndex("by_session_version_seq", (q) => q.eq("overseerSessionId", overseerSessionId).lt("transcriptVersion", version))
+      .take(BATCH);
+    for (const s of old) await ctx.db.delete("overseerSegments", s._id);
+    if (old.length === BATCH) await ctx.scheduler.runAfter(0, internal.overseer.dropOldLines, { overseerSessionId });
     return null;
   },
 });
@@ -310,7 +333,8 @@ export const ingest = internalMutation({
         ctx,
         { scopeKey, key, kind: "overseer_delivery", request: delivery, createdBy: connection.createdBy, campaignId: connection.campaignId },
         async () => {
-          await applyDelivery(ctx, connection, delivery, now);
+          const applied = await applyDelivery(ctx, connection, delivery, now);
+          if (applied.replaced) await ctx.scheduler.runAfter(0, internal.overseer.dropOldLines, { overseerSessionId: applied.overseerSessionId });
           return null;
         },
       );

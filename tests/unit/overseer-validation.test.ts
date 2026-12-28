@@ -22,6 +22,14 @@ describe("overseerPushRequestSchema", () => {
     expect(parsed.delivery.segments[0]).not.toHaveProperty("confidence");
   });
 
+  it("reads transcriptVersion on a whole transcript's batch, and only a positive whole number", () => {
+    const segments = [{ id: "seg_0", sessionId: "ses_1", seq: 0, channel: "mic", text: "y", startMs: 0, endMs: 5 }];
+    const batch = (transcriptVersion?: unknown) => body({ kind: "segments", idempotencyKey: "k", session, segments, ...(transcriptVersion === undefined ? {} : { transcriptVersion }) });
+    expect(overseerPushRequestSchema.parse(batch(1_766_000_000_000)).delivery).toMatchObject({ transcriptVersion: 1_766_000_000_000 });
+    expect(overseerPushRequestSchema.parse(batch()).delivery).not.toHaveProperty("transcriptVersion");
+    for (const bad of [0, -1, 1.5, "2"]) expect(overseerPushRequestSchema.safeParse(batch(bad)).success).toBe(false);
+  });
+
   it("keeps at most 20 sections of 50 items", () => {
     const sections = Array.from({ length: 30 }, (_, i) => ({ key: `k${i}`, title: `T${i}`, items: Array.from({ length: 80 }, () => ({ text: "x" })) }));
     const parsed = overseerPushRequestSchema.parse(body({ kind: "summary", idempotencyKey: "k", session, summary: { sessionId: "ses_1", overview: "o", sections, createdAt: 1 } }));

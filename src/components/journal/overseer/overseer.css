@@ -208,6 +208,8 @@
 }
 .ov-overview {
   margin: 0 0 12px;
+  /* The notetaker puts the keynote and the overview on their own lines. */
+  white-space: pre-line;
   font-size: 17px;
   line-height: 1.5;
 }

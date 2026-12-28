@@ -31,8 +31,28 @@ export const overseerLimiter = new RateLimiter(components.rateLimiter, {
   overseerConnect: { kind: "token bucket", rate: 10, period: MINUTE },
 });
 
-/** What ingesting a delivery did; `full`: the session already has SEGMENTS_PER_SESSION lines (the rest is dropped). */
-export type IngestResult = { overseerSessionId: Id<"overseerSessions">; full?: true };
+/**
+ * What ingesting a delivery did. `full`: the session already has SEGMENTS_PER_SESSION lines (the rest is dropped);
+ * `replaced`: a newer whole transcript began, so the session's older lines have to be deleted (O-D8).
+ */
+export type IngestResult = { overseerSessionId: Id<"overseerSessions">; full?: true; replaced?: true };
+
+/**
+ * The D10 session a notetaker session was recorded during (O-D4): the newest one that started before the recording
+ * ended (or before now, while it runs) and was still running after the recording started. A recording is often sent
+ * days later, so the session that is live when it arrives says nothing.
+ */
+async function sessionDuring(ctx: MutationCtx, campaignId: Id<"campaigns">, start: number, end: number): Promise<Id<"sessions"> | undefined> {
+  const candidate = await ctx.db
+    .query("sessions")
+    .withIndex("by_campaign_started", (q) => q.eq("campaignId", campaignId).lte("startedAt", end))
+    .order("desc")
+    .first();
+  // Sessions that never started sort first (no `startedAt`) and are inside the range.
+  if (candidate === null || candidate.startedAt === undefined) return undefined;
+  const running = candidate.status === "live" || (candidate.endedAt !== undefined && candidate.endedAt >= start);
+  return running ? candidate._id : undefined;
+}
 
 /** Finds or creates the Overseer session a delivery belongs to (every delivery carries its session). */
 async function ensureSession(
@@ -47,11 +67,8 @@ async function ensureSession(
     .withIndex("by_campaign_external", (q) => q.eq("campaignId", campaignId).eq("externalId", d.session.id))
     .unique();
   if (found !== null) return found;
-  // O-D4: link to the D10 session that is live right now, if any.
-  const live = await ctx.db
-    .query("sessions")
-    .withIndex("by_campaign_status_n", (q) => q.eq("campaignId", campaignId).eq("status", "live"))
-    .first();
+  const startedAt = d.session.startedAt ?? d.session.createdAt ?? now;
+  const linked = await sessionDuring(ctx, campaignId, startedAt, Math.max(startedAt, d.session.endedAt ?? now));
   const id = await ctx.db.insert("overseerSessions", {
     campaignId,
     connectionId: connection._id,
@@ -59,8 +76,8 @@ async function ensureSession(
     title: d.session.title,
     profile: d.session.profile,
     status: "live",
-    startedAt: d.session.startedAt ?? d.session.createdAt ?? now,
-    ...(live ? { sessionId: live._id } : {}),
+    startedAt,
+    ...(linked ? { sessionId: linked } : {}),
   });
   return (await ctx.db.get("overseerSessions", id))!;
 }
@@ -81,7 +98,10 @@ async function upsertNotes(
   else if (next.version >= existing.version) await ctx.db.replace("overseerNotes", existing._id, row);
 }
 
-/** Applies one delivery. Idempotent by itself too: segments are unique per (session, seq), notes keep the newest. */
+/**
+ * Applies one delivery. Idempotent by itself too: segments are unique per (session, version, seq), notes keep the
+ * newest.
+ */
 export async function applyDelivery(
   ctx: MutationCtx,
   connection: Doc<"overseerConnections">,
@@ -96,9 +116,18 @@ export async function applyDelivery(
       if (session.title !== d.session.title) await ctx.db.patch("overseerSessions", session._id, { title: d.session.title });
       break;
     case "segments": {
+      // O-D8: a whole transcript replaces the session's lines; what is older than the session has is dropped.
+      const version = d.transcriptVersion;
+      const current = session.transcriptVersion;
+      if (current !== undefined && (version === undefined || version < current)) break;
+      if (version !== undefined && version !== current) {
+        // The title may have changed since the lines that are replaced were sent.
+        await ctx.db.patch("overseerSessions", session._id, { transcriptVersion: version, title: d.session.title });
+        result.replaced = true;
+      }
       const last = await ctx.db
         .query("overseerSegments")
-        .withIndex("by_session_seq", (q) => q.eq("overseerSessionId", session._id))
+        .withIndex("by_session_version_seq", (q) => q.eq("overseerSessionId", session._id).eq("transcriptVersion", version))
         .order("desc")
         .first();
       for (const s of d.segments) {
@@ -110,7 +139,7 @@ export async function applyDelivery(
         if (last !== null && s.seq <= last.seq) {
           const dup = await ctx.db
             .query("overseerSegments")
-            .withIndex("by_session_seq", (q) => q.eq("overseerSessionId", session._id).eq("seq", s.seq))
+            .withIndex("by_session_version_seq", (q) => q.eq("overseerSessionId", session._id).eq("transcriptVersion", version).eq("seq", s.seq))
             .first();
           if (dup !== null) continue;
         }
@@ -123,6 +152,7 @@ export async function applyDelivery(
           text: s.text,
           startMs: s.startMs,
           endMs: Math.max(s.endMs, s.startMs),
+          ...(version === undefined ? {} : { transcriptVersion: version }),
         });
       }
       break;

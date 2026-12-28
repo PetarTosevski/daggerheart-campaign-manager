@@ -194,6 +194,96 @@ describe("POST /notetaker/v1/deliveries", () => {
     expect((await sessionsOf())[0]!.linked).toEqual({ sessionId, n: 6, title: "Ambush" });
   });
 
+  it("links a recording sent later to the D10 session it was recorded during, not to the one live when it arrives", async () => {
+    const { t, campaignId, post, sessionsOf } = await setup();
+    const played = await t.run(async (ctx) => {
+      const id: Id<"sessions"> = await ctx.db.insert("sessions", { campaignId, n: 6, status: "played", title: "Ambush", startedAt: 500, endedAt: 8_000, createdAt: 1, updatedAt: 1 });
+      await ctx.db.insert("sessions", { campaignId, n: 7, status: "live", startedAt: 50_000, createdAt: 2, updatedAt: 2 });
+      await ctx.db.insert("sessions", { campaignId, n: 8, status: "planned", createdAt: 3, updatedAt: 3 });
+      return id;
+    });
+    // A lost start: the first delivery is the recording's lines, long after it ended.
+    await post({ ...deliveries.seg0, session: session({ status: "done", endedAt: 9_000 }), transcriptVersion: 60_000 });
+    expect((await sessionsOf())[0]!.linked).toEqual({ sessionId: played, n: 6, title: "Ambush" });
+  });
+
+  it("links nothing when no D10 session ran during the recording", async () => {
+    const { t, campaignId, post, sessionsOf } = await setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("sessions", { campaignId, n: 5, status: "played", startedAt: 100, endedAt: 900, createdAt: 1, updatedAt: 1 });
+      await ctx.db.insert("sessions", { campaignId, n: 6, status: "live", startedAt: 50_000, createdAt: 2, updatedAt: 2 });
+      await ctx.db.insert("sessions", { campaignId, n: 7, status: "planned", createdAt: 3, updatedAt: 3 });
+    });
+    await post({ ...deliveries.seg0, session: session({ status: "done", endedAt: 9_000 }) });
+    expect((await sessionsOf())[0]!.linked).toBeNull();
+  });
+
+  it("replaces the lines when the whole transcript is sent again, and drops what is older (O-D8)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, gm, campaignId, post, sessionsOf } = await setup();
+      const shown = async () => {
+        const [s] = await sessionsOf();
+        const lines = await gm.query(api.overseer.transcript, { campaignId, overseerSessionId: s!._id, paginationOpts: { numItems: 50, cursor: null } });
+        return lines.page.map((l) => `${l.seq} ${l.speaker ?? "-"} ${l.text}`);
+      };
+      const stored = () => t.run(async (ctx) => (await ctx.db.query("overseerSegments").collect()).length);
+      const whole = (version: number, texts: string[], speaker: string, title = "Session at the forest camp") => ({
+        kind: "segments",
+        idempotencyKey: `${S}:${version}:segments:0-${texts.length - 1}`,
+        session: session({ status: "done", endedAt: 9_000, title }),
+        segments: texts.map((text, i) => ({ ...seg(i, text), speaker })),
+        transcriptVersion: version,
+      });
+
+      // Live lines first, then the recording's transcript with names.
+      await post(deliveries.seg0);
+      await post(deliveries.seg2);
+      expect(await shown()).toEqual(["0 - Line 0", "1 - Line 1", "2 - Line 2"]);
+      expect(await (await post(whole(100, ["First a", "First b"], "Speaker 1"))).json()).toEqual({ ok: true, duplicate: false });
+      expect(await shown()).toEqual(["0 Speaker 1 First a", "1 Speaker 1 First b"]);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await stored()).toBe(2);
+
+      // Sent again after naming the speaker and transcribing again: fewer lines, a new title.
+      await post(whole(200, ["Second a"], "Ана", "The forest camp"));
+      expect(await shown()).toEqual(["0 Ана Second a"]);
+      expect((await sessionsOf())[0]!.title).toBe("The forest camp");
+      // A second batch of the same sending adds to it; a repeated line is not stored twice.
+      await post({ ...whole(200, ["Second a"], "Ана"), idempotencyKey: `${S}:200:segments:1-1`, segments: [{ ...seg(0, "Second a"), speaker: "Ана" }, { ...seg(1, "Second b"), speaker: "Ана" }] });
+      expect(await shown()).toEqual(["0 Ана Second a", "1 Ана Second b"]);
+
+      // An older sending arriving late, and a live batch, are acknowledged and change nothing.
+      expect((await post({ ...whole(150, ["Late a", "Late b", "Late c"], "Speaker 1"), idempotencyKey: `${S}:150:late` })).status).toBe(200);
+      expect((await post({ ...deliveries.seg2, idempotencyKey: `${S}:segments:late` })).status).toBe(200);
+      expect(await shown()).toEqual(["0 Ана Second a", "1 Ана Second b"]);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await stored()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("deletes a replaced transcript of more than one batch", async () => {
+    vi.useFakeTimers();
+    try {
+      const { t, campaignId, post } = await setup();
+      await post({ ...deliveries.seg0, transcriptVersion: 100 });
+      await t.run(async (ctx) => {
+        const s = (await ctx.db.query("overseerSessions").first())!;
+        for (let seq = 2; seq < 1100; seq++) {
+          await ctx.db.insert("overseerSegments", { campaignId, overseerSessionId: s._id, seq, channel: "mic", text: "x", startMs: seq, endMs: seq, transcriptVersion: 100 });
+        }
+      });
+      await post({ ...deliveries.seg2, idempotencyKey: `${S}:200:segments`, transcriptVersion: 200 });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const left = await t.run(async (ctx) => (await ctx.db.query("overseerSegments").collect()).map((r) => r.transcriptVersion));
+      expect(left).toEqual([200]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ["no bearer", { token: "" }, 401],
     ["unknown token", { token: "dhn_unknown_token_0000000000000" }, 401],

@@ -40,7 +40,8 @@ export const overseerTables = {
     .index("by_campaign", ["campaignId"]),
 
   /**
-   * One notetaker session (its id is `externalId`). `sessionId`: the D10 session that was live when it started (O-D4).
+   * One notetaker session (its id is `externalId`). `sessionId`: the D10 session it was recorded during (O-D4).
+   * `transcriptVersion`: the newest whole transcript the notetaker sent (O-D8); absent while only live batches came.
    * - `by_campaign_started`: the list newest first, and the purge.
    * - `by_campaign_external`: a delivery finds its session.
    */
@@ -54,6 +55,7 @@ export const overseerTables = {
     startedAt: v.number(),
     endedAt: v.optional(v.number()),
     sessionId: v.optional(v.id("sessions")),
+    transcriptVersion: v.optional(v.number()),
     /** Set by deleteSession: hidden at once, rows removed in batches. */
     deletingAt: v.optional(v.number()),
   })
@@ -61,8 +63,11 @@ export const overseerTables = {
     .index("by_campaign_external", ["campaignId", "externalId"]),
 
   /**
-   * Transcript lines (O-D2), unique per (session, seq); at most SEGMENTS_PER_SESSION per session.
-   * - `by_session_seq`: the transcript in order (paginated), the duplicate check, the count.
+   * Transcript lines (O-D2), unique per (session, transcriptVersion, seq); at most SEGMENTS_PER_SESSION per session
+   * and version. `transcriptVersion`: the sending the line came with (absent: a live batch). Only the lines of the
+   * session's own `transcriptVersion` are shown; the others are deleted in batches (O-D8).
+   * - `by_session_version_seq`: the shown transcript in order (paginated), the duplicate check, the lines of older
+   *   versions (cleanup), and every line of a session (delete).
    * - `by_campaign`: the purge.
    */
   overseerSegments: defineTable({
@@ -74,8 +79,9 @@ export const overseerTables = {
     text: v.string(),
     startMs: v.number(),
     endMs: v.number(),
+    transcriptVersion: v.optional(v.number()),
   })
-    .index("by_session_seq", ["overseerSessionId", "seq"])
+    .index("by_session_version_seq", ["overseerSessionId", "transcriptVersion", "seq"])
     .index("by_campaign", ["campaignId"]),
 
   /**
