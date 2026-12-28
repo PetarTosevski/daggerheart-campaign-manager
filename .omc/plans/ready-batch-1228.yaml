@@ -34,3 +34,27 @@ waves:
           - answering Stress marks 1 Stress on the Beguiled PC in the roll's group; answering Attack opens a forcedAttack request for that PC from the Gobstalker; undoing the roll declines an open pick (convex test)
           - only the Beguiled PC's player or the GM answers (ConvexError code for another player)
           - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
+  - wave: 2
+    tracers:
+      - id: RB2
+        beads: [dcm-bxp.28]
+        goal: "Narrow characters.sheet from v.any() to storedSheetValidator (rule 7, the last step of widen, migrate, narrow). Audit 2026-12-28: migrations/characters:auditSheets logged no failing row on production (7 characters) or dev (11). Code and tests that stored a sheet the validator refuses are changed to store a conforming one; a corrupt sheet is still reported by readSheet (the zod schema is stricter than the Convex validator)."
+        depends_on: [RB1]
+        owns:
+          - convex/tables/characters.ts
+          - convex/lib/validators/characters.ts
+          - convex/lib/characterSheet.ts
+          - convex/migrations/characters.ts
+          - convex/**/*.ts
+          - tests/convex/**
+          - tests/e2e/**
+          - scripts/**
+          - docs/data-model.md
+          - docs/tasks/TASK-RB2-NARROW-SHEET.md
+        reads:
+          - src/lib/validation/characters.ts
+          - docs/best-practices.md
+        acceptance:
+          - characters.sheet is storedSheetValidator in the schema; pnpm typecheck:web passes
+          - every public path that writes a sheet still works (pnpm test passes); a stored sheet that fails the zod schema still reads as corrupt (convex test)
+          - pnpm lint:web passes
