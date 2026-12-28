@@ -1,0 +1,36 @@
+# Ready-queue batch (2026-12-28). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-12-28): "start working on all 4 one after the other": dcm-a2he, dcm-jkxa, dcm-bxp.28, dcm-bxp.17.
+# USER ANSWERS (2026-12-28): Beguile asks on ANY PC's roll with Fear (not only the Beguiled PC's own);
+#   the read-only migrations/characters:auditSheets may be run on production.
+title: Ready batch 2026-12-28
+plan: ready-batch-1228
+waves:
+  - wave: 1
+    tracers:
+      - id: RB1
+        beads: [dcm-a2he]
+        goal: "Beguiled (Gobstalker Tentacle Rays, HF p.75): when any PC makes an action roll with Fear in a running encounter, each Beguiled PC's player picks 'Mark a Stress' or 'Attack' on their own screen (an allyPick row with one chooser, source 'bearer', in the roll's undo group); Stress marks it on the bearer, Attack opens a forcedAttack request from the Gobstalker with no locked target (the GM picks). The Beguile data carries the rider (bearerRider on pcRollsWithFear)."
+        depends_on: []
+        owns:
+          - convex/lib/fearRollRiders.ts
+          - convex/lib/rollAftermath.ts
+          - convex/lib/allyPicks.ts
+          - convex/allyPicksReads.ts
+          - convex/lib/validators/combatRequests.ts
+          - src/lib/srd/adversary-effects/t2-hf.ts
+          - src/components/combat-map/hud/ally-picks/**
+          - tests/convex/beguile*.test.ts
+          - tests/unit/adversary-effects/t2-hf.test.ts
+          - docs/tasks/TASK-RB1-BEGUILE.md
+        reads:
+          - convex/lib/rolls.ts
+          - convex/lib/forcedAttacks.ts
+          - convex/lib/cardRunner.ts
+          - src/lib/domain/card-effects/run.ts
+          - src/lib/domain/card-effects/types.ts
+        acceptance:
+          - a PC's action roll with Fear opens one pick per Beguiled PC (the roller too when Beguiled); a roll with Hope, a reaction roll, or a roll with no running encounter opens none (convex test)
+          - answering Stress marks 1 Stress on the Beguiled PC in the roll's group; answering Attack opens a forcedAttack request for that PC from the Gobstalker; undoing the roll declines an open pick (convex test)
+          - only the Beguiled PC's player or the GM answers (ConvexError code for another player)
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
