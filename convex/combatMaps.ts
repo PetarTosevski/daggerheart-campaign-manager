@@ -20,7 +20,7 @@ import {
   objectsOnMap,
   tokensOnMap,
 } from "./lib/combatMaps";
-import { playbackOf, startPlaylist } from "./lib/audio";
+import { channelsOf, startPlaylist } from "./lib/audio";
 import { deleteDraftRows, draftOfMap, readTarget } from "./lib/combatMapDraft";
 import { wallsOnMap } from "./lib/combatMapWalls";
 import { claimFile, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/fileClaims";
@@ -275,14 +275,13 @@ function musicLinkOf(ctx: QueryCtx, campaignId: Id<"campaigns">, mapId: Id<"comb
 
 /**
  * The GM set a map live: its attached playlist starts for the table (plan audio-player AU3). Nothing changes when the
- * map has no playlist, when that playlist is the one already playing (the music does not restart), or when it is
- * empty or a soundboard.
+ * map has no playlist, when that playlist is already playing as the music or as a layer (it does not restart), or when
+ * it is empty, a soundboard, or a layer with the most layers already playing (plan audio-player-v2 AV1).
  */
 async function startMapMusic(ctx: MutationCtx, campaignId: Id<"campaigns">, mapId: Id<"combatMaps">): Promise<void> {
   const link = await musicLinkOf(ctx, campaignId, mapId);
   if (link === null) return;
-  const playback = await playbackOf(ctx, campaignId);
-  if (playback?.trackId !== undefined && playback.playlistId === link.playlistId) return;
+  if ((await channelsOf(ctx, campaignId)).some((channel) => channel.playlistId === link.playlistId)) return;
   const playlist = await ctx.db.get("audioPlaylists", link.playlistId);
   if (playlist !== null) await startPlaylist(ctx, playlist);
 }

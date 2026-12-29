@@ -1,5 +1,6 @@
-import { MAX_TRACKS } from "../../src/lib/domain/audio/index";
+import { MAX_LAYERS, MAX_TRACKS, msUntilEnd, nextTrackId } from "../../src/lib/domain/audio/index";
 import { appError } from "../../src/lib/errors/app-error";
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { deleteBlob } from "./fileClaims";
@@ -51,7 +52,7 @@ export function playbackOf(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<
     .first();
 }
 
-type PlaybackPatch = Partial<Pick<Doc<"audioPlayback">, "trackId" | "playlistId" | "startedAt" | "pausedAt" | "shot">>;
+type PlaybackPatch = Partial<Pick<Doc<"audioPlayback">, "trackId" | "playlistId" | "startedAt" | "pausedAt" | "shot" | "touchedAt">>;
 
 /** Writes the campaign's playback row (made on the first write). An `undefined` field is cleared. */
 export async function writePlayback(ctx: MutationCtx, campaignId: Id<"campaigns">, patch: PlaybackPatch): Promise<void> {
@@ -68,21 +69,120 @@ export async function writePlayback(ctx: MutationCtx, campaignId: Id<"campaigns"
 /** Silence: no track, playlist or position. The last one-shot stays (it has played). */
 export const SILENCE: PlaybackPatch = { trackId: undefined, playlistId: undefined, startedAt: undefined, pausedAt: undefined };
 
-/** Starts a track for the table from its beginning. */
-export async function startTrack(ctx: MutationCtx, track: Doc<"audioTracks">): Promise<void> {
-  await writePlayback(ctx, track.campaignId, { trackId: track._id, playlistId: track.playlistId, startedAt: Date.now(), pausedAt: undefined });
+/** The campaign's playing layers (at most MAX_LAYERS; the take leaves room to see a row too many). */
+export function layersOf(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<Doc<"audioLayers">[]> {
+  return ctx.db
+    .query("audioLayers")
+    .withIndex("by_campaign", (q) => q.eq("campaignId", campaignId))
+    .take(MAX_LAYERS * 4);
 }
 
 /**
- * Starts a playlist: its first track in order, a random one when it shuffles. False when it has no track or is a
- * soundboard (nothing changes). AU3 calls it when a linked combat map goes live.
+ * Something that is playing (plan audio-player-v2 AV1): the one music channel (the `audioPlayback` row) or a layer
+ * (an `audioLayers` row). `touchedAt`: when a GM last acted on it (see AUTO_ADVANCE_MS).
  */
-export async function startPlaylist(ctx: MutationCtx, playlist: Doc<"audioPlaylists">): Promise<boolean> {
-  if (playlist.mode === "soundboard") return false;
+export type Channel =
+  | { kind: "music"; trackId: Id<"audioTracks">; playlistId: Id<"audioPlaylists"> | undefined; startedAt: number; pausedAt: number | undefined; touchedAt: number }
+  | { kind: "layer"; rowId: Id<"audioLayers">; trackId: Id<"audioTracks">; playlistId: Id<"audioPlaylists">; startedAt: number; pausedAt: undefined; touchedAt: number };
+
+/** Every playing channel of the campaign: the music (when a track plays or is paused) and the layers. */
+export async function channelsOf(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<Channel[]> {
+  const playback = await playbackOf(ctx, campaignId);
+  const layers = await layersOf(ctx, campaignId);
+  const music: Channel[] =
+    playback?.trackId === undefined || playback.startedAt === undefined
+      ? []
+      : [{ kind: "music", trackId: playback.trackId, playlistId: playback.playlistId, startedAt: playback.startedAt, pausedAt: playback.pausedAt, touchedAt: playback.touchedAt ?? playback.updatedAt }];
+  return [...music, ...layers.map((l): Channel => ({ kind: "layer", rowId: l._id, trackId: l.trackId, playlistId: l.playlistId, startedAt: l.startedAt, pausedAt: undefined, touchedAt: l.touchedAt }))];
+}
+
+/** Stops one channel: the music goes silent, a layer's row is deleted. */
+export async function stopChannel(ctx: MutationCtx, campaignId: Id<"campaigns">, channel: Channel): Promise<void> {
+  if (channel.kind === "music") await writePlayback(ctx, campaignId, SILENCE);
+  else await ctx.db.delete("audioLayers", channel.rowId);
+}
+
+/**
+ * The server moves a channel on by itself (no GM page open) for this long after a GM last acted on it; then the
+ * channel stops instead, so a forgotten playlist does not run scheduled functions for ever.
+ */
+export const AUTO_ADVANCE_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Schedules the move to the next track for the moment this one ends, when its length is known and it does not
+ * repeat. `audio.advance` acts only if the same track with the same start time still plays, so a pause, skip or
+ * stop in between makes it do nothing.
+ */
+export async function scheduleAdvance(ctx: MutationCtx, track: Doc<"audioTracks">, startedAt: number): Promise<void> {
+  if (track.repeat || track.durationMs === undefined) return;
+  await ctx.scheduler.runAfter(msUntilEnd(startedAt, track.durationMs, Date.now()), internal.audio.advance, { campaignId: track.campaignId, trackId: track._id, startedAt });
+}
+
+/**
+ * Starts a track for the table from its beginning: on its playlist's own layer when the playlist is layered (INVALID
+ * past MAX_LAYERS), else as the music. `touchedAt` is passed on by the server's own advance; absent = a GM acted now.
+ */
+export async function startTrack(ctx: MutationCtx, track: Doc<"audioTracks">, playlist: Doc<"audioPlaylists">, touchedAt?: number): Promise<void> {
+  const startedAt = Date.now();
+  const touched = touchedAt ?? startedAt;
+  if (playlist.layered === true && playlist.mode !== "soundboard") {
+    const layers = await layersOf(ctx, track.campaignId);
+    const own = layers.find((l) => l.playlistId === playlist._id);
+    if (own !== undefined) await ctx.db.patch("audioLayers", own._id, { trackId: track._id, startedAt, touchedAt: touched });
+    else if (layers.length >= MAX_LAYERS) throw appError("INVALID", `At most ${MAX_LAYERS} layers play at once. Stop one first.`);
+    else await ctx.db.insert("audioLayers", { campaignId: track.campaignId, playlistId: playlist._id, trackId: track._id, startedAt, touchedAt: touched });
+  } else {
+    await writePlayback(ctx, track.campaignId, { trackId: track._id, playlistId: track.playlistId, startedAt, pausedAt: undefined, touchedAt: touched });
+  }
+  await scheduleAdvance(ctx, track, startedAt);
+}
+
+/**
+ * Starts a playlist: its first track in order, a random one when it shuffles. Nothing changes when it has no track
+ * ("empty"), is a soundboard, or is a layer with MAX_LAYERS others playing ("full").
+ */
+export async function startPlaylist(ctx: MutationCtx, playlist: Doc<"audioPlaylists">): Promise<"started" | "empty" | "soundboard" | "full"> {
+  if (playlist.mode === "soundboard") return "soundboard";
   const tracks = await tracksOf(ctx, playlist._id);
   const first = playlist.mode === "shuffle" ? tracks[Math.floor(Math.random() * tracks.length)] : tracks[0];
-  if (first === undefined) return false;
-  await startTrack(ctx, first);
+  if (first === undefined) return "empty";
+  if (playlist.layered === true) {
+    const layers = await layersOf(ctx, playlist.campaignId);
+    if (layers.length >= MAX_LAYERS && !layers.some((l) => l.playlistId === playlist._id)) return "full";
+  }
+  await startTrack(ctx, first, playlist);
+  return "started";
+}
+
+/**
+ * Moves the channel that plays `trackId` on to its playlist's next track (in order, wrapping; a random other one when
+ * it shuffles); a soundboard or an emptied playlist stops the channel. It acts only while that track still plays and,
+ * when `startedAt` is given, only for that start, so two GM tabs, a retry or the server's own timer never skip twice
+ * (also in a one-track playlist, where the next track has the same id). False when nothing changed.
+ *
+ * `auto` (the server's timer, `audio.advance`): also nothing while paused, for a track that repeats now, or before the
+ * track's stored length has passed (its length was corrected after this timer was set; the newer timer acts). Past
+ * AUTO_ADVANCE_MS without a GM's action the channel stops.
+ */
+export async function advanceFrom(ctx: MutationCtx, campaignId: Id<"campaigns">, trackId: string, startedAt: number | undefined, auto: boolean): Promise<boolean> {
+  const channel = (await channelsOf(ctx, campaignId)).find((c) => c.trackId === trackId);
+  if (channel === undefined || (startedAt !== undefined && channel.startedAt !== startedAt)) return false;
+  const now = Date.now();
+  if (auto) {
+    const current = await ctx.db.get("audioTracks", channel.trackId);
+    if (channel.pausedAt !== undefined || current === null || current.repeat) return false;
+    if (current.durationMs === undefined || now < channel.startedAt + current.durationMs - 500) return false;
+    if (now - channel.touchedAt > AUTO_ADVANCE_MS) {
+      await stopChannel(ctx, campaignId, channel);
+      return true;
+    }
+  }
+  const playlist = channel.playlistId === undefined ? null : await ctx.db.get("audioPlaylists", channel.playlistId);
+  const tracks = playlist === null ? [] : await tracksOf(ctx, playlist._id);
+  const id = playlist === null ? null : nextTrackId<Id<"audioTracks">>(playlist.mode, tracks.map((t) => t._id), channel.trackId, (n) => Math.floor(Math.random() * n));
+  const track = tracks.find((t) => t._id === id);
+  if (track === undefined || playlist === null) await stopChannel(ctx, campaignId, channel);
+  else await startTrack(ctx, track, playlist, auto ? channel.touchedAt : undefined);
   return true;
 }
 
@@ -96,8 +196,8 @@ async function deleteTrackFile(ctx: MutationCtx, track: Doc<"audioTracks">): Pro
 }
 
 /**
- * Deletes tracks with their files. If one of them is what the table hears, the music stops; a one-shot naming one is
- * cleared (its sound is gone).
+ * Deletes tracks with their files. If one of them is what the table hears, the music stops, and a layer playing one
+ * stops; a one-shot naming one is cleared (its sound is gone).
  */
 export async function deleteTracks(ctx: MutationCtx, campaignId: Id<"campaigns">, tracks: readonly Doc<"audioTracks">[]): Promise<void> {
   if (tracks.length === 0) return;
@@ -108,6 +208,7 @@ export async function deleteTracks(ctx: MutationCtx, campaignId: Id<"campaigns">
     const shotGone = playback.shot !== undefined && ids.has(playback.shot.trackId);
     if (stop || shotGone) await writePlayback(ctx, campaignId, { ...(stop ? SILENCE : {}), ...(shotGone ? { shot: undefined } : {}) });
   }
+  for (const layer of await layersOf(ctx, campaignId)) if (ids.has(layer.trackId)) await ctx.db.delete("audioLayers", layer._id);
   for (const track of tracks) {
     await deleteTrackFile(ctx, track);
     await ctx.db.delete("audioTracks", track._id);
@@ -124,5 +225,6 @@ export async function detachAudioFile(ctx: MutationCtx, file: Doc<"files">): Pro
   const playback = await playbackOf(ctx, file.campaignId);
   if (playback?.trackId === track._id) await writePlayback(ctx, file.campaignId, SILENCE);
   if (playback?.shot?.trackId === track._id) await writePlayback(ctx, file.campaignId, { shot: undefined });
+  for (const layer of await layersOf(ctx, file.campaignId)) if (layer.trackId === track._id) await ctx.db.delete("audioLayers", layer._id);
   await ctx.db.delete("audioTracks", track._id);
 }

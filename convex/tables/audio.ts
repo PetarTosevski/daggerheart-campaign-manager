@@ -24,6 +24,11 @@ export const audioTables = {
     mode: playlistModeValidator,
     /** Fade in and out of its tracks, in ms (0 to MAX_FADE_MS). */
     fadeMs: v.number(),
+    /**
+     * Plays alongside the music, on its own channel (ambience: rain, a tavern crowd; plan audio-player-v2 AV1).
+     * Widened; absent = false: the playlist shares the one music channel.
+     */
+    layered: v.optional(v.boolean()),
     createdAt: v.number(),
   }).index("by_campaign", ["campaignId"]),
 
@@ -37,6 +42,11 @@ export const audioTables = {
     volume: v.number(),
     /** The track loops on its own instead of moving to the next. */
     repeat: v.boolean(),
+    /**
+     * The track's length in ms, reported by a GM's device the first time it loads the track (AV1). Widened; absent =
+     * not known yet. With it the server moves the table on at the track's end without a GM page open.
+     */
+    durationMs: v.optional(v.number()),
     order: v.number(),
     createdAt: v.number(),
   })
@@ -58,7 +68,26 @@ export const audioTables = {
     pausedAt: v.optional(v.number()),
     /** The last one-shot sound (soundboard): each listener plays it once when `nonce` changes and `at` is recent. */
     shot: v.optional(v.object({ trackId: v.id("audioTracks"), at: v.number(), nonce: v.number() })),
+    /**
+     * When a GM last acted on the music (AV1; the server's own advance keeps it). Widened; absent = `updatedAt`. Past
+     * AUTO_ADVANCE_MS without one the server stops moving the music on (convex/lib/audio.ts).
+     */
+    touchedAt: v.optional(v.number()),
     updatedAt: v.number(),
+  }).index("by_campaign", ["campaignId"]),
+
+  /**
+   * A layered playlist that is playing (AV1): one row per playing layer, at most MAX_LAYERS per campaign and one per
+   * playlist. The row is deleted when the layer stops. Read by every member with `audioPlayback`.
+   */
+  audioLayers: defineTable({
+    campaignId: v.id("campaigns"),
+    playlistId: v.id("audioPlaylists"),
+    trackId: v.id("audioTracks"),
+    /** The server time (ms) at which the track's position 0 falls. */
+    startedAt: v.number(),
+    /** When a GM last acted on this layer (the server's own advance keeps it; convex/lib/audio.ts AUTO_ADVANCE_MS). */
+    touchedAt: v.number(),
   }).index("by_campaign", ["campaignId"]),
 
   /**

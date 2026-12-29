@@ -62,3 +62,16 @@ describe("audio rules (AU1)", () => {
     expect(trackPosition({ startedAt: 0 }, 25_000, false, 10)).toBe(25);
   });
 });
+
+describe("track lengths (AV1)", () => {
+  it("keeps a usable length and refuses the rest", async () => {
+    const { cleanDuration, msUntilEnd, MAX_TRACK_MS } = await import("@/lib/domain/audio");
+    expect(cleanDuration(61_234.6)).toBe(61_235);
+    expect(cleanDuration(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(cleanDuration(Number.NaN)).toBeNull();
+    expect(cleanDuration(5)).toBeNull();
+    expect(cleanDuration(MAX_TRACK_MS + 1)).toBeNull();
+    expect(msUntilEnd(1_000, 60_000, 31_000)).toBe(30_000);
+    expect(msUntilEnd(1_000, 60_000, 90_000)).toBe(0);
+  });
+});

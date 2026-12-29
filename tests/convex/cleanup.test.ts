@@ -223,6 +223,7 @@ async function seedCampaign(t: Test, userId: Id<"users">, deletedAt: number | un
     const playlistId = await ins("audioPlaylists", { campaignId: c, name: "Tavern", mode: "sequential", fadeMs: 1000, createdAt: now });
     const trackId = await ins("audioTracks", { campaignId: c, playlistId, name: "Fire", source: { kind: "url", url: "https://example.com/fire.mp3" }, volume: 1, repeat: false, order: 0, createdAt: now });
     await ins("audioPlayback", { campaignId: c, trackId, playlistId, startedAt: now, updatedAt: now });
+    await ins("audioLayers", { campaignId: c, playlistId, trackId, startedAt: now, touchedAt: now });
     await ins("audioLinks", { campaignId: c, target: "world", playlistId });
     // A GM sprite pack with one uploaded sprite and its image (sprite packs P0); the map uses it.
     const packId = await ins("spritePacks", { campaignId: c, name: "Standing stones", extends: "forest", createdBy: userId, createdAt: now, updatedAt: now });

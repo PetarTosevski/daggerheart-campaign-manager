@@ -237,6 +237,10 @@ const PURGE_STEPS: ((ctx: MutationCtx, c: Id<"campaigns">, budget: Budget) => Pr
     await deleteRows(ctx, budget, "audioLinks", rows);
   },
   async (ctx, c, budget) => {
+    const rows = await ctx.db.query("audioLayers").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "audioLayers", rows);
+  },
+  async (ctx, c, budget) => {
     const rows = await ctx.db.query("audioPlayback").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
     await deleteRows(ctx, budget, "audioPlayback", rows);
   },

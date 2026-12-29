@@ -3,31 +3,36 @@ import { v, type Infer } from "convex/values";
 import {
   clampFade,
   clampVolume,
+  cleanDuration,
   cleanName,
   cleanTrackUrl,
   DEFAULT_FADE_MS,
   isAllowedAudio,
   MAX_AUDIO_CAMPAIGN_BYTES,
   MAX_AUDIO_FILE_BYTES,
+  MAX_LAYERS,
   MAX_PLAYLIST_NAME,
   MAX_PLAYLISTS,
   MAX_TRACK_NAME,
   MAX_TRACKS,
   nameFromSource,
-  nextTrackId,
 } from "../src/lib/domain/audio/index";
 import { appError } from "../src/lib/errors/app-error";
-import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
+  advanceFrom,
   campaignTracks,
+  channelsOf,
   deleteTracks,
+  layersOf,
   loadPlaylist,
   loadTrack,
   playbackOf,
-  SILENCE,
+  scheduleAdvance,
   startPlaylist,
   startTrack,
+  stopChannel,
   tracksOf,
   uploadedBytes,
   writePlayback,
@@ -51,24 +56,29 @@ async function trackUrl(ctx: QueryCtx, track: Doc<"audioTracks">): Promise<strin
   return file === null ? null : ctx.storage.getUrl(file.storageId).catch(() => null);
 }
 
+/** A playing track as a listener needs it: the music, or one layer. */
+const playingValidator = v.object({
+  trackId: v.id("audioTracks"),
+  playlistId: v.id("audioPlaylists"),
+  name: v.string(),
+  playlist: v.string(),
+  url: v.union(v.string(), v.null()),
+  volume: v.number(),
+  repeat: v.boolean(),
+  fadeMs: v.number(),
+  /** The track's length (ms) when a GM's device has reported it. A GM's device reports it while it is absent. */
+  durationMs: v.optional(v.number()),
+  /** The server time (ms) of the track's position 0. */
+  startedAt: v.number(),
+  /** Set while paused (the music only): the position (ms) it stopped at. */
+  pausedAt: v.optional(v.number()),
+});
+
 const nowPlayingValidator = v.object({
   /** The table's music; null = silence. */
-  track: v.union(
-    v.null(),
-    v.object({
-      trackId: v.id("audioTracks"),
-      name: v.string(),
-      playlist: v.string(),
-      url: v.union(v.string(), v.null()),
-      volume: v.number(),
-      repeat: v.boolean(),
-      fadeMs: v.number(),
-      /** The server time (ms) of the track's position 0. */
-      startedAt: v.number(),
-      /** Set while paused: the position (ms) it stopped at. */
-      pausedAt: v.optional(v.number()),
-    }),
-  ),
+  track: v.union(v.null(), playingValidator),
+  /** The layers playing alongside it (ambience), at most MAX_LAYERS. */
+  layers: v.array(playingValidator),
   /** The last one-shot sound: played once per `nonce`, and only while `at` is recent. */
   shot: v.union(v.null(), v.object({ url: v.string(), volume: v.number(), at: v.number(), nonce: v.number() })),
 });
@@ -83,28 +93,33 @@ export const nowPlaying = campaignQuery({
   args: {},
   returns: nowPlayingValidator,
   handler: async (ctx): Promise<NowPlaying> => {
-    const playback = await playbackOf(ctx, ctx.campaign._id);
-    if (playback === null) return { track: null, shot: null };
-    const track = playback.trackId === undefined ? null : await ctx.db.get("audioTracks", playback.trackId);
-    const playlist = track === null ? null : await ctx.db.get("audioPlaylists", track.playlistId);
-    const shotTrack = playback.shot === undefined ? null : await ctx.db.get("audioTracks", playback.shot.trackId);
+    const campaignId = ctx.campaign._id;
+    const playback = await playbackOf(ctx, campaignId);
+    const layers = await layersOf(ctx, campaignId);
+    const playing = async (trackId: Doc<"audioTracks">["_id"], startedAt: number, pausedAt?: number): Promise<Infer<typeof playingValidator> | null> => {
+      const track = await ctx.db.get("audioTracks", trackId);
+      const playlist = track === null ? null : await ctx.db.get("audioPlaylists", track.playlistId);
+      if (track === null || playlist === null) return null;
+      return {
+        trackId: track._id,
+        playlistId: playlist._id,
+        name: track.name,
+        playlist: playlist.name,
+        url: await trackUrl(ctx, track),
+        volume: track.volume,
+        repeat: track.repeat,
+        fadeMs: playlist.fadeMs,
+        ...(track.durationMs === undefined ? {} : { durationMs: track.durationMs }),
+        startedAt,
+        ...(pausedAt === undefined ? {} : { pausedAt }),
+      };
+    };
+    const shotTrack = playback?.shot === undefined ? null : await ctx.db.get("audioTracks", playback.shot.trackId);
     const shotUrl = shotTrack === null ? null : await trackUrl(ctx, shotTrack);
     return {
-      track:
-        track === null || playlist === null || playback.startedAt === undefined
-          ? null
-          : {
-              trackId: track._id,
-              name: track.name,
-              playlist: playlist.name,
-              url: await trackUrl(ctx, track),
-              volume: track.volume,
-              repeat: track.repeat,
-              fadeMs: playlist.fadeMs,
-              startedAt: playback.startedAt,
-              ...(playback.pausedAt === undefined ? {} : { pausedAt: playback.pausedAt }),
-            },
-      shot: playback.shot === undefined || shotTrack === null || shotUrl === null ? null : { url: shotUrl, volume: shotTrack.volume, at: playback.shot.at, nonce: playback.shot.nonce },
+      track: playback?.trackId === undefined || playback.startedAt === undefined ? null : await playing(playback.trackId, playback.startedAt, playback.pausedAt),
+      layers: (await Promise.all(layers.map((l) => playing(l.trackId, l.startedAt)))).filter((l) => l !== null),
+      shot: playback?.shot === undefined || shotTrack === null || shotUrl === null ? null : { url: shotUrl, volume: shotTrack.volume, at: playback.shot.at, nonce: playback.shot.nonce },
     };
   },
 });
@@ -116,6 +131,8 @@ const libraryValidator = v.object({
       name: v.string(),
       mode: playlistModeValidator,
       fadeMs: v.number(),
+      /** Plays alongside the music, on its own channel. */
+      layered: v.boolean(),
       tracks: v.array(
         v.object({
           _id: v.id("audioTracks"),
@@ -156,6 +173,7 @@ export const library = gmQuery({
           name: p.name,
           mode: p.mode,
           fadeMs: p.fadeMs,
+          layered: p.layered === true,
           tracks: await Promise.all(
             all
               .filter((t) => t.playlistId === p._id)
@@ -197,18 +215,31 @@ export const createPlaylist = gmMutation({
   },
 });
 
-/** GM: one change to a playlist: its name, mode or fade (rule 12: a single field). */
+/** Stops whatever plays from a playlist: the music when it is this playlist's, and its layer. */
+async function stopPlaylist(ctx: MutationCtx, playlist: Doc<"audioPlaylists">): Promise<void> {
+  for (const channel of await channelsOf(ctx, playlist.campaignId)) if (channel.playlistId === playlist._id) await stopChannel(ctx, playlist.campaignId, channel);
+}
+
+/**
+ * GM: one change to a playlist: its name, mode, fade, or whether it is a layer (rule 12: a single field). Changing
+ * `layered` stops what the playlist plays (it would be on the wrong channel).
+ */
 export const updatePlaylist = gmMutation({
   args: {
     playlistId: v.string(),
-    change: v.union(v.object({ name: v.string() }), v.object({ mode: playlistModeValidator }), v.object({ fadeMs: v.number() })),
+    change: v.union(v.object({ name: v.string() }), v.object({ mode: playlistModeValidator }), v.object({ fadeMs: v.number() }), v.object({ layered: v.boolean() })),
   },
   returns: v.null(),
   handler: async (ctx, { playlistId, change }) => {
     const playlist = await loadPlaylist(ctx, ctx.campaign._id, playlistId);
     if ("name" in change) await ctx.db.patch("audioPlaylists", playlist._id, { name: cleanName(change.name, MAX_PLAYLIST_NAME, playlist.name) });
     else if ("mode" in change) await ctx.db.patch("audioPlaylists", playlist._id, { mode: change.mode });
-    else await ctx.db.patch("audioPlaylists", playlist._id, { fadeMs: clampFade(change.fadeMs) });
+    else if ("layered" in change) {
+      if ((playlist.layered === true) !== change.layered) {
+        await stopPlaylist(ctx, playlist);
+        await ctx.db.patch("audioPlaylists", playlist._id, { layered: change.layered });
+      }
+    } else await ctx.db.patch("audioPlaylists", playlist._id, { fadeMs: clampFade(change.fadeMs) });
     return null;
   },
 });
@@ -314,6 +345,12 @@ export const addUrlTrack = gmMutation({
   },
 });
 
+/** Sets the server's end-of-track timer for a track that is playing now (not paused). */
+async function scheduleIfPlaying(ctx: MutationCtx, track: Doc<"audioTracks">): Promise<void> {
+  const channel = (await channelsOf(ctx, track.campaignId)).find((c) => c.trackId === track._id);
+  if (channel !== undefined && channel.pausedAt === undefined) await scheduleAdvance(ctx, track, channel.startedAt);
+}
+
 /** GM: one change to a track: its name, volume (for the table) or repeat. */
 export const updateTrack = gmMutation({
   args: { trackId: v.string(), change: v.union(v.object({ name: v.string() }), v.object({ volume: v.number() }), v.object({ repeat: v.boolean() })) },
@@ -322,7 +359,11 @@ export const updateTrack = gmMutation({
     const track = await loadTrack(ctx, ctx.campaign._id, trackId);
     if ("name" in change) await ctx.db.patch("audioTracks", track._id, { name: cleanName(change.name, MAX_TRACK_NAME, track.name) });
     else if ("volume" in change) await ctx.db.patch("audioTracks", track._id, { volume: clampVolume(change.volume) });
-    else await ctx.db.patch("audioTracks", track._id, { repeat: change.repeat });
+    else {
+      await ctx.db.patch("audioTracks", track._id, { repeat: change.repeat });
+      // Repeat switched off while the track plays: the server's timer for its end was never set.
+      if (!change.repeat && track.repeat) await scheduleIfPlaying(ctx, { ...track, repeat: false });
+    }
     return null;
   },
 });
@@ -356,12 +397,31 @@ export const removeTrack = gmMutation({
 
 // ---------------------------------------------------------------- playback
 
-/** GM: plays a track for the table from its beginning. */
+/**
+ * GM: the track's length, reported by the GM's device when it has loaded the track (its `loadedmetadata` event). Stored
+ * when none is known or it differs by more than a second; if the track is playing, the server's timer for its end is
+ * set. An unusable length (a live stream) changes nothing.
+ */
+export const setDuration = gmMutation({
+  args: { trackId: v.string(), durationMs: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { trackId, durationMs }) => {
+    const track = await loadTrack(ctx, ctx.campaign._id, trackId);
+    const clean = cleanDuration(durationMs);
+    if (clean === null || (track.durationMs !== undefined && Math.abs(track.durationMs - clean) <= 1000)) return null;
+    await ctx.db.patch("audioTracks", track._id, { durationMs: clean });
+    await scheduleIfPlaying(ctx, { ...track, durationMs: clean });
+    return null;
+  },
+});
+
+/** GM: plays a track for the table from its beginning (as the music, or on its playlist's layer). */
 export const play = gmMutation({
   args: { trackId: v.string() },
   returns: v.null(),
   handler: async (ctx, { trackId }) => {
-    await startTrack(ctx, await loadTrack(ctx, ctx.campaign._id, trackId));
+    const track = await loadTrack(ctx, ctx.campaign._id, trackId);
+    await startTrack(ctx, track, await loadPlaylist(ctx, ctx.campaign._id, track.playlistId));
     return null;
   },
 });
@@ -372,14 +432,15 @@ export const playPlaylist = gmMutation({
   returns: v.null(),
   handler: async (ctx, { playlistId }) => {
     const playlist = await loadPlaylist(ctx, ctx.campaign._id, playlistId);
-    if (!(await startPlaylist(ctx, playlist))) {
-      throw appError("INVALID", playlist.mode === "soundboard" ? "A soundboard plays one sound at a time." : "That playlist has no tracks yet.");
-    }
+    const result = await startPlaylist(ctx, playlist);
+    if (result === "soundboard") throw appError("INVALID", "A soundboard plays one sound at a time.");
+    if (result === "empty") throw appError("INVALID", "That playlist has no tracks yet.");
+    if (result === "full") throw appError("INVALID", `At most ${MAX_LAYERS} layers play at once. Stop one first.`);
     return null;
   },
 });
 
-/** GM: pauses the table's music where it is. Nothing playing, or paused already: nothing changes. */
+/** GM: pauses the table's music where it is (layers play on). Nothing playing, or paused already: nothing changes. */
 export const pause = gmMutation({
   args: {},
   returns: v.null(),
@@ -398,40 +459,49 @@ export const resume = gmMutation({
   handler: async (ctx) => {
     const playback = await playbackOf(ctx, ctx.campaign._id);
     if (playback?.trackId === undefined || playback.pausedAt === undefined) return null;
-    await writePlayback(ctx, ctx.campaign._id, { startedAt: Date.now() - playback.pausedAt, pausedAt: undefined });
-    return null;
-  },
-});
-
-/** GM: stops the table's music. */
-export const stop = gmMutation({
-  args: {},
-  returns: v.null(),
-  handler: async (ctx) => {
-    if ((await playbackOf(ctx, ctx.campaign._id))?.trackId !== undefined) await writePlayback(ctx, ctx.campaign._id, SILENCE);
+    const startedAt = Date.now() - playback.pausedAt;
+    await writePlayback(ctx, ctx.campaign._id, { startedAt, pausedAt: undefined, touchedAt: Date.now() });
+    const track = await ctx.db.get("audioTracks", playback.trackId);
+    if (track !== null) await scheduleAdvance(ctx, track, startedAt);
     return null;
   },
 });
 
 /**
- * GM: moves on from `fromTrackId` to its playlist's next track (in order, wrapping; a random other one when it
- * shuffles). Called by the Skip button and by the GM's browser when a track ends. It only acts while `fromTrackId` is
- * still what plays, so two GM tabs, or a retry, never skip twice. A soundboard or an emptied playlist goes silent.
+ * GM: stops what plays from one playlist (the music when it is that playlist's, or its layer), or with no playlist
+ * everything: the music and every layer.
+ */
+export const stop = gmMutation({
+  args: { playlistId: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { playlistId }) => {
+    const campaignId = ctx.campaign._id;
+    for (const channel of await channelsOf(ctx, campaignId)) if (playlistId === undefined || channel.playlistId === playlistId) await stopChannel(ctx, campaignId, channel);
+    return null;
+  },
+});
+
+/**
+ * GM: moves on from `fromTrackId` to its playlist's next track (`lib/audio:advanceFrom`). Called by the Skip button
+ * and by the GM's browser when a track ends, for the music or a layer. It only acts while `fromTrackId` is still what
+ * plays (and, with `fromStartedAt`, still from that start), so two GM tabs, or a retry, never skip twice.
  */
 export const next = gmMutation({
-  args: { fromTrackId: v.string() },
+  args: { fromTrackId: v.string(), fromStartedAt: v.optional(v.number()) },
   returns: v.object({ advanced: v.boolean() }),
-  handler: async (ctx, { fromTrackId }) => {
-    const campaignId = ctx.campaign._id;
-    const playback = await playbackOf(ctx, campaignId);
-    if (playback?.trackId === undefined || playback.trackId !== fromTrackId) return { advanced: false };
-    const playlist = playback.playlistId === undefined ? null : await ctx.db.get("audioPlaylists", playback.playlistId);
-    const tracks = playlist === null ? [] : await tracksOf(ctx, playlist._id);
-    const id = playlist === null ? null : nextTrackId<Id<"audioTracks">>(playlist.mode, tracks.map((t) => t._id), playback.trackId, (n) => Math.floor(Math.random() * n));
-    const track = tracks.find((t) => t._id === id);
-    if (track === undefined) await writePlayback(ctx, campaignId, SILENCE);
-    else await startTrack(ctx, track);
-    return { advanced: true };
+  handler: async (ctx, { fromTrackId, fromStartedAt }) => ({ advanced: await advanceFrom(ctx, ctx.campaign._id, fromTrackId, fromStartedAt, false) }),
+});
+
+/**
+ * The server's end-of-track timer (set by `lib/audio:scheduleAdvance`): moves a finished track on when no GM page did.
+ * Nothing when the track was paused, skipped, stopped or restarted since (`advanceFrom`, auto).
+ */
+export const advance = internalMutation({
+  args: { campaignId: v.id("campaigns"), trackId: v.id("audioTracks"), startedAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { campaignId, trackId, startedAt }) => {
+    await advanceFrom(ctx, campaignId, trackId, startedAt, true);
+    return null;
   },
 });
 

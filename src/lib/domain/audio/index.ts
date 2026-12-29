@@ -18,6 +18,19 @@ export const MAX_AUDIO_CAMPAIGN_BYTES = 300 * 1024 * 1024;
 /** Longest fade in or out. */
 export const MAX_FADE_MS = 10_000;
 export const DEFAULT_FADE_MS = 1000;
+/** Layered playlists (ambience) playing at once, beside the music (plan audio-player-v2 AV1). */
+export const MAX_LAYERS = 4;
+/** A stored track length: at least a tenth of a second, at most 12 hours. */
+export const MIN_TRACK_MS = 100;
+export const MAX_TRACK_MS = 12 * 60 * 60 * 1000;
+
+/** A reported track length as stored (whole ms), or null when it is not a usable length (NaN, a live stream's Infinity). */
+export function cleanDuration(ms: number): number | null {
+  return Number.isFinite(ms) && ms >= MIN_TRACK_MS && ms <= MAX_TRACK_MS ? Math.round(ms) : null;
+}
+
+/** How long (ms, never negative) until a track of `durationMs` that started at `startedAt` ends. */
+export const msUntilEnd = (startedAt: number, durationMs: number, now: number) => Math.max(0, startedAt + durationMs - now);
 
 /** Audio types an upload may have, as the browser records them. */
 export const AUDIO_TYPES = ["audio/mpeg", "audio/ogg", "audio/wav", "audio/x-wav", "audio/flac", "audio/x-flac", "audio/mp4", "audio/x-m4a", "audio/webm"] as const;

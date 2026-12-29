@@ -134,7 +134,7 @@ describe("what the table hears (AU1)", () => {
       vi.setSystemTime(1_000_000);
       const { gm, player, campaignId, link } = await setup();
       const now = () => player.query(api.audio.nowPlaying, { campaignId });
-      expect(await now()).toEqual({ track: null, shot: null });
+      expect(await now()).toEqual({ track: null, layers: [], shot: null });
       const trackId = await link("road");
       await gm.mutation(api.audio.play, { campaignId, trackId });
       expect((await now()).track).toMatchObject({ trackId, name: "road", playlist: "Tavern night", url: "https://example.com/road.mp3", startedAt: 1_000_000, volume: 1, repeat: false });

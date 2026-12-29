@@ -140,6 +140,7 @@ const CAMPAIGN_SCOPED = [
   "audioPlaylists",
   "audioTracks",
   "audioPlayback",
+  "audioLayers",
   "audioLinks",
   "journals",
   "journalPages",

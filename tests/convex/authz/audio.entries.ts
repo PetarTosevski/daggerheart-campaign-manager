@@ -31,6 +31,7 @@ const audio: Area = {
     { fn: api.audio.addFileTrack, access: "gm", args: () => ({ playlistId: ids.playlistId }) },
     { fn: api.audio.updateTrack, access: "gm", args: () => ({ trackId: ids.trackId, change: { volume: 0.5 } }) },
     { fn: api.audio.moveTrack, access: "gm", args: () => ({ trackId: ids.trackId, direction: "down" }) },
+    { fn: api.audio.setDuration, access: "gm", args: () => ({ trackId: ids.trackId, durationMs: 60_000 }) },
     { fn: api.audio.play, access: "gm", args: () => ({ trackId: ids.trackId }) },
     { fn: api.audio.playPlaylist, access: "gm", args: () => ({ playlistId: ids.playlistId }) },
     { fn: api.audio.pause, access: "gm" },
