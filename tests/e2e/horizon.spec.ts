@@ -118,6 +118,18 @@ test("dcm-bxp.17: Echo sanctuaries, Locate Soul Echoes and regions; players see 
   await region.getByRole("checkbox", { name: /The party knows this rumor/ }).click();
   await expect(region.getByRole("checkbox", { name: /The party knows this rumor/ })).toBeChecked();
 
+  // The dice tables in the marker's editor (HF pp.174-175, dcm-bxp.17 Q8): a sanctuary roll into the notes, a rolled name applied.
+  await page.getByRole("complementary", { name: "Selected token" }).getByRole("button", { name: "Sanctuary", exact: true }).click();
+  const tools = page.getByTestId("sanctuary-tools");
+  await tools.getByRole("button", { name: "Roll this sanctuary" }).click();
+  await expect(tools.getByRole("status")).toHaveText("Sanctuary rolled: the results are in the notes.");
+  await expect(page.getByRole("region", { name: "Edit Sanctuary" }).getByLabel("Notes")).toHaveValue(/Sanctuary roll \(HF p\.174\)\nTrade & Exports \(d20 \d+\)/);
+  await tools.getByRole("button", { name: /Roll a name/ }).click();
+  const pick = tools.getByTestId("name-roll").getByRole("button", { name: /^Name it / }).first();
+  const named = (await pick.innerText()).replace("Name it ", "").trim();
+  await pick.click();
+  await expect(page.getByRole("region", { name: `Edit ${named}` })).toBeVisible();
+
   // Collecting the Echo raises the Soul Echoes count.
   await panel.getByRole("button", { name: "Collect the Echo" }).click();
   // The party stands in another hex than the sanctuary's: the GM is warned and collects anyway (dcm-bxp.17 Q6).

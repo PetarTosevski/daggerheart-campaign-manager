@@ -233,6 +233,8 @@ const crawl: Entry[] = [
   },
   { fn: api.trackers.horizon.collectEcho, access: "gm", world: H, setup: echoSanctuary, args: () => ({ tokenId: 1 }), expect: GM_ONLY },
   { fn: api.trackers.horizon.locateEchoes, access: "gm", world: H, setup: (w) => echoSanctuary(w).then(() => partyOnHex(w)), args: () => ({ seekersAlerted: true }), expect: GM_ONLY },
+  { fn: api.trackers.horizon.generateSanctuary, access: "gm", world: H, setup: sanctuary, args: () => ({ tokenId: 1 }), expect: GM_ONLY },
+  { fn: api.trackers.horizon.rollSettlementName, access: "gm", world: H, expect: GM_ONLY },
   { fn: api.trackers.horizon.setSeekersAlerted, access: "gm", world: H, setup: located, args: () => ({ alerted: true }), expect: GM_ONLY },
 ];
 

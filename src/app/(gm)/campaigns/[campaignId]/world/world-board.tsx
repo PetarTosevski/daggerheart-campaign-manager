@@ -51,6 +51,7 @@ import { tokenType, tokenTypes } from "@/lib/world/token-types";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import type { MapView as MapViewData } from "../../../../../../convex/maps";
+import { SanctuaryTools } from "./sanctuary-tools";
 import { CrawlKnown, CrawlRegionsPanel, overtakenRegion, unusedEncounters } from "./crawl-regions";
 import { CrawlInfo, HexCrawlPanel } from "./hex-panel";
 import { JourneyBar, SpeedPicker } from "./journey-bar";
@@ -833,6 +834,7 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
           actions={actions}
           onSendParty={horizon ? null : (t) => void moveParty({ x: t.x, y: t.y })}
           footer={<MapImageControl campaignId={campaignId} hasUpload={!!state.customMap} isCustom={isCustom} scaleKm={state.scaleKm} />}
+          tools={horizon ? (t) => <SanctuaryTools key={t.id} campaignId={campaignId} token={t} actions={actions} /> : undefined}
         >
           {crawl ? (
             <>

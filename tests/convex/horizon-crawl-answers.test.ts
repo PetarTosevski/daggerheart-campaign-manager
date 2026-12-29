@@ -99,6 +99,32 @@ describe("Horizon hex crawl: the 2026-10-30 answers (dcm-bxp.17)", () => {
     expect((await crawl()).echoes.every((e) => e.collected)).toBe(true);
   });
 
+  it("the sanctuary roll lands in the marker's notes; the name roll stores nothing", async () => {
+    const { gm, campaignId, sanctuaryAt } = await setup();
+    const id = await sanctuaryAt({ q: 12, r: 10 });
+    const token = async (tokenId: number) => (await gm.query(api.maps.get, { campaignId })).state.tokens.find((x) => x.id === tokenId)!;
+    await gm.mutation(api.maps.updateToken, { campaignId, id, patch: { notes: "Old shrine." } });
+    const { lines } = await gm.mutation(api.trackers.horizon.generateSanctuary, { campaignId, tokenId: id, idempotencyKey: key() });
+    expect(lines.map((l) => l.split(" (")[0])).toEqual(["Trade & Exports", "Quirk", "Crisis", "Drive", "Political System", "Size", "Population"]);
+    expect((await token(id)).notes).toBe(`Old shrine.\n\nSanctuary roll (HF p.174)\n${lines.join("\n")}`);
+    // Not a sanctuary, gone, or no room in the notes: refused.
+    const { id: ruin } = await gm.mutation(api.maps.addToken, { campaignId, type: "ruins", x: 10, y: 10, idempotencyKey: key() });
+    const generate = (tokenId: number) => gm.mutation(api.trackers.horizon.generateSanctuary, { campaignId, tokenId, idempotencyKey: key() });
+    expect(errorCode(await generate(ruin).catch((e) => e))).toBe("INVALID");
+    expect(errorCode(await generate(999).catch((e) => e))).toBe("INVALID");
+    await gm.mutation(api.maps.updateToken, { campaignId, id, patch: { notes: "x".repeat(1990) } });
+    expect(errorCode(await generate(id).catch((e) => e))).toBe("INVALID");
+    expect((await token(id)).notes).toHaveLength(1990);
+
+    const name = await gm.mutation(api.trackers.horizon.rollSettlementName, { campaignId, idempotencyKey: key() });
+    expect(name.rolls).toHaveLength(2);
+    for (const r of name.rolls) expect(r >= 1 && r <= 100).toBe(true);
+    expect(name.names).toHaveLength(2);
+    const [a, b] = name.elements as [string[], string[]];
+    expect(a.some((x) => b.some((y) => name.names[0] === `${x}${y.toLowerCase()}`))).toBe(true);
+    expect((await token(id)).name).toBe("Sanctuary");
+  });
+
   it("a region stays one piece and encircles no empty hex", async () => {
     const { gm, campaignId, paint } = await setup();
     const region = async (h: Hex) => (await gm.query(api.maps.get, { campaignId })).state.hexCrawl?.hexes.find((x) => x.q === h.q && x.r === h.r)?.region;

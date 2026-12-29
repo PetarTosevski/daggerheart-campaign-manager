@@ -14,7 +14,7 @@ Status: Review. Frame: Journey to Horizon only (frame-exclusive; the server refu
 | 5 | p.176: "the nearest sanctuary with a Soul Echo" | On a tie the GM picks which bearing the players get | Built here |
 | 6 | p.177: collecting a Soul Echo | Allowed anywhere, with a warning when the party is not in the sanctuary's hex | Built here |
 | 7 | p.170: "The shape of the region can be whatever you want, as long as you don't encircle empty hexes." | Painting that leaves a region in more than one piece or encircles empty hexes is refused | Built here |
-| 8 | pp.174-175: sanctuary and settlement-name generators | Add both | NOT built: the tables' text is not in the repository |
+| 8 | pp.174-175: sanctuary and settlement-name generators | Add both | Built in RB5 (`TASK-RB5-SANCTUARY-GENERATORS.md`) |
 
 ## What changed
 

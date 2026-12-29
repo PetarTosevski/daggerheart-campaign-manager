@@ -44,12 +44,13 @@ import {
   type Region,
 } from "../../src/lib/world/hex-crawl";
 import { mapImageSize, SANCTUARY_TYPE, tokenHex } from "../../src/lib/world/map-state";
+import { rollSanctuary, rollSettlementName as rollName, SANCTUARY_NOTES_HEADER, sanctuaryLines } from "../../src/lib/world/sanctuary-tables";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { rollDie } from "../lib/dice";
 import { gainFear } from "../lib/fear";
 import { campaignQuery, keyedGmMutation, type Once } from "../lib/functions";
-import { listMapTokens, saveScalars, tokenRow, writableMap } from "../lib/maps";
+import { listMapTokens, saveScalars, tokenRow, toToken, writableMap, writeToken } from "../lib/maps";
 import type { RestHook } from "../lib/restHooks";
 import { postRuleNote, ruleMode } from "../lib/ruleModes";
 import {
@@ -476,6 +477,47 @@ export const locateEchoes = keyedGmMutation({
       await writeTracker(ctx, campaign._id, crawlTracker.key, { ...state, located }, TRACKER_SCHEMA_VERSION);
       return { bearing: result };
     });
+  },
+});
+
+/** Longest marker notes (`mapTokenSchema`). */
+const TOKEN_NOTES_MAX = 2000;
+
+/**
+ * HF p.174, "Dice tables for creating sanctuaries": rolls a d20, a d12, two d10s, a d8, a d6 and a d4 and writes the
+ * seven results under the sanctuary marker's notes (user answer 2026-10-30, dcm-bxp.17 Q8). Each call is a new roll
+ * added below what is there; the GM edits the notes freely ("take what's useful from this process and leave the
+ * rest"). INVALID when the marker is gone, is not a sanctuary, or its notes have no room.
+ */
+export const generateSanctuary = keyedGmMutation({
+  args: { tokenId: v.number() },
+  returns: v.object({ lines: v.array(v.string()) }),
+  handler: (ctx, { tokenId }) => {
+    assertTrackerFrame(ctx.campaign, crawlTracker);
+    const campaignId = ctx.campaign._id;
+    return ctx.once("horizon_generate_sanctuary", { tokenId }, async () => {
+      const row = Number.isInteger(tokenId) && tokenId > 0 ? await tokenRow(ctx, campaignId, tokenId) : null;
+      if (row === null || row.type !== SANCTUARY_TYPE) throw appError("INVALID", "Pick a sanctuary marker on the map.");
+      const lines = sanctuaryLines(rollSanctuary(rollDie));
+      const token = toToken(row);
+      const notes = [token.notes.trimEnd(), [SANCTUARY_NOTES_HEADER, ...lines].join("\n")].filter((part) => part !== "").join("\n\n");
+      if (notes.length > TOKEN_NOTES_MAX) throw appError("INVALID", "The marker's notes have no room for the roll: shorten them first.");
+      await writeToken(ctx, campaignId, row._id, { ...token, notes });
+      return { lines };
+    });
+  },
+});
+
+/**
+ * HF p.175, Settlement Name: "roll a d100 twice and combine one element from each result." Answers the two results,
+ * their elements and a name in each order; stores nothing (the GM applies a name with `maps.updateToken`).
+ */
+export const rollSettlementName = keyedGmMutation({
+  args: {},
+  returns: v.object({ rolls: v.array(v.number()), elements: v.array(v.array(v.string())), names: v.array(v.string()) }),
+  handler: (ctx) => {
+    assertTrackerFrame(ctx.campaign, crawlTracker);
+    return ctx.once("horizon_settlement_name", {}, async () => rollName(rollDie));
   },
 });
 

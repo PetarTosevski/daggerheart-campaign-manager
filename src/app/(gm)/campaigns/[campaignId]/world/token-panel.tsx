@@ -75,6 +75,7 @@ export function TokenPanel({
   onSendParty,
   children,
   footer,
+  tools,
 }: {
   tokens: MapToken[];
   types: TokenType[];
@@ -87,6 +88,8 @@ export function TokenPanel({
   onSendParty: ((t: MapToken) => void) | null;
   children?: ReactNode;
   footer?: ReactNode;
+  /** Extra tools for the selected marker, under its notes (Horizon: the sanctuary and name dice tables). */
+  tools?: (t: MapToken) => ReactNode;
 }) {
   const selType = selected ? tokenType(types, selected.type) : null;
   const dists = selected ? distances(selected) : [];
@@ -109,6 +112,7 @@ export function TokenPanel({
             placeholder="Who lives here, what happened, secrets…"
             onSave={(notes) => actions.updateToken(selected.id, { notes })}
           />
+          {tools?.(selected)}
           <label className="flex flex-col gap-1 text-[12px] text-[#9fb2b6]">
             Type
             <select className="fld" value={selected.type} onChange={(e) => actions.updateToken(selected.id, { type: e.target.value })}>
