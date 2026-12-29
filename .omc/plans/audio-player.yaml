@@ -1,0 +1,107 @@
+# Music and sound player (2026-12-29). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER (2026-12-29): wanted a player "for a while"; asked how Foundry's works; then: playlists attach to BOTH the
+#   combat map and the world map; upload limits "IDK" (orchestrator default below); phone app "sure, whatever".
+# DECISIONS (Foundry's choices unless noted):
+#   - Control: GM only. Players see what is playing and set their own volume (kept on the device).
+#   - Playlists: mode sequential | shuffle | soundboard; fade in ms. Tracks: name, volume, repeat.
+#   - Sources: an uploaded file (ORCHESTRATOR DEFAULT, user undecided: 20 MB per file, 300 MB per campaign;
+#     mp3, ogg, wav, flac, m4a, webm) or a direct https link to an audio file.
+#   - One table-wide "now playing" per campaign; every member's browser plays it from the same start time.
+#   - Links: a combat map's playlist starts when the GM sets that map live; the world map's playlist has a play
+#     button on the world page (the app has no "switch to the world map" moment). ORCHESTRATOR READING of
+#     "attach to both"; confirm with the user in the report.
+#   - NOT in this plan: sounds placed on the map (heard by token position), layered playback, streaming services.
+title: Music and sound player
+plan: audio-player
+waves:
+  - wave: 1
+    tracers:
+      - id: AU1
+        beads: [dcm-tpbk]
+        goal: "Server: tables audioPlaylists, audioTracks, audioPlayback (one row per campaign) and audioLinks; file kind 'audio' through the existing upload path (access-checked, rate-limited URL; size and type allowlist; byte check; rejected files deleted); GM functions for playlists, tracks, playback (play, pause, resume, stop, next, one-shot) and links; a member query for what is playing; campaign purge covers the new tables."
+        depends_on: []
+        owns:
+          - convex/tables/audio.ts
+          - convex/schema.ts
+          - convex/audio.ts
+          - convex/lib/audio.ts
+          - convex/tables/files.ts
+          - convex/lib/files.ts
+          - convex/lib/fileClaims.ts
+          - convex/uploadNotices.ts
+          - convex/cleanup.ts
+          - convex/_generated/api.d.ts
+          - src/lib/domain/audio/**
+          - src/components/uploads/**
+          - tests/unit/audio/**
+          - tests/convex/audio*.test.ts
+          - tests/convex/authz/audio.entries.ts
+          - tests/convex/authz/audio.test.ts
+          - tests/convex/cleanup.test.ts
+          - tests/convex/schema-guard.test.ts
+          - docs/data-model.md
+          - docs/tasks/TASK-AU1-AUDIO-SERVER.md
+        reads:
+          - convex/lib/functions.ts
+          - convex/combatMaps.ts
+          - docs/best-practices.md
+        acceptance:
+          - every public function is in tests/convex/authz/audio.entries.ts (anonymous, outsider, player, GM); players can read what is playing and nothing else
+          - an upload over 20 MB, of a type off the allowlist, or past the campaign's 300 MB is refused and its file deleted; bytes that are not audio are removed by the byte check (convex tests)
+          - next() only advances from the track the caller names, so two GM tabs do not skip twice (convex test)
+          - deleting a track or playlist that is playing stops it and deletes its file; the campaign purge removes all four tables (convex tests)
+          - pnpm lint:web, pnpm typecheck:web, pnpm test pass
+  - wave: 2
+    tracers:
+      - id: AU2
+        beads: [dcm-tpbk]
+        goal: "Web: a sound dock on every campaign page. Members hear the table's music from the shared start time, see the track name, have their own volume and mute (kept on the device) and a 'turn sound on' prompt when the browser blocks playback. The GM's panel manages playlists and tracks (upload, link, rename, volume, repeat, order), plays, pauses, stops, skips and fires soundboard one-shots; the GM's browser advances to the next track when one ends."
+        depends_on: [AU1]
+        owns:
+          - src/components/audio/**
+          - src/app/(gm)/campaigns/[campaignId]/layout.tsx
+          - tests/unit/audio/**
+          - tests/e2e/audio-player.spec.ts
+          - docs/tasks/TASK-AU2-AUDIO-WEB.md
+        reads:
+          - src/components/lorekeeper/**
+          - src/lib/use-intent.ts
+        acceptance:
+          - a GM adds a linked track and plays it; a second browser signed in as a player shows the same track as playing and its audio element points at it (e2e)
+          - the dock's queries sit inside an error boundary; no mutation is fired from an effect (the next-track call comes from the audio element's ended event)
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
+  - wave: 3
+    tracers:
+      - id: AU3
+        beads: [dcm-tpbk]
+        goal: "Links: the GM attaches a playlist to a combat map (it starts when that map is set live) and to the world map (a play button on the world page)."
+        depends_on: [AU2]
+        owns:
+          - convex/combatMaps.ts
+          - convex/lib/combatMaps.ts
+          - src/components/audio/**
+          - src/components/combat-map/maps/maps-panel.tsx
+          - src/app/(gm)/campaigns/[campaignId]/world/**
+          - tests/convex/audio-links.test.ts
+          - docs/tasks/TASK-AU3-AUDIO-LINKS.md
+        reads:
+          - convex/audio.ts
+        acceptance:
+          - setting a linked combat map live starts its playlist; a map with no link leaves the music alone (convex test)
+          - the world page shows the play button only when a playlist is linked
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
+  - wave: 4
+    tracers:
+      - id: AU4
+        beads: [dcm-tpbk]
+        goal: "Phone app (apps/mobile, Expo): members hear the table's music and set their own volume. GM controls stay on the web in this tracer."
+        depends_on: [AU2]
+        owns:
+          - apps/mobile/**
+          - docs/tasks/TASK-AU4-AUDIO-PHONE.md
+        reads:
+          - convex/audio.ts
+          - docs/phone-client.md
+        acceptance:
+          - pnpm --filter @dualityheart/mobile run check passes
