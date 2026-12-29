@@ -1,0 +1,36 @@
+# Universal VTT map import (2026-12-29). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2026-12-29): after comparing the app with the VTTs that support Daggerheart, the user asked which gap
+#   is the simplest build ("map import with walls") and said "yes plan it as a tracer and start building".
+# SCOPE (first version): image, grid, walls and doors. Lights are NOT imported (reported to the GM as a count).
+title: Universal VTT map import
+plan: uvtt-import
+waves:
+  - wave: 1
+    tracers:
+      - id: UV1
+        beads: [dcm-p8b1]
+        goal: "A GM picks a Universal VTT file (.dd2vtt, .df2vtt, .uvtt: JSON with a base64 map image, resolution.pixels_per_grid, line_of_sight polylines and portals) under New map. The app makes a combat map from the image (the existing upload: imageUploadUrl, attachImage), lines the grid up from pixels_per_grid (setGrid) and imports line_of_sight and objects_line_of_sight as walls and portals as doors (closed or open as in the file) in one mutation. Tooling only: no game mechanic changes."
+        depends_on: []
+        owns:
+          - src/lib/domain/combat-map/uvtt.ts
+          - convex/combatMapWalls.ts
+          - src/components/combat-map/maps/uvtt-import.tsx
+          - src/components/combat-map/maps/maps-panel.tsx
+          - tests/unit/combat-map/uvtt.test.ts
+          - tests/convex/combat-map-uvtt.test.ts
+          - tests/convex/authz/combat-maps.entries.ts
+          - tests/e2e/combat-map-uvtt.spec.ts
+          - docs/tasks/TASK-UV1-UVTT-IMPORT.md
+        reads:
+          - convex/combatMaps.ts
+          - convex/lib/combatMapWalls.ts
+          - convex/lib/combatMapDraft.ts
+          - src/components/combat-map/maps/image-upload.tsx
+          - src/lib/domain/combat-map/walls.ts
+        acceptance:
+          - the parser turns a file's line_of_sight and portals into wall and door runs in squares, splits runs over 64 points, drops runs with no length, keeps at most 400 runs (longest first) and reports what it skipped (unit test)
+          - the parser refuses a file that is not Universal VTT, has no image, or is larger than 64 x 64 squares, with a plain message (unit test)
+          - combatMapWalls.importRuns adds the runs to a published image map in one call, GM only, within MAX_WALL_RUNS, and refuses a map with a draft (convex test, authz matrix)
+          - in the browser a GM imports a small file and sees the map with its walls (e2e)
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
