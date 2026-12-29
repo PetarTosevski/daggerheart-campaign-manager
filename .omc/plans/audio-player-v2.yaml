@@ -59,6 +59,7 @@ waves:
         depends_on: [AV1]
         owns:
           - src/components/audio/**
+          - src/components/app-bar/index.tsx
           - tests/unit/audio/**
           - tests/e2e/audio-player.spec.ts
           - tests/e2e/audio-layers.spec.ts
