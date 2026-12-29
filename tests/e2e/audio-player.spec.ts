@@ -78,7 +78,9 @@ test("the GM plays a track and the player's page follows it", async ({ browser }
     await expect(theirs.getByRole("button", { name: /Stop/ })).toHaveCount(0);
     await expect(theirs.getByText("Playlists")).toHaveCount(0);
 
-    // The track is two seconds long and the GM's page moves the table on when it ends: with one track it starts again.
+    // The GM's device reported the track's length when it loaded it (AV2), so the server can move on by itself.
+    await expect.poll(async () => (await client.query(api.audio.nowPlaying, { campaignId })).track?.durationMs ?? 0).toBeGreaterThan(1_000);
+    // The track is two seconds long and the table moves on when it ends: with one track it starts again.
     const first = (await client.query(api.audio.nowPlaying, { campaignId })).track!.startedAt;
     await expect.poll(async () => (await client.query(api.audio.nowPlaying, { campaignId })).track?.startedAt ?? 0, { timeout: 20_000 }).toBeGreaterThan(first);
 
@@ -90,7 +92,8 @@ test("the GM plays a track and the player's page follows it", async ({ browser }
     // Silence: a player has nothing to set, so their pill and panel go.
     await expect(player.getByTestId("sound-pill")).toHaveCount(0);
     await expect(dock.getByText("Nothing is playing.")).toBeVisible();
-    await expect(player.getByTestId("table-audio")).not.toHaveAttribute("src", TRACK_URL);
+    // The stopped track fades out (one second) and its element is removed.
+    await expect(player.getByTestId("table-audio")).toHaveCount(0);
   } finally {
     await table.close();
   }

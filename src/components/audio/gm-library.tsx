@@ -24,7 +24,7 @@ const ACCEPT = [...AUDIO_TYPES, ".mp3", ".ogg", ".oga", ".wav", ".flac", ".m4a",
  * link, set each track's volume and repeat, reorder, and play. Every control sends one intent (rule 12). Loaded as its
  * own chunk the first time a GM opens the dock; the dock wraps it in an error boundary (rule 11).
  */
-export function GmLibrary({ campaignId, playingId }: { campaignId: Id<"campaigns">; playingId: string | null }) {
+export function GmLibrary({ campaignId, playingIds }: { campaignId: Id<"campaigns">; playingIds: readonly string[] }) {
   const library = useQuery(api.audio.library, { campaignId });
   const create = useMutation(api.audio.createPlaylist);
   const [name, setName] = useState("");
@@ -63,7 +63,7 @@ export function GmLibrary({ campaignId, playingId }: { campaignId: Id<"campaigns
       )}
       {library.playlists.length === 0 ? <p className="snd-dim">{SOUND.empty}</p> : null}
       {library.playlists.map((playlist) => (
-        <PlaylistBox key={playlist._id} campaignId={campaignId} playlist={playlist} playingId={playingId} />
+        <PlaylistBox key={playlist._id} campaignId={campaignId} playlist={playlist} playingIds={playingIds} />
       ))}
       <p className="snd-dim">
         {megabytes(library.bytesUsed)} of {megabytes(library.bytesMax)} of uploads used. {SOUND.limits}
@@ -72,11 +72,12 @@ export function GmLibrary({ campaignId, playingId }: { campaignId: Id<"campaigns
   );
 }
 
-function PlaylistBox({ campaignId, playlist, playingId }: { campaignId: Id<"campaigns">; playlist: Playlist; playingId: string | null }) {
+function PlaylistBox({ campaignId, playlist, playingIds }: { campaignId: Id<"campaigns">; playlist: Playlist; playingIds: readonly string[] }) {
   const update = useMutation(api.audio.updatePlaylist);
   const remove = useMutation(api.audio.removePlaylist);
   const playAll = useMutation(api.audio.playPlaylist);
   const [confirming, setConfirming] = useState(false);
+  const [pendingLayered, setPendingLayered] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const run = (call: Promise<unknown>) => {
     setError(null);
@@ -106,6 +107,29 @@ function PlaylistBox({ campaignId, playlist, playingId }: { campaignId: Id<"camp
           </BrandButton>
         )}
       </div>
+      {playlist.mode === "soundboard" ? null : (
+        <label className="snd-check">
+          {/* A layer (ambience: rain, a crowd) plays on its own channel beside the music; changing this stops it. */}
+          <input
+            type="checkbox"
+            checked={pendingLayered ?? playlist.layered}
+            onChange={(e) => {
+              const layered = e.target.checked;
+              // Shown at once (rule 12); the server's answer, or its refusal, takes over when it arrives.
+              setPendingLayered(layered);
+              setError(null);
+              update({ campaignId, playlistId, change: { layered } }).then(
+                () => setPendingLayered(null),
+                (reason: unknown) => {
+                  setPendingLayered(null);
+                  setError(errorMessage(reason));
+                },
+              );
+            }}
+          />
+          {SOUND.layered}
+        </label>
+      )}
       {playlist.tracks.length === 0 ? (
         <p className="snd-dim">{SOUND.noTracks}</p>
       ) : (
@@ -116,7 +140,7 @@ function PlaylistBox({ campaignId, playlist, playingId }: { campaignId: Id<"camp
               campaignId={campaignId}
               track={track}
               soundboard={playlist.mode === "soundboard"}
-              playing={track._id === playingId}
+              playing={playingIds.includes(track._id)}
               first={index === 0}
               last={index === playlist.tracks.length - 1}
               onError={setError}

@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BrandButton, brandButton } from "@/components/brand/buttons";
+import { SoundBarButton } from "@/components/audio/bar-button";
 import { SlotBoundary } from "@/components/party/session/boundary";
 import { SigilIcon } from "@/components/lorekeeper/sigil";
 
@@ -202,6 +203,8 @@ export function CombatAppBarFrame({ campaignId, isGm, header, onPlayers, setting
             <SlotBoundary fallback={<LorekeeperLink campaignId={campaignId} />}>
               <LorekeeperPill campaignId={campaignId} />
             </SlotBoundary>
+            {/* Plan audio-player-v2 AV2: the sound dock's button (on the map it has no floating pill). */}
+            <SoundBarButton />
             <BrandButton ref={fullScreenButton} variant="tool" icon aria-label={FULL_SCREEN_LABEL} onClick={hide}>
               <Maximize2 strokeWidth={2} aria-hidden="true" />
             </BrandButton>

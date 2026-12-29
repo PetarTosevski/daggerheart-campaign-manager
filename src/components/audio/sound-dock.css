@@ -176,6 +176,42 @@
     min-height: 44px;
   }
 }
+/* The layers playing beside the music (AV2) and a playlist's "plays alongside" switch. */
+.snd-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.snd-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: #b9c2bf;
+  font-size: 13px;
+  cursor: pointer;
+}
+/* On the Combat Map the dock opens from the app bar's sound button (bar-button.tsx): under the bar, on the right, and
+   over the HUD (the bar itself is z-index 200). Only the "turn sound on" pill still shows there. */
+.snd-dock[data-place="bar"] {
+  top: calc(var(--snd-bar-h, 56px) + 8px);
+  right: 16px;
+  bottom: auto;
+  left: auto;
+  z-index: 190;
+  align-items: flex-end;
+}
+@media (max-width: 1180px) {
+  .snd-dock[data-place="bar"] {
+    --snd-bar-h: 52px;
+  }
+}
+.snd-dock[data-place="bar"] .snd-panel {
+  max-height: min(calc(100 * var(--dvh) - var(--snd-bar-h, 56px) - 96px), 640px);
+}
 /* The Combat Map fills the screen with its own panels: the pill is a round icon there, so it covers less. */
 .snd-dock[data-compact="true"] .snd-pill {
   width: 44px;
