@@ -58,6 +58,9 @@ Screens, in the bottom bar and the More menu:
 - Campaign dashboard, party and character sheet, combat map, and sessions.
 - World, Characters and Locations, notes, Lorekeeper, and the campaign tome.
 - GM only: adversaries, sprite packs, combat tools, and combat and world editing.
+- The table's music, layers and one-shot sounds, on every campaign screen (AV3, `apps/mobile/src/features/audio`): a
+  row above the tab bar with what plays, mute and this phone's own volume. The GM's controls are on the website. It
+  needs a build that contains `expo-audio`.
 
 Dice on the phone play the numbers the server returned. The phone does not roll
 locally and then submit that roll.
@@ -167,6 +170,11 @@ Covered by jest with the Convex fixtures; still to try on a phone against a real
 - [ ] Load Campaign lists archived campaigns under "Archived": Open for every member, Restore for the creator.
 - [ ] Players: the creator makes a member co-GM and back, invites by email as Player or Co-GM; a co-GM can remove
       players but not other co-GMs.
+
+## Table music: device checks (AV3)
+
+Nothing of the sound has been heard on a device yet. The list is in `docs/tasks/TASK-AV3-AUDIO-PHONE.md`, "Not tried on
+a device".
 
 ## Not done
 

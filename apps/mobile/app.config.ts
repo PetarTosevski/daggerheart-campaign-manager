@@ -101,6 +101,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           microphonePermission: false,
         },
       ],
+      // The table's music (dcm-tpbk): playback only, and only while the app is open. The plugin's defaults would ask for
+      // the microphone and add the background audio mode.
+      ["expo-audio", { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false }],
       // The splash the root layout holds until the brand fonts load (src/shell/splash-gate.ts).
       ["expo-splash-screen", { backgroundColor: ink, image: "./assets/icon.png", imageWidth: 160 }],
     ],

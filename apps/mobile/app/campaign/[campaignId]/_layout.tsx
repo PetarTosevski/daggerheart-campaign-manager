@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MarkOpened } from "../../../src/features/account/mark-opened";
+import { TableSound } from "../../../src/features/audio/table-sound";
 import { CampaignProvider, firstParam, useCampaignState } from "../../../src/shell/campaign-provider";
 import { LiveOffline } from "../../../src/shell/offline";
 import { CampaignBanners, CampaignReadOnlyFrame } from "../../../src/shell/read-only";
@@ -65,6 +66,8 @@ function CampaignShell({ campaignId }: { campaignId: string }) {
               </Stack.Protected>
             </Stack>
           </View>
+          {/* Outside the Stack: the music goes on while the screens change. Keyed by campaign: another table, other players. */}
+          {campaign ? <TableSound campaignId={campaign._id} key={campaign._id} /> : null}
           {campaign ? <CampaignTabBar campaignId={campaign._id} isGm={isGm} /> : null}
         </View>
       </CampaignReadOnlyFrame>

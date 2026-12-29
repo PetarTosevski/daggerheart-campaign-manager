@@ -35,3 +35,10 @@ test("a site that is not https is refused at build time", () => {
   expect(() => configFor({ EXPO_PUBLIC_SITE_URL: "http://localhost:3000" })).toThrow(/https/);
   expect(() => configFor({ EXPO_PUBLIC_SITE_URL: "not a url" })).toThrow(/https/);
 });
+
+test("expo-audio only plays: no microphone, no background audio (dcm-tpbk)", () => {
+  expect(configFor({}).plugins).toContainEqual([
+    "expo-audio",
+    { microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false },
+  ]);
+});

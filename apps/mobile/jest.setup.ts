@@ -43,3 +43,13 @@ jest.mock("convex/react", () => {
         : actual.usePaginatedQuery(ref, ...args),
   };
 });
+
+// expo-audio is a native module. Its fake players record what they were told (test/features/audio/fake-players.ts).
+jest.mock("expo-audio", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { mockCreateAudioPlayer } = require("./test/features/audio/fake-players") as typeof import("./test/features/audio/fake-players");
+  return {
+    createAudioPlayer: jest.fn(mockCreateAudioPlayer),
+    setAudioModeAsync: jest.fn(() => Promise.resolve()),
+  };
+});

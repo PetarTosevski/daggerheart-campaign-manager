@@ -26,6 +26,8 @@ type Props = {
   children: ReactNode;
   /** Heading over the message; a slot names itself ("Fear"), a whole screen keeps the default. */
   title?: string;
+  /** Shown instead of the error screen, for a small part of a page (the music row). */
+  fallback?: (retry: () => void) => ReactNode;
 };
 
 type State = { error: unknown; attempt: number };
@@ -50,6 +52,7 @@ export class QueryBoundary extends Component<Props, State> {
 
   override render() {
     const { error, attempt } = this.state;
+    if (error !== null && this.props.fallback) return this.props.fallback(this.retry);
     if (error !== null) return <QueryError error={error} onRetry={this.retry} title={this.props.title} />;
     return <Fragment key={attempt}>{this.props.children}</Fragment>;
   }
