@@ -6,6 +6,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { PlaceMusic } from "@/components/audio/place-music";
 import { BrandButton } from "@/components/brand/buttons";
 import { designAsset } from "@/lib/design-assets";
 import {
@@ -527,6 +528,8 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
                   🖌 Paint
                 </BrandButton>
               ) : null}
+              {/* Plan audio-player AU3: the world map's playlist, with a Play button. */}
+              {isGm ? <PlaceMusic campaignId={campaignId} target="world" label="the world map" play /> : null}
               {isGm ? (
                 <BrandButton variant="tool" className="tip" data-tip="Player view · V" aria-pressed={preview} onClick={togglePlayer}>
                   {preview ? "✎ GM view" : "👁 Player view"}

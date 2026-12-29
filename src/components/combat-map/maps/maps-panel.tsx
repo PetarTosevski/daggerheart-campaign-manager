@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PlaceMusic } from "@/components/audio/place-music";
 import { BrandButton, brandButton } from "@/components/brand/buttons";
 import { errorMessage } from "@/lib/convex-errors";
 import { useIntent } from "@/lib/use-intent";
@@ -253,6 +254,8 @@ function MapRow({
             {confirmDelete ? "Confirm delete" : "Delete"}
           </BrandButton>
         </span>
+        {/* Plan audio-player AU3: this map's playlist starts when the map is set live. */}
+        <PlaceMusic campaignId={campaignId} target={map._id} label={map.name} />
         {duplicate.error ? (
           <span role="alert" className="cm-err">
             {duplicate.error}

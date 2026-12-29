@@ -193,3 +193,13 @@
     width: 100%;
   }
 }
+/* The playlist picker of a place (place-music.tsx): on a combat map's row and in the world map's toolbar. */
+.snd-place {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.snd-place .snd-select {
+  max-width: 180px;
+}

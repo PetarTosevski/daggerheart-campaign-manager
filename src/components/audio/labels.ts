@@ -30,6 +30,8 @@ export const SOUND = {
   deleteList: "Delete playlist",
   confirmDelete: "Delete it and its tracks",
   keep: "Keep it",
+  noMusic: "No music",
+  playHere: "Play",
   modes: { sequential: "In order", shuffle: "Shuffled", soundboard: "Soundboard" },
 } as const;
 
