@@ -230,6 +230,24 @@ const PURGE_STEPS: ((ctx: MutationCtx, c: Id<"campaigns">, budget: Budget) => Pr
     const rows = await ctx.db.query("spritePacks").withIndex("by_campaign_updated", (q) => q.eq("campaignId", c)).take(budget.left);
     await deleteRows(ctx, budget, "spritePacks", rows);
   },
+  // The music and sound player (plan audio-player AU1). An uploaded track's bytes are a `files` row (kind "audio"),
+  // deleted with the campaign's files below.
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("audioLinks").withIndex("by_campaign_target", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "audioLinks", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("audioPlayback").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "audioPlayback", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("audioTracks").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "audioTracks", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("audioPlaylists").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "audioPlaylists", rows);
+  },
   async (ctx, c, budget) => {
     const rows = await ctx.db.query("files").withIndex("by_campaign_kind", (q) => q.eq("campaignId", c)).take(budget.left);
     await deleteRows(ctx, budget, "files", rows, (row) => row.storageId);

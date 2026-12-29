@@ -11,6 +11,8 @@ import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 
 export const UPLOAD_REJECTED = "That file isn't a real PNG/JPEG/WebP/GIF image, so it was removed.";
+/** The same for a track of the music and sound player (kind "audio", plan audio-player AU1). */
+export const AUDIO_REJECTED = "That file isn't a real MP3/OGG/WAV/FLAC/M4A/WebM audio file, so it was removed.";
 
 type Props = {
   /** The upload screen's file kind. */
@@ -52,7 +54,7 @@ function Notices({ kind, scope, className }: Props) {
           key={notice._id}
           className="m-0 flex items-center gap-2 rounded-[8px] border border-danger-line bg-danger-bg px-2.5 py-1.5 text-[13px] text-danger"
         >
-          <span className="flex-1">{UPLOAD_REJECTED}</span>
+          <span className="flex-1">{kind === "audio" ? AUDIO_REJECTED : UPLOAD_REJECTED}</span>
           <BrandButton
             variant="neutral"
             size="sm"

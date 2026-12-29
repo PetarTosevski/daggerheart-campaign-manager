@@ -9,6 +9,8 @@ export const fileKindValidator = v.union(
   v.literal("photoImport"),
   v.literal("combatMap"),
   v.literal("sprite"),
+  /** An uploaded track of the music and sound player (plan audio-player AU1); `refId` is its playlist's id. */
+  v.literal("audio"),
 );
 
 export const fileTables = {

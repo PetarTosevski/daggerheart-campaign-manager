@@ -1,6 +1,7 @@
 import { makeFunctionReference } from "convex/server";
 import { v } from "convex/values";
 
+import { sniffAudioType } from "../../src/lib/domain/audio/index";
 import { PHOTO_TYPES } from "../../src/lib/import/photo-types";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, type MutationCtx } from "../_generated/server";
@@ -9,6 +10,7 @@ import { readSheet, saveSheet } from "./characterSheet";
 import { saveSummary, storedEntry } from "./codex";
 import { saveScalars, writableMap } from "./maps";
 import { deleteBlob, deleteOwnFile, type FileKind } from "./fileClaims";
+import { detachAudioFile } from "./audio";
 import { ownFileUrl } from "./ownFiles";
 
 // The upload helpers live in ./fileClaims (dcm-uh6r); callers may keep importing them from here.
@@ -58,6 +60,12 @@ export const checkUploadBytes = internalAction({
   handler: async (ctx, { fileId, storageId, contentType, kind }) => {
     const blob = await ctx.storage.get(storageId);
     if (blob === null) return null;
+    if (kind === "audio") {
+      // A track (plan audio-player AU1): its bytes must be an audio container; which one the upload said does not matter.
+      const head = new Uint8Array(await blob.slice(0, SNIFF_BYTES).arrayBuffer());
+      if (sniffAudioType(head) === null) await ctx.runMutation(rejectRef, { fileId, storageId, found: null });
+      return null;
+    }
     const found = sniffImageType(new Uint8Array(await blob.slice(0, SNIFF_BYTES).arrayBuffer()));
     if (found !== null && (contentType === undefined || found === contentType)) return null;
     const photo = kind === "photoImport";
@@ -130,6 +138,7 @@ async function noticeScope(ctx: MutationCtx, file: Doc<"files">): Promise<string
     }
     case "map":
     case "photoImport":
+    case "audio":
       return file.campaignId;
   }
 }
@@ -190,6 +199,9 @@ async function detachFile(ctx: MutationCtx, file: Doc<"files">): Promise<void> {
       if (map?.image?.fileId === file._id) await ctx.db.patch("combatMaps", map._id, { image: undefined, updatedAt: Date.now() });
       return;
     }
+    case "audio":
+      await detachAudioFile(ctx, file);
+      return;
     case "sprite": {
       const id = ctx.db.normalizeId("spritePackSprites", file.refId);
       const sprite = id === null ? null : await ctx.db.get("spritePackSprites", id);
