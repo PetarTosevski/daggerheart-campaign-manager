@@ -71,7 +71,9 @@ test("the HUD hand passes axe in every state, fits tablets and the phone's Hand 
     await expect(hand.getByTestId("hud-hand-folded")).toBeVisible();
     await expectNoSeriousA11yViolations(player, HAND);
 
-    // The landscape tablet: no sideways scroll, the map in view above the hand; folded and shown.
+    // The landscape tablet: no sideways scroll, the map in view above the hand; folded and shown. Tablets and phones
+    // are touch screens: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(player);
     await player.setViewportSize({ width: 1024, height: 768 });
     await player.getByTestId("combat-hud").evaluate((el) => el.scrollIntoView({ block: "end" }));
     await expectFitsViewport(player);

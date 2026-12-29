@@ -269,6 +269,8 @@ test("an adversary's portrait and full name on the disc, the popover rows and th
 
     // Phone: the dragon's art and its full name, wrapped (at most three lines) on screen.
     await client.mutation(api.combatSpotlight.gmTake, { campaignId, tokenId: dragon._id, idempotencyKey: key() });
+    // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+    await emulateTouch(player);
     await player.setViewportSize({ width: 390, height: 844 });
     await player.goto(s.url);
     const phone = player.getByRole("img", { name: `Spotlight: ${dragon.name}` });
