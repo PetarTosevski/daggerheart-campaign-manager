@@ -75,3 +75,35 @@ waves:
         acceptance:
           - the three specs pass with their phone and tablet parts under emulateTouch (Playwright, hand-started servers)
           - pnpm lint:web and pnpm typecheck:web pass
+  - wave: 4
+    tracers:
+      - id: RB4
+        beads: [dcm-bxp.17]
+        goal: "Horizon hex crawl, the user's 2026-10-30 answers that are not built yet (TASK-LN-N1 Q1, Q2, Q5, Q6, Q7): moving the party into an overtaken region is refused unless the GM confirms an override; an Encounter-table 2 rolls two more entries on its own (a further 2 is rerolled, no chains); Locate Soul Echoes asks the GM to pick when sanctuaries tie for nearest; Collect Echo warns when the party is not in the sanctuary's hex and still allows it; painting a region onto a hex is refused when it would leave the region in two pieces or encircle empty hexes (HF p.170). Q3 and Q4 are built. Q8 (sanctuary and settlement-name generators, HF pp.174-175) is NOT in this tracer: the tables' text is not in the repository."
+        depends_on: []
+        owns:
+          - src/lib/world/hex-crawl.ts
+          - src/lib/world/hex-regions.ts
+          - convex/trackers/horizon.ts
+          - convex/maps.ts
+          - convex/lib/maps.ts
+          - src/app/(gm)/campaigns/[campaignId]/world/**
+          - tests/unit/world/**
+          - tests/unit/world-hex-regions.test.ts
+          - tests/convex/horizon*.test.ts
+          - tests/convex/world-hex*.test.ts
+          - tests/convex/authz/world.entries.ts
+          - tests/e2e/horizon.spec.ts
+          - docs/tasks/TASK-RB4-HEX-CRAWL.md
+        reads:
+          - docs/tasks/TASK-LN-N1.md
+          - src/lib/world/hex.ts
+          - src/lib/world/map-state.ts
+          - convex/lib/restHooks.ts
+        acceptance:
+          - moveToHex into a hex of an overtaken region is refused with a ConvexError code and passes with override true (convex test)
+          - a generated or added encounter of 2 is stored as two entries, neither a 2 (unit test with fixed dice)
+          - locateEchoes with two equally near sanctuaries returns the ties and takes the GM's pick (convex test)
+          - the GM's crawl view says whether the party is in each Echo sanctuary's hex (convex test); the panel warns before collecting outside it
+          - painting a hex that is not next to its region, repainting one that splits it, and a paint that encircles an empty hex are refused with a ConvexError code (unit and convex tests)
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
