@@ -107,3 +107,29 @@ waves:
           - the GM's crawl view says whether the party is in each Echo sanctuary's hex (convex test); the panel warns before collecting outside it
           - painting a hex that is not next to its region, repainting one that splits it, and a paint that encircles an empty hex are refused with a ConvexError code (unit and convex tests)
           - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
+  - wave: 5
+    tracers:
+      - id: RB5
+        beads: [dcm-bxp.17]
+        goal: "Horizon hex crawl, answer 8 of 2026-10-30 (TASK-LN-N1 Q8, option a): the sanctuary generator (HF p.174: d20 Trade & Exports, d12 Quirk, d10 Crisis, d10 Drive, d8 Political System, d6 Size, d4 Population) and the settlement-name generator (HF p.175: d100 twice, combine one element from each result). The GM rolls both from a marker's editor on the world map: the sanctuary roll is written into the sanctuary marker's notes, the name roll offers names the GM applies to the marker. The book is in .reference-private (local only; never needed by build or tests)."
+        depends_on: [RB4]
+        owns:
+          - src/lib/world/sanctuary-tables.ts
+          - convex/trackers/horizon.ts
+          - src/app/(gm)/campaigns/[campaignId]/world/**
+          - tests/unit/world/**
+          - tests/convex/horizon*.test.ts
+          - tests/convex/authz/world.entries.ts
+          - tests/e2e/horizon.spec.ts
+          - docs/tasks/TASK-RB5-SANCTUARY-GENERATORS.md
+          - docs/tasks/TASK-RB4-HEX-CRAWL.md
+        reads:
+          - docs/tasks/TASK-LN-N1.md
+          - convex/lib/maps.ts
+          - convex/lib/dice.ts
+        acceptance:
+          - every table has one entry per die face; the name table has 100 rows (unit test)
+          - a Political System 8 gives two systems (unit test with fixed dice)
+          - generateSanctuary writes the rolled lines into a sanctuary marker's notes, GM only, Horizon only (convex test, authz matrix)
+          - rollSettlementName returns two d100 rolls, their elements and a name built from one element of each (convex test, authz matrix)
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
