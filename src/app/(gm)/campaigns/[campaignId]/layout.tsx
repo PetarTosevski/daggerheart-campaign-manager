@@ -2,6 +2,7 @@ import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
 import { preloadQuery } from "convex/nextjs";
 import { Suspense, type ReactNode } from "react";
 
+import { SoundDock } from "@/components/audio/sound-dock";
 import { LorekeeperDrawer } from "@/components/lorekeeper/drawer";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -49,6 +50,8 @@ export default async function CampaignLayout({
         {children}
         {/* D13 L7: the Lorekeeper pill and drawer on every campaign page (its panel loads on first open). */}
         <LorekeeperDrawer />
+        {/* Plan audio-player AU2: the table's music and its controls on every campaign page. */}
+        <SoundDock />
       </PreloadedShell>
     </Suspense>
   );
