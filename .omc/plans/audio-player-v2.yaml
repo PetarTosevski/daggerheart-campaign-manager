@@ -30,6 +30,7 @@ waves:
           - convex/tables/audio.ts
           - convex/audio.ts
           - convex/lib/audio.ts
+          - convex/combatMaps.ts
           - convex/cleanup.ts
           - convex/adminExport.ts
           - src/lib/domain/audio/**
