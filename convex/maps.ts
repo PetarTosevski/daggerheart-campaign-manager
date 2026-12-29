@@ -7,7 +7,9 @@ import { appError } from "../src/lib/errors/app-error";
 import { encounterRoll, travelDays } from "../src/lib/domain/frames/horizon";
 import { enduranceOwnerKey } from "../src/lib/domain/rest/frame-hooks/index";
 import { resolveOptions } from "../src/lib/frames/options";
-import { hexKey, hexToPixel, isAdjacent, sameGrid, type Hex, type HexGrid } from "../src/lib/world/hex";
+import { hexKey, hexToPixel, isAdjacent, neighbours, sameGrid, type Hex, type HexGrid } from "../src/lib/world/hex";
+import { MAX_REGIONS, REGION_KEY_PREFIX, regionSchema } from "../src/lib/world/hex-crawl";
+import { MAX_REGION_HEXES, enclosedHexes, paintProblem, unpaintProblem } from "../src/lib/world/hex-regions";
 import { printedHexGrid } from "../src/lib/world/printed-grids";
 import {
   HORIZON_FRAME,
@@ -42,7 +44,9 @@ import { refuseArchivedWrite } from "./lib/archived";
 import { claimFile, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/fileClaims";
 import { ownFileUrl } from "./lib/ownFiles";
 import { userMutation, userQuery } from "./lib/functions";
+import { readTrackerRows } from "./lib/trackers";
 import {
+  allHexes,
   hexRow,
   lastTokenId,
   listMapTokens,
@@ -543,7 +547,39 @@ export const calibrateHexGrid = userMutation({
   },
 });
 
-/** Sets a hex's terrain, habitat, region, point of interest or explored flag (null clears a field). Writes the hex's row. */
+/**
+ * HF p.170: "The shape of the region can be whatever you want, as long as you don't encircle empty hexes." User answer
+ * 2026-10-30 (dcm-bxp.17, TASK-LN-N1 Q7): a region change that leaves a region in more than one piece, or encircles
+ * empty hexes, is refused (INVALID). `from` / `to`: the hex's region name before and after (undefined: none). Reads the
+ * crawl's hexes once (at most MAX_HEXES); a region counts at most MAX_REGION_HEXES hexes here.
+ */
+async function assertRegionShape(ctx: MutationCtx, campaignId: Id<"campaigns">, h: Hex, from: string | undefined, to: string | undefined): Promise<void> {
+  if (from === to) return;
+  const hexes = await allHexes(ctx, campaignId);
+  const other = (name: string) => hexes.filter((x) => x.region === name && !(x.q === h.q && x.r === h.r)).slice(0, MAX_REGION_HEXES);
+  if (from !== undefined) {
+    const problem = unpaintProblem(h, other(from), to === undefined);
+    if (problem !== null) invalid(problem);
+  }
+  if (to === undefined) {
+    // The hex ends empty: no neighbouring region may be encircling it (its old region is checked above).
+    const around = new Set(neighbours(h).map((n) => hexes.find((x) => x.q === n.q && x.r === n.r)?.region).filter((name) => name !== undefined && name !== from));
+    for (const name of around) {
+      if (enclosedHexes(other(name!)).some((x) => x.q === h.q && x.r === h.r)) invalid(`That would leave an empty hex encircled by ${name} (HF p.170).`);
+    }
+  }
+  if (to !== undefined) {
+    const painted = new Set(hexes.filter((x) => x.region !== undefined).map((x) => hexKey(x)));
+    // The hex itself is being painted, so it never counts as an empty one.
+    const problem = paintProblem(h, other(to), (x) => !painted.has(hexKey(x)) && !(x.q === h.q && x.r === h.r));
+    if (problem !== null) invalid(problem);
+  }
+}
+
+/**
+ * Sets a hex's terrain, habitat, region, point of interest or explored flag (null clears a field). Writes the hex's row.
+ * A region change keeps the region in one piece and encircles no empty hex (`assertRegionShape`).
+ */
 export const updateHex = userMutation({
   args: {
     ...campaignArg,
@@ -560,6 +596,10 @@ export const updateHex = userMutation({
   handler: async (ctx, { campaignId, q, r, patch }) => {
     checkHex({ q, r });
     const { map, scalars, crawl } = await gmCrawl(ctx, ctx.user, campaignId);
+    if (patch.region !== undefined) {
+      const to = patch.region === null || !patch.region.trim() ? undefined : patch.region.trim();
+      await assertRegionShape(ctx, campaignId, { q, r }, (await hexRow(ctx, campaignId, { q, r }))?.region, to);
+    }
     const next = await patchHex(ctx, campaignId, crawl, { q, r }, (found) => {
       const hex: CrawlHex = { ...found };
       if (patch.explored !== undefined) hex.explored = patch.explored;
@@ -678,7 +718,10 @@ async function enduranceOnEntry(ctx: MutationCtx, campaign: Doc<"campaigns">, sc
  * travel mode, then the day counter advances, the hex is explored and the
  * encounter roll is made (terrain-rating dice; any 1 activates an encounter).
  * Entering a wilderness hex runs the Endurance Countdowns (HF 176) when that
- * option is on.
+ * option is on. A hex of an overtaken region (HF p.170: "completely overtaken
+ * and is nigh impossible to traverse") is refused with TRACKER_RULE unless
+ * `override` is set (user answer 2026-10-30, dcm-bxp.17 Q1: "moving the party
+ * in is refused unless the GM confirms an override").
  */
 export const moveToHex = userMutation({
   args: {
@@ -687,17 +730,23 @@ export const moveToHex = userMutation({
     terrain: v.number(),
     travelMode: v.union(v.literal("land"), v.literal("riverDown"), v.literal("riverUp"), v.literal("ocean")),
     encounterDie: v.optional(v.union(v.literal(4), v.literal(6), v.literal(8))),
+    override: v.optional(v.boolean()),
     idempotencyKey: v.string(),
   },
   returns: moveResultValidator,
-  handler: async (ctx, { campaignId, q, r, terrain, travelMode, encounterDie = 6, idempotencyKey }): Promise<MoveResult> => {
+  handler: async (ctx, { campaignId, q, r, terrain, travelMode, encounterDie = 6, override, idempotencyKey }): Promise<MoveResult> => {
     checkHex({ q, r });
     const { campaign, map, scalars, crawl } = await gmCrawl(ctx, ctx.user, campaignId);
-    return once(ctx, ctx.user, campaignId, idempotencyKey, "map_move_hex", { q, r, terrain, travelMode, encounterDie }, async () => {
+    return once(ctx, ctx.user, campaignId, idempotencyKey, "map_move_hex", { q, r, terrain, travelMode, encounterDie, override: override === true }, async () => {
       const h = { q, r };
       if (!crawl.party) invalid("Place the party on a hex first.");
       if (!isAdjacent(crawl.party, h)) invalid("The party can only move to an adjacent hex.");
       if (!Number.isInteger(terrain) || terrain < 1 || terrain > 4) invalid("Terrain rating must be 1–4.");
+      if (override !== true) {
+        const regionName = (await hexRow(ctx, campaignId, h))?.region;
+        const overtaken = regionName === undefined ? undefined : (await readTrackerRows(ctx, campaignId, REGION_KEY_PREFIX, regionSchema, MAX_REGIONS)).find((x) => x.name === regionName && x.impassable);
+        if (overtaken !== undefined) throw appError("TRACKER_RULE", `${overtaken.name} is completely overtaken and nigh impossible to traverse (HF p.170). Confirm the override to move the party in.`);
+      }
       const travel = travelDays(terrain, travelMode, rollDie);
       const roll = encounterRoll(terrain, rollDie, encounterDie);
       const day = crawl.day + travel.days;

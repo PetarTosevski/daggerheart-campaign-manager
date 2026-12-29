@@ -70,6 +70,7 @@ export function HexCrawlPanel({
   settingOrigin,
   onSettingOrigin,
   encounterNote,
+  overtaken,
   uploaded,
   printed,
 }: {
@@ -86,22 +87,29 @@ export function HexCrawlPanel({
   onSettingOrigin: (on: boolean) => void;
   /** The destination region's unused encounters, shown when the roll activates one (dcm-bxp.17). */
   encounterNote?: (h: Hex) => string | null;
+  /** The name of the overtaken region a hex is painted with, if any (HF p.170; dcm-bxp.17 Q1). */
+  overtaken?: (h: Hex) => string | null;
 }) {
   const [mode, setMode] = useState<TravelMode>(crawl.travelMode);
   const [die, setDie] = useState<4 | 6 | 8>(6);
   const [terrainPick, setTerrainPick] = useState<number | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  /** The hex whose overtaken region the GM chose to enter anyway ("q,r"); another hex asks again. */
+  const [overrideFor, setOverrideFor] = useState<string | null>(null);
   const grid = crawl.grid;
   const hex = selected ? crawl.hexes.find((h) => h.q === selected.q && h.r === selected.r) : undefined;
   const adjacent = !!(selected && crawl.party && isAdjacent(crawl.party, selected));
   const terrain = terrainPick ?? hex?.terrain ?? null;
   const last = crawl.lastMove;
+  const blockedBy = selected && adjacent ? (overtaken?.(selected) ?? null) : null;
+  const override = selected !== null && overrideFor === `${selected.q},${selected.r}`;
 
   async function travel() {
     if (!selected || !terrain) return;
-    const r = await actions.moveToHex({ q: selected.q, r: selected.r, terrain, travelMode: mode, encounterDie: die });
+    const r = await actions.moveToHex({ q: selected.q, r: selected.r, terrain, travelMode: mode, encounterDie: die, ...(blockedBy !== null && override ? { override: true } : {}) });
     if (!r) return;
     setTerrainPick(null);
+    setOverrideFor(null);
     setResult(
       `${r.days} ${r.days === 1 ? "day" : "days"}${r.weatherRoll ? ` (weather ${r.weatherRoll})` : ""} · now Day ${r.day}. Encounter dice ${r.dice.join(", ")}: ${
         r.encounter ? "an encounter!" : "no encounter (you may spend a Fear to activate one)."
@@ -237,7 +245,13 @@ export function HexCrawlPanel({
                   ))}
                 </select>
               </label>
-              <BrandButton variant="confirm" disabled={!terrain} onClick={travel}>
+              {blockedBy !== null ? (
+                <label className="chk text-[13px] text-[#f3cf86]" data-testid="overtaken-override">
+                  <input type="checkbox" checked={override} onChange={(e) => setOverrideFor(e.target.checked ? `${selected.q},${selected.r}` : null)} />
+                  {blockedBy} is completely overtaken and nigh impossible to traverse (HF p.170). Move the party in anyway.
+                </label>
+              ) : null}
+              <BrandButton variant="confirm" disabled={!terrain || (blockedBy !== null && !override)} onClick={travel}>
                 Move the party here
               </BrandButton>
             </div>

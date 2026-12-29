@@ -33,7 +33,7 @@ import {
   HORIZON_CRAWL_KEY,
   INITIAL_CRAWL_STATE,
   MAX_REGIONS,
-  nearestEcho,
+  nearestEchoes,
   REGION_KEY_PREFIX,
   regionKey,
   regionNameSchema,
@@ -221,7 +221,7 @@ const regionValidator = v.object({
   impassable: v.boolean(),
   size: v.number(),
   terrain: v.number(),
-  encounters: v.array(v.object({ dice: v.array(v.number()), total: v.number(), used: v.boolean() })),
+  encounters: v.array(v.object({ dice: v.array(v.number()), total: v.number(), used: v.boolean(), combine: v.optional(v.literal(true)) })),
   rumor: v.object({ roll: v.number(), text: v.string(), known: v.boolean() }),
   createdAt: v.number(),
 });
@@ -400,19 +400,31 @@ export const setEcho = keyedGmMutation({
  * Collects the Soul Echo at a sanctuary: the sanctuary's Echo is marked
  * collected and the Soul Echoes count rises by one in the same mutation
  * ("The party levels up each time they add a new Soul Echo", HF p.177; 10
- * unlocks Horizon).
+ * unlocks Horizon). User answer 2026-10-30 (dcm-bxp.17 Q6): with the party on
+ * the crawl in another hex than the sanctuary's, the GM is warned and may
+ * still collect: the first call answers `{ outside: true }` and changes
+ * nothing; `confirmOutside` collects.
  */
 export const collectEcho = keyedGmMutation({
-  args: { tokenId: v.number() },
-  returns: echoesChange,
-  handler: (ctx, { tokenId }) => {
+  args: { tokenId: v.number(), confirmOutside: v.optional(v.boolean()) },
+  returns: v.union(echoesChange, v.object({ outside: v.literal(true), sanctuary: v.string() })),
+  handler: (ctx, { tokenId, confirmOutside }) => {
     assertTrackerFrame(ctx.campaign, crawlTracker);
-    const campaignId = ctx.campaign._id;
-    return ctx.once("horizon_collect_echo", { tokenId }, async () => {
+    const campaign = ctx.campaign;
+    const campaignId = campaign._id;
+    return ctx.once("horizon_collect_echo", { tokenId, confirmOutside: confirmOutside === true }, async () => {
       const crawlState = await loadTracker(ctx, campaignId, crawlTracker);
       const doom = await loadTracker(ctx, campaignId, horizonTracker);
       if (doom.echoesCollected >= MAX_ECHOES) throw appError("ECHO_RANGE", `Soul Echoes run from ${FIRST_ECHO} to ${MAX_ECHOES}.`);
       const next = collect(crawlState, tokenId);
+      if (confirmOutside !== true) {
+        const { scalars } = await writableMap(ctx, campaign);
+        const hexCrawl = scalars.hexCrawl;
+        const token = Number.isInteger(tokenId) && tokenId > 0 ? await tokenRow(ctx, campaignId, tokenId) : null;
+        if (hexCrawl?.party && token !== null && hexKey(tokenHex(token, mapImageSize(campaign.frameId, scalars), hexCrawl.grid)) !== hexKey(hexCrawl.party)) {
+          return { outside: true as const, sanctuary: token.name || "the sanctuary" };
+        }
+      }
       const previousValue = doom.echoesCollected;
       const newValue = previousValue + 1;
       await writeTracker(ctx, campaignId, crawlTracker.key, next, TRACKER_SCHEMA_VERSION);
@@ -428,31 +440,39 @@ export const collectEcho = keyedGmMutation({
  * its shrine." The bearing runs from the party's hex to the nearest sanctuary
  * (by hexes) whose Echo is not yet collected; players see the bearing.
  * `seekersAlerted`: "At the GM's discretion, using this downtime move alerts
- * nearby Seekers-in-Shadow" (GM only).
+ * nearby Seekers-in-Shadow" (GM only). User answer 2026-10-30 (dcm-bxp.17 Q5):
+ * when sanctuaries tie for nearest the GM picks: the call answers `{ ties }`
+ * (each with its bearing) and stores nothing; a second call with `tokenId`
+ * (one of the ties) stores that bearing.
  */
 export const locateEchoes = keyedGmMutation({
-  args: { seekersAlerted: v.boolean() },
-  returns: v.object({ bearing: bearingValidator }),
-  handler: async (ctx, { seekersAlerted }) => {
+  args: { seekersAlerted: v.boolean(), tokenId: v.optional(v.number()) },
+  returns: v.union(v.object({ bearing: bearingValidator }), v.object({ ties: v.array(v.object({ tokenId: v.number(), name: v.string(), bearing: bearingValidator })) })),
+  handler: async (ctx, { seekersAlerted, tokenId }) => {
     assertTrackerFrame(ctx.campaign, crawlTracker);
     const campaign = ctx.campaign;
-    return ctx.once("horizon_locate_echoes", { seekersAlerted }, async () => {
+    return ctx.once("horizon_locate_echoes", { seekersAlerted, tokenId: tokenId ?? null }, async () => {
       const state = await loadTracker(ctx, campaign._id, crawlTracker);
       const { scalars } = await writableMap(ctx, campaign);
       const hexCrawl = scalars.hexCrawl;
       if (!hexCrawl?.party) throw appError("TRACKER_RULE", "Place the party on a hex first.");
+      const party = hexCrawl.party;
       const image = mapImageSize(campaign.frameId, scalars);
       const open = new Set(state.echoes.filter((e) => !e.collected).map((e) => e.tokenId));
       const sanctuaries = (await listMapTokens(ctx, campaign._id))
         .filter((t) => open.has(t.id))
         .map((t) => {
           const at = { x: (t.x / 100) * image.width, y: (t.y / 100) * image.height };
-          return { tokenId: t.id, at, hex: tokenHex(t, image, hexCrawl.grid) };
+          return { tokenId: t.id, name: t.name || "Sanctuary", at, hex: tokenHex(t, image, hexCrawl.grid) };
         });
-      const nearest = nearestEcho(hexCrawl.party, sanctuaries);
-      if (nearest === null) throw appError("TRACKER_RULE", "No uncollected Soul Echo is placed in a sanctuary on the map.");
-      const result = echoBearing(hexCrawl.party, hexToPixel(hexCrawl.party, hexCrawl.grid), nearest);
-      const located = { bearing: result, day: hexCrawl.day, tokenId: nearest.tokenId, seekersAlerted };
+      const nearest = nearestEchoes(party, sanctuaries);
+      if (nearest.length === 0) throw appError("TRACKER_RULE", "No uncollected Soul Echo is placed in a sanctuary on the map.");
+      const bearingOf = (s: (typeof nearest)[number]) => echoBearing(party, hexToPixel(party, hexCrawl.grid), s);
+      if (nearest.length > 1 && tokenId === undefined) return { ties: nearest.map((s) => ({ tokenId: s.tokenId, name: s.name, bearing: bearingOf(s) })) };
+      const picked = tokenId === undefined ? nearest[0]! : nearest.find((s) => s.tokenId === tokenId);
+      if (picked === undefined) throw appError("INVALID", "Pick one of the nearest sanctuaries.");
+      const result = bearingOf(picked);
+      const located = { bearing: result, day: hexCrawl.day, tokenId: picked.tokenId, seekersAlerted };
       await writeTracker(ctx, campaign._id, crawlTracker.key, { ...state, located }, TRACKER_SCHEMA_VERSION);
       return { bearing: result };
     });

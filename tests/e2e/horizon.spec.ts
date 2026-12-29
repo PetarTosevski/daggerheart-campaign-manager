@@ -120,6 +120,9 @@ test("dcm-bxp.17: Echo sanctuaries, Locate Soul Echoes and regions; players see 
 
   // Collecting the Echo raises the Soul Echoes count.
   await panel.getByRole("button", { name: "Collect the Echo" }).click();
+  // The party stands in another hex than the sanctuary's: the GM is warned and collects anyway (dcm-bxp.17 Q6).
+  await expect(panel.getByTestId("collect-outside")).toContainText("The party is not in");
+  await panel.getByRole("button", { name: "Collect anyway" }).click();
   await expect(panel.getByRole("status")).toContainText("Soul Echo 2 of 10 collected");
 
   await page.goto(campaignUrl);

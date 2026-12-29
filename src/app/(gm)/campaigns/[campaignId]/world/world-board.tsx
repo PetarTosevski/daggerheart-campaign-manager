@@ -51,7 +51,7 @@ import { tokenType, tokenTypes } from "@/lib/world/token-types";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import type { MapView as MapViewData } from "../../../../../../convex/maps";
-import { CrawlKnown, CrawlRegionsPanel, unusedEncounters } from "./crawl-regions";
+import { CrawlKnown, CrawlRegionsPanel, overtakenRegion, unusedEncounters } from "./crawl-regions";
 import { CrawlInfo, HexCrawlPanel } from "./hex-panel";
 import { JourneyBar, SpeedPicker } from "./journey-bar";
 import { useMapActions } from "./map-actions";
@@ -845,6 +845,7 @@ export function WorldBoard({ campaignId, campaignName, data, focusId }: { campai
                 settingOrigin={settingOrigin}
                 onSettingOrigin={(on) => (setSettingOrigin(on), on && setShowGrid(true))}
                 encounterNote={(h) => unusedEncounters(gmCrawlView, crawl, h)}
+                overtaken={(h) => overtakenRegion(gmCrawlView, crawl, h)}
                 uploaded={!!state.customMap}
                 printed={state.customMap ? null : printedHexGrid(data.frameId)}
               />

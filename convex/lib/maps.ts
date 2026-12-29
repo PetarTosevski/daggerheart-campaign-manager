@@ -87,6 +87,11 @@ async function hexRows(ctx: QueryCtx, campaignId: Id<"campaigns">) {
     .take(MAX_HEXES);
 }
 
+/** Every stored hex of the crawl (at most MAX_HEXES rows), for the region shape checks of `maps.updateHex` (dcm-bxp.17). */
+export async function allHexes(ctx: QueryCtx, campaignId: Id<"campaigns">): Promise<CrawlHex[]> {
+  return (await hexRows(ctx, campaignId)).map(toHex);
+}
+
 async function terrainRows(ctx: QueryCtx, campaignId: Id<"campaigns">) {
   return ctx.db
     .query("mapTerrain")

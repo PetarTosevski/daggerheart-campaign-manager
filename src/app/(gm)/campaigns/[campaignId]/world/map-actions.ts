@@ -76,7 +76,7 @@ export function useMapActions(campaignId: Id<"campaigns">) {
     /** Starts the party walking the route (world journey MJ1); the server works out the days. */
     startJourney: (points: { x: number; y: number }[], speed: JourneySpeed) => keyed(() => startJourney.fire({ ...c, points, speed })),
     addCustomType: (label: string, icon: string, color: string) => keyed(() => addType.fire({ ...c, label, icon, color })),
-    moveToHex: (args: { q: number; r: number; terrain: number; travelMode: "land" | "riverDown" | "riverUp" | "ocean"; encounterDie: 4 | 6 | 8 }) =>
+    moveToHex: (args: { q: number; r: number; terrain: number; travelMode: "land" | "riverDown" | "riverUp" | "ocean"; encounterDie: 4 | 6 | 8; override?: boolean }) =>
       keyed(() => moveHex.fire({ ...c, ...args })),
     updateToken: (id: number, patch: Parameters<typeof updateToken>[0]["patch"]) => run(updateToken({ ...c, id, patch })),
     removeToken: (id: number) => run(removeToken({ ...c, id })),

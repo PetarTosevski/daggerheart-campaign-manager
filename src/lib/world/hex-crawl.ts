@@ -100,6 +100,26 @@ export function rollEncounter(roll: Roll): { dice: [number, number]; total: numb
   return { dice, total: dice[0] + dice[1] };
 }
 
+/** An entry rolled because the table said 2 ("Roll on this table twice and combine the resulting entries", HF p.171). */
+export type RolledEncounter = { dice: [number, number]; total: number; combine?: true };
+
+/**
+ * One roll on the Encounter table as the entries it gives (user answer 2026-10-30, dcm-bxp.17 Q2): a 2 rolls two more
+ * entries on its own and a further 2 is rolled again (no chains), so a 2 is never stored. The two entries of a 2 carry
+ * `combine`.
+ */
+export function rollEncounterEntries(roll: Roll): RolledEncounter[] {
+  const first = rollEncounter(roll);
+  if (first.total !== MIN_ENCOUNTER) return [first];
+  const again = (): RolledEncounter => {
+    for (;;) {
+      const next = rollEncounter(roll);
+      if (next.total !== MIN_ENCOUNTER) return { ...next, combine: true };
+    }
+  };
+  return [again(), again()];
+}
+
 // ---- Regions
 
 /** Most regions one crawl stores (each region is its own row). */
@@ -115,6 +135,8 @@ export const regionEncounterSchema = z.object({
   dice: z.tuple([d(8), d(6)]),
   total: z.number().int().min(MIN_ENCOUNTER).max(MAX_ENCOUNTER),
   used: z.boolean(),
+  /** Rolled with another entry because the table said 2: the GM combines the two (HF p.171). Absent on older rows. */
+  combine: z.literal(true).optional(),
 });
 
 export const regionNameSchema = z.string().trim().min(1, "Name the region.").max(REGION_NAME_MAX, `Keep the region name under ${REGION_NAME_MAX + 1} characters.`);
@@ -126,7 +148,7 @@ export const regionSchema = z.object({
   habitatRolls: z.array(d(20)).min(1).max(2),
   habitat: z.enum(HABITAT_IDS),
   shadowblighted: z.boolean(),
-  /** "Completely overtaken and nigh impossible to traverse" (HF p.170). Shown, not enforced on travel. */
+  /** "Completely overtaken and nigh impossible to traverse" (HF p.170): `maps.moveToHex` refuses its hexes unless the GM overrides (dcm-bxp.17 Q1). */
   impassable: z.boolean(),
   /** d12: how many contiguous hexes the GM paints with the region. */
   size: d(12),
@@ -150,7 +172,7 @@ export const regionKey = (id: number) => `${REGION_KEY_PREFIX}${String(id).padSt
 export function generateRegion(roll: Roll, input: { id: number; name: string; oneIsDouble: boolean; now: number }): Region {
   const habitat = rollHabitat(roll, input.oneIsDouble);
   const size = roll(12);
-  const encounter = rollEncounter(roll);
+  const encounters = rollEncounterEntries(roll);
   const terrain = roll(4);
   const rumor = roll(100);
   return {
@@ -162,16 +184,17 @@ export function generateRegion(roll: Roll, input: { id: number; name: string; on
     impassable: habitat.impassable,
     size,
     terrain,
-    encounters: [{ ...encounter, used: false }],
+    encounters: encounters.map((e) => ({ ...e, used: false })),
     rumor: { roll: rumor, text: "", known: false },
     createdAt: input.now,
   };
 }
 
-/** Another Encounter-table roll for the region (a 2 asks for two more; more than one encounter in a region, HF p.176). */
+/** Another Encounter-table roll for the region (a 2 adds its two entries; more than one encounter in a region, HF p.176). */
 export function addRegionEncounter(region: Region, roll: Roll): Region {
-  if (region.encounters.length >= MAX_REGION_ENCOUNTERS) throw new RuleError("TRACKER_RULE", `A region lists at most ${MAX_REGION_ENCOUNTERS} encounters.`);
-  return { ...region, encounters: [...region.encounters, { ...rollEncounter(roll), used: false }] };
+  const entries = rollEncounterEntries(roll);
+  if (region.encounters.length + entries.length > MAX_REGION_ENCOUNTERS) throw new RuleError("TRACKER_RULE", `A region lists at most ${MAX_REGION_ENCOUNTERS} encounters.`);
+  return { ...region, encounters: [...region.encounters, ...entries.map((e) => ({ ...e, used: false }))] };
 }
 
 export function setEncounterUsed(region: Region, index: number, used: boolean): Region {
@@ -248,20 +271,14 @@ export function bearing(from: { x: number; y: number }, to: { x: number; y: numb
 }
 
 /**
- * Locate Soul Echoes: "the nearest sanctuary with a Soul Echo at its shrine"
- * (HF p.176), nearest by hexes from the party. Among equally near ones the
- * lowest marker id (an open question: dcm-bxp.17). Null when none is left.
+ * Locate Soul Echoes: "the nearest sanctuary with a Soul Echo at its shrine" (HF p.176), nearest by hexes from the
+ * party: every sanctuary at that distance, by marker id. More than one is a tie the GM settles (user answer
+ * 2026-10-30, dcm-bxp.17 Q5: "the GM picks which bearing the players get"). Empty when none is left.
  */
-export function nearestEcho<T extends { tokenId: number; hex: Hex }>(party: Hex, sanctuaries: readonly T[]): T | null {
-  let best: T | null = null;
-  for (const s of sanctuaries) {
-    if (best === null) best = s;
-    else {
-      const d = hexDistance(party, s.hex) - hexDistance(party, best.hex);
-      if (d < 0 || (d === 0 && s.tokenId < best.tokenId)) best = s;
-    }
-  }
-  return best;
+export function nearestEchoes<T extends { tokenId: number; hex: Hex }>(party: Hex, sanctuaries: readonly T[]): T[] {
+  if (sanctuaries.length === 0) return [];
+  const best = Math.min(...sanctuaries.map((s) => hexDistance(party, s.hex)));
+  return sanctuaries.filter((s) => hexDistance(party, s.hex) === best).sort((a, b) => a.tokenId - b.tokenId);
 }
 
 /** The bearing from the party's hex to the sanctuary's: "here" in the same hex. */

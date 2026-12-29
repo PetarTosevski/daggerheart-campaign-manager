@@ -58,6 +58,24 @@ function EchoesSection({ campaignId, view, tokens, hasParty }: { campaignId: Id<
   const seekers = useIntent(api.trackers.horizon.setSeekersAlerted);
   const [alert, setAlert] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Collect asked for a sanctuary the party is not in: the GM confirms (dcm-bxp.17 Q6). */
+  const [outside, setOutside] = useState<{ tokenId: number; sanctuary: string } | null>(null);
+  /** Sanctuaries tied for nearest: the GM picks the bearing the players get (dcm-bxp.17 Q5). */
+  const [ties, setTies] = useState<{ tokenId: number; name: string; bearing: keyof typeof BEARING_LABEL }[] | null>(null);
+  const collectEcho = async (tokenId: number, confirmOutside: boolean) => {
+    const r = await collect.fire({ campaignId, tokenId, ...(confirmOutside ? { confirmOutside: true } : {}) });
+    if (!r) return;
+    if ("sanctuary" in r && r.sanctuary !== undefined) return setOutside({ tokenId, sanctuary: r.sanctuary });
+    setOutside(null);
+    setNotice(`Soul Echo ${r.newValue} of 10 collected: the party levels up.${r.horizonUnlocked ? " Horizon is unlocked." : ""}`);
+  };
+  const locateEcho = async (tokenId?: number) => {
+    const r = await locate.fire({ campaignId, seekersAlerted: alert, ...(tokenId !== undefined ? { tokenId } : {}) });
+    if (!r) return;
+    if ("ties" in r && r.ties !== undefined) return setTies(r.ties);
+    setTies(null);
+    setNotice(`Locate Soul Echoes: ${BEARING_LABEL[r.bearing]}.`);
+  };
   const sanctuaries = tokens.filter((t) => t.type === SANCTUARY_TYPE);
   const echoOf = (id: number) => view.echoes.find((e) => e.tokenId === id);
   const nameOf = (id: number) => tokens.find((t) => t.id === id)?.name || `Marker ${id}`;
@@ -88,13 +106,21 @@ function EchoesSection({ campaignId, view, tokens, hasParty }: { campaignId: Id<
                     variant="confirm"
                     size="sm"
                     disabled={collect.pending}
-                    onClick={async () => {
-                      const r = await collect.fire({ campaignId, tokenId: t.id });
-                      if (r) setNotice(`Soul Echo ${r.newValue} of 10 collected: the party levels up.${r.horizonUnlocked ? " Horizon is unlocked." : ""}`);
-                    }}
+                    onClick={() => void collectEcho(t.id, false)}
                   >
                     Collect the Echo
                   </BrandButton>
+                ) : null}
+                {echo && !echo.collected && outside?.tokenId === t.id ? (
+                  <span className="flex basis-full flex-wrap items-center gap-2 text-[12px] text-[#f3cf86]" data-testid="collect-outside">
+                    The party is not in {outside.sanctuary}&apos;s hex.
+                    <BrandButton variant="neutral" size="sm" disabled={collect.pending} onClick={() => void collectEcho(t.id, true)}>
+                      Collect anyway
+                    </BrandButton>
+                    <BrandButton variant="neutral" size="sm" onClick={() => setOutside(null)}>
+                      Cancel
+                    </BrandButton>
+                  </span>
                 ) : null}
               </li>
             );
@@ -108,10 +134,7 @@ function EchoesSection({ campaignId, view, tokens, hasParty }: { campaignId: Id<
           variant="neutral"
           size="sm"
           disabled={!hasParty || locate.pending || !view.echoes.some((e) => !e.collected)}
-          onClick={async () => {
-            const r = await locate.fire({ campaignId, seekersAlerted: alert });
-            if (r) setNotice(`Locate Soul Echoes: ${BEARING_LABEL[r.bearing]}.`);
-          }}
+          onClick={() => void locateEcho()}
         >
           Locate Soul Echoes
         </BrandButton>
@@ -119,6 +142,21 @@ function EchoesSection({ campaignId, view, tokens, hasParty }: { campaignId: Id<
           <input type="checkbox" checked={alert} onChange={(e) => setAlert(e.target.checked)} /> Alerts the Seekers-in-Shadow
         </label>
       </div>
+      {ties ? (
+        <div className="flex flex-col gap-1.5 rounded-lg bg-[#0d1417] px-2.5 py-2 text-[12px] text-[#f3cf86]" data-testid="echo-ties">
+          <span>These sanctuaries are equally near. Pick the bearing the players get:</span>
+          <div className="flex flex-wrap gap-2">
+            {ties.map((t) => (
+              <BrandButton key={t.tokenId} variant="neutral" size="sm" disabled={locate.pending} onClick={() => void locateEcho(t.tokenId)}>
+                {BEARING_LABEL[t.bearing]} ({t.name})
+              </BrandButton>
+            ))}
+            <BrandButton variant="neutral" size="sm" onClick={() => setTies(null)}>
+              Cancel
+            </BrandButton>
+          </div>
+        </div>
+      ) : null}
       {view.located ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[#0d1417] px-2.5 py-2 text-[12px] text-[#c8d3d0]" data-testid="echo-bearing">
           <span>
@@ -247,6 +285,7 @@ function RegionRow({
                   <label className="chk">
                     <input type="checkbox" checked={e.used} disabled={used.pending || activate.pending} onChange={(ev) => void run(ev.target.checked)} />
                     {e.total} ({e.dice.join("+")}): {ENCOUNTERS[e.total]}
+                    {e.combine ? " · combine with the other entry of the 2 (HF p.171)" : ""}
                   </label>
                   {bonus && !e.used ? (
                     <span className="block pl-6 text-[12px] text-[#f3cf86]" data-testid={`encounter-bonus-${region.id}-${i}`}>
@@ -286,6 +325,12 @@ function RegionRow({
       </details>
     </li>
   );
+}
+
+/** The overtaken region the hex is painted with (HF p.170), by name; null when the hex is passable. */
+export function overtakenRegion(view: GmView | undefined, crawl: HexCrawl, h: Hex): string | null {
+  const regionName = crawl.hexes.find((x) => hexKey(x) === hexKey(h))?.region;
+  return view?.regions.find((r) => r.name === regionName && r.impassable)?.name ?? null;
 }
 
 /** The unused encounters of the region the hex belongs to, for the travel result (GM). */
