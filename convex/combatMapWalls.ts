@@ -126,6 +126,33 @@ export const add = gmMutation({
   },
 });
 
+/**
+ * GM: adds the walls and doors read from a map file (Universal VTT; plan uvtt-import, tracer UV1) to a published map
+ * in one call, straight after `combatMaps.attachImage` made the map from the file's image. It writes the published map,
+ * not a draft: the map is new and has no layout a draft would protect. INVALID when the map has a draft (the editor is
+ * open on it: publish or discard first); COMBAT_WALL_LIMIT when the map would hold more than MAX_WALL_RUNS runs (nothing
+ * is added). Each run is checked as `add` checks it; only walls and doors (open or closed) come from a file.
+ */
+export const importRuns = gmMutation({
+  args: {
+    mapId: v.string(),
+    runs: v.array(v.object({ kind: v.union(v.literal("wall"), v.literal("door")), points: v.array(pointValidator), open: v.optional(v.boolean()) })),
+  },
+  returns: v.object({ added: v.number() }),
+  handler: async (ctx, { mapId, runs }) => {
+    const { map, draft } = await loadMapAndDraft(ctx, ctx.campaign._id, mapId);
+    if (draft !== null) throw appError("INVALID", "This map has unpublished edits. Publish or discard them, then import.");
+    if (runs.length === 0) return { added: 0 };
+    await assertCanAddWalls(ctx, map._id, runs.length);
+    const clean = runs.map((run) => ({ kind: run.kind, points: wallPoints(run.points, map.w, map.h), open: run.open }));
+    for (const run of clean) {
+      await ctx.db.insert("combatMapWalls", { mapId: map._id, kind: run.kind, points: run.points, ...defined(kindFields(run.kind, { open: run.open })) });
+    }
+    await ctx.db.patch("combatMaps", map._id, { updatedAt: Date.now() });
+    return { added: clean.length };
+  },
+});
+
 /** The object without its undefined fields (an insert stores only what is set). */
 function defined<T extends Record<string, unknown>>(fields: T): Partial<T> {
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Partial<T>;

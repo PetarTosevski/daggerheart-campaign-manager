@@ -26,6 +26,7 @@ const area: Area = {
   entries: [
     { fn: api.combatMapWalls.list, access: "view", expect: { otherPlayer: "ok" } },
     { fn: api.combatMapWalls.add, access: "gm", args: () => ({ kind: "wall", points: [[4, 4], [6, 4]] }) },
+    { fn: api.combatMapWalls.importRuns, access: "gm", args: () => ({ runs: [{ kind: "wall", points: [[4, 4], [6, 4]] }, { kind: "door", points: [[6, 4], [7, 4]], open: true }] }) },
     { fn: api.combatMapWalls.update, access: "gm", args: () => ({ kind: "door" }) },
     { fn: api.combatMapWalls.moveVertex, access: "gm", args: () => ({ index: 1, x: 3, y: 2 }) },
     { fn: api.combatMapWalls.split, access: "gm", args: () => ({ index: 0, at: { x: 2, y: 1 } }) },

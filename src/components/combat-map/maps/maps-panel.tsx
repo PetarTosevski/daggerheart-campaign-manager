@@ -12,6 +12,7 @@ import type { CombatMapListRow } from "../../../../convex/combatMaps";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { MapsPanelProps } from "../slots";
 import { MapImageButton } from "./image-upload";
+import { UvttImportButton } from "./uvtt-import";
 import { MAP_SIZE_PRESETS, type MapSizeKey } from "./sizes";
 import { MapThumbnail } from "./thumbnail";
 
@@ -26,6 +27,8 @@ export function MapsPanel({ campaignId, selectedMapId, onSelectMap }: MapsPanelP
   const maps = useQuery(api.combatMaps.list, { campaignId });
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What the last map file import brought in (UV1); cleared when the New map box opens again. */
+  const [imported, setImported] = useState<string | null>(null);
   const create = useIntent(api.combatMaps.create);
 
   const current = maps ? pickMap(maps, selectedMapId) : null;
@@ -44,7 +47,7 @@ export function MapsPanel({ campaignId, selectedMapId, onSelectMap }: MapsPanelP
         <h2 id="cm-maps-h" className="cm-h">
           Maps
         </h2>
-        <BrandButton type="button" variant="neutral" size="sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+        <BrandButton type="button" variant="neutral" size="sm" aria-expanded={adding} onClick={() => (setImported(null), setAdding(!adding))}>
           ＋ New map
         </BrandButton>
       </div>
@@ -67,12 +70,27 @@ export function MapsPanel({ campaignId, selectedMapId, onSelectMap }: MapsPanelP
               onSelectMap(id);
             }}
           />
+          <UvttImportButton
+            campaignId={campaignId}
+            label="🧱 From a map file with walls (.dd2vtt, .uvtt)"
+            className={brandButton({ variant: "neutral", size: "sm" })}
+            onDone={(id, summary) => {
+              setAdding(false);
+              setImported(summary);
+              onSelectMap(id);
+            }}
+          />
           {create.error ? (
             <p role="alert" className="cm-err cm-m0">
               {create.error}
             </p>
           ) : null}
         </div>
+      ) : null}
+      {imported ? (
+        <p role="status" className="cm-muted cm-m0" data-testid="map-uvtt-summary">
+          {imported}
+        </p>
       ) : null}
       {maps === undefined ? (
         <p role="status" className="cm-muted cm-m0">
