@@ -1,0 +1,121 @@
+# Music and sound player, second pass (2026-12-29). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER (2026-12-29): "add the phone expo to mobile, lets work on removing the limits of v1".
+#   "expo" = expo-audio in apps/mobile (the user approved the native module). "The limits of v1" = the four listed in
+#   the v1 report: fade in only; music stops at a track's end with no GM page open; the pill can cover a control on
+#   the Combat Map; layered playback and sounds placed on the map are not built. (ORCHESTRATOR READING: not the upload
+#   size caps, which stay 20 MB per file and 300 MB per campaign.)
+# DECISIONS (orchestrator defaults, Foundry's choices where it has one; listed in the report for the user):
+#   - Layers: a playlist can be marked "plays alongside the music" (ambience: rain, a tavern crowd). Each such
+#     playlist plays on its own channel, at most MAX_LAYERS at once. Other playlists share the one music channel as in
+#     v1. Pause and resume act on the music; Stop takes a playlist or stops everything.
+#   - No GM page open: a track's length is stored the first time a GM's device loads it; the server then moves the
+#     table on by a scheduled function. The GM's browser still calls next() at a track's end (the fallback when a
+#     length is unknown); both are guarded by the track AND its start time, so nothing skips twice.
+#   - Fades: a stopped or replaced track fades out over its playlist's fade while the next fades in (crossfade).
+#     Pause stays immediate.
+#   - Sounds on the map (AV4): the GM places a track on a combat map with a radius; a listener hears it by the
+#     distance of their own token (the nearest of theirs), the GM by the selected token. Walls do not muffle it in
+#     this pass.
+title: Music and sound player, second pass
+plan: audio-player-v2
+waves:
+  - wave: 1
+    tracers:
+      - id: AV1
+        beads: [dcm-tpbk]
+        goal: "Server: layered playlists (table audioLayers, one row per playing layer), stored track lengths and a scheduled advance so music moves on with no GM page open, next() guarded by start time, stop by playlist or everything; nowPlaying returns the layers."
+        depends_on: []
+        owns:
+          - convex/tables/audio.ts
+          - convex/audio.ts
+          - convex/lib/audio.ts
+          - convex/cleanup.ts
+          - convex/adminExport.ts
+          - src/lib/domain/audio/**
+          - src/components/audio/**
+          - tests/unit/audio/**
+          - tests/convex/audio*.test.ts
+          - tests/convex/authz/audio.entries.ts
+          - tests/convex/cleanup.test.ts
+          - tests/convex/schema-guard.test.ts
+          - docs/data-model.md
+          - docs/tasks/TASK-AV1-AUDIO-LAYERS-SERVER.md
+        reads:
+          - convex/lib/functions.ts
+          - convex/combatMaps.ts
+        acceptance:
+          - a layered playlist plays beside the music and beside another layer; a fifth layer is refused; stopping one leaves the rest (convex tests)
+          - with a stored length, the scheduled advance moves a finished track on with no client call; a pause, skip or stop before its time makes it do nothing (convex tests)
+          - next() with a stale start time does nothing, also in a one-track playlist (convex test)
+          - the campaign purge and the owner's export cover audioLayers; every new public function is in the authz matrix
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
+  - wave: 2
+    tracers:
+      - id: AV2
+        beads: [dcm-tpbk]
+        goal: "Web: the dock plays the music and every layer, each fading out when stopped or replaced; the GM's device reports a track's length; the GM marks a playlist as a layer and stops layers; the pill no longer covers a Combat Map control."
+        depends_on: [AV1]
+        owns:
+          - src/components/audio/**
+          - tests/unit/audio/**
+          - tests/e2e/audio-player.spec.ts
+          - tests/e2e/audio-layers.spec.ts
+          - docs/tasks/TASK-AV2-AUDIO-WEB-LAYERS.md
+        reads:
+          - convex/audio.ts
+          - src/components/combat-map/**
+        acceptance:
+          - a GM plays a music track and a layer; a player's page has an audio element for each (e2e)
+          - no mutation is fired from an effect (length reports and next-track calls come from audio element events)
+          - on the Combat Map at 1280 px and 390 px the pill overlaps no control (screenshots)
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
+      - id: AV3
+        beads: [dcm-tpbk]
+        goal: "Phone app (apps/mobile, Expo): members hear the table's music and layers through expo-audio and set their own volume and mute, kept on the device. GM controls stay on the web."
+        depends_on: [AV1]
+        owns:
+          - apps/mobile/**
+          - pnpm-lock.yaml
+          - docs/tasks/TASK-AV3-AUDIO-PHONE.md
+          - docs/phone-client.md
+        reads:
+          - convex/audio.ts
+          - src/lib/domain/audio/**
+        acceptance:
+          - pnpm --filter @dualityheart/mobile run check passes (eslint, tsc, jest)
+          - the task file says what was not tried on a device
+  - wave: 3
+    tracers:
+      - id: AV4
+        beads: [dcm-tpbk]
+        goal: "Sounds on the map: the GM places a track on a combat map with a radius and volume; each listener on the live map hears it by the distance of their own token."
+        depends_on: [AV2]
+        owns:
+          - convex/tables/audio.ts
+          - convex/audio.ts
+          - convex/audioSpots.ts
+          - convex/lib/audio.ts
+          - convex/lib/combatMaps.ts
+          - convex/_generated/api.d.ts
+          - convex/cleanup.ts
+          - convex/adminExport.ts
+          - src/lib/domain/audio/**
+          - src/components/audio/**
+          - src/components/combat-map/sounds/**
+          - src/app/(gm)/campaigns/[campaignId]/combat-map/**
+          - tests/unit/audio/**
+          - tests/convex/audio-spots.test.ts
+          - tests/convex/authz/audio.entries.ts
+          - tests/convex/cleanup.test.ts
+          - tests/convex/schema-guard.test.ts
+          - tests/e2e/audio-spots.spec.ts
+          - docs/data-model.md
+          - docs/tasks/TASK-AV4-AUDIO-MAP-SOUNDS.md
+        reads:
+          - convex/combatMaps.ts
+          - src/components/combat-map/**
+        acceptance:
+          - a placed sound's volume for a listener falls with their token's distance and is 0 outside its radius (unit test)
+          - deleting a map, a track or the campaign removes its placed sounds (convex tests)
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
