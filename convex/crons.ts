@@ -33,6 +33,7 @@ crons.cron("end stuck lorekeeper answers", "29 * * * *", internal.lorekeeperRete
 // Backstory assistant (plan backstory-assistant BS1): usage rows older than 13 months; hourly, replies stuck for over
 // 10 minutes end as errors. Conversations are never expired (kept until their player deletes them).
 crons.cron("expire backstory usage", "37 4 * * *", internal.backstoryRetention.expireUsage, {});
+crons.cron("expire dismissed backstory flags", "43 4 * * *", internal.backstoryRetention.expireDismissedFlags, {});
 crons.cron("end stuck backstory replies", "49 * * * *", internal.backstoryRetention.expireStaleRuns, {});
 // Open sign-up (plan open-signup OS5): password accounts whose code was never entered, after 7 days; daily.
 crons.cron("expire unverified sign-ups", "13 4 * * *", internal.cleanup.expireUnverifiedSignups, {});

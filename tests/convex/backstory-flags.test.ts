@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "../../convex/_generated/api";
+import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { COUNT_MAX, LISTED } from "../../convex/backstoryFlags";
+import { DISMISSED_FLAG_TTL_MS } from "../../convex/backstoryRetention";
 import { FAKED, stepUntil, stubModel } from "../fixtures/backstory/model";
 import { buildWorld, type Role } from "./authz/world";
 import { errorCode } from "./helpers";
@@ -93,6 +94,24 @@ describe("the GM's flags", () => {
     expect(await code(s.list())).toBe("FEATURE_OFF");
     expect(await code(s.dismiss(id))).toBe("FEATURE_OFF");
     expect(await s.count()).toBe(0);
+  });
+});
+
+describe("old dismissed flags", () => {
+  it("go 90 days after the GM dismissed them; open ones and recent ones stay", async () => {
+    const s = await setup();
+    const c = await s.conversation(true);
+    const now = Date.now();
+    await s.flag(c, "Open");
+    const old = await s.flag(c, "Old");
+    const recent = await s.flag(c, "Recent");
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch("backstoryFlags", old, { dismissedAt: now - DISMISSED_FLAG_TTL_MS - 1000 });
+      await ctx.db.patch("backstoryFlags", recent, { dismissedAt: now - 1000 });
+    });
+    await s.t.mutation(internal.backstoryRetention.expireDismissedFlags, {});
+    const left = await s.t.run((ctx) => ctx.db.query("backstoryFlags").collect());
+    expect(left.map((f) => f.text).sort()).toEqual(["Open", "Recent"]);
   });
 });
 

@@ -67,6 +67,7 @@ export const backstoryTables = {
     dismissedAt: v.optional(v.number()),
   })
     .index("by_campaign_dismissed", ["campaignId", "dismissedAt"])
+    .index("by_dismissed", ["dismissedAt"])
     .index("by_user", ["userId"]),
 
   /** Messages and real cost per person, UTC day ("YYYY-MM-DD") and campaign. The daily limit sums a person's day. */
