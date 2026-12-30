@@ -1,0 +1,166 @@
+# Backstory assistant (2026-12-30). Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER (2026-12-30): a chatbot like the Lorekeeper that prompts the PLAYERS: it asks questions that make them think
+#   and design their own backstory, offers suggestions on what they tell it, and helps the backstory fit the world
+#   and setting of the campaign frame. It must not write a backstory for them ("they can use any LLM if they are
+#   that uncreative"). The name is undecided: the code says "backstory", the screen says "Backstory".
+# USER ANSWERS:
+#   - Sources: the frame and rulebooks, GM pages shared with everyone, the player's own sheet, other PCs' public
+#     details. It may read GM private notes too, "however it may absolutely NOT spoil anything for the players".
+#   - Talker and checker split (agreed): the talker never sees a secret; the checker reads everything and never
+#     writes to the player.
+#   - Frames: only the campaign summary and the overview are shared with players; "anything else should be taken as
+#     potential spoilers".
+#   - Output: on request, a summary of the player's own ideas, saved as a journal page the player owns.
+#   - Visibility: the player picks (private by default, a "share with the GM" switch per conversation).
+#   - Limits: its own daily limit per person, set by the app owner.
+#   - Opens from character creation ("Need help planning a backstory?") and has its own page.
+# DESIGN (orchestrator; the spoiler rules are structural, not prompt promises):
+#   - SAFE context (talker): frame name, tagline, pitch, tome overview paragraphs (custom frame: custom.pitch and
+#     tome.overview); GM journal pages shared with everyone; codex entries marked known, their player text only; the
+#     player's own character or unfinished wizard draft; the other PCs' name, class, subclass, ancestry, community.
+#     Built in convex/lib/backstory/safeContext.ts, which may not import the secret module (a structural test pins
+#     its imports and the tables it reads).
+#   - SECRET context (checker only): the rest of the tome (incident, mechanics, key figures), GM private journal
+#     pages, codex GM notes and unknown entries. Built in convex/lib/backstory/secretContext.ts.
+#   - No rulebook search in this pass: book chunks carry no player-safe mark (the core book holds the frame chapters).
+#   - Per player message: (1) the checker call reads SECRET + SAFE + the conversation and returns JSON only:
+#     { steer: one id from a FIXED list in code or "none", flag: text for the GM or null }. (2) the talker call gets
+#     SAFE + the conversation + the fixed sentence for that steer id. No text written by the checker ever enters the
+#     talker's prompt, a message row, a title, an error or a saved summary. A checker failure means steer "none";
+#     the talker still answers.
+#   - A flag is stored in backstoryFlags and read only by the GM and co-GMs. It is written even for a private
+#     conversation (ORCHESTRATOR DEFAULT, told to the player on the page: "If an idea clashes with something only
+#     the GM knows, the GM is told about that one point.").
+#   - The talker's system prompt: lead with one or two questions per turn, offer suggestions as options to react to,
+#     refuse to write the backstory, and on "does this fit" answer from SAFE context only.
+#   - Summary: a separate talker call that restates only what the player said; saved as a journal page the player
+#     owns (visibility as the player's journal default), split into entries of at most 500 characters.
+#   - Limits: backstoryUsage counters; a daily message limit per person (default 40) in appConfig, set in App admin;
+#     its spend ALSO counts in the app's monthly Lorekeeper ceiling (ORCHESTRATOR DEFAULT, so the owner's one money
+#     cap still holds). A feature switch "backstory" and a per-campaign GM switch "backstorySecrets" (the checker
+#     reads private notes; on by default).
+#   - Account deletion removes the user's conversations, messages and usage; flags about them go too.
+#   - Models: talker SONNET, checker SONNET, low effort; one message in flight per user per campaign.
+#   - Phone app: a later tracer (BS4, not planned here); the shared section list gets its phone mapping in BS3.
+title: Backstory assistant
+plan: backstory-assistant
+waves:
+  - wave: 1
+    tracers:
+      - id: BS1
+        beads: [dcm-m7zp]
+        goal: "Server core: conversations and messages, the safe and secret context builders, the checker then talker run with a fixed steer list, GM flags, its own usage counters and daily limit, the feature switch, purge, export and account deletion."
+        depends_on: []
+        owns:
+          - convex/tables/backstory.ts
+          - convex/schema.ts
+          - convex/backstory.ts
+          - convex/backstoryRun.ts
+          - convex/backstoryRetention.ts
+          - convex/lib/backstory/**
+          - convex/lib/claude.ts
+          - convex/lib/features.ts
+          - convex/lib/functions.ts
+          - convex/crons.ts
+          - convex/cleanup.ts
+          - convex/accountPurge.ts
+          - convex/adminExport.ts
+          - src/lib/backstory/**
+          - src/lib/errors/**
+          - src/lib/admin/features.ts
+          - tests/convex/backstory*.test.ts
+          - tests/convex/authz/backstory.entries.ts
+          - tests/convex/authz/backstory.test.ts
+          - tests/convex/cleanup.test.ts
+          - tests/convex/schema-guard.test.ts
+          - tests/convex/features.test.ts
+          - tests/convex/account-purge*.test.ts
+          - tests/unit/backstory/**
+          - tests/fixtures/backstory/**
+          - docs/data-model.md
+          - docs/tasks/TASK-BS1-BACKSTORY-SERVER.md
+        reads:
+          - convex/lorekeeper.ts
+          - convex/lorekeeperRun.ts
+          - convex/lorekeeperRuleMatch.ts
+          - convex/lib/lorekeeper/**
+          - src/lib/lorekeeper/**
+          - src/lib/frames/**
+          - convex/lib/notes.ts
+          - convex/lib/codex.ts
+          - convex/charactersReads.ts
+        acceptance:
+          - a player sends a message and gets a reply; a second message while one is in flight is refused; Stop works (convex tests with stubbed fetch)
+          - canary test: secret strings seeded in the tome incident and mechanics, a GM private page, a codex GM note and an unknown codex entry never appear in the talker's request body, a stored message, a title or an error; they do appear in the checker's request body
+          - structural test: safeContext.ts does not import secretContext.ts and reads none of the secret tables or fields
+          - the checker's reply can only select a steer id from the fixed list; unknown ids, free text and a failed checker call all become "none" and the talker still answers
+          - a flag is stored for the GM; a player, an outsider and the conversation's owner cannot read flags; the GM cannot read a private conversation's messages; a conversation shared with the GM is readable by GM and co-GMs only
+          - the daily limit refuses the next message with an error code; the app owner is counted but not capped; spend lands in the app's monthly counter
+          - campaign purge, the owner's export classification and account deletion cover every new table; every public function is in the authz matrix
+          - pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
+  - wave: 2
+    tracers:
+      - id: BS2
+        beads: [dcm-m7zp]
+        goal: "Server extras: the summary of the player's own ideas saved as a journal page they own; the GM's flag list with dismiss; the campaign switch for the private-notes check; the owner's daily limit setting."
+        depends_on: [BS1]
+        owns:
+          - convex/backstorySummary.ts
+          - convex/backstoryFlags.ts
+          - convex/adminBackstory.ts
+          - convex/campaignSettings.ts
+          - convex/lib/validators/campaigns.ts
+          - convex/lib/validators/admin*.ts
+          - convex/tables/admin.ts
+          - src/lib/config/campaign-settings.ts
+          - src/lib/admin/config.ts
+          - src/lib/backstory/summary.ts
+          - tests/convex/backstory-summary.test.ts
+          - tests/convex/backstory-flags.test.ts
+          - tests/convex/backstory-admin.test.ts
+          - tests/convex/authz/backstory-extras.entries.ts
+          - tests/convex/authz/backstory-extras.test.ts
+          - tests/convex/campaign-settings.test.ts
+          - tests/unit/config-defaults.test.ts
+          - tests/unit/backstory/summary.test.ts
+          - docs/tasks/TASK-BS2-BACKSTORY-EXTRAS.md
+        reads:
+          - convex/backstory.ts
+          - convex/backstoryRun.ts
+          - convex/lib/backstory/**
+          - convex/notes.ts
+          - convex/lib/notes.ts
+          - convex/adminLorekeeper.ts
+        acceptance:
+          - Save summary makes one journal page owned by the player with entries of at most 500 characters; the summary call's request holds no secret canary
+          - the GM lists and dismisses flags; with the campaign switch off the checker call is not made and no flag is written
+          - the owner sets the daily limit and the next message obeys it
+          - every new public function is in the authz matrix; pnpm lint:web, pnpm typecheck:web, vitest on touched tests pass
+      - id: BS3
+        beads: [dcm-m7zp]
+        goal: "Web: the Backstory page (conversation list, chat, share with the GM switch, Save summary, the GM's flag list), the 'Need help planning a backstory?' link on the wizard's Background step and the sheet's story section, the settings and App admin rows."
+        depends_on: [BS1, BS2]
+        owns:
+          - src/app/(gm)/campaigns/[campaignId]/backstory/**
+          - src/components/backstory/**
+          - src/lib/campaign-sections.ts
+          - src/components/app-bar/**
+          - src/app/(gm)/campaigns/[campaignId]/party/new/steps-5-9.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/story.tsx
+          - src/components/config/sections/lorekeeper/**
+          - src/components/admin/lorekeeper/**
+          - apps/mobile/src/shell/sections.ts
+          - tests/unit/backstory-web/**
+          - tests/unit/campaign-sections*.test.ts
+          - tests/e2e/backstory.spec.ts
+          - docs/tasks/TASK-BS3-BACKSTORY-WEB.md
+        reads:
+          - src/components/lorekeeper/**
+          - src/lib/lorekeeper/**
+          - convex/backstory*.ts
+        acceptance:
+          - a player opens the page from the wizard's Background step, sends a message and sees the reply with the fake model (e2e)
+          - the share switch, Save summary and the GM's flag list work (e2e or unit)
+          - every useQuery subtree sits in an error boundary; the route has error.tsx; no mutation is fired from an effect
+          - pnpm lint:web, pnpm typecheck, vitest on touched tests pass
