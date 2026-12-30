@@ -4,6 +4,7 @@ import { actionLogMessages } from "./actionLog";
 import { adminMessages } from "./admin";
 import { adversaryActionMessages } from "./adversaryActions";
 import { authMessages } from "./auth";
+import { backstoryMessages } from "./backstory";
 import { classFeatureMessages } from "./classFeatures";
 import { combatActionMessages } from "./combatActions";
 import { combatFeatureMessages } from "./combatFeatures";
@@ -54,6 +55,7 @@ export type AppErrorCode =
   | keyof typeof noteMessages
   | keyof typeof overseerMessages
   | keyof typeof lorekeeperMessages
+  | keyof typeof backstoryMessages
   | keyof typeof configMessages
   | keyof typeof adminMessages
   | keyof typeof ruleMessages

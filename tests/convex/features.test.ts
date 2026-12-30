@@ -39,7 +39,7 @@ const defaults = (isOwner: boolean) => ({ ...allOn, homebrew: isOwner });
 
 describe("FEATURES (Q25 b)", () => {
   it("lists every board row but the dropped combat HUD, with the board's descriptions", () => {
-    expect(FEATURES.map((f) => f.key)).toEqual(["journal", "dice3d", "phoneLayout", "lorekeeperWeb", "spriteTokens", "shareLinks", "homebrew"]);
+    expect(FEATURES.map((f) => f.key)).toEqual(["journal", "dice3d", "phoneLayout", "lorekeeperWeb", "spriteTokens", "shareLinks", "homebrew", "backstory"]);
     for (const f of FEATURES) expect(f.description.length).toBeGreaterThan(0);
     expect(FEATURES.filter((f) => f.inert).map((f) => f.key)).toEqual(["journal", "spriteTokens", "shareLinks"]);
   });

@@ -488,6 +488,23 @@ const PURGE_STEPS: ((ctx: MutationCtx, c: Id<"campaigns">, budget: Budget) => Pr
     const rows = await ctx.db.query("lorekeeperUsage").withIndex("by_campaign_period", (q) => q.eq("campaignId", c)).take(budget.left);
     await deleteRows(ctx, budget, "lorekeeperUsage", rows);
   },
+  // The backstory assistant (plan backstory-assistant BS1): messages before their conversations, then flags and usage.
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("backstoryMessages").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "backstoryMessages", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("backstoryConversations").withIndex("by_campaign_shared_last", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "backstoryConversations", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("backstoryFlags").withIndex("by_campaign_dismissed", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "backstoryFlags", rows);
+  },
+  async (ctx, c, budget) => {
+    const rows = await ctx.db.query("backstoryUsage").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);
+    await deleteRows(ctx, budget, "backstoryUsage", rows);
+  },
   // Config AD0: the owner's Lorekeeper numbers for this campaign and its GMs' requests for higher limits.
   async (ctx, c, budget) => {
     const rows = await ctx.db.query("lorekeeperCampaignLimits").withIndex("by_campaign", (q) => q.eq("campaignId", c)).take(budget.left);

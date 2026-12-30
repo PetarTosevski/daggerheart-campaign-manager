@@ -18,6 +18,7 @@ import { diceMessages } from "./errors/dice";
 import { encounterMessages } from "./errors/encounters";
 import { homebrewMessages } from "./errors/homebrew";
 import { levelUpMessages } from "./errors/levelUp";
+import { backstoryMessages } from "./errors/backstory";
 import { lorekeeperMessages } from "./errors/lorekeeper";
 import { mapMessages } from "./errors/maps";
 import { noteMessages } from "./errors/notes";
@@ -71,6 +72,7 @@ const MESSAGES = mergeMessages(
   spotlightMessages,
   noteMessages,
   overseerMessages,
+  backstoryMessages,
   lorekeeperMessages,
   configMessages,
   adminMessages,

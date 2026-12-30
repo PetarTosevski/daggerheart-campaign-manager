@@ -21,7 +21,7 @@ import { dropGmCounter, syncLiveCounters } from "./lib/campaignCounters";
  * 2. `deleted`: each of its deleted campaigns gets `internal.cleanup.purgeCampaign` scheduled for the end of that
  *    window (the campaign purge cron is off, so nothing else would purge it).
  * 3. `rows`: its own rows: memberships, opens, invites to its email, preferences, UI state, drafts, hand folds, upload
- *    notices, Lorekeeper day counters, tester row, GM settings, sharing grants, logins, sessions; then the user and its
+ *    notices, Lorekeeper day counters, backstory conversations (messages, usage and the flags about them), tester row, GM settings, sharing grants, logins, sessions; then the user and its
  *    `accountStatus` row. Before the logins go, any Sign in with Apple token still stored on them is revoked
  *    (`internal.accountSelfDelete.revokeAppleTokens`; a self-deletion revoked it already, DEL1).
  *
@@ -190,6 +190,11 @@ function rowSteps(user: Doc<"users"> | null, userId: Id<"users">): ((ctx: Mutati
     async (ctx, b) => deleteAll(ctx, b, "handFolds", await ctx.db.query("handFolds").withIndex("by_user_character", (q) => q.eq("userId", userId)).take(b.left)),
     async (ctx, b) => deleteAll(ctx, b, "uploadNotices", await ctx.db.query("uploadNotices").withIndex("by_user", (q) => q.eq("userId", userId)).take(b.left)),
     async (ctx, b) => deleteAll(ctx, b, "lorekeeperUsage", await ctx.db.query("lorekeeperUsage").withIndex("by_user_period", (q) => q.eq("userId", userId)).take(b.left)),
+    // The backstory assistant (BS1): personal writing, so it goes in every campaign; messages before conversations.
+    async (ctx, b) => deleteAll(ctx, b, "backstoryMessages", await ctx.db.query("backstoryMessages").withIndex("by_user_campaign_status", (q) => q.eq("userId", userId)).take(b.left)),
+    async (ctx, b) => deleteAll(ctx, b, "backstoryConversations", await ctx.db.query("backstoryConversations").withIndex("by_user_campaign_last", (q) => q.eq("userId", userId)).take(b.left)),
+    async (ctx, b) => deleteAll(ctx, b, "backstoryFlags", await ctx.db.query("backstoryFlags").withIndex("by_user", (q) => q.eq("userId", userId)).take(b.left)),
+    async (ctx, b) => deleteAll(ctx, b, "backstoryUsage", await ctx.db.query("backstoryUsage").withIndex("by_user_day_campaign", (q) => q.eq("userId", userId)).take(b.left)),
     async (ctx, b) => deleteAll(ctx, b, "appTesters", await ctx.db.query("appTesters").withIndex("by_user", (q) => q.eq("userId", userId)).take(b.left)),
     // Its live-campaign counter (0 by now: phase `live` handed over or deleted every live campaign).
     async (ctx, b) => {

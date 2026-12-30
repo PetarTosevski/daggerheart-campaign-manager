@@ -158,6 +158,11 @@ const CAMPAIGN_SCOPED = [
   "overseerNotes",
   "lorekeeperAsks",
   "lorekeeperUsage",
+  // Plan backstory-assistant BS1; usage rows also expire (ALSO_RETENTION).
+  "backstoryConversations",
+  "backstoryMessages",
+  "backstoryFlags",
+  "backstoryUsage",
   "combatRequests",
   "combatAreas",
   "playFor",
@@ -187,6 +192,7 @@ const ALSO_RETENTION: Record<string, string> = {
   journalPages: "torn-out pages are purged 30 days after binnedAt, with their entries and recipients (D11 N7 cron)",
   lorekeeperUsage:
     "usage counters expire 13 months after their last update (D13 L0 cron); per-user and deployment rows have no campaign",
+  backstoryUsage: "usage rows expire 13 months after their last update (BS1 cron, reads by_updated)",
   combatRequests: "resolved, declined and withdrawn requests are swept a day after resolvedAt (combat-actions AA0 cron)",
   combatAreas: "ended map areas (ended scenes and sessions) are swept a day after endedAt (sheet-drawer SD0 cron)",
   actionLog: "undo snapshots are stripped 30 days after `at`, the rows stay, no longer undoable (dcm-c26 cron, reads by_undoable_at)",

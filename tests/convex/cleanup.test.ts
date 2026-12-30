@@ -287,6 +287,11 @@ async function seedCampaign(t: Test, userId: Id<"users">, deletedAt: number | un
     const overseerSessionId = await ins("overseerSessions", { campaignId: c, connectionId, externalId: "ses_1", title: "S", profile: "ttrpg-session", status: "live", startedAt: now, sessionId });
     await ins("overseerSegments", { campaignId: c, overseerSessionId, seq: 0, channel: "mic", text: "Hello", startMs: 0, endMs: 1 });
     await ins("overseerNotes", { campaignId: c, overseerSessionId, kind: "notes", version: 1, sections: [], createdAt: now });
+    // The backstory assistant (BS1): a conversation with a message, a flag about it and a day's usage.
+    const backstoryId = await ins("backstoryConversations", { campaignId: c, userId, title: "A sailor", sharedWithGm: false, messageCount: 1, lastAt: now, createdAt: now });
+    await ins("backstoryMessages", { conversationId: backstoryId, campaignId: c, userId, role: "player", status: "done", text: "A sailor.", createdAt: now, updatedAt: now });
+    await ins("backstoryFlags", { campaignId: c, conversationId: backstoryId, userId, text: "Knows the harbour.", createdAt: now });
+    await ins("backstoryUsage", { userId, campaignId: c, day: "2026-10-18", messages: 1, costMicros: 10, updatedAt: now });
     // Config AD0: the owner's per-campaign Lorekeeper numbers and a GM's request.
     await ins("lorekeeperCampaignLimits", { campaignId: c, dailyQuestions: 60, setBy: userId, updatedAt: now });
     await ins("lorekeeperLimitRequests", { campaignId: c, requestedBy: userId, wants: { dailyQuestions: 60 }, reason: "Big table", status: "pending", createdAt: now });

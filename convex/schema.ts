@@ -4,6 +4,7 @@ import { defineSchema } from "convex/server";
 import { actionLogTables } from "./tables/actionLog";
 import { adminTables } from "./tables/admin";
 import { audioTables } from "./tables/audio";
+import { backstoryTables } from "./tables/backstory";
 import { campaignTables } from "./tables/campaigns";
 import { characterTables } from "./tables/characters";
 import { codexTables } from "./tables/codex";
@@ -57,6 +58,7 @@ export default defineSchema({
   ...notesTables,
   ...overseerTables,
   ...lorekeeperTables,
+  ...backstoryTables,
   ...adminTables,
   ...e2eTables,
 });

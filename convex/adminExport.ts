@@ -25,7 +25,7 @@ import { adminExportStatusValidator } from "./lib/validators/admin";
  *
  * Never exported (`EXCLUDED_TABLES`): every Convex Auth table (password hashes, sessions, refresh tokens, codes),
  * book text (`lorekeeperChunks`), idempotency records with their stored results (`operations`), the exports
- * themselves and the e2e codes. Rate-limiter state lives in its component and is not reachable from here. Storage
+ * themselves, the e2e codes and the backstory assistant's conversations and flags (BS1: private to their players). Rate-limiter state lives in its component and is not reachable from here. Storage
  * files are referenced by id only: the export holds no file bytes. `REDACTED_FIELDS` drops credentials that sit on
  * otherwise exported rows (a campaign's join code).
  */
@@ -51,6 +51,9 @@ export const EXCLUDED_TABLES = {
   authRateLimits: "auth rate-limit state",
   lorekeeperChunks: "book text",
   operations: "idempotency records and their stored results",
+  backstoryConversations: "players' private backstory conversations",
+  backstoryMessages: "players' private backstory conversations",
+  backstoryFlags: "GM secrets and players' private backstory ideas",
   overseerConnections: "notetaker connection token hashes (credentials)",
   adminExports: "the temporary export files themselves",
   e2eCodes: "e2e sign-in codes (local test backend only)",
@@ -145,6 +148,7 @@ export const EXPORTED_TABLES = [
   "lorekeeperRulings",
   "lorekeeperAsks",
   "lorekeeperUsage",
+  "backstoryUsage",
   "overseerSessions",
   "overseerSegments",
   "overseerNotes",

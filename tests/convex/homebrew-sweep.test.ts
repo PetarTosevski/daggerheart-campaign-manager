@@ -100,7 +100,7 @@ const REFUSED: Record<string, string> = {
     ["trackers/ageOfUmbra:get", "trackers/ageOfUmbra:pyreMap", "trackers/andaluria:get", "trackers/colossus:get", "trackers/horizon:crawl", "trackers/horizon:get", "trackers/weredragon:get"].map((name) => [name, OTHER_FRAME]),
   ),
   ...Object.fromEntries(
-    ["lorekeeper:getConversation", "lorekeeper:listMessages", "lorekeeperLibrary:pageText", "notesEntries:entries", "notesJournals:journalView", "notesSharing:recipients", "overseer:session", "overseer:transcript"].map((name) => [name, NO_ROW]),
+    ["backstory:getConversation", "backstory:listMessages", "lorekeeper:getConversation", "lorekeeper:listMessages", "lorekeeperLibrary:pageText", "notesEntries:entries", "notesJournals:journalView", "notesSharing:recipients", "overseer:session", "overseer:transcript"].map((name) => [name, NO_ROW]),
   ),
   "countdownRolls:preview": "rolls a countdown's dice from its arguments; it reads no entry",
 };

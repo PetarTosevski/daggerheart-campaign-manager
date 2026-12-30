@@ -208,6 +208,8 @@ const RATE_LIMITS = {
   codexImageUpload: { kind: "token bucket", rate: 200, period: HOUR, capacity: 64 },
   // Lorekeeper questions (D13): each one is a Messages API call; 30 per hour, bursts of 10 (the caps in Q9 bound cost).
   lorekeeperAsk: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
+  // Backstory assistant messages (plan backstory-assistant BS1): up to two Messages API calls each; as lorekeeperAsk.
+  backstoryAsk: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
   // Homebrew and custom adversary writes (plan solid-website SW5): one bucket for every write of `homebrew*.ts` and
   // `customAdversaries.ts`. The editors send one write per changed field, so one Save is up to 10 writes (a weapon's
   // printed fields) and a GM tabbing through fields makes one or two a second. 120 per minute (2 per second) keeps up

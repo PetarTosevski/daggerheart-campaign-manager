@@ -11,6 +11,7 @@
  * ignored, key or no key. `messagesCreate` never uses the fake model: without a key it fails `unavailable`, as the
  * combat map and photo import always did.
  */
+import { CHECKER_OPENING, SUMMARY_OPENING, TALKER_OPENING } from "../../src/lib/backstory/prompt";
 import { env } from "../_generated/server";
 import { isE2EDeployment } from "./allowlist";
 
@@ -528,6 +529,23 @@ const FAKE_EVENT_MS = 60;
  */
 export const FAKE_FAIL = /FAKE-FAIL/;
 
+/** A newest message containing this makes the fake backstory checker write a flag for the GM (BS1). */
+export const FAKE_FLAG = /FLAGME/;
+
+/**
+ * The canned reply to a request of the backstory assistant (BS1), or null for any other request. The first line of the
+ * system prompt tells them apart. `text` is the request's last user turn.
+ */
+function fakeBackstoryReply(request: MessagesBody, text: string): string | null {
+  const first = Array.isArray(request.system) ? (request.system as unknown[])[0] : undefined;
+  const system = isObject(first) && typeof first.text === "string" ? first.text : "";
+  if (system.startsWith(TALKER_OPENING)) return "That gives us something to build on. Who taught your character the skill they are proudest of, and what did it cost them?";
+  if (system.startsWith(SUMMARY_OPENING)) return "Learned their craft from a stranger.\nLeft home without saying goodbye.";
+  if (!system.startsWith(CHECKER_OPENING)) return null;
+  const newest = /<newest_message>([\s\S]*?)<\/newest_message>/.exec(text)?.[1] ?? "";
+  return JSON.stringify({ steer: "none", flag: FAKE_FLAG.test(newest) ? "This player's story comes close to one of your secrets." : null });
+}
+
 type FakeDocument = { title: string; text: string };
 
 /** The documents (title and text) and the question of the request's last user turn. */
@@ -581,7 +599,10 @@ export function fakeEvents(request: MessagesBody, fail = false): Json[] {
     return events;
   }
 
-  if (web) {
+  const backstory = fakeBackstoryReply(request, question);
+  if (backstory !== null) {
+    textBlock(words(backstory));
+  } else if (web) {
     searches = 1;
     events.push({ type: "content_block_start", index, content_block: { type: "server_tool_use", id: "srvtoolu_fake", name: "web_search", input: {} } });
     events.push({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify({ query: question.slice(0, 80) }) } });

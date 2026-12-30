@@ -9,7 +9,7 @@ import type { FeatureMode } from "./config";
  * when switches land; a feature still being built names its own `defaultMode` (`defaultModeOf`). Turning a feature off
  * never deletes data.
  */
-export const FEATURE_KEYS = ["journal", "dice3d", "phoneLayout", "lorekeeperWeb", "spriteTokens", "shareLinks", "homebrew"] as const;
+export const FEATURE_KEYS = ["journal", "dice3d", "phoneLayout", "lorekeeperWeb", "spriteTokens", "shareLinks", "homebrew", "backstory"] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 /** No saved switch = everyone (what ships today stays on). */
@@ -65,6 +65,12 @@ export const FEATURES: readonly FeatureInfo[] = [
     description: "GMs copy, edit and make their own cards, features, items and adversaries per campaign.",
     inert: false,
     defaultMode: "owner",
+  },
+  {
+    key: "backstory",
+    name: "Backstory assistant",
+    description: "Asks players questions that help them write their own backstory.",
+    inert: false,
   },
 ];
 

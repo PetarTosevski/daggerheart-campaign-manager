@@ -34,6 +34,7 @@ export const featureFlagsValidator = v.object({
   spriteTokens: v.boolean(),
   shareLinks: v.boolean(),
   homebrew: v.boolean(),
+  backstory: v.boolean(),
 });
 
 /** The saved switch row for a feature, or null (= everyone). */
