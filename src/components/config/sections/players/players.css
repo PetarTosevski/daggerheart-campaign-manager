@@ -158,6 +158,18 @@
   font-size: 14px;
   color: #c8d3d0;
 }
+.cfg-pl-note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #3a3f4a;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.cfg-pl-note[hidden] {
+  display: none;
+}
+
 .cfg-pl-err {
   margin: 0;
   padding: 10px 12px;

@@ -60,11 +60,14 @@ function RowMenu({
   campaignId,
   viewerIsCreator,
   onError,
+  onRemoved,
 }: {
   member: Member;
   campaignId: Id<"campaigns">;
   viewerIsCreator: boolean;
   onError: (message: string | null) => void;
+  /** Called with the member's name once the server removed them (and replaced the join code). */
+  onRemoved: (name: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -97,13 +100,14 @@ function RowMenu({
   if (confirming) {
     return (
       <div className="cfg-pl-confirm" role="group" aria-label={`Remove ${member.name}?`}>
-        <span>Remove {member.name}?</span>
+        <span>Remove {member.name}? This also replaces the invite link, so they can&apos;t rejoin.</span>
         <button
           type="button"
           className={glassButtonClass({ role: "danger", size: "sm", wrap: true })}
           onClick={() => {
             setConfirming(false);
-            run(remove({ campaignId, userId: member.userId }));
+            onRemoved(null);
+            run(remove({ campaignId, userId: member.userId }).then(() => onRemoved(member.name)));
           }}
         >
           Remove
@@ -182,6 +186,8 @@ export function PlayerRoster({ campaignId, viewerIsCreator }: { campaignId: Id<"
   const roster = useQuery(api.members.roster, { campaignId });
   const characters = useQuery(api.charactersReads.listByCampaign, { campaignId });
   const [error, setError] = useState<string | null>(null);
+  // The name of the member just removed: `members.removePlayer` replaced the join code, so the GM is told.
+  const [removed, setRemoved] = useState<string | null>(null);
 
   if (roster === undefined) {
     return (
@@ -220,12 +226,15 @@ export function PlayerRoster({ campaignId, viewerIsCreator }: { campaignId: Id<"
               </div>
               {m.coGm ? <span className="cfg-pl-role">Co-GM</span> : null}
               <PresenceSlot campaignId={campaignId} userId={m.userId} />
-              <RowMenu member={m} campaignId={campaignId} viewerIsCreator={viewerIsCreator} onError={setError} />
+              <RowMenu member={m} campaignId={campaignId} viewerIsCreator={viewerIsCreator} onError={setError} onRemoved={setRemoved} />
             </li>
           );
         })}
       </ul>
       {members.length === 0 ? <p className="cfg-muted">No players yet. Share the link below.</p> : null}
+      <p role="status" className="cfg-pl-note" data-testid="settings-link-replaced" hidden={removed === null}>
+        {removed === null ? "" : `${removed} was removed. The invite link was replaced so they can't rejoin: the old link no longer works. Share the new one below.`}
+      </p>
       {error ? (
         <p role="alert" className="cfg-pl-err">
           {error}

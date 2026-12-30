@@ -2,7 +2,7 @@
 // (Owner, Co-GM badge, 'plays <character> · <class>'), the '···' menu (Make / Remove co-GM for the creator only,
 // Remove from campaign with a confirm), the invite card (link, Copy link + 'Copied', New link, Make a link), email
 // invites with 'Invite as' Player / Co-GM for the creator (Q8 b), pending co-GM invites marked; optimistic roster edits.
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -122,17 +122,22 @@ describe("roster", () => {
     ]);
   });
 
-  it("Remove from campaign asks first, then removes; Cancel backs out", () => {
+  it("Remove from campaign asks first, then removes; Cancel backs out", async () => {
     render(<PlayersSection campaign={campaign(true)} />);
     fireEvent.click(within(row("Ana")).getByRole("button", { name: "Options for Ana" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove from campaign" }));
     const confirm = screen.getByRole("group", { name: "Remove Ana?" });
+    // The confirm step says the invite link is replaced, and nothing is announced before the removal.
+    expect(confirm.textContent).toContain("replaces the invite link");
+    expect(screen.getByTestId("settings-link-replaced").textContent).toBe("");
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
     expect(calls["members:removePlayer"]).toBeUndefined();
     fireEvent.click(within(row("Ana")).getByRole("button", { name: "Options for Ana" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove from campaign" }));
     fireEvent.click(within(screen.getByRole("group", { name: "Remove Ana?" })).getByRole("button", { name: "Remove" }));
     expect(calls["members:removePlayer"]).toEqual([{ campaignId: CAMPAIGN, userId: ANA }]);
+    // Once the server answered, the GM is told the old link no longer works.
+    await waitFor(() => expect(screen.getByTestId("settings-link-replaced").textContent).toContain("Ana was removed. The invite link was replaced"));
   });
 
   it("co-GM: no co-GM items; removes players only", () => {

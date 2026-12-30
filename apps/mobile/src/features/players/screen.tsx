@@ -79,6 +79,8 @@ export function PlayersBody() {
   // Invite as Player / Co-GM (Q8 b): the creator's choice; the server refuses a co-GM invite from anyone else.
   const [asCoGm, setAsCoGm] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  // The name of the member just removed: `members.removePlayer` replaced the join code, so the GM is told.
+  const [removed, setRemoved] = useState<string | null>(null);
   const viewerIsCreator = campaign.isCreator;
 
   const table = readRoster(roster);
@@ -276,13 +278,16 @@ export function PlayersBody() {
                 </View>
                 {removing === player.userId ? (
                   <View accessibilityLabel={`Remove ${player.name}?`} style={styles.listRow}>
-                    <Text style={styles.body}>Remove {player.name}?</Text>
+                    <Text style={styles.body}>
+                      {`Remove ${player.name}? This also replaces the join code, so they can't rejoin.`}
+                    </Text>
                     <View style={styles.rowActions}>
                       <WriteButton
                         accessibilityLabel={`Confirm remove ${player.name}`}
                         onPress={() => {
                           setRemoving(null);
-                          run(removePlayer({ campaignId: campaign._id, userId }));
+                          setRemoved(null);
+                          run(Promise.resolve(removePlayer({ campaignId: campaign._id, userId })).then(() => setRemoved(player.name)));
                         }}
                         variant="danger"
                       >
@@ -301,6 +306,11 @@ export function PlayersBody() {
         </View>
       </View>
 
+      {removed ? (
+        <Text accessibilityLiveRegion="polite" style={styles.body}>
+          {`${removed} was removed. The join code was replaced so they can't rejoin: the old code and link no longer work. Share the new one.`}
+        </Text>
+      ) : null}
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}

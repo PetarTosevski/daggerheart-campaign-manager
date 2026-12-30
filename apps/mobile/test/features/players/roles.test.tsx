@@ -87,6 +87,8 @@ test("the GM can invite, rotate the join code, and remove a player", async () =>
     campaignId: "campaign-1",
     userId: "player-1",
   });
+  // The GM is told the old code and link no longer work.
+  await waitFor(() => expect(screen.getByText(/Nikola was removed\. The join code was replaced/)).toBeTruthy());
 });
 
 test("with no join code yet, nothing is written until the GM taps Make a join code", async () => {
