@@ -138,6 +138,12 @@ function titleOf(message: string): string {
 async function assertCanSend(ctx: CampaignCtx): Promise<void> {
   if (!lorekeeperAvailable()) throw appError("BACKSTORY_UNAVAILABLE");
   if ((await inFlightReply(ctx)) !== null) throw appError("BACKSTORY_BUSY");
+  // A summary on its way (`backstorySummary.request`) counts too: one model job per person per campaign.
+  const summary = await ctx.db
+    .query("backstoryConversations")
+    .withIndex("by_user_campaign_summary", (q) => q.eq("userId", ctx.user._id).eq("campaignId", ctx.campaign._id).eq("summary.status", "pending"))
+    .first();
+  if (summary !== null) throw appError("BACKSTORY_BUSY");
 }
 
 /** Stores the player's message (if any) and a pending reply, and schedules the run and its watchdog. */

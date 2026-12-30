@@ -146,6 +146,9 @@ describe("refusals", () => {
     await s.request(first);
     expect(await code(s.request(first))).toBe("BACKSTORY_BUSY");
     expect(await code(s.request(second))).toBe("BACKSTORY_BUSY");
+    // A new message waits for the summary too.
+    expect(await code(s.as("player").mutation(api.backstory.ask, { campaignId: s.campaignId, conversationId: second, message: "More" }))).toBe("BACKSTORY_BUSY");
+    expect(await code(s.as("player").mutation(api.backstory.start, { campaignId: s.campaignId }))).toBe("BACKSTORY_BUSY");
     await s.finish();
     expect(await code(s.request(second))).toBe("ok");
     await s.finish();
