@@ -31,8 +31,13 @@ export function setSoundDockOpen(open: boolean): void {
   if (state.open !== open) emit({ ...state, open });
 }
 
-/** The app bar's button says it is (or is no longer) on screen. */
-export function setSoundDockInBar(inBar: boolean): void {
+/** How many app bar sound buttons are on screen (the bar can briefly exist twice while a page streams in). */
+let bars = 0;
+
+/** An app bar's button says it came on screen (true) or left it (false); call each once per change. */
+export function setSoundDockInBar(shown: boolean): void {
+  bars = Math.max(0, bars + (shown ? 1 : -1));
+  const inBar = bars > 0;
   if (state.inBar !== inBar) emit({ ...state, inBar });
 }
 

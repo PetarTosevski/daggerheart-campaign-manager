@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
+import { screenQuery } from "@/lib/zoom-media.mjs";
 
 import { setSoundDockInBar, setSoundDockOpen, useSoundDockState } from "./dock-store";
 
@@ -18,13 +19,19 @@ export function SoundBarButton() {
   const { open } = useSoundDockState();
   useEffect(() => {
     // A phone has no app bar (app-bar.css hides it at 760 px): the dock keeps its own pill there.
-    const phone = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 760px)") : null;
-    const tell = () => setSoundDockInBar(phone === null || !phone.matches);
+    const phone = typeof window.matchMedia === "function" ? window.matchMedia(screenQuery("(max-width: 760px)")) : null;
+    // Told once per change, so the store can count the buttons on screen.
+    let shown = false;
+    const tell = () => {
+      const now = phone === null || !phone.matches;
+      if (now !== shown) setSoundDockInBar(now);
+      shown = now;
+    };
     tell();
     phone?.addEventListener("change", tell);
     return () => {
       phone?.removeEventListener("change", tell);
-      setSoundDockInBar(false);
+      if (shown) setSoundDockInBar(false);
     };
   }, []);
   return (
