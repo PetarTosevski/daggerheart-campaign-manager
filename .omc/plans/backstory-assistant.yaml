@@ -109,6 +109,19 @@ waves:
           - convex/backstorySummary.ts
           - convex/backstoryFlags.ts
           - convex/adminBackstory.ts
+          - convex/tables/backstory.ts
+          - convex/lib/backstory/**
+          - convex/backstoryRun.ts
+          - convex/cleanup.ts
+          - convex/accountPurge.ts
+          - convex/adminExport.ts
+          - src/lib/errors/**
+          - tests/convex/cleanup.test.ts
+          - tests/convex/schema-guard.test.ts
+          - tests/convex/homebrew-sweep.test.ts
+          - tests/convex/account-purge*.test.ts
+          - tests/unit/admin/**
+          - docs/data-model.md
           - convex/campaignSettings.ts
           - convex/lib/validators/campaigns.ts
           - convex/lib/validators/admin*.ts
