@@ -30,6 +30,7 @@ import type * as allyPicksReads from "../allyPicksReads.js";
 import type * as appAdmin from "../appAdmin.js";
 import type * as appStatus from "../appStatus.js";
 import type * as audio from "../audio.js";
+import type * as audioSpots from "../audioSpots.js";
 import type * as auth from "../auth.js";
 import type * as campaignBooks from "../campaignBooks.js";
 import type * as campaignSettings from "../campaignSettings.js";
@@ -361,6 +362,7 @@ declare const fullApi: ApiFromModules<{
   appAdmin: typeof appAdmin;
   appStatus: typeof appStatus;
   audio: typeof audio;
+  audioSpots: typeof audioSpots;
   auth: typeof auth;
   campaignBooks: typeof campaignBooks;
   campaignSettings: typeof campaignSettings;

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Listening } from "./listening";
-import { TablePlayer, type NowPlaying, type Playing, type PlayerEvents } from "./table-player";
+import { TablePlayer, type HeardSpot, type NowPlaying, type Playing, type PlayerEvents } from "./table-player";
 
 export type { NowPlaying, Playing };
 
@@ -16,14 +16,14 @@ type Handlers = {
 
 /**
  * Plays what the table hears on this device (plan audio-player AU2, reworked in audio-player-v2 AV2). The elements
- * live in `TablePlayer` (./table-player.ts), kept in the hidden `host` element; one effect hands it `audio.nowPlaying`
- * and this device's volume. No effect calls a mutation (rule 13): `onEnded` and `onDuration` run from the audio
+ * live in `TablePlayer` (./table-player.ts), kept in the hidden `host` element; one effect hands it `audio.nowPlaying`,
+ * the placed sounds in earshot (`audioSpots.heard`, AV4) and this device's volume. No effect calls a mutation (rule 13): `onEnded` and `onDuration` run from the audio
  * elements' own events.
  *
  * `blocked`: the browser refused to start sound before the person touched the page; `enable` (from a click) starts it.
  * `failed`: this device could not load or decode the music's current track.
  */
-export function useTableAudio(now: NowPlaying | undefined, listening: Listening, handlers: Handlers) {
+export function useTableAudio(now: NowPlaying | undefined, spots: readonly HeardSpot[] | undefined, listening: Listening, handlers: Handlers) {
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<TablePlayer | null>(null);
   const latest = useRef(handlers);
@@ -52,8 +52,8 @@ export function useTableAudio(now: NowPlaying | undefined, listening: Listening,
   }, []);
 
   useEffect(() => {
-    player.current?.sync(now, listening);
-  }, [now, listening]);
+    player.current?.sync(now, listening, spots);
+  }, [now, spots, listening]);
 
   /** From a click: starts the sound the browser held back. */
   const enable = () => {

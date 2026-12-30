@@ -41,6 +41,13 @@ export function campaignTracks(ctx: QueryCtx, campaignId: Id<"campaigns">): Prom
     .take(MAX_TRACKS + 1);
 }
 
+/** A track's address for a listener: the stored link, or the uploaded file's URL (null when the file is gone). */
+export async function trackUrl(ctx: QueryCtx, track: Doc<"audioTracks">): Promise<string | null> {
+  if (track.source.kind === "url") return track.source.url;
+  const file = await ctx.db.get("files", track.source.fileId);
+  return file === null ? null : ctx.storage.getUrl(file.storageId).catch(() => null);
+}
+
 /** Bytes of the campaign's uploaded audio. */
 export const uploadedBytes = (tracks: readonly Doc<"audioTracks">[]) => tracks.reduce((sum, t) => sum + (t.source.kind === "file" ? t.source.bytes : 0), 0);
 
@@ -186,6 +193,21 @@ export async function advanceFrom(ctx: MutationCtx, campaignId: Id<"campaigns">,
   return true;
 }
 
+/**
+ * One read for all of a track's placed sounds: more than the maps of a campaign can hold (30 maps with
+ * MAX_SPOTS_PER_MAP each).
+ */
+const TRACK_SPOTS_TAKE = 1000;
+
+/** Deletes a track's sounds placed on combat maps (plan audio-player-v2 AV4). */
+async function deleteTrackSpots(ctx: MutationCtx, trackId: Id<"audioTracks">): Promise<void> {
+  const spots = await ctx.db
+    .query("audioSpots")
+    .withIndex("by_track", (q) => q.eq("trackId", trackId))
+    .take(TRACK_SPOTS_TAKE);
+  for (const spot of spots) await ctx.db.delete("audioSpots", spot._id);
+}
+
 /** Deletes an uploaded track's `files` row and bytes (a linked track has none). */
 async function deleteTrackFile(ctx: MutationCtx, track: Doc<"audioTracks">): Promise<void> {
   if (track.source.kind !== "file") return;
@@ -197,7 +219,7 @@ async function deleteTrackFile(ctx: MutationCtx, track: Doc<"audioTracks">): Pro
 
 /**
  * Deletes tracks with their files. If one of them is what the table hears, the music stops, and a layer playing one
- * stops; a one-shot naming one is cleared (its sound is gone).
+ * stops; a one-shot naming one is cleared (its sound is gone). Their sounds placed on combat maps go too.
  */
 export async function deleteTracks(ctx: MutationCtx, campaignId: Id<"campaigns">, tracks: readonly Doc<"audioTracks">[]): Promise<void> {
   if (tracks.length === 0) return;
@@ -210,6 +232,7 @@ export async function deleteTracks(ctx: MutationCtx, campaignId: Id<"campaigns">
   }
   for (const layer of await layersOf(ctx, campaignId)) if (ids.has(layer.trackId)) await ctx.db.delete("audioLayers", layer._id);
   for (const track of tracks) {
+    await deleteTrackSpots(ctx, track._id);
     await deleteTrackFile(ctx, track);
     await ctx.db.delete("audioTracks", track._id);
   }
@@ -226,5 +249,6 @@ export async function detachAudioFile(ctx: MutationCtx, file: Doc<"files">): Pro
   if (playback?.trackId === track._id) await writePlayback(ctx, file.campaignId, SILENCE);
   if (playback?.shot?.trackId === track._id) await writePlayback(ctx, file.campaignId, { shot: undefined });
   for (const layer of await layersOf(ctx, file.campaignId)) if (layer.trackId === track._id) await ctx.db.delete("audioLayers", layer._id);
+  await deleteTrackSpots(ctx, track._id);
   await ctx.db.delete("audioTracks", track._id);
 }

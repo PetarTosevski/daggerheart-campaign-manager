@@ -189,7 +189,7 @@ export function assertAreaCount(count: number): void {
 // ---------------------------------------------------------------- deleting
 
 /**
- * Deletes up to `max` of a map's child rows (objects, painted cells, tokens, explored areas, walls) and returns how many
+ * Deletes up to `max` of a map's child rows (objects, painted cells, tokens, explored areas, placed sounds, walls) and returns how many
  * it deleted; fewer than `max` means none are left. The map row and its image file are the caller's: C3's delete
  * removes them once this returns less than `max`, and the campaign purge deletes them with the campaign's files.
  */
@@ -216,6 +216,11 @@ export async function deleteMapChildren(ctx: MutationCtx, mapId: Id<"combatMaps"
     .take(max - deleted);
   for (const row of explored) await ctx.db.delete("combatExplored", row._id);
   deleted += explored.length;
+  if (deleted >= max) return deleted;
+  // Sounds placed on the map (plan audio-player-v2 AV4).
+  const spots = await ctx.db.query("audioSpots").withIndex("by_map", (q) => q.eq("mapId", mapId)).take(max - deleted);
+  for (const row of spots) await ctx.db.delete("audioSpots", row._id);
+  deleted += spots.length;
   if (deleted >= max) return deleted;
   // Drawn walls (plan map-editor ME4).
   return deleted + (await deleteMapWalls(ctx, mapId, max - deleted));

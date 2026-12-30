@@ -18,6 +18,7 @@ export const SOUND = {
   stopAll: "Stop everything",
   noMusicNow: "No music is playing.",
   layers: "Also playing",
+  placed: "Near you on the map",
   layered: "Plays alongside the music",
   library: "Playlists",
   newPlaylist: "New playlist",

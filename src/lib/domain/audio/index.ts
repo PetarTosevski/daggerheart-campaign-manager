@@ -20,6 +20,12 @@ export const MAX_FADE_MS = 10_000;
 export const DEFAULT_FADE_MS = 1000;
 /** Layered playlists (ambience) playing at once, beside the music (plan audio-player-v2 AV1). */
 export const MAX_LAYERS = 4;
+/** Sounds placed on one combat map (plan audio-player-v2 AV4). */
+export const MAX_SPOTS_PER_MAP = 12;
+/** How far a placed sound reaches, in squares. */
+export const MIN_SPOT_RADIUS = 1;
+export const MAX_SPOT_RADIUS = 60;
+export const DEFAULT_SPOT_RADIUS = 6;
 /** A stored track length: at least a tenth of a second, at most 12 hours. */
 export const MIN_TRACK_MS = 100;
 export const MAX_TRACK_MS = 12 * 60 * 60 * 1000;
@@ -118,3 +124,28 @@ export function trackPosition(play: { startedAt: number; pausedAt?: number | und
   const seconds = Math.max(0, (play.pausedAt ?? now - play.startedAt) / 1000);
   return repeat && duration !== undefined && Number.isFinite(duration) && duration > 0 ? seconds % duration : seconds;
 }
+
+// ---------------------------------------------------------------- sounds placed on a combat map (AV4)
+
+export type Point = { x: number; y: number };
+
+/** A placed sound's reach as stored: MIN_SPOT_RADIUS to MAX_SPOT_RADIUS squares, to a tenth. */
+export const clampSpotRadius = (radius: number) =>
+  Number.isFinite(radius) ? Math.min(MAX_SPOT_RADIUS, Math.max(MIN_SPOT_RADIUS, Math.round(radius * 10) / 10)) : DEFAULT_SPOT_RADIUS;
+
+/** A placed sound's centre kept on a map of `w` x `h` squares, to a hundredth of a square; not a number: the middle. */
+export function clampSpotCentre(point: Point, map: { w: number; h: number }): Point {
+  const keep = (v: number, max: number) => (Number.isFinite(v) ? Math.min(max, Math.max(0, Math.round(v * 100) / 100)) : max / 2);
+  return { x: keep(point.x, map.w), y: keep(point.y, map.h) };
+}
+
+/** The centre of a token whose top-left square is (x, y). */
+export const tokenCentre = (token: { x: number; y: number; size: number }): Point => ({ x: token.x + token.size / 2, y: token.y + token.size / 2 });
+
+/** The distance in squares from `point` to the nearest of `listeners`; Infinity when there is none. */
+export const nearestDistance = (point: Point, listeners: readonly Point[]) =>
+  listeners.reduce((min, l) => Math.min(min, Math.hypot(l.x - point.x, l.y - point.y)), Infinity);
+
+/** How loud a placed sound is at a distance: 1 at its centre, falling in a straight line to 0 at its radius and beyond. */
+export const spotGain = (distanceSquares: number, radius: number) =>
+  radius > 0 && distanceSquares < radius ? 1 - Math.max(0, distanceSquares) / radius : 0;

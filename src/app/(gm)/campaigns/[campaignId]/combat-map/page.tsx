@@ -43,6 +43,10 @@ const editor = lazyChunk(() => import("@/components/combat-map/editor"));
 const EditorLayer = lazyEditPart("The map editor", editor, (m) => m.EditorLayer, true);
 const EditToolsPanel = lazyEditPart("The map editor", editor, (m) => m.EditToolsPanel);
 const ScenePanel = lazyEditPart("The Scene card", lazyChunk(() => import("@/components/combat-map/generate")), (m) => m.ScenePanel);
+// AV4: the sounds placed on the map (the GM's markers and card) load for the GM only.
+const sounds = lazyChunk(() => import("@/components/combat-map/sounds"));
+const SoundsLayer = lazyEditPart("Map sounds", sounds, (m) => m.SoundsLayer, true);
+const SoundsPanel = lazyEditPart("Map sounds", sounds, (m) => m.SoundsPanel);
 
 /** Keeps a failing slot (a `useQuery` that throws) from blanking the page (CL1); "Try again" remounts it. */
 class SlotBoundary extends Component<{ children: ReactNode; label: string }, { failed: boolean; message: string }> {
@@ -126,7 +130,7 @@ function ModeSwitch({ mode, onMode }: { mode: CombatMode; onMode: (mode: CombatM
 }
 
 /**
- * The map layers in drawing order: editor (Edit only), tokens, vision (fog over everything), then the combat-action
+ * The map layers in drawing order: editor (Edit only), the GM's sound markers (Play only, AV4), tokens, vision (fog over everything), then the combat-action
  * overlays in Play (target rings, hit flashes; plan combat-actions), which stay visible above the fog.
  */
 function Layers(layer: MapLayerProps) {
@@ -135,6 +139,11 @@ function Layers(layer: MapLayerProps) {
       {layer.role === "gm" && layer.mode === "edit" ? (
         <SlotBoundary label="The map editor">
           <EditorLayer {...layer} />
+        </SlotBoundary>
+      ) : null}
+      {layer.role === "gm" && layer.mode === "play" ? (
+        <SlotBoundary label="Map sounds">
+          <SoundsLayer {...layer} />
         </SlotBoundary>
       ) : null}
       <SlotBoundary label="Tokens">
@@ -158,8 +167,8 @@ function Layers(layer: MapLayerProps) {
 }
 
 /**
- * GM left column: maps, the mode switch, then Scene + Edit tools (Edit) or Combatants, the token card, Reveal and Vision
- * (Play). Plan combat-hud H8.2: the adversary card and the Resolutions / End scene cards are gone (the HUD's stat block,
+ * GM left column: maps, the mode switch, then Scene + Edit tools (Edit) or Combatants, the token card, Reveal, Vision and
+ * Map sounds (Play). Plan combat-hud H8.2: the adversary card and the Resolutions / End scene cards are gone (the HUD's stat block,
  * "Waiting on you" queue and scene tools do that).
  */
 function GmColumn({ state, selectedMapId, onSelectMap, onMode }: {
@@ -210,6 +219,9 @@ function GmColumn({ state, selectedMapId, onSelectMap, onMode }: {
           </SlotBoundary>
           <SlotBoundary label="Vision and fog">
             <VisionPanel {...state} map={map} />
+          </SlotBoundary>
+          <SlotBoundary label="Map sounds">
+            <SoundsPanel campaignId={campaignId} map={map} />
           </SlotBoundary>
         </>
       ) : null}

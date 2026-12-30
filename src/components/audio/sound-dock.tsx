@@ -15,6 +15,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { setSoundDockOpen, useSoundDockState } from "./dock-store";
 import { SOUND } from "./labels";
 import { setListening, useListening } from "./listening";
+import type { HeardSpot } from "./table-player";
 import { useTableAudio, type NowPlaying } from "./use-table-audio";
 
 import "./sound-dock.css";
@@ -41,12 +42,13 @@ function Dock() {
   const campaignId = campaign._id;
   const isGm = campaign.role === "gm" && !campaign.ownerView;
   const now = useQuery(api.audio.nowPlaying, { campaignId });
+  const spots = useQuery(api.audioSpots.heard, { campaignId });
   const listening = useListening();
   const next = useMutation(api.audio.next);
   const setDuration = useMutation(api.audio.setDuration);
   // Both run from an audio element's own event on the GM's device, never from an effect (rule 13). The server moves
   // on by itself when it knows a track's length; this call covers a track whose length it does not know yet.
-  const { host, blocked, enable, failed } = useTableAudio(now, listening, {
+  const { host, blocked, enable, failed } = useTableAudio(now, spots, listening, {
     onEnded: (ended) => {
       if (isGm) void next({ campaignId, fromTrackId: ended.trackId, fromStartedAt: ended.startedAt }).catch(() => undefined);
     },
@@ -64,8 +66,9 @@ function Dock() {
 
   const track = now?.track ?? null;
   const layers = now?.layers ?? [];
-  // What the pill names: the music, else the first layer.
-  const heard = track ?? layers[0] ?? null;
+  const placed = spots ?? [];
+  // What the pill names: the music, else the first layer, else the first sound heard from the map.
+  const heard = track ?? layers[0] ?? placed[0] ?? null;
   // A player with nothing to hear has nothing to set: no pill until something plays (or a one-shot was held back).
   const shown = isGm || heard !== null || blocked || (inBar && open);
   // With the bar's button on screen the pill shows only to say the browser is holding the sound back.
@@ -79,8 +82,9 @@ function Dock() {
         <div className="snd-dock" data-open={open} data-compact={compact && !open && !blocked} data-place={inBar ? "bar" : "corner"}>
           {open ? (
             <section id={panelId} className="snd-panel" aria-label={SOUND.dock}>
-              <NowLine track={track} failed={failed} quiet={layers.length > 0} />
+              <NowLine track={track} failed={failed} quiet={layers.length + placed.length > 0} />
               <LayerList campaignId={campaignId} layers={layers} isGm={isGm} />
+              <PlacedList spots={placed} />
               {blocked ? (
                 <p className="snd-note" role="status">
                   {SOUND.blocked}{" "}
@@ -173,6 +177,23 @@ function LayerList({ campaignId, layers, isGm }: { campaignId: Id<"campaigns">; 
           {error}
         </p>
       )}
+    </div>
+  );
+}
+
+/** The sounds placed on the live combat map that this person's token hears (AV4). */
+function PlacedList({ spots }: { spots: readonly HeardSpot[] }) {
+  if (spots.length === 0) return null;
+  return (
+    <div>
+      <span className="snd-dim">{SOUND.placed}</span>
+      <ul className="snd-layers" data-testid="sound-placed">
+        {spots.map((spot) => (
+          <li key={spot.spotId} className="snd-row">
+            <span className="snd-track-name">{spot.name}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

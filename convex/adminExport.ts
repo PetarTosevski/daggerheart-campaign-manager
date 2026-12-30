@@ -107,6 +107,7 @@ export const EXPORTED_TABLES = [
   "audioPlayback",
   "audioLayers",
   "audioLinks",
+  "audioSpots",
   "codexEntries",
   "codexEntryText",
   "codexCounters",

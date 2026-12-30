@@ -101,4 +101,27 @@ export const audioTables = {
   })
     .index("by_campaign_target", ["campaignId", "target"])
     .index("by_playlist", ["playlistId"]),
+
+  /**
+   * A track placed on a published combat map (plan audio-player-v2 AV4): it loops there, and each listener hears it by
+   * how far their token stands from its centre (`audioSpots.heard`). At most MAX_SPOTS_PER_MAP per map; goes with its
+   * map, its track and its campaign.
+   */
+  audioSpots: defineTable({
+    campaignId: v.id("campaigns"),
+    mapId: v.id("combatMaps"),
+    trackId: v.id("audioTracks"),
+    /** The centre, in squares from the map's top-left corner; may be a fraction. */
+    x: v.number(),
+    y: v.number(),
+    /** Squares from the centre to silence (MIN_SPOT_RADIUS to MAX_SPOT_RADIUS). */
+    radius: v.number(),
+    /** 0 to 1, on top of the track's own volume. */
+    volume: v.number(),
+    on: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_map", ["mapId"])
+    .index("by_campaign", ["campaignId"])
+    .index("by_track", ["trackId"]),
 };

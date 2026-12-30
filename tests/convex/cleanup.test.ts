@@ -225,6 +225,7 @@ async function seedCampaign(t: Test, userId: Id<"users">, deletedAt: number | un
     await ins("audioPlayback", { campaignId: c, trackId, playlistId, startedAt: now, updatedAt: now });
     await ins("audioLayers", { campaignId: c, playlistId, trackId, startedAt: now, touchedAt: now });
     await ins("audioLinks", { campaignId: c, target: "world", playlistId });
+    await ins("audioSpots", { campaignId: c, mapId: combatMapId, trackId, x: 3, y: 4.5, radius: 6, volume: 1, on: true, createdAt: now });
     // A GM sprite pack with one uploaded sprite and its image (sprite packs P0); the map uses it.
     const packId = await ins("spritePacks", { campaignId: c, name: "Standing stones", extends: "forest", createdBy: userId, createdAt: now, updatedAt: now });
     const spriteFileId = await ins("files", { storageId: blobs.sprite, campaignId: c, uploadedBy: userId, kind: "sprite", refId: "pending", createdAt: now });

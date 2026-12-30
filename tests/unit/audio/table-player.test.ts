@@ -2,7 +2,7 @@
 // what `audio.nowPlaying` says, the fade out of a stopped or replaced track, and the events the GM's device acts on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TablePlayer, type NowPlaying, type Playing, type PlayerEvents } from "@/components/audio/table-player";
+import { SPOT_FADE_MS, TablePlayer, type HeardSpot, type NowPlaying, type Playing, type PlayerEvents } from "@/components/audio/table-player";
 
 type Fake = HTMLAudioElement & { fakePaused?: boolean };
 
@@ -142,5 +142,43 @@ describe("TablePlayer (AV2)", () => {
     player.sync(table({ ...road, repeat: true }), LISTEN);
     el!.dispatchEvent(new Event("ended"));
     expect(events.ended).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps one looping element per placed sound, glides to a new gain and drops one out of earshot (AV4)", () => {
+    const spot = (name: string, gain: number) => ({ spotId: `s-${name}`, trackId: `t-${name}`, name, url: `https://example.com/${name}.mp3`, gain }) as unknown as HeardSpot;
+    const spotEls = () => [...host.querySelectorAll<HTMLAudioElement>('[data-testid="spot-audio"]')];
+    player.sync(table(track("road")), LISTEN, [spot("fire", 0.5), spot("river", 1)]);
+    expect(music()).toHaveLength(1);
+    expect(spotEls().map((el) => el.dataset.track)).toEqual(["t-fire", "t-river"]);
+    const fire = spotEls()[0]!;
+    expect(fire.loop).toBe(true);
+    expect(fire.volume).toBe(0);
+    vi.advanceTimersByTime(SPOT_FADE_MS + 100);
+    expect(fire.volume).toBeCloseTo(0.4);
+
+    // A step nearer: the same element, from its volume to the new one, not again from silence, and not moved in time.
+    fire.currentTime = 33;
+    player.sync(table(track("road")), LISTEN, [spot("fire", 1), spot("river", 1)]);
+    expect(spotEls()[0]).toBe(fire);
+    expect(fire.volume).toBeCloseTo(0.4);
+    vi.advanceTimersByTime(SPOT_FADE_MS / 2);
+    expect(fire.volume).toBeGreaterThan(0.5);
+    expect(fire.volume).toBeLessThan(0.7);
+    vi.advanceTimersByTime(SPOT_FADE_MS);
+    expect(fire.volume).toBeCloseTo(0.8);
+    expect(fire.currentTime).toBe(33);
+
+    // Out of earshot: it fades out and goes; the other one and the music play on.
+    player.sync(table(track("road")), LISTEN, [spot("river", 1)]);
+    expect(fire.dataset.fading).toBe("out");
+    vi.advanceTimersByTime(SPOT_FADE_MS + 100);
+    expect(spotEls().map((el) => el.dataset.track)).toEqual(["t-river"]);
+    expect(music()).toHaveLength(1);
+
+    // Its length and end are nobody's business: nothing is reported for the GM's device to act on.
+    spotEls()[0]!.dispatchEvent(new Event("loadedmetadata"));
+    spotEls()[0]!.dispatchEvent(new Event("ended"));
+    expect(events.duration).not.toHaveBeenCalled();
+    expect(events.ended).not.toHaveBeenCalled();
   });
 });

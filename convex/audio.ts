@@ -19,7 +19,7 @@ import {
 } from "../src/lib/domain/audio/index";
 import { appError } from "../src/lib/errors/app-error";
 import type { Doc } from "./_generated/dataModel";
-import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
 import {
   advanceFrom,
   campaignTracks,
@@ -34,6 +34,7 @@ import {
   startTrack,
   stopChannel,
   tracksOf,
+  trackUrl,
   uploadedBytes,
   writePlayback,
 } from "./lib/audio";
@@ -48,13 +49,6 @@ import { playlistModeValidator } from "./tables/audio";
  */
 
 // ---------------------------------------------------------------- reads
-
-/** A track's address for a listener: the stored link, or the uploaded file's URL (null when the file is gone). */
-async function trackUrl(ctx: QueryCtx, track: Doc<"audioTracks">): Promise<string | null> {
-  if (track.source.kind === "url") return track.source.url;
-  const file = await ctx.db.get("files", track.source.fileId);
-  return file === null ? null : ctx.storage.getUrl(file.storageId).catch(() => null);
-}
 
 /** A playing track as a listener needs it: the music, or one layer. */
 const playingValidator = v.object({

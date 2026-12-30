@@ -142,6 +142,7 @@ const CAMPAIGN_SCOPED = [
   "audioPlayback",
   "audioLayers",
   "audioLinks",
+  "audioSpots",
   "journals",
   "journalPages",
   "journalPageRecipients",
