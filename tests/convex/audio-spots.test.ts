@@ -206,3 +206,23 @@ describe("what takes placed sounds with it (AV4)", () => {
 
   // The campaign's purge: tests/convex/cleanup.test.ts seeds an audioSpots row and expects no row left.
 });
+
+describe("placed sounds follow their map (AV4 follow-up)", () => {
+  it("a duplicated map gets copies of its sounds", async () => {
+    const { gm, campaignId, mapId, fire, place } = await setup();
+    await place(fire);
+    const { mapId: copyId } = await gm.mutation(api.combatMaps.duplicate, { campaignId, mapId, idempotencyKey: key() });
+    const copied = await gm.query(api.audioSpots.list, { campaignId, mapId: copyId });
+    expect(copied.map((s) => [s.trackId, s.x, s.y, s.radius, s.on])).toEqual([[fire, 10.5, 10.5, 10, true]]);
+    expect(await gm.query(api.audioSpots.list, { campaignId, mapId })).toHaveLength(1);
+  });
+
+  it("publishing a map grown on its left and top moves its sounds with the content", async () => {
+    const { gm, campaignId, mapId, fire, place } = await setup();
+    await place(fire);
+    await gm.mutation(api.combatMapAreaEdit.resize, { campaignId, mapId, left: 4, top: 2, right: 0, bottom: 0 });
+    expect(await gm.mutation(api.combatMapDraft.publish, { campaignId, mapId })).toEqual({ published: true });
+    const [spot] = await gm.query(api.audioSpots.list, { campaignId, mapId });
+    expect([spot!.x, spot!.y]).toEqual([14.5, 12.5]);
+  });
+});

@@ -1,6 +1,7 @@
 import { v, type Infer } from "convex/values";
 
 import { imageMapSize, MIN_GRID_CELL } from "../src/components/combat-map/map-view/grid";
+import { MAX_SPOTS_PER_MAP } from "../src/lib/domain/audio/index";
 import { appError } from "../src/lib/errors/app-error";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -503,6 +504,11 @@ export const duplicate = keyedGmMutation({
       }
       const cells = await ctx.db.query("combatMapCells").withIndex("by_map_layer_tile", (q) => q.eq("mapId", map._id)).take(MAX_CELL_TILES);
       for (const row of cells) await ctx.db.insert("combatMapCells", { mapId: copyId, layer: row.layer, tile: row.tile, cells: row.cells });
+      // Placed sounds (plan audio-player-v2 AV4) come along.
+      const spots = await ctx.db.query("audioSpots").withIndex("by_map", (q) => q.eq("mapId", map._id)).take(MAX_SPOTS_PER_MAP);
+      for (const spot of spots) {
+        await ctx.db.insert("audioSpots", { campaignId, mapId: copyId, trackId: spot.trackId, x: spot.x, y: spot.y, radius: spot.radius, volume: spot.volume, on: spot.on, createdAt: now() });
+      }
       const file = await imageFile(ctx, map);
       if (image && file !== null) {
         await ctx.scheduler.runAfter(0, internal.combatMaps.copyImage, {

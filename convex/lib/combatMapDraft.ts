@@ -13,6 +13,7 @@ import {
 import { MAX_CHARACTERS_PER_CAMPAIGN } from "./characterSheet";
 import { CELL_LAYERS } from "./validators/combatMaps";
 import { resizeTiles, type Resize } from "../../src/components/combat-map/editor/area-model";
+import { clampSpotCentre, MAX_SPOTS_PER_MAP } from "../../src/lib/domain/audio/index";
 import { SAMPLES_PER_SQUARE, decodeExplored, encodeExplored, exploredLength } from "../../src/lib/domain/combat-map/index";
 
 /**
@@ -375,6 +376,15 @@ export async function publishDraft(ctx: MutationCtx, map: Doc<"combatMaps">, dra
       const x = Math.max(0, Math.min(draft.w - token.size, token.x + shift.x));
       const y = Math.max(0, Math.min(draft.h - token.size, token.y + shift.y));
       if (x !== token.x || y !== token.y) await ctx.db.patch("combatTokens", token._id, { x, y });
+    }
+    // Placed sounds (plan audio-player-v2 AV4) move with the content too, and stay on a smaller map.
+    const spots = await ctx.db
+      .query("audioSpots")
+      .withIndex("by_map", (q) => q.eq("mapId", map._id))
+      .take(MAX_SPOTS_PER_MAP);
+    for (const spot of spots) {
+      const at = clampSpotCentre({ x: spot.x + shift.x, y: spot.y + shift.y }, draft);
+      if (at.x !== spot.x || at.y !== spot.y) await ctx.db.patch("audioSpots", spot._id, at);
     }
     // Explored bitmaps are per map size: each is moved and recut for the new size (MF3); an emptied one goes.
     const explored = await ctx.db
