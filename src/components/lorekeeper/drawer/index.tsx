@@ -42,6 +42,8 @@ function DrawerMount() {
   // The Combat Map has no floating pill (plan combat-hud H9.A): its app bar's Lorekeeper pill opens this drawer through
   // the shared store, and on a phone the art header's nav links to the Lorekeeper page.
   const onMap = pathname === `/campaigns/${campaign._id}/combat-map`;
+  // The Backstory page is a chat of its own: the floating pill would sit on its Send button on a phone.
+  const onBackstory = pathname === `/campaigns/${campaign._id}/backstory`;
   const available = useQuery(api.lorekeeper.available, onPage ? "skip" : { campaignId: campaign._id });
   // The drawer is open on the page it was opened on: moving to another page (a link in an answer) closes it. Whether
   // its panel chunk is wanted (someone opened it; kept for reopening) is in the same store.
@@ -53,7 +55,7 @@ function DrawerMount() {
 
   return (
     <>
-      {onMap ? null : (
+      {onMap || onBackstory ? null : (
         <button
           ref={pill}
           type="button"

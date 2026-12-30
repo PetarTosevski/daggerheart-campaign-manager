@@ -148,18 +148,11 @@ test("a player plans a backstory from the wizard, shares it, and only the GM hea
     await expectTouchTargets(mine.chat.getByRole("switch"));
     await expectNoSeriousA11yViolations(page);
 
-    // Opened on a phone, a conversation shows its end, with Send clear of the floating Lorekeeper button.
+    // Opened on a phone, a conversation shows its end, and the page has no floating Lorekeeper button to cover Send.
     await page.reload();
     await expect(mine.replies).toHaveCount(2);
     await expect(mine.send).toBeInViewport({ ratio: 1 });
-    await expect
-      .poll(async () => {
-        const pill = await page.getByRole("button", { name: "Ask the Lorekeeper" }).boundingBox();
-        const composer = await mine.box.boundingBox();
-        const send = await mine.send.boundingBox();
-        return pill && composer && send ? Math.max(composer.y + composer.height, send.y + send.height) <= pill.y : false;
-      })
-      .toBe(true);
+    await expect(page.getByRole("button", { name: "Ask the Lorekeeper" })).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/opened-player-390.png` });
     await mine.chat.getByRole("button", { name: "Shared with the GM · Options" }).click();
 
