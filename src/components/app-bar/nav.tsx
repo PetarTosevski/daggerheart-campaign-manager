@@ -1,15 +1,24 @@
 "use client";
 
+import { useQuery } from "convex/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { memo, useEffect, useState } from "react";
 
+import { SlotBoundary } from "@/components/party/session/boundary";
 import { CAMPAIGN_SECTIONS, visibleToPlayers, type CampaignSection } from "@/lib/campaign-sections";
+import { useFeature } from "@/lib/use-feature";
 import { cn } from "@/lib/utils";
+
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 
 /** The section the app bar draws as its gold pill on the right instead of a nav item (user answer Q1, 2026-11-04). */
 export const LOREKEEPER_SLUG = "lorekeeper";
 const COMBAT_MAP_SLUG = "combat-map";
+const BACKSTORY_SLUG = "backstory";
+/** `backstoryFlags.count` stops counting here. */
+const FLAGS_MAX = 100;
 
 /** False until the browser first goes idle after mount (at most about 2 s), so background work waits for the page. */
 function useAfterIdle(): boolean {
@@ -26,14 +35,31 @@ function useAfterIdle(): boolean {
 }
 
 /** The campaign's sections a viewer sees in the nav, in the user's order (`CAMPAIGN_SECTIONS`, never a copy). */
-export function navSections(isGm: boolean, { withLorekeeper }: { withLorekeeper: boolean }): CampaignSection[] {
+export function navSections(isGm: boolean, { withLorekeeper, withBackstory }: { withLorekeeper: boolean; withBackstory: boolean }): CampaignSection[] {
   return CAMPAIGN_SECTIONS.filter(
-    (section) => (isGm || visibleToPlayers(section)) && (withLorekeeper || section.slug !== LOREKEEPER_SLUG),
+    (section) =>
+      (isGm || visibleToPlayers(section)) &&
+      (withLorekeeper || section.slug !== LOREKEEPER_SLUG) &&
+      (withBackstory || section.slug !== BACKSTORY_SLUG),
+  );
+}
+
+/** GM: how many clashes wait on the Backstory page (plan backstory-assistant BS3); nothing for none. */
+function FlagCount({ campaignId }: { campaignId: Id<"campaigns"> }) {
+  const count = useQuery(api.backstoryFlags.count, { campaignId });
+  if (!count) return null;
+  return (
+    <>
+      <span className="ab-count" aria-hidden="true">
+        {count >= FLAGS_MAX ? `${FLAGS_MAX}+` : count}
+      </span>
+      <span className="sr-only"> ({count >= FLAGS_MAX ? `${FLAGS_MAX} or more` : count} to look at)</span>
+    </>
   );
 }
 
 type NavProps = {
-  campaignId: string;
+  campaignId: Id<"campaigns">;
   isGm: boolean;
   /**
    * "header": the tall art header's nav (every campaign page; the Combat Map on a phone). "bar": the Combat Map app
@@ -47,16 +73,28 @@ type NavProps = {
 /**
  * The campaign navigation ('Campaign sections'). Full prefetch of every tab (PF1, user answer Q3) starts once the page
  * is idle, so the tabs' payloads and code do not compete with the open page's own; until then the default prefetch
- * fetches the shell down to the loading boundary.
+ * fetches the shell down to the loading boundary. Backstory follows its feature switch; the nav never fails with it.
  */
-export const CampaignNav = memo(function CampaignNav({ campaignId, isGm, variant, liveMap = false }: NavProps) {
+export const CampaignNav = memo(function CampaignNav(props: NavProps) {
+  return (
+    <SlotBoundary fallback={<NavLinks {...props} withBackstory />}>
+      <FeatureNav {...props} />
+    </SlotBoundary>
+  );
+});
+
+function FeatureNav(props: NavProps) {
+  return <NavLinks {...props} withBackstory={useFeature("backstory")} />;
+}
+
+function NavLinks({ campaignId, isGm, variant, liveMap = false, withBackstory }: NavProps & { withBackstory: boolean }) {
   const pathname = usePathname();
   const fullPrefetch = useAfterIdle();
   const base = `/campaigns/${campaignId}`;
   const bar = variant === "bar";
   return (
     <nav aria-label="Campaign sections" className={bar ? "ab-nav" : "flex flex-wrap gap-1 rounded-xl bg-black/35 p-1"}>
-      {navSections(isGm, { withLorekeeper: !bar }).map((section) => {
+      {navSections(isGm, { withLorekeeper: !bar, withBackstory }).map((section) => {
         const href = section.slug ? `${base}/${section.slug}` : base;
         const current = pathname === href;
         const live = bar && liveMap && section.slug === COMBAT_MAP_SLUG;
@@ -84,9 +122,14 @@ export const CampaignNav = memo(function CampaignNav({ campaignId, isGm, variant
                 <span className="sr-only"> (live)</span>
               </>
             ) : null}
+            {isGm && section.slug === BACKSTORY_SLUG ? (
+              <SlotBoundary>
+                <FlagCount campaignId={campaignId} />
+              </SlotBoundary>
+            ) : null}
           </Link>
         );
       })}
     </nav>
   );
-});
+}

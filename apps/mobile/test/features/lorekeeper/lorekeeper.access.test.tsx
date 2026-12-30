@@ -21,7 +21,7 @@ beforeEach(() => {
 const chat = (isGm: boolean): LorekeeperChatProps => ({ campaignId, access: { isGm }, variant: "page" });
 const rules = (canAsk: boolean, webAllowed: boolean) => ({ [fn(api.lorekeeper.access)]: { available: true, canAsk, webAllowed } });
 const flags = (lorekeeperWeb: boolean) => ({
-  [fn(api.features.mine)]: { journal: true, dice3d: true, phoneLayout: true, lorekeeperWeb, spriteTokens: true, shareLinks: true, homebrew: false },
+  [fn(api.features.mine)]: { journal: true, dice3d: true, phoneLayout: true, lorekeeperWeb, spriteTokens: true, shareLinks: true, homebrew: false, backstory: true },
 });
 
 test("both roles subscribe to lorekeeper.access and features.mine", async () => {

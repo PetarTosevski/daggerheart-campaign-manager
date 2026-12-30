@@ -3,8 +3,9 @@
 import "./story.css";
 
 import { useQuery } from "convex/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
+import { BackstoryLink } from "@/components/backstory/link";
 import { useHomebrewOverlay } from "@/components/homebrew/provider";
 import { LootDetail, LootPicker } from "@/components/party/inventory";
 import { Label, PaperInput, PaperTextarea, Pill, SheetBox, Small, paperField } from "@/components/party/sheet-ui";
@@ -316,6 +317,7 @@ function QuestionList({
   questions,
   answers,
   field,
+  children,
 }: {
   title: string;
   intro: string;
@@ -323,6 +325,7 @@ function QuestionList({
   questions: readonly string[];
   answers: readonly string[];
   field: "background" | "connections";
+  children?: ReactNode;
 }) {
   const { canEdit, update } = useSheet();
   const count = Math.max(questions.length, answers.length);
@@ -347,12 +350,13 @@ function QuestionList({
         />
       ))}
       {outro ? <Small className="italic">{outro}</Small> : null}
+      {children}
     </SheetBox>
   );
 }
 
 export function BackgroundBox({ cls }: { cls: ClassDef | undefined }) {
-  const { sheet } = useSheet();
+  const { character, sheet } = useSheet();
   return (
     <QuestionList
       title="Background Questions"
@@ -361,7 +365,9 @@ export function BackgroundBox({ cls }: { cls: ClassDef | undefined }) {
       questions={cls?.backgroundQuestions ?? []}
       answers={sheet.background}
       field="background"
-    />
+    >
+      {character.mine ? <BackstoryLink /> : null}
+    </QuestionList>
   );
 }
 

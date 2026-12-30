@@ -35,6 +35,17 @@ export const PER_PERSON = {
   requestsHint: "You approve each request.",
 } as const;
 
+/** Plan backstory-assistant BS3: the assistant's own daily limit (`adminBackstory`). */
+export const BACKSTORY = {
+  title: "Backstory assistant",
+  daily: "Backstory messages per person per day",
+  hint: (min: number, max: number, usual: number) => `A whole number from ${min} to ${max}. Usually ${usual}. You have no limit.`,
+  budget: "Its cost counts in the monthly spend above.",
+  bad: (min: number, max: number) => `Give a whole number from ${min} to ${max}.`,
+  saved: "Saved.",
+  save: "Save",
+} as const;
+
 export const REQUESTS = {
   title: "Requests",
   hint: "GMs asking for higher limits for their campaign.",

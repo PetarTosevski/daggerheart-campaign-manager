@@ -35,6 +35,11 @@ const PAGES: { segment: string; load: () => Promise<{ default: ErrorPage }>; fai
     failed: "The sprite packs failed to load.",
   },
   {
+    segment: "backstory",
+    load: () => import("@/app/(gm)/campaigns/[campaignId]/backstory/error"),
+    failed: "Backstory failed to load.",
+  },
+  {
     segment: "lorekeeper",
     load: () => import("@/app/(gm)/campaigns/[campaignId]/lorekeeper/error"),
     failed: "The Lorekeeper failed to load.",

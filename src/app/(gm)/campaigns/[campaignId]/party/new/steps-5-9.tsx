@@ -1,5 +1,6 @@
 "use client";
 
+import { BackstoryLink } from "@/components/backstory/link";
 import { SharedCardNote } from "@/components/party/sheet-ui";
 import { designAsset } from "@/lib/design-assets";
 import { TRAIT_LABEL, traitIdSchema } from "@/lib/frames/extras/common";
@@ -311,6 +312,7 @@ export function BackgroundStep({ state, update }: StepProps) {
         to discover through play.
       </p>
       <Questions questions={cls?.backgroundQuestions ?? []} answers={state.background} onChange={(background) => update({ background })} prefix="cc-bq" />
+      <BackstoryLink />
     </div>
   );
 }

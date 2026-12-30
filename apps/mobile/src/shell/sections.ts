@@ -4,7 +4,8 @@ import {
   type CampaignSection,
 } from "../../../../src/lib/campaign-sections";
 
-export type PhonePlacement = "tab" | "more";
+/** `none`: a website section the phone app has no screen for, so it is not listed. */
+export type PhonePlacement = "tab" | "more" | "none";
 
 /**
  * Every campaign section has a phone placement. Adding a slug to
@@ -19,6 +20,8 @@ const PHONE_PLACEMENT = {
   adversaries: "more",
   journal: "tab",
   lorekeeper: "more",
+  // Plan backstory-assistant: the phone screen is a later tracer.
+  backstory: "none",
 } as const satisfies Record<CampaignSection["slug"], PhonePlacement>;
 
 type TabSlug = {

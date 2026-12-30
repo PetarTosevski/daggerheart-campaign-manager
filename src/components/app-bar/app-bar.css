@@ -77,6 +77,22 @@
   box-shadow: 0 0 0 3px rgb(47 155 90 / 0.25);
 }
 
+/* The clashes that wait on the Backstory page (GM), in the bar and in the art header's nav. */
+.ab-count {
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: #7a2e28;
+  color: #ffe9e4;
+  font: 600 11.5px/18px var(--font-sans);
+  text-align: center;
+}
+.ab-nv .ab-count {
+  margin-left: 0;
+}
+
 .ab-r {
   display: flex;
   flex: none;

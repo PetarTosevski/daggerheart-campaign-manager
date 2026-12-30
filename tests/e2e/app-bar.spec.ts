@@ -17,7 +17,7 @@ test.describe.configure({ timeout: 240_000 });
 const expect = baseExpect.configure({ timeout: 20_000 });
 
 // The live map adds a screen-reader "(live)" to Combat Map.
-const NAV_GM = ["Dashboard", "Party", "Codex", "World Map", /^Combat Map \(live\)$/, "Adversaries", "Journal"];
+const NAV_GM = ["Dashboard", "Party", "Codex", "World Map", /^Combat Map \(live\)$/, "Adversaries", "Journal", "Backstory"];
 
 /** Every bar in the document: a hard load can briefly hold React's hidden streamed copy too (config-shell.spec.ts). */
 const allBars = (page: Page) => page.getByTestId("app-bar");

@@ -10,6 +10,8 @@ export const CAMPAIGN_SECTIONS = [
   { slug: "adversaries", label: "Adversaries", phase: "D8", gmOnly: true },
   { slug: "journal", label: "Journal", phase: "JX1" },
   { slug: "lorekeeper", label: "Lorekeeper", phase: "D13" },
+  // Plan backstory-assistant BS3. The nav leaves it out while the owner's `backstory` switch is off.
+  { slug: "backstory", label: "Backstory", phase: "BS3" },
 ] as const;
 
 export type CampaignSection = (typeof CAMPAIGN_SECTIONS)[number];

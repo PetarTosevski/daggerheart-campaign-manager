@@ -10,6 +10,7 @@ import { glassButtonClass } from "@/components/brand/glass-button";
 import { setEnabledLocally } from "@/components/lorekeeper/side/optimistic";
 import type { LorekeeperAsk } from "@/lib/config/campaign-settings";
 import { errorMessage } from "@/lib/convex-errors";
+import { useFeature } from "@/lib/use-feature";
 
 import { api } from "../../../../../convex/_generated/api";
 import type { TableSettingChange } from "../../../../../convex/campaignSettings";
@@ -30,6 +31,10 @@ export const LORE_TEXT = {
   gmNotes: { label: "GM-only notes", hint: "Never shown to players" },
   web: { label: "Search the internet when the books don’t say", hint: "Results are marked “From the internet · unofficial”." },
   whoCanAsk: "Who can ask",
+  backstory: {
+    label: "Backstory: check ideas against my private notes",
+    hint: "When a player's idea clashes with your private notes or the hidden parts of the frame, only you are told. Players are never shown that material.",
+  },
   alwaysOn: "Always on",
   alwaysOff: "Always off",
 } as const;
@@ -45,7 +50,8 @@ const ASK_LABEL: Record<LorekeeperAsk, string> = { everyone: "Everyone", gm: "GM
  * - 'Table rulings & house rules' locked on and 'GM-only notes' locked off (no setting: the Lorekeeper's context always
  *   quotes the rulings and never reads GM-only pages);
  * - internet search (`lorekeeperWeb`) and who can ask (`lorekeeperAsk`) write `campaignSettings.set`, one field per call,
- *   and read the live `campaigns.get` settings (`props.campaign`). The server enforces both (L1).
+ *   and read the live `campaigns.get` settings (`props.campaign`). The server enforces both (L1);
+ * - the Backstory assistant's check against the GM's private notes (`backstorySecrets`), hidden while that feature is off.
  */
 export function LorekeeperSection(props: SettingsSectionProps): ReactNode {
   const { campaign } = props;
@@ -56,6 +62,7 @@ export function LorekeeperSection(props: SettingsSectionProps): ReactNode {
     const current = store.getQuery(api.campaigns.get, { campaignId });
     if (current) store.setQuery(api.campaigns.get, { campaignId }, { ...current, settings: { ...current.settings, [change.key]: change.value } });
   });
+  const backstoryOn = useFeature("backstory");
   const [error, setError] = useState<string | null>(null);
 
   async function run(write: () => Promise<unknown>) {
@@ -127,6 +134,12 @@ export function LorekeeperSection(props: SettingsSectionProps): ReactNode {
           ))}
         </div>
       </div>
+      {backstoryOn ? (
+        <div className="cfg-row">
+          <RowText {...LORE_TEXT.backstory} />
+          <Switch label={LORE_TEXT.backstory.label} checked={settings.backstorySecrets} onChange={(value) => change({ key: "backstorySecrets", value })} />
+        </div>
+      ) : null}
       <LorekeeperLimits {...props} />
       <p aria-live="polite" className="cfg-muted cfg-lk-err">
         {error}
