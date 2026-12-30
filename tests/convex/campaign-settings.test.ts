@@ -38,6 +38,7 @@ describe("campaignSettings.set (config S2)", () => {
       { key: "fearAtStart", value: "pcs" },
       { key: "sessionOpensOn", value: "combatMap" },
       { key: "autoSessionLog", value: false },
+      { key: "backstorySecrets", value: false },
     ] as const;
     for (const change of changes) await setup.gm.mutation(api.campaignSettings.set, { campaignId: setup.campaignId, change });
     expect(await stored(setup)).toEqual(Object.fromEntries(changes.map((c) => [c.key, c.value])));

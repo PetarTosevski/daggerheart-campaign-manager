@@ -91,7 +91,7 @@ const NO_ROW = "reads one row this world does not have (a conversation, a book, 
 const REFUSED: Record<string, string> = {
   ...Object.fromEntries(
     [
-      "adminAccountActions:statuses", "adminAccounts:accounts", "adminExport:status", "adminLibrary:ingestStatus", "adminLibrary:list",
+      "adminAccountActions:statuses", "adminAccounts:accounts", "adminBackstory:settings", "adminExport:status", "adminLibrary:ingestStatus", "adminLibrary:list",
       "adminLorekeeper:useByCampaign", "adminMaintenance:backups", "adminMaintenance:keys", "adminOverview:alerts", "adminOverview:audit",
       "adminOverview:campaigns", "adminOverview:stats", "appAdmin:settings", "features:list", "lorekeeperLimitRequests:list",
     ].map((name) => [name, OWNER_ONLY]),
@@ -100,7 +100,7 @@ const REFUSED: Record<string, string> = {
     ["trackers/ageOfUmbra:get", "trackers/ageOfUmbra:pyreMap", "trackers/andaluria:get", "trackers/colossus:get", "trackers/horizon:crawl", "trackers/horizon:get", "trackers/weredragon:get"].map((name) => [name, OTHER_FRAME]),
   ),
   ...Object.fromEntries(
-    ["backstory:getConversation", "backstory:listMessages", "lorekeeper:getConversation", "lorekeeper:listMessages", "lorekeeperLibrary:pageText", "notesEntries:entries", "notesJournals:journalView", "notesSharing:recipients", "overseer:session", "overseer:transcript"].map((name) => [name, NO_ROW]),
+    ["backstory:getConversation", "backstory:listMessages", "backstorySummary:status", "lorekeeper:getConversation", "lorekeeper:listMessages", "lorekeeperLibrary:pageText", "notesEntries:entries", "notesJournals:journalView", "notesSharing:recipients", "overseer:session", "overseer:transcript"].map((name) => [name, NO_ROW]),
   ),
   "countdownRolls:preview": "rolls a countdown's dice from its arguments; it reads no entry",
 };

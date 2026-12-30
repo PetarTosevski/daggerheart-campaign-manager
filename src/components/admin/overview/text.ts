@@ -239,6 +239,8 @@ function lorekeeperChange(row: AuditRow): string {
       return `set the Lorekeeper monthly limit per campaign to $${value(to)}`;
     case "dailyQuestions":
       return `set Lorekeeper questions per day to ${value(to)}`;
+    case "backstoryDaily":
+      return `set backstory messages per day to ${value(to)}`;
     case "dailyWebSearches":
       return `set internet searches per day to ${value(to)}`;
     case "atLimit":

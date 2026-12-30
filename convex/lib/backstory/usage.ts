@@ -66,7 +66,10 @@ export async function remainingToday(ctx: QueryCtx, user: Doc<"users">, day: str
   return { remaining: Math.max(0, limit - sent), budgetReached: (row?.costMicros ?? 0) + messageReserveMicros() > budget };
 }
 
-/** Adds to a person's day row in a campaign, creating it when missing. */
+/**
+ * Adds to a person's day row in a campaign. Only a message creates the row: a cost settled after the campaign or the
+ * account was purged brings none back.
+ */
 async function bumpOwn(ctx: MutationCtx, userId: Id<"users">, campaignId: Id<"campaigns">, day: string, add: { messages: number; micros: number }): Promise<void> {
   const row = await ctx.db
     .query("backstoryUsage")
@@ -75,7 +78,7 @@ async function bumpOwn(ctx: MutationCtx, userId: Id<"users">, campaignId: Id<"ca
   const updatedAt = Date.now();
   if (row !== null) {
     await ctx.db.patch("backstoryUsage", row._id, { messages: row.messages + add.messages, costMicros: row.costMicros + add.micros, updatedAt });
-  } else {
+  } else if (add.messages > 0) {
     await ctx.db.insert("backstoryUsage", { userId, campaignId, day, messages: add.messages, costMicros: add.micros, updatedAt });
   }
 }
@@ -125,13 +128,22 @@ export async function reserveMessage(ctx: MutationCtx, user: Doc<"users">, campa
  */
 export async function settleMessage(ctx: MutationCtx, row: Doc<"backstoryMessages">, actualMicros: number): Promise<void> {
   if (row.reserved === undefined) return;
-  const { micros, day, month } = row.reserved;
+  await settleReserved(ctx, row, row.reserved, actualMicros);
+  if (row.reserved.micros > 0) await ctx.db.patch("backstoryMessages", row._id, { reserved: { ...row.reserved, micros: 0 } });
+}
+
+/** The counters' part of a settlement: releases what `reserved` still books for a person and adds the real cost. */
+export async function settleReserved(
+  ctx: MutationCtx,
+  { userId, campaignId }: { userId: Id<"users">; campaignId: Id<"campaigns"> },
+  { micros, day, month }: BackstoryReserved,
+  actualMicros: number,
+): Promise<void> {
   const actual = Number.isFinite(actualMicros) ? Math.max(0, Math.round(actualMicros)) : 0;
   if (micros === 0 && actual === 0) return;
   const spent = await bumpMonth(ctx, month, actual - micros);
   if (actual > 0) {
-    await bumpOwn(ctx, row.userId, row.campaignId, day, { messages: 0, micros: actual });
+    await bumpOwn(ctx, userId, campaignId, day, { messages: 0, micros: actual });
     await alertOwner(ctx, month, spent);
   }
-  if (micros > 0) await ctx.db.patch("backstoryMessages", row._id, { reserved: { micros: 0, day, month } });
 }

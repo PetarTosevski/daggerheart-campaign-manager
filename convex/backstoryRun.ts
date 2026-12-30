@@ -210,7 +210,8 @@ type Spent = { usage: TokenUsage; micros: number };
 const NOTHING: Spent = { usage: ZERO_USAGE, micros: 0 };
 const spentOn = (usage: TokenUsage, model: string): Spent => ({ usage, micros: costMicros(usage, model) });
 
-function send(body: BackstoryRequest, onText: (delta: string) => void, signal: AbortSignal) {
+/** One backstory model call. */
+export function send(body: BackstoryRequest, onText: (delta: string) => void, signal: AbortSignal) {
   return messagesStream(body, onText, () => {}, signal, { betas: [REFUSAL_FALLBACK_BETA] });
 }
 
@@ -279,7 +280,7 @@ class ReplyWriter {
   }
 }
 
-function failureCode({ reason }: ClaudeFailure): BackstoryFailure {
+export function failureCode({ reason }: ClaudeFailure): BackstoryFailure {
   if (reason === "refusal") return "BACKSTORY_REFUSED";
   if (reason === "timeout") return "BACKSTORY_TIMEOUT";
   if (reason === "unavailable") return "BACKSTORY_UNAVAILABLE";

@@ -57,6 +57,9 @@ export const DEFAULT_LOREKEEPER: LorekeeperSettings = {
   emailAt80: true,
 };
 
+/** The backstory assistant's messages per person per UTC day: the numbers the owner may set (default `DEFAULT_BACKSTORY_DAILY`). */
+export const BACKSTORY_DAILY_RANGE = { min: 1, max: 500 } as const;
+
 /** Who a feature switch turns a feature on for (Q25). A missing switch means `everyone` (what ships today). */
 export const FEATURE_MODES = ["off", "owner", "testers", "everyone"] as const;
 export type FeatureMode = (typeof FEATURE_MODES)[number];

@@ -34,6 +34,11 @@ export type TableSettings = {
   sessionOpensOn: SessionOpensOn;
   /** Sessions: write the session log from the Combat Map. */
   autoSessionLog: boolean;
+  /**
+   * Backstory: "The backstory assistant checks ideas against your private notes and tells only you about clashes" (plan
+   * backstory-assistant, BS2). Off: the notes are not read and no flag is written.
+   */
+  backstorySecrets: boolean;
 };
 
 /** What a campaign stores: any field may be unset. */
@@ -51,6 +56,7 @@ export const TABLE_SETTING_DEFAULTS: Readonly<TableSettings> = Object.freeze({
   fearAtStart: "carry",
   sessionOpensOn: "journal",
   autoSessionLog: true,
+  backstorySecrets: true,
 });
 
 export const TABLE_SETTING_KEYS = Object.keys(TABLE_SETTING_DEFAULTS) as TableSettingKey[];

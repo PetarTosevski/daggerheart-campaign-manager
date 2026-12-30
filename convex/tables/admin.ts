@@ -5,6 +5,7 @@ import {
   adminAuditActionValidator,
   adminAuditValueValidator,
   adminExportStatusValidator,
+  backstorySettingsValidator,
   campaignLimitNumbersValidator,
   capsValidator,
   featureModeValidator,
@@ -29,6 +30,8 @@ export const adminTables = {
     signUpMode: v.optional(signUpModeValidator),
     caps: v.optional(capsValidator),
     lorekeeper: v.optional(lorekeeperSettingsValidator),
+    /** The backstory assistant's daily messages per person (BS2, `adminBackstory.setDailyLimit`). */
+    backstory: v.optional(backstorySettingsValidator),
     /** The UTC month ("YYYY-MM") the 80% spend email was last sent (AD7, once a month). */
     spendAlertMonth: v.optional(v.string()),
     updatedAt: v.number(),

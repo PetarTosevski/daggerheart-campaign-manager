@@ -10,8 +10,10 @@ export const backstoryMessages = {
   BACKSTORY_MESSAGE_INVALID: "Write a message of at most 1,500 characters.",
   /** An empty title or one over 80 characters. */
   BACKSTORY_TITLE_INVALID: "Give the conversation a title of at most 80 characters.",
-  /** The caller already has a reply on its way in this campaign. */
-  BACKSTORY_BUSY: "The assistant is still answering your last message.",
+  /** The caller already has a reply or a summary on its way in this campaign. */
+  BACKSTORY_BUSY: "The assistant is still working on your last request.",
+  /** A summary of a conversation in which the player has not told any idea yet (BS2). */
+  BACKSTORY_NO_IDEAS: "Tell the assistant about your character first, then save a summary.",
   /** The daily messages per person (40 unless the app owner sets another number). */
   BACKSTORY_DAILY_LIMIT: "You've used today's messages. The assistant is back tomorrow.",
   /** A conversation or message that is gone or that the caller may not read: the same answer for both. */

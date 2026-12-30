@@ -1,21 +1,24 @@
+import { BACKSTORY_DAILY_RANGE } from "../../../src/lib/admin/config";
 import { DEFAULT_BACKSTORY_DAILY } from "../../../src/lib/backstory/limits";
+import { resolveTableSettings } from "../../../src/lib/config/campaign-settings";
 import type { Doc } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
+import { appConfigRow } from "../appOwner";
 
-/**
- * The two settings of the backstory assistant that BS2 makes adjustable (plan backstory-assistant). Every reader goes
- * through these functions, so BS2 changes only their bodies.
- */
+/** The two adjustable settings of the backstory assistant (plan backstory-assistant, BS2). Every reader goes through here. */
 
-/** Messages one person may send per UTC day, over all their campaigns. */
+/** Whether `value` is a daily limit the app owner may set. */
+export function validDailyLimit(value: number): boolean {
+  return Number.isInteger(value) && value >= BACKSTORY_DAILY_RANGE.min && value <= BACKSTORY_DAILY_RANGE.max;
+}
+
+/** Messages one person may send per UTC day, over all their campaigns: the app owner's number, else the default. */
 export async function dailyLimit(ctx: QueryCtx): Promise<number> {
-  void ctx;
-  return DEFAULT_BACKSTORY_DAILY;
+  const saved = (await appConfigRow(ctx))?.backstory?.dailyMessages;
+  return saved !== undefined && validDailyLimit(saved) ? saved : DEFAULT_BACKSTORY_DAILY;
 }
 
 /** Whether the checker may read the GM's private notes in this campaign. Off: no checker call and no flags. */
-export async function secretsCheckOn(ctx: QueryCtx, campaign: Doc<"campaigns">): Promise<boolean> {
-  void ctx;
-  void campaign;
-  return true;
+export async function secretsCheckOn(_ctx: QueryCtx, campaign: Doc<"campaigns">): Promise<boolean> {
+  return resolveTableSettings(campaign.tableSettings).backstorySecrets;
 }

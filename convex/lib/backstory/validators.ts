@@ -27,6 +27,26 @@ export const backstoryFailureValidator = v.union(
 );
 export type BackstoryFailure = Infer<typeof backstoryFailureValidator>;
 
+/** Why a summary was not saved (BS2): a failed call, no ideas to list, or no room in the player's journal. */
+export const summaryFailureValidator = v.union(
+  ...backstoryFailureValidator.members,
+  v.literal("BACKSTORY_NO_IDEAS"),
+  v.literal("NOTE_PAGE_LIMIT"),
+  v.literal("NOTE_JOURNAL_FULL"),
+);
+export type SummaryFailure = Infer<typeof summaryFailureValidator>;
+
+/** The latest summary asked for in a conversation. `at` is when, and tells one request from the next. */
+export const backstorySummaryValidator = v.object({
+  status: v.union(v.literal("pending"), v.literal("done"), v.literal("error")),
+  at: v.number(),
+  /** With `done`: the journal page it was saved as. The player may have deleted it since. */
+  pageId: v.optional(v.id("journalPages")),
+  /** With `error`. */
+  errorCode: v.optional(summaryFailureValidator),
+});
+export type BackstorySummary = Infer<typeof backstorySummaryValidator>;
+
 /** Tokens and real cost of a reply, both calls together. */
 export const backstoryUsageValidator = v.object({
   input: v.number(),

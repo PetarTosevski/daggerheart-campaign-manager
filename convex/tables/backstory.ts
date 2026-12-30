@@ -6,6 +6,7 @@ import {
   backstoryReservedValidator,
   backstoryRoleValidator,
   backstoryStatusValidator,
+  backstorySummaryValidator,
   backstoryUsageValidator,
 } from "../lib/backstory/validators";
 
@@ -25,9 +26,12 @@ export const backstoryTables = {
     messageCount: v.number(),
     lastAt: v.number(),
     createdAt: v.number(),
+    /** The latest summary the player asked for (`convex/backstorySummary.ts`, BS2). */
+    summary: v.optional(backstorySummaryValidator),
   })
     .index("by_user_campaign_last", ["userId", "campaignId", "lastAt"])
-    .index("by_campaign_shared_last", ["campaignId", "sharedWithGm", "lastAt"]),
+    .index("by_campaign_shared_last", ["campaignId", "sharedWithGm", "lastAt"])
+    .index("by_user_campaign_summary", ["userId", "campaignId", "summary.status"]),
 
   /** Messages of a conversation; `userId` is its player, on replies too. Assistant rows are patched while they stream. */
   backstoryMessages: defineTable({

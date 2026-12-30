@@ -37,6 +37,9 @@ export const lorekeeperSettingsValidator = v.object({
   emailAt80: v.optional(v.boolean()),
 });
 
+/** The owner's saved backstory assistant settings (BS2): missing = `DEFAULT_BACKSTORY_DAILY`. */
+export const backstorySettingsValidator = v.object({ dailyMessages: v.optional(v.number()) });
+
 export const featureModeValidator = v.union(...FEATURE_MODES.map((m) => v.literal(m)));
 
 export const adminAuditActionValidator = v.union(...ADMIN_AUDIT_ACTIONS.map((a) => v.literal(a)));

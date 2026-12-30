@@ -29,6 +29,7 @@ describe("table settings (config S0)", () => {
       fearAtStart: "carry",
       sessionOpensOn: "journal",
       autoSessionLog: true,
+      backstorySecrets: true,
     });
     expect(TABLE_SETTING_KEYS).not.toContain("clock");
   });
