@@ -22,13 +22,13 @@ beforeEach(() => resetFake({ "features:mine": { backstory: true }, "backstoryFla
 
 describe("the link", () => {
   it("opens the page in a new tab, and goes with the feature", () => {
-    const view = render(<BackstoryLink />);
+    const view = render(<BackstoryLink about="draft" />);
     const link = screen.getByRole("link", { name: /^Need help planning a backstory\?\s*\(opens in a new tab\)$/ });
-    expect(link).toHaveAttribute("href", "/campaigns/c1/backstory");
+    expect(link).toHaveAttribute("href", "/campaigns/c1/backstory?about=draft");
     expect(link).toHaveAttribute("target", "_blank");
     view.unmount();
     resetFake({ "features:mine": { backstory: false } });
-    render(<BackstoryLink />);
+    render(<BackstoryLink about="draft" />);
     expect(screen.queryByRole("link")).toBeNull();
   });
 });

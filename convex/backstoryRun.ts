@@ -82,7 +82,11 @@ export const purgeConversation = internalMutation({
 async function pendingReply(ctx: QueryCtx, answerId: Id<"backstoryMessages">) {
   const answer = await ctx.db.get("backstoryMessages", answerId);
   if (answer === null || answer.role !== "assistant" || !isInFlight(answer)) return null;
-  const [user, campaign] = await Promise.all([ctx.db.get("users", answer.userId), ctx.db.get("campaigns", answer.campaignId)]);
+  const [user, campaign, conversation] = await Promise.all([
+    ctx.db.get("users", answer.userId),
+    ctx.db.get("campaigns", answer.campaignId),
+    ctx.db.get("backstoryConversations", answer.conversationId),
+  ]);
   if (user === null || campaign === null) return null;
   // Twice the messages the prompt keeps: failed replies have no text and drop out.
   const recent = await ctx.db
@@ -91,7 +95,7 @@ async function pendingReply(ctx: QueryCtx, answerId: Id<"backstoryMessages">) {
     .order("desc")
     .take(HISTORY_LIMITS.messages * 2);
   const history: BackstoryTurn[] = recent.reverse().map((m) => ({ role: m.role, text: m.text }));
-  return { user, campaign, history };
+  return { user, campaign, history, about: conversation?.about };
 }
 
 /** What the talker reads. Nothing GM-only passes through here. */
@@ -99,7 +103,7 @@ export const prepare = internalQuery({
   args: { answerId: v.id("backstoryMessages") },
   handler: async (ctx, { answerId }): Promise<{ safe: SafeContext; history: BackstoryTurn[] } | null> => {
     const reply = await pendingReply(ctx, answerId);
-    return reply && { safe: await buildSafeContext(ctx, reply.user, reply.campaign), history: reply.history };
+    return reply && { safe: await buildSafeContext(ctx, reply.user, reply.campaign, reply.about), history: reply.history };
   },
 });
 

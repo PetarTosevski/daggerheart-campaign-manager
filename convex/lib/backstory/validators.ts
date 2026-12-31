@@ -5,6 +5,16 @@ import { v, type Infer } from "convex/values";
  * and client types. The numbers are in `src/lib/backstory/limits.ts`.
  */
 
+/**
+ * Which of the player's characters a conversation is about: the one they are creating in the wizard, or one of their
+ * sheets. Absent (conversations opened from the Backstory page itself): their newest character in play, else the draft.
+ */
+export const backstoryAboutValidator = v.union(
+  v.object({ kind: v.literal("draft") }),
+  v.object({ kind: v.literal("character"), characterId: v.id("characters") }),
+);
+export type BackstoryAbout = Infer<typeof backstoryAboutValidator>;
+
 export const backstoryRoleValidator = v.union(v.literal("player"), v.literal("assistant"));
 
 export const backstoryStatusValidator = v.union(

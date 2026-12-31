@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "../../convex/_generated/api";
 import { buildSafeContext } from "../../convex/lib/backstory/safeContext";
+import type { BackstoryAbout } from "../../convex/lib/backstory/validators";
 import { formatToken } from "../../src/lib/domain/notes/mentions";
 import { KEY_FIGURES, TOMES } from "../../src/lib/frames/tomes";
 import { emptyWizard } from "../../src/lib/party/wizard-logic";
@@ -67,8 +68,8 @@ async function canaryWorld() {
   return w;
 }
 
-const contextOf = (w: World, who: Exclude<Role, "anon">) =>
-  w.t.run(async (ctx) => buildSafeContext(ctx, (await ctx.db.get("users", w.users[who]))!, (await ctx.db.get("campaigns", w.campaignId))!));
+const contextOf = (w: World, who: Exclude<Role, "anon">, about?: BackstoryAbout) =>
+  w.t.run(async (ctx) => buildSafeContext(ctx, (await ctx.db.get("users", w.users[who]))!, (await ctx.db.get("campaigns", w.campaignId))!, about));
 
 const finish = (w: World) =>
   stepUntil(async () => (await w.t.run((ctx) => ctx.db.query("backstoryMessages").collect())).every((m) => m.status !== "pending" && m.status !== "streaming"));
@@ -235,6 +236,52 @@ describe("buildSafeContext", () => {
   });
 });
 
+describe("which character a conversation is about", () => {
+  const withDraft = async () => {
+    const w = await canaryWorld();
+    const draft = { ...emptyWizard(), classId: "druid", name: "Wren", background: ["A lighthouse."] };
+    await w.t.run((ctx) =>
+      ctx.db.insert("userDrafts", { userId: w.users.player, kind: "characterWizard", campaignId: w.campaignId, schemaVersion: 1, data: JSON.stringify(draft), updatedAt: 1 }),
+    );
+    return w;
+  };
+
+  test("the wizard's link: the draft, though the player has a character in play; that character is not listed as a party member", async () => {
+    const w = await withDraft();
+    expect((await contextOf(w, "player")).character).toMatchObject({ name: "Ash", draft: false });
+    const context = await contextOf(w, "player", { kind: "draft" });
+    expect(context.character).toMatchObject({ name: "Wren", draft: true, className: "Druid" });
+    expect(context.party.map((c) => c.name)).toEqual(["Bryn"]);
+  });
+
+  test("a sheet's link: that sheet when it is the asker's own, else their own character (never another player's)", async () => {
+    const w = await withDraft();
+    expect((await contextOf(w, "player", { kind: "character", characterId: w.characterA })).character).toMatchObject({ name: "Ash" });
+    const other = await contextOf(w, "player", { kind: "character", characterId: w.characterB });
+    expect(other.character).toMatchObject({ name: "Ash" });
+    expect(other.party.map((c) => c.name)).toEqual(["Bryn"]);
+  });
+
+  test("start stores it and the talker is sent the draft", async () => {
+    vi.useFakeTimers(FAKED);
+    process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+    const model = stubModel();
+    vi.stubGlobal("fetch", model.fetch);
+    try {
+      const w = await withDraft();
+      await w.as("player").mutation(api.backstory.start, { campaignId: w.campaignId, about: { kind: "draft" } });
+      await finish(w);
+      const talker = model.of("talker")[0]!.raw;
+      expect(talker).toContain("Wren");
+      expect(talker).not.toContain("Ash");
+    } finally {
+      vi.useRealTimers();
+      delete process.env.ANTHROPIC_API_KEY;
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("safeContext.ts reads nothing GM-only (structural)", () => {
   const read = (file: string) => readFileSync(resolve(__dirname, "../../convex", file), "utf8");
   const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -256,6 +303,8 @@ describe("safeContext.ts reads nothing GM-only (structural)", () => {
         "../characterSheet",
         "../codex",
         "../notes",
+        // Stored shapes only (which character a conversation is about); it reads no table.
+        "./validators",
       ].sort(),
     );
   });

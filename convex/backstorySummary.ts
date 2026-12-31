@@ -150,7 +150,7 @@ export const prepare = internalQuery({
       .query("backstoryMessages")
       .withIndex("by_conversation", (q) => q.eq("conversationId", conversation._id))
       .take(BACKSTORY_LIMITS.messagesPerConversation);
-    return { safe: await buildSafeContext(ctx, user, campaign), history: messages.map((m) => ({ role: m.role, text: m.text })) };
+    return { safe: await buildSafeContext(ctx, user, campaign, conversation.about), history: messages.map((m) => ({ role: m.role, text: m.text })) };
   },
 });
 

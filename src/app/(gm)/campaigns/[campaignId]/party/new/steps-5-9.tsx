@@ -312,7 +312,7 @@ export function BackgroundStep({ state, update }: StepProps) {
         to discover through play.
       </p>
       <Questions questions={cls?.backgroundQuestions ?? []} answers={state.background} onChange={(background) => update({ background })} prefix="cc-bq" />
-      <BackstoryLink />
+      <BackstoryLink about="draft" />
     </div>
   );
 }

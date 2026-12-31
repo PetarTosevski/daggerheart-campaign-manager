@@ -5,11 +5,12 @@ import { TOMES } from "../../../src/lib/frames/tomes";
 import { parseDraft, wizardDraftSchema } from "../../../src/lib/party/wizard-draft";
 import { getAncestry, getClass, getCommunity, getSubclass } from "../../../src/lib/srd/index";
 import type { CharacterSheet } from "../../../src/lib/validation/characters";
-import type { Doc } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { partyOf, readSheet } from "../characterSheet";
 import { entriesOfKind, readText, storedEntry } from "../codex";
 import { pageAccess } from "../notes";
+import type { BackstoryAbout } from "./validators";
 
 /**
  * What the talker, the model whose words the player reads, may know (plan backstory-assistant, BS1). Everything here is
@@ -195,35 +196,37 @@ async function draftOf(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaig
 }
 
 /**
- * The asker's newest character in play (else their wizard draft) and every other character in play by its public
- * details. Dead and retired characters, and sheets that do not read, are left out.
+ * The asker's character and every other character in play by its public details. Which character: the conversation's
+ * `about` (the wizard draft, or one of the asker's own sheets in play); without it, or when that sheet is gone, their
+ * newest character in play, else their wizard draft. Dead and retired characters, and sheets that do not read, are
+ * left out. The asker's own other characters are not listed as party members.
  */
-async function characters(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">): Promise<Pick<SafeContext, "character" | "party">> {
-  const inPlay: { mine: boolean; active: boolean; at: number; sheet: CharacterSheet }[] = [];
+async function characters(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">, about: BackstoryAbout | undefined): Promise<Pick<SafeContext, "character" | "party">> {
+  const inPlay: { id: Id<"characters">; mine: boolean; active: boolean; at: number; sheet: CharacterSheet }[] = [];
   for (const row of await partyOf(ctx, campaign._id)) {
     if (row.status !== "active" && row.status !== "away") continue;
     try {
-      inPlay.push({ mine: row.ownerId === user._id, active: row.status === "active", at: row._creationTime, sheet: readSheet(row.sheet) });
+      inPlay.push({ id: row._id, mine: row.ownerId === user._id, active: row.status === "active", at: row._creationTime, sheet: readSheet(row.sheet) });
     } catch (error) {
       if ((error as { data?: { code?: unknown } }).data?.code !== "CHARACTER_CORRUPT") throw error;
     }
   }
-  const own = inPlay.filter((c) => c.mine).sort((a, b) => Number(b.active) - Number(a.active) || b.at - a.at)[0];
-  return {
-    character: own === undefined ? await draftOf(ctx, user, campaign) : ownOf(own.sheet),
-    party: inPlay
-      .filter((c) => c !== own)
-      .slice(0, SAFE_LIMITS.party)
-      .map((c) => publicOf(c.sheet)),
-  };
+  const mine = inPlay.filter((c) => c.mine).sort((a, b) => Number(b.active) - Number(a.active) || b.at - a.at);
+  const others = inPlay.filter((c) => !c.mine).slice(0, SAFE_LIMITS.party).map((c) => publicOf(c.sheet));
+  if (about?.kind === "draft") {
+    const draft = await draftOf(ctx, user, campaign);
+    if (draft !== null) return { character: draft, party: others };
+  }
+  const own = (about?.kind === "character" ? mine.find((c) => c.id === about.characterId) : undefined) ?? mine[0];
+  return { character: own === undefined ? await draftOf(ctx, user, campaign) : ownOf(own.sheet), party: others };
 }
 
 /** What the talker may read for `user` in `campaign`. */
-export async function buildSafeContext(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">): Promise<SafeContext> {
+export async function buildSafeContext(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">, about?: BackstoryAbout): Promise<SafeContext> {
   return {
     frame: frameOf(campaign),
     pages: await sharedPages(ctx, user, campaign),
     codex: await knownEntries(ctx, campaign),
-    ...(await characters(ctx, user, campaign)),
+    ...(await characters(ctx, user, campaign, about)),
   };
 }

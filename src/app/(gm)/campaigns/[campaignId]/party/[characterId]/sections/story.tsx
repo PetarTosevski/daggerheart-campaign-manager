@@ -366,7 +366,7 @@ export function BackgroundBox({ cls }: { cls: ClassDef | undefined }) {
       answers={sheet.background}
       field="background"
     >
-      {character.mine ? <BackstoryLink /> : null}
+      {character.mine ? <BackstoryLink about={character._id} /> : null}
     </QuestionList>
   );
 }

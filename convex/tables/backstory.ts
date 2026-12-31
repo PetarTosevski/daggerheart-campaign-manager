@@ -2,6 +2,7 @@ import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 import {
+  backstoryAboutValidator,
   backstoryFailureValidator,
   backstoryReservedValidator,
   backstoryRoleValidator,
@@ -26,6 +27,8 @@ export const backstoryTables = {
     messageCount: v.number(),
     lastAt: v.number(),
     createdAt: v.number(),
+    /** The character the conversation is about (widened, optional): see `backstoryAboutValidator`. */
+    about: v.optional(backstoryAboutValidator),
     /** The latest summary the player asked for (`convex/backstorySummary.ts`, BS2). */
     summary: v.optional(backstorySummaryValidator),
   })

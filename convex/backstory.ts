@@ -8,7 +8,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { deleteMessageBatch, isInFlight, WATCHDOG_MS } from "./backstoryRun";
 import { remainingToday, reserveMessage, settleMessage } from "./lib/backstory/usage";
-import { backstoryFailureValidator, backstoryRoleValidator, backstoryStatusValidator, IN_FLIGHT } from "./lib/backstory/validators";
+import { backstoryAboutValidator, backstoryFailureValidator, backstoryRoleValidator, backstoryStatusValidator, IN_FLIGHT } from "./lib/backstory/validators";
 import { lorekeeperAvailable } from "./lib/claude";
 import { featureOn, requireFeature } from "./lib/features";
 import { campaignMutation, campaignQuery } from "./lib/functions";
@@ -263,9 +263,9 @@ export const listMessages = campaignQuery({
 export const start = campaignMutation({
   need: "view",
   rateLimit: "backstoryAsk",
-  args: { message: v.optional(v.string()), sharedWithGm: v.optional(v.boolean()) },
+  args: { message: v.optional(v.string()), sharedWithGm: v.optional(v.boolean()), about: v.optional(backstoryAboutValidator) },
   returns: sentValidator,
-  handler: async (ctx, { message, sharedWithGm }) => {
+  handler: async (ctx, { message, sharedWithGm, about }) => {
     await requireFeature(ctx, ctx.user, "backstory");
     const text = message === undefined ? undefined : validMessage(message);
     await assertCanSend(ctx);
@@ -276,6 +276,9 @@ export const start = campaignMutation({
       userId: ctx.user._id,
       title: text === undefined ? NEW_CONVERSATION_TITLE : titleOf(text),
       sharedWithGm: sharedWithGm ?? false,
+      // Which character it is about (the wizard link sends the draft, the sheet link its character). A character that
+      // is not the caller's own is not refused here: the context builder falls back to their own (no id is an oracle).
+      ...(about === undefined ? {} : { about }),
       messageCount: text === undefined ? 1 : 2,
       lastAt: now,
       createdAt: now,

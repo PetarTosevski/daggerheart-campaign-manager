@@ -60,7 +60,7 @@ test("a player plans a backstory from the wizard, shares it, and only the GM hea
     // The sheet's owner has the link by the background questions; the GM, who edits the sheet too, does not.
     await player.goto(`/campaigns/${campaignId}/party/${characterId}`);
     await player.getByRole("tab", { name: "Story & Advancement" }).click();
-    await expect(player.getByRole("link", { name: LINK })).toHaveAttribute("href", `/campaigns/${campaignId}/backstory`);
+    await expect(player.getByRole("link", { name: LINK })).toHaveAttribute("href", `/campaigns/${campaignId}/backstory?about=${characterId}`);
     await gm.goto(`/campaigns/${campaignId}/party/${characterId}`);
     await gm.getByRole("tab", { name: "Story & Advancement" }).click();
     await expect(gm.getByText("Answer the following background questions or make your own.")).toBeVisible();
@@ -73,7 +73,7 @@ test("a player plans a backstory from the wizard, shares it, and only the GM hea
     await toBackgroundStep(player);
     await player.screenshot({ path: `${SHOTS}/wizard-link-1280.png` });
     const [page] = await Promise.all([player.context().waitForEvent("page"), player.getByRole("link", { name: LINK }).click()]);
-    await expect(page).toHaveURL(`/campaigns/${campaignId}/backstory`);
+    await expect(page).toHaveURL(`/campaigns/${campaignId}/backstory?about=draft`);
     await expect(player.getByRole("heading", { level: 2, name: "Background" })).toBeVisible();
 
     // Nothing starts by itself. New conversation: the assistant speaks first.

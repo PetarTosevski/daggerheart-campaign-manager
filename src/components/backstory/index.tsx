@@ -17,7 +17,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import type { CampaignSummary } from "../../../convex/campaigns";
 import { ConversationPane, Thinking } from "./chat";
 import { Conversations } from "./conversations";
-import { BACKSTORY_HELP, BACKSTORY_NAME, DISCLOSURE, FEATURE_OFF, INTRO, NEW_CONVERSATION, ONLY_YOU, SHARE_OFF } from "./copy";
+import { BACKSTORY_HELP, BACKSTORY_NAME, DISCLOSURE, FEATURE_OFF, INTRO, INTRO_DRAFT, INTRO_SHEET, NEW_CONVERSATION, ONLY_YOU, SHARE_OFF } from "./copy";
 import { Emblem } from "./emblem";
 import { FlagsCard } from "./flags";
 import { disabledReason, messagesLeft, sendFailure } from "./model";
@@ -65,6 +65,19 @@ function Loading() {
   );
 }
 
+type About = { kind: "draft" } | { kind: "character"; characterId: Id<"characters"> };
+
+/**
+ * Which character the link that opened this tab was about (`?about=draft` from the wizard, `?about=<character id>` from
+ * a sheet), or null. Read once from the address: the workspace renders in the browser only, after its queries loaded.
+ */
+function aboutFromAddress(): About | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("about");
+  if (raw === "draft") return { kind: "draft" };
+  return raw !== null && /^[a-z0-9]{16,64}$/.test(raw) ? { kind: "character", characterId: raw as Id<"characters"> } : null;
+}
+
 function Workspace({ campaign }: { campaign: CampaignSummary }) {
   const campaignId = campaign._id;
   const isGm = campaign.role === "gm";
@@ -74,6 +87,10 @@ function Workspace({ campaign }: { campaign: CampaignSummary }) {
   const start = useMutation(api.backstory.start);
   /** The conversation the caller picked; none = their latest one. */
   const [picked, setPicked] = useState<ConversationId | undefined>(undefined);
+  // Opened from the wizard or a sheet: new conversations in this tab are about that character, and the page waits for
+  // the player to start one instead of opening their latest (which may be about another character).
+  const [about] = useState(aboutFromAddress);
+  const [browsing, setBrowsing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -81,11 +98,12 @@ function Workspace({ campaign }: { campaign: CampaignSummary }) {
 
   if (lists === undefined) return <Loading />;
 
-  const current = picked ?? lists.mine[0]?._id ?? null;
+  const current = picked ?? (about !== null && !browsing ? null : (lists.mine[0]?._id ?? null));
   const disabled = disabledReason(access);
   const disclosure = !isGm && campaign.settings.backstorySecrets ? DISCLOSURE : null;
   const pick = (id: ConversationId | undefined) => {
     setPicked(id);
+    if (id !== undefined) setBrowsing(true);
     setStartError(null);
     setOpen(false);
   };
@@ -94,7 +112,7 @@ function Workspace({ campaign }: { campaign: CampaignSummary }) {
     setStarting(true);
     pick(picked);
     try {
-      pick((await start({ campaignId })).conversationId);
+      pick((await start({ campaignId, ...(about === null ? {} : { about }) })).conversationId);
     } catch (error) {
       setStartError(sendFailure(error).text);
     } finally {
@@ -138,7 +156,7 @@ function Workspace({ campaign }: { campaign: CampaignSummary }) {
           </p>
         ) : readOnly ? null : (
           <>
-            <p className="lk-muted">{INTRO}</p>
+            <p className="lk-muted">{about?.kind === "draft" ? INTRO_DRAFT : about !== null ? INTRO_SHEET : INTRO}</p>
             <BrandButton variant="confirm" disabled={newDisabled} onClick={() => void startNew()}>
               {NEW_CONVERSATION}
             </BrandButton>
