@@ -1,0 +1,73 @@
+# Base zoom 0.8 follow-ups: phone and tablet e2e checks run as touch screens (2027-01-01).
+# Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER REQUEST (2027-01-01): "yeah go for it" to: move the specs that still check phone or tablet sizes in a desktop
+#   window (TOUCH_FLOOR_ON_SCREEN) to touch emulation, and run the full e2e suite.
+# Background (dcm-jkxa): a mouse screen has root zoom 0.8 and breakpoints scaled by 0.8; a touch screen has zoom 1 and
+#   the breakpoints as written. A spec that sets a phone or tablet viewport without touch tests a narrow desktop window,
+#   which no phone or tablet user sees. Helpers: emulateTouch, touchTwin, rootZoom in tests/e2e/zoom.ts. Converted
+#   examples: tests/e2e/hud-spotlight.spec.ts, tests/e2e/a11y-combat-hand.spec.ts, tests/e2e/hud-tablet.spec.ts.
+title: Zoom follow-ups, phone and tablet specs as touch
+plan: zoom-touch-specs
+waves:
+  - wave: 1
+    tracers:
+      - id: ZT1
+        beads: [dcm-jkxa]
+        goal: "Every feature spec that sets a phone or tablet viewport (width 1180 or less) runs that part as a touch screen (emulateTouch or touchTwin) and checks the 44 px floor itself; a check made in a desktop-size window keeps TOUCH_FLOOR_ON_SCREEN. Touch is switched off again before the spec goes back to a desktop size."
+        depends_on: []
+        owns:
+          - tests/e2e/countdown-rolls.spec.ts
+          - tests/e2e/countdowns-chase.spec.ts
+          - tests/e2e/countdowns-modes.spec.ts
+          - tests/e2e/domain-deck.spec.ts
+          - tests/e2e/encounter-actions.spec.ts
+          - tests/e2e/encounter-builder.spec.ts
+          - tests/e2e/encounter-tracker.spec.ts
+          - tests/e2e/hud-spotlight.spec.ts
+          - tests/e2e/notes-entries.spec.ts
+          - tests/e2e/notes-mentions.spec.ts
+          - tests/e2e/notes-pages.spec.ts
+          - tests/e2e/notes-shell.spec.ts
+          - tests/e2e/notes-threads.spec.ts
+          - tests/e2e/sessions-live.spec.ts
+          - tests/e2e/sprite-edit.spec.ts
+          - tests/e2e/sprite-style.spec.ts
+          - docs/tasks/TASK-ZT1-TOUCH-SPECS.md
+        reads:
+          - tests/e2e/zoom.ts
+          - tests/e2e/a11y.ts
+          - tests/e2e/hud-tablet.spec.ts
+          - tests/e2e/a11y-combat-hand.spec.ts
+          - docs/testing.md
+        acceptance:
+          - no owned spec sets a viewport of width 1180 or less without touch emulation for that part
+          - each owned spec passes when run alone in the worktree
+          - a control that is under 44 px on a touch screen is reported in the task file, not hidden by a lower floor, and the app is not changed
+          - pnpm lint:web and pnpm typecheck:web pass
+      - id: ZT2
+        beads: [dcm-jkxa]
+        goal: "The GLASS visual specs run their phone and tablet viewports (width 1180 or less) as touch screens and check the 44 px floor itself there; the 1440 viewport stays a mouse screen. Touch emulation is applied again after a fullPage screenshot, which drops it in Chromium."
+        depends_on: []
+        owns:
+          - tests/e2e/visual/GLASS-G10.spec.ts
+          - tests/e2e/visual/GLASS-G13.spec.ts
+          - tests/e2e/visual/GLASS-G2.spec.ts
+          - tests/e2e/visual/GLASS-G3.spec.ts
+          - tests/e2e/visual/GLASS-G4.spec.ts
+          - tests/e2e/visual/GLASS-G5.spec.ts
+          - tests/e2e/visual/GLASS-G6.spec.ts
+          - tests/e2e/visual/GLASS-G7.spec.ts
+          - tests/e2e/visual/GLASS-G9.spec.ts
+          - docs/tasks/TASK-ZT2-GLASS-TOUCH.md
+        reads:
+          - tests/e2e/zoom.ts
+          - tests/e2e/a11y.ts
+          - tests/e2e/visual/**
+          - tests/e2e/hud-tablet.spec.ts
+          - docs/testing.md
+        acceptance:
+          - no owned spec sets a viewport of width 1180 or less without touch emulation for that part
+          - each owned spec passes when run alone in the worktree
+          - a control that is under 44 px on a touch screen is reported in the task file, not hidden by a lower floor, and the app is not changed
+          - pnpm lint:web and pnpm typecheck:web pass
