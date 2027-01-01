@@ -204,7 +204,7 @@ function TierSection({ tier, ctx }: { tier: DoomTier; ctx: BoxCtx }) {
 
 function BoxList({ boxes, ctx, nested = false }: { boxes: DoomBox[]; ctx: BoxCtx; nested?: boolean }) {
   return (
-    <ul className={cn("m-0 flex list-none flex-col gap-1.5 p-0", nested && "mt-1.5 ml-6 border-l border-[#253338] pl-3")}>
+    <ul className={cn("m-0 flex list-none flex-col p-0", nested && "ml-6 border-l border-[#253338] pl-3")}>
       {boxes.map((b) => (
         <BoxItem key={b.id} box={b} ctx={ctx} />
       ))}
@@ -219,21 +219,31 @@ function BoxItem({ box, ctx }: { box: DoomBox; ctx: BoxCtx }) {
   const inputId = `doom-${box.id}`;
   return (
     <li>
-      <div className="flex items-start gap-2.5">
-        <input
-          id={inputId}
-          type="checkbox"
-          checked={marked}
-          disabled={!allowed || ctx.pending}
-          onChange={() => ctx.onToggle(box.id, marked)}
-          className="mt-1 size-4 shrink-0 cursor-pointer accent-[#8e2b2b] disabled:cursor-not-allowed"
-        />
+      <div className="flex items-center gap-2.5">
+        {/* The whole label is the target: 44 CSS px high at least, box and text inside it, so rows need no gap (dcm-7acn). */}
         <label
           htmlFor={inputId}
-          className={cn("flex-1 text-[14px] leading-snug", marked ? "text-[#e6ecea]" : "text-[#b7c5c8]", !allowed && !marked && "text-[#6f8287]")}
+          className={cn(
+            "flex min-h-11 min-w-11 flex-1 items-center py-[3px] text-[14px] leading-snug",
+            marked ? "text-[#e6ecea]" : "text-[#b7c5c8]",
+            !allowed && !marked && "text-[#6f8287]",
+            allowed && !ctx.pending ? "cursor-pointer" : "cursor-not-allowed",
+          )}
         >
-          {box.text}
-          {entry?.session ? <span className="ml-1.5 text-[12px] text-[#9fb2b6]">(session {entry.session})</span> : null}
+          <span className="flex items-start gap-2.5">
+            <input
+              id={inputId}
+              type="checkbox"
+              checked={marked}
+              disabled={!allowed || ctx.pending}
+              onChange={() => ctx.onToggle(box.id, marked)}
+              className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[#8e2b2b] disabled:cursor-not-allowed"
+            />
+            <span>
+              {box.text}
+              {entry?.session ? <span className="ml-1.5 text-[12px] text-[#9fb2b6]">(session {entry.session})</span> : null}
+            </span>
+          </span>
         </label>
         {marked ? (
           <BrandButton

@@ -2,9 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { expectNoSeriousA11yViolations } from "./a11y";
+import { gmJoinCode } from "./config/helpers";
 import { signInAsTestGm } from "./fixtures";
 import { convexAs } from "./visual/helpers";
-import { gmJoinCode } from "./config/helpers";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "./zoom";
 
 const PLAYER = "e2e-player@example.test";
 const unique = (label: string) => `${label} ${Date.now().toString(36)}`;
@@ -165,4 +167,77 @@ test("dcm-bxp.16: the Codex picker drops a new pin for a location", async ({ pag
   const view = await client.query(api.maps.get, { campaignId });
   expect(view.state.tokens).toHaveLength(1);
   expect(view.state.tokens[0]).toMatchObject({ type: "ruins", location: true, hidden: true });
+});
+
+/** Each Doom Track checkbox's target (its label, which holds the box) in screen pixels, in page order. */
+async function doomTargets(page: Page) {
+  return page.locator('input[type="checkbox"][id^="doom-"]').evaluateAll((inputs) =>
+    (inputs as HTMLInputElement[]).map((input) => {
+      const label = input.labels![0];
+      const r = label.getBoundingClientRect();
+      const box = input.getBoundingClientRect();
+      return {
+        id: input.id,
+        x: r.x,
+        y: r.y + window.scrollY,
+        width: r.width,
+        height: r.height,
+        boxInside: label.contains(input) && box.left >= r.left && box.right <= r.right && box.top >= r.top && box.bottom <= r.bottom,
+      };
+    }),
+  );
+}
+
+test("dcm-7acn: every Doom Track checkbox has a 44 px target on touch and mouse screens", async ({ page }) => {
+  test.slow();
+  await gmCreatesHorizonCampaign(page);
+  const doom = page.getByRole("region", { name: /Doom Track/ });
+  const parent = doom.locator("#doom-1a");
+  const nested = doom.locator("#doom-1a1");
+  await parent.click();
+  await expect(parent).toBeChecked();
+
+  for (const { width, height, touch } of [
+    { width: 390, height: 844, touch: true },
+    { width: 1024, height: 768, touch: true },
+    { width: 1440, height: 900, touch: false },
+  ]) {
+    const size = `${width}x${height} ${touch ? "touch" : "mouse"}`;
+    await emulateTouch(page, touch);
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.evaluate(() => matchMedia("(pointer: coarse)").matches), { message: size }).toBe(touch);
+    const floor = touch ? 44 : TOUCH_FLOOR_ON_SCREEN;
+
+    await expect.poll(async () => Math.min(...(await doomTargets(page)).map((t) => Math.min(t.width, t.height))), { message: size }).toBeGreaterThanOrEqual(floor);
+    const targets = await doomTargets(page);
+    for (const id of ["doom-1a", "doom-1a1", "doom-1a2", "doom-1a3"]) expect(targets.map((t) => t.id)).toContain(id);
+    for (const t of targets) expect(t.boxInside, `${size}: ${t.id}'s box is inside its target`).toBe(true);
+    const overlaps = targets.flatMap((a, i) =>
+      targets
+        .slice(i + 1)
+        .filter((b) => a.x + 0.1 < b.x + b.width && b.x + 0.1 < a.x + a.width && a.y + 0.1 < b.y + b.height && b.y + 0.1 < a.y + a.height)
+        .map((b) => `${a.id} / ${b.id}`),
+    );
+    expect(overlaps, `${size}: overlapping targets`).toEqual([]);
+    test.info().annotations.push({
+      type: size,
+      description: targets
+        .filter((t) => t.id.startsWith("doom-1a"))
+        .map((t) => `${t.id} ${t.width.toFixed(1)}x${t.height.toFixed(1)}`)
+        .join(", "),
+    });
+
+    // Two pixels in from opposite corners of the target, the box toggles.
+    const target = doom.locator('label[for="doom-1a1"]');
+    await expect(nested).toBeEnabled();
+    const first = (await target.boundingBox())!;
+    await target.click({ position: { x: first.width - 2, y: first.height - 2 } });
+    await expect(nested).toBeChecked();
+    await expect(nested).toBeEnabled();
+    await target.click({ position: { x: 2, y: 2 } });
+    await expect(nested).not.toBeChecked();
+  }
+
+  // Back on the mouse screen: axe (target-size among its rules) on the whole Doom Track, nothing left out.
+  await expectNoSeriousA11yViolations(page, { include: 'section:has(#doom-1a)[aria-labelledby^="tr-"]' });
 });
