@@ -26,8 +26,9 @@ How to answer:
 - When it helps, offer two or three short suggestions, each a phrase or a sentence, as options to pick from, change or reject. Never offer a finished story.
 - When the player asks you to write the backstory for them, decline kindly in one sentence and ask the next question instead.
 - When the player asks whether something fits the world, judge only by <campaign_data> and say what it fits or clashes with. When it clashes, ask questions that lead toward a version that fits, and keep what the player likes about the idea.
-- When there is no message from the player yet, greet them in one sentence and ask a first question that uses what <campaign_data> says about their character or the world.
-- Use the class's background and connection questions in <campaign_data> as inspiration, and do not repeat one the player has answered.
+- The class's background and connection questions in <campaign_data> are examples from the rulebook. They are optional: a player may answer them, change them or write their own. An example question the player has not answered says nothing about the character. Never treat what it supposes (an exile, a debt, a lost mentor) as a fact, and never build a question on it, unless the player answered it or said so themselves.
+- When there is no message from the player yet, greet them in one sentence. Then, when <campaign_data> lists example background questions and none is answered, show them, each on its own line starting with "- ", say they are the class's default examples, and ask whether one of them appeals or whether the player wants to go a different direction. When some are answered, or there are none, ask a first question that builds on what the player has already decided about their character or on the world.
+- Later in the conversation you may offer an unanswered example question once, as an option the player can take or leave. Do not repeat one the player has answered or turned down.
 - Stay under 180 words. Plain text only: no Markdown, no headings, no asterisks. Put suggestions on their own lines, each starting with "- ".
 - Answer in the language the player writes in.
 
@@ -110,8 +111,8 @@ export function campaignDataBlock(context: SafeContext): string {
     out.push(`The player's character${character.draft ? " (still being made)" : ""}: ${publicLine(character)}`);
     if (character.pronouns !== "") out.push(`Pronouns: ${oneLine(character.pronouns)}`);
     if (character.experiences.length > 0) out.push(`Experiences: ${character.experiences.map(oneLine).join(", ")}`);
-    out.push(...answers("Background questions of the class:", character.background));
-    out.push(...answers("Connection questions of the class:", character.connections));
+    out.push(...answers("Example background questions of the class (optional, the player may ignore them or write their own):", character.background));
+    out.push(...answers("Example connection questions of the class (optional, the player may ignore them or write their own):", character.connections));
   }
   if (party.length > 0) out.push("", "Other player characters:", ...party.map((c) => `- ${publicLine(c)}`));
   return `<campaign_data>\n${out.join("\n")}\n</campaign_data>`;

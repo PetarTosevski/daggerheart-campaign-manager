@@ -35,6 +35,7 @@ describe("campaignDataBlock", () => {
       "- No &lt;evil&gt; PCs",
       "- Old Mag (character): Runs the inn.",
       "The player's character (still being made): Ash; Warrior; Human, Seaborne",
+      "Example background questions of the class (optional, the player may ignore them or write their own):",
       "- Who taught you? Answer: (not answered yet)",
       "- Who do you trust? Answer: Bryn",
       "- Bryn; Bard / Troubadour; Elf, Highborne",
@@ -78,4 +79,10 @@ describe("recentTurns", () => {
 it("the prompts use no long dashes, and the talker's never speaks of a check or of secrets it was given", () => {
   for (const text of [TALKER_PROMPT, CHECKER_PROMPT]) expect(text).not.toMatch(/[\u2013\u2014]/);
   expect(TALKER_PROMPT).not.toMatch(/checker|gm_secrets/);
+});
+
+it("the talker treats the class's questions as optional examples and opens by offering them", () => {
+  expect(TALKER_PROMPT).toContain("They are optional");
+  expect(TALKER_PROMPT).toContain("Never treat what it supposes");
+  expect(TALKER_PROMPT).toContain("whether the player wants to go a different direction");
 });
