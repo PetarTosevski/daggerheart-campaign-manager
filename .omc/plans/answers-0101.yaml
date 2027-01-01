@@ -184,3 +184,46 @@ waves:
           - End encounter and End scene (Combat Map and dashboard) start the world map's playlist; no link, an empty playlist, a soundboard, full layers or a world playlist already playing change nothing; ending a session starts none (convex tests)
           - the byte check never loads a whole file; a file over 64 MiB with the wrong bytes is refused and deleted, and every existing upload kind is still checked as before (convex tests assert codes, not message text)
           - touched convex tests, the authz matrix test and tests/e2e/audio-player.spec.ts pass; pnpm lint:web and pnpm typecheck:web pass
+      # USER ANSWERS (2027-01-02): "Range is the dim edge" (a file range of 8 gives clear light to 4 squares and dim
+      #   light to 8, the app's 1:2 ratio; needs a per-torch reach). "Draw objects, and allow adding" (image maps draw
+      #   their objects, imported torches included, and the editor's Objects tool works there: add, move, delete).
+      # ORCHESTRATOR READING: the per-object reach is set only by the import in this tracer; the editor gets no control
+      #   for it (not asked). A safety clamp on the stored reach is a technical bound, reported, not a rule.
+      - id: UL2
+        beads: [dcm-p8b1]
+        goal: "An imported torch's light reaches as far as the file says (dim to the file's range, clear to half of it), through an optional per-object reach that vision reads; and an image map draws its objects, imported torches included, and offers the editor's Objects tool so the GM can add, move and delete them there."
+        depends_on: [UL1]
+        owns:
+          - convex/lib/validators/combatMaps.ts
+          - src/lib/domain/combat-map/light.ts
+          - convex/lib/combatVision.ts
+          - convex/combatMaps.ts
+          - convex/combatMapEdit.ts
+          - convex/combatMapWalls.ts
+          - src/lib/domain/combat-map/uvtt.ts
+          - src/components/combat-map/maps/uvtt-import.tsx
+          - src/lib/combat-map/painter.ts
+          - src/components/combat-map/map-view/map-canvas.tsx
+          - src/components/combat-map/editor/editor-state.tsx
+          - src/components/combat-map/editor/edit-tools-panel.tsx
+          - tests/unit/combat-map/uvtt.test.ts
+          - tests/unit/combat-map/lane-m-light.test.ts
+          - tests/unit/combat-map-painter.test.ts
+          - tests/convex/combat-map-uvtt.test.ts
+          - tests/convex/combat-vision.test.ts
+          - tests/e2e/combat-map-uvtt.spec.ts
+          - docs/tasks/TASK-UV1-UVTT-IMPORT.md
+          - docs/tasks/TASK-UL2-TORCH-REACH-IMAGE-OBJECTS.md
+        reads:
+          - docs/tasks/TASK-UL1-UVTT-LIGHTS.md
+          - convex/tables/combatMaps.ts
+          - src/components/combat-map/**
+          - src/lib/combat-map/**
+          - docs/best-practices.md
+          - docs/data-model.md
+        acceptance:
+          - a file light of range 8 lights clear to 4 squares and dim to 8 in vision; a hand-placed wall torch and every stored object without the field keep 6 and 12 (unit and convex tests)
+          - the new field is optional (rule 7 widen, no migration), survives draft copy, publish, undo and restore, and is never v.any()
+          - an image map shows its objects to the GM and the players on the board, and the editor's Objects tool adds, moves and deletes one there (e2e)
+          - painted maps look and behave as before (existing painter and vision tests pass unchanged)
+          - touched tests, the authz matrix test and tests/e2e/combat-map-uvtt.spec.ts pass; pnpm lint:web and pnpm typecheck:web pass
