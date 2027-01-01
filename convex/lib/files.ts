@@ -1,10 +1,10 @@
 import { makeFunctionReference } from "convex/server";
 import { v } from "convex/values";
 
-import { sniffAudioType } from "../../src/lib/domain/audio/index";
+import { AUDIO_SNIFF_BYTES, sniffAudioType } from "../../src/lib/domain/audio/index";
 import { PHOTO_TYPES } from "../../src/lib/import/photo-types";
 import type { Doc, Id } from "../_generated/dataModel";
-import { internalAction, internalMutation, type MutationCtx } from "../_generated/server";
+import { internalAction, internalMutation, type ActionCtx, type MutationCtx } from "../_generated/server";
 import { fileKindValidator } from "../tables/files";
 import { readSheet, saveSheet } from "./characterSheet";
 import { saveSummary, storedEntry } from "./codex";
@@ -32,6 +32,57 @@ export function sniffImageType(head: Uint8Array): string | null {
   return null;
 }
 
+/** The longest prefix any upload kind's check needs: all the byte check reads of a file. */
+const HEAD_BYTES = Math.max(SNIFF_BYTES, AUDIO_SNIFF_BYTES);
+
+/** The first `HEAD_BYTES` bytes of a stream (fewer when it is shorter), read chunk by chunk; the rest is cancelled. */
+async function headOf(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const head = new Uint8Array(HEAD_BYTES);
+  const reader = stream.getReader();
+  let length = 0;
+  while (length < HEAD_BYTES) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const part = value.subarray(0, HEAD_BYTES - length);
+    head.set(part, length);
+    length += part.length;
+  }
+  // Not awaited, and a failure does not matter: the bytes are here.
+  reader.cancel().catch(() => undefined);
+  return head.subarray(0, length);
+}
+
+/**
+ * A stored file's first bytes, or null when the file is gone. `ctx.storage.get` gives a Blob over a stream: only its first
+ * chunk is read here, but the backend sends the action the rest too. That is fine for an image (at most 8 MB).
+ */
+async function storedHead(ctx: ActionCtx, storageId: Id<"_storage">): Promise<Uint8Array | null> {
+  const blob = await ctx.storage.get(storageId);
+  return blob === null ? null : headOf(blob.stream());
+}
+
+/**
+ * `storedHead` for a file that may be larger than this runtime's 64 MiB (audio, 100 MB; plan answers-0101 AL2): asks the
+ * file's own URL for just those bytes. The Convex backend answers 206 with only them; an answer with the whole file is
+ * cut off after its first chunk. When the URL gives no answer the file is read as an image is: nothing runs this check
+ * again, so a file it gave up on would stay unchecked.
+ */
+async function rangedHead(ctx: ActionCtx, storageId: Id<"_storage">): Promise<Uint8Array | null> {
+  const url = await ctx.storage.getUrl(storageId);
+  if (url === null) return null;
+  const abort = new AbortController();
+  try {
+    const response = await fetch(url, { headers: { Range: `bytes=0-${HEAD_BYTES - 1}` }, signal: abort.signal });
+    if (response.ok && response.body !== null) return await headOf(response.body);
+    console.warn(`Byte check of ${storageId}: its URL answered ${response.status}; reading it from storage.`);
+  } catch (error) {
+    console.warn(`Byte check of ${storageId}: its URL could not be read; reading it from storage.`, error);
+  } finally {
+    abort.abort(); // stops a body that is still being sent
+  }
+  return storedHead(ctx, storageId);
+}
+
 // Typed references by name, so this file needs no regenerated `_generated/api` (the module is `lib/files`).
 const rejectRef = makeFunctionReference<"mutation", { fileId: Id<"files">; storageId: Id<"_storage">; found: string | null }, null>(
   "lib/files:rejectUpload",
@@ -44,7 +95,8 @@ const retypeRef = makeFunctionReference<
 
 /**
  * The byte check of every upload (CF16, bead dcm-bxp.93), scheduled by `claimFile`. Mutations cannot read a file's
- * bytes, so after the attaching mutation has checked size and recorded type, this action reads the first bytes:
+ * bytes, so after the attaching mutation has checked size and recorded type, this action reads the first bytes, and only
+ * those (`storedHead`, `rangedHead`):
  * - not a PNG, JPEG, WebP or GIF (an SVG or HTML body sent as image/png): `rejectUpload` takes the file off whatever it
  *   was attached to, deletes it and leaves the uploader a notice;
  * - a real image of another type than the recorded one (a PNG sent as image/jpeg, dcm-vqs0): kept; `retypeUpload`
@@ -58,22 +110,27 @@ export const checkUploadBytes = internalAction({
   args: { fileId: v.id("files"), storageId: v.id("_storage"), contentType: v.optional(v.string()), kind: v.optional(fileKindValidator) },
   returns: v.null(),
   handler: async (ctx, { fileId, storageId, contentType, kind }) => {
-    const blob = await ctx.storage.get(storageId);
-    if (blob === null) return null;
+    const head = await (kind === "audio" ? rangedHead : storedHead)(ctx, storageId);
+    if (head === null) return null;
     if (kind === "audio") {
       // A track (plan audio-player AU1): its bytes must be an audio container; which one the upload said does not matter.
-      const head = new Uint8Array(await blob.slice(0, SNIFF_BYTES).arrayBuffer());
       if (sniffAudioType(head) === null) await ctx.runMutation(rejectRef, { fileId, storageId, found: null });
       return null;
     }
-    const found = sniffImageType(new Uint8Array(await blob.slice(0, SNIFF_BYTES).arrayBuffer()));
+    const found = sniffImageType(head);
     if (found !== null && (contentType === undefined || found === contentType)) return null;
     const photo = kind === "photoImport";
     if (found === null || (photo && !PHOTO_TYPES.includes(found))) {
       await ctx.runMutation(rejectRef, { fileId, storageId, found });
       return null;
     }
-    const restored = photo ? await ctx.storage.store(new Blob([await blob.arrayBuffer()], { type: found })) : undefined;
+    let restored: Id<"_storage"> | undefined;
+    if (photo) {
+      // The one whole read, to copy the photo: `photoImport.claim` lets at most 3.5 MB through.
+      const blob = await ctx.storage.get(storageId);
+      if (blob === null) return null;
+      restored = await ctx.storage.store(new Blob([await blob.arrayBuffer()], { type: found }));
+    }
     await ctx.runMutation(retypeRef, { fileId, storageId, contentType: found, ...(restored === undefined ? {} : { restored }) });
     return null;
   },

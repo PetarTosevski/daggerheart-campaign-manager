@@ -5,7 +5,7 @@ import { gmAndPlayer } from "./live";
 
 // The music and sound player (plan .omc/plans/audio-player.yaml, tracer AU2): the GM makes a playlist in the sound
 // dock, adds a linked track and plays it; the player's open page shows the same track and loads the same file, and
-// follows a pause and a stop without a reload.
+// follows a pause and a stop without a reload. Then the GM ends the scene, which starts the world map's playlist (AL2).
 
 // Live updates on a heavily loaded machine can take longer than the default 5 s; nothing here waits on a timer.
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -96,6 +96,14 @@ test("the GM plays a track and the player's page follows it", async ({ browser }
     await expect(dock.getByText("Nothing is playing.")).toBeVisible();
     // The stopped track fades out (one second) and its element is removed.
     await expect(player.getByTestId("table-audio")).toHaveCount(0);
+
+    // Plan answers-0101 AL2: the playlist attached to the world map starts for the table when the GM ends the scene.
+    const { playlists } = await client.query(api.audio.library, { campaignId });
+    await client.mutation(api.audio.setLink, { campaignId, target: "world", playlistId: playlists[0]!._id });
+    await gm.getByRole("region", { name: "Scene", exact: true }).getByRole("button", { name: "End scene" }).click();
+    await gm.getByRole("dialog", { name: "End the scene?" }).getByRole("button", { name: "End scene" }).click();
+    await expect(dock.getByTestId("sound-now")).toContainText("tavern night");
+    await expect(player.getByTestId("table-audio")).toHaveAttribute("src", TRACK_URL);
   } finally {
     await table.close();
   }

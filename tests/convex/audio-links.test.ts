@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import { startPlaceMusic } from "../../convex/lib/audio";
 import { MAX_LAYERS } from "../../src/lib/domain/audio";
-import { key, setupWithCampaign } from "./helpers";
+import { readSheet, saveSheet } from "../../convex/lib/characterSheet";
+import { errorCode, key, setupWithCampaign, stubSheet } from "./helpers";
 
 async function setup() {
   const world = await setupWithCampaign();
@@ -80,8 +81,7 @@ describe("combat map music (AU3)", () => {
   });
 });
 
-// The same start for the world map's link (plan answers-0101, AL1). No mutation calls it with "world" yet: see
-// docs/tasks/TASK-AL1-AUDIO-LIMITS-WORLD.md, "Open".
+// The same start for the world map's link (plan answers-0101, AL1); ending a scene calls it (AL2, below).
 describe("starting the world map's playlist (AL1)", () => {
   async function world() {
     const base = await setup();
@@ -133,5 +133,144 @@ describe("starting the world map's playlist (AL1)", () => {
     await link("world", wind);
     await same();
     expect(await layers()).toBe(MAX_LAYERS);
+  });
+});
+
+// Plan answers-0101, AL2 (user 2027-01-01): "End encounter and End scene: any scene ending brings the world map's
+// playlist back, whether or not there was a fight." docs/tasks/TASK-AL2-WORLD-MUSIC-BYTES.md
+describe("ending a scene starts the world map's playlist (AL2)", () => {
+  async function table() {
+    const base = await setup();
+    const { gm, campaignId, playlist } = base;
+    const cave = await playlist("Cave", "drips");
+    const endScene = (idempotencyKey = key()) => gm.mutation(api.combatScenes.end, { campaignId, idempotencyKey });
+    const endDashboard = (idempotencyKey = key()) => gm.mutation(api.scenes.end, { campaignId, idempotencyKey });
+    const encounter = async () => {
+      const { encounterId } = await gm.mutation(api.encounters.create, { campaignId, name: "Den", idempotencyKey: key() });
+      await gm.mutation(api.encounters.start, { campaignId, encounterId });
+      return encounterId;
+    };
+    const endEncounter = (encounterId: string) => gm.mutation(api.encounters.end, { campaignId, encounterId });
+    const ways = {
+      "End encounter": async () => void (await endEncounter(await encounter())),
+      "End scene on the Combat Map": async () => void (await endScene()),
+      "End scene on the dashboard": async () => void (await endDashboard()),
+    };
+    return {
+      ...base,
+      cave,
+      playCave: () => gm.mutation(api.audio.playPlaylist, { campaignId, playlistId: cave }),
+      now: () => gm.query(api.audio.nowPlaying, { campaignId }),
+      change: (playlistId: string, change: { mode: "soundboard" } | { layered: boolean }) => gm.mutation(api.audio.updatePlaylist, { campaignId, playlistId, change }),
+      encounter,
+      endEncounter,
+      endScene,
+      endDashboard,
+      ways,
+    };
+  }
+  const WAYS = ["End encounter", "End scene on the Combat Map", "End scene on the dashboard"] as const;
+
+  for (const way of WAYS) {
+    it(`${way}: replaces the fight's music, also with nothing on the sheets to end`, async () => {
+      const { playlist, link, hears, playCave, ways } = await table();
+      await link("world", await playlist("Road", "walk", "ride"));
+      await playCave();
+      await ways[way]();
+      expect(await hears()).toMatchObject({ name: "walk", playlist: "Road" });
+    });
+
+    it(`${way}: each guard leaves the music as it is`, async () => {
+      const { gm, campaignId, playlist, link, now, playCave, change, ways } = await table();
+      await playCave();
+      const same = async () => {
+        const before = await now();
+        await ways[way]();
+        expect(await now()).toEqual(before);
+      };
+      await same(); // no link
+      await link("world", await playlist("Empty"));
+      await same();
+      const board = await playlist("Board", "gong");
+      await change(board, { mode: "soundboard" });
+      await link("world", board);
+      await same();
+
+      const road = await playlist("Road", "walk", "ride");
+      await link("world", road);
+      await gm.mutation(api.audio.playPlaylist, { campaignId, playlistId: road });
+      await gm.mutation(api.audio.next, { campaignId, fromTrackId: (await now()).track!.trackId });
+      await same(); // already playing, on its second track
+      await gm.mutation(api.audio.pause, { campaignId });
+      await same(); // paused
+
+      for (let i = 0; i < MAX_LAYERS; i++) {
+        const layer = await playlist(`Layer ${i}`, "rain");
+        await change(layer, { layered: true });
+        await gm.mutation(api.audio.playPlaylist, { campaignId, playlistId: layer });
+      }
+      const wind = await playlist("Wind", "wind");
+      await change(wind, { layered: true });
+      await link("world", wind);
+      await same(); // full layers
+    });
+  }
+
+  it("a retried End scene does not start the music again", async () => {
+    const { playlist, link, hears, playCave, endScene, endDashboard } = await table();
+    await link("world", await playlist("Road", "walk"));
+    for (const end of [endScene, endDashboard]) {
+      const again = key();
+      await end(again);
+      expect(await hears()).toMatchObject({ playlist: "Road" });
+      await playCave();
+      await end(again);
+      expect(await hears()).toMatchObject({ playlist: "Cave" });
+    }
+  });
+
+  it("ending an encounter that is not running is refused and starts nothing", async () => {
+    const { gm, campaignId, playlist, link, hears, playCave, encounter, endEncounter } = await table();
+    const code = (encounterId: string) => endEncounter(encounterId).then(() => "ok", errorCode);
+    await link("world", await playlist("Road", "walk"));
+    await playCave();
+    const { encounterId: draft } = await gm.mutation(api.encounters.create, { campaignId, name: "Later", idempotencyKey: key() });
+    expect(await code(draft)).toBe("ENCOUNTER_NOT_RUNNING");
+    expect(await hears()).toMatchObject({ playlist: "Cave" });
+
+    const den = await encounter();
+    await endEncounter(den);
+    await playCave();
+    expect(await code(den)).toBe("ENCOUNTER_NOT_RUNNING");
+    expect(await hears()).toMatchObject({ playlist: "Cave" });
+  });
+
+  it("ending the session starts nothing", async () => {
+    const { gm, campaignId, playlist, link, hears, playCave } = await table();
+    await link("world", await playlist("Road", "walk"));
+    await gm.mutation(api.sessions.start, { campaignId, idempotencyKey: key() });
+    await playCave();
+    await gm.mutation(api.sessions.end, { campaignId, idempotencyKey: key() });
+    expect(await hears()).toMatchObject({ playlist: "Cave" });
+  });
+
+  it("undoing the scene end brings the sheets back and leaves the music on", async () => {
+    const { t, gm, campaignId, playlist, link, hears, playCave, endScene } = await table();
+    await link("world", await playlist("Road", "walk"));
+    await playCave();
+    const characterId = await t.run(async (ctx) => {
+      const ownerId = (await ctx.db.get("campaigns", campaignId))!.ownerId;
+      const id = await ctx.db.insert("characters", { campaignId, ownerId, createdBy: ownerId, status: "active", sheet: stubSheet(), createdAt: 0, updatedAt: 0 });
+      const sheet = readSheet((await ctx.db.get("characters", id))!.sheet);
+      await saveSheet(ctx, id, { ...sheet, effects: [{ id: "s1", source: "Test", text: "scene", until: "scene", mods: {} }] });
+      return id;
+    });
+    const effects = () => t.run(async (ctx) => readSheet((await ctx.db.get("characters", characterId))!.sheet).effects.length);
+    const { ended, entryId } = await endScene();
+    expect([ended, await effects()]).toEqual([1, 0]);
+    expect(await hears()).toMatchObject({ playlist: "Road" });
+    await gm.mutation(api.actionLog.undo, { entryId: entryId!, idempotencyKey: key() });
+    expect(await effects()).toBe(1);
+    expect(await hears()).toMatchObject({ playlist: "Road" });
   });
 });

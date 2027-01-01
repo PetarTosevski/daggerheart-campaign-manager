@@ -11,6 +11,8 @@ import { key, setupWithCampaign, stubSheet } from "./helpers";
 // Lane U (bead dcm-bxp.93, CF16): every upload path schedules a byte check after its size and recorded-type check.
 // A file whose first bytes are not the recorded image type (an SVG or HTML body sent as image/png) is taken off its
 // record and deleted; a real PNG, JPEG, WebP or GIF header stays.
+// The check reads only a file's first bytes (plan answers-0101 AL2): an image's from storage, an audio file's by a Range
+// request to its URL. convex-test serves no URLs, so `fetch` is stubbed with `backend`, which answers as Convex does.
 
 const MAGIC: Record<string, number[]> = {
   "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
@@ -20,6 +22,21 @@ const MAGIC: Record<string, number[]> = {
 };
 const SVG = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`);
 const HTML = new TextEncoder().encode("<!doctype html><script>alert(1)</script>");
+
+/** What the stubbed `fetch` serves: each stored file's bytes by its storage URL. */
+const served = new Map<string, Uint8Array>();
+const requests: { range: string | null; signal: AbortSignal | null | undefined }[] = [];
+
+/** The Convex backend's answer to a storage URL: 206 with the asked range; 404 when unknown. */
+async function backend(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const range = new Headers(init?.headers).get("Range");
+  requests.push({ range, signal: init?.signal });
+  const bytes = served.get(String(input));
+  if (bytes === undefined) return new Response(null, { status: 404 });
+  const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(range ?? "") ?? [];
+  if (from === undefined || to === undefined) throw new Error(`unexpected Range: ${range}`);
+  return new Response(bytes.slice(Number(from), Number(to) + 1), { status: 206 });
+}
 
 /** `size` bytes that start with `head`. */
 function bytesOf(head: ArrayLike<number>, size = 64): Uint8Array {
@@ -65,6 +82,7 @@ async function setup() {
     t.run(async (c) => {
       const id = await c.storage.store(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType }));
       await (c.db as unknown as { patch: (id: Id<"_storage">, value: { contentType: string }) => Promise<void> }).patch(id, { contentType });
+      served.set((await c.storage.getUrl(id))!, bytes);
       return id;
     });
   const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -306,5 +324,162 @@ describe("upload byte check on every upload path", () => {
     await s.gm.mutation(api.codex.removeImage, { entryId, storageId: bad });
     await s.settle();
     expect(await s.kept(bad)).toEqual({ blob: false, row: false });
+  });
+});
+
+describe("the byte check reads only a file's first bytes (answers-0101 AL2)", () => {
+  const MB = 1024 * 1024;
+  const CHUNK = 64 * 1024;
+  const MP3 = bytesOf([...Buffer.from("ID3"), 4, 0, 0]);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(backend));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    served.clear();
+    requests.length = 0;
+  });
+
+  async function audio() {
+    const s = await setup();
+    const { playlistId } = await s.gm.mutation(api.audio.createPlaylist, { campaignId: s.campaignId, name: "Road" });
+    /** Adds an uploaded track; `size` is the size its record claims (no large file is made). */
+    const addTrack = async (bytes: Uint8Array, size?: number) => {
+      const storageId = await s.store("audio/mpeg", bytes);
+      if (size !== undefined) await s.t.run((c) => (c.db as unknown as { patch: (id: Id<"_storage">, value: { size: number }) => Promise<void> }).patch(storageId, { size }));
+      expect(await s.gm.mutation(api.audio.addFileTrack, { campaignId: s.campaignId, playlistId, storageId, name: "Track" })).toMatchObject({ ok: true });
+      return storageId;
+    };
+    const tracks = async () => (await s.gm.query(api.audio.library, { campaignId: s.campaignId })).playlists[0]!.tracks.length;
+    return { ...s, addTrack, tracks };
+  }
+
+  /** A body of `size` bytes in 64 KB chunks that starts with `head` and counts what is read of it. */
+  function counted(head: Uint8Array, size: number) {
+    const read = { bytes: 0, cancelled: false };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (read.bytes >= size) return controller.close();
+          controller.enqueue(read.bytes === 0 ? bytesOf(head, CHUNK) : new Uint8Array(CHUNK));
+          read.bytes += CHUNK;
+        },
+        cancel() {
+          read.cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { read, body };
+  }
+
+  it("a 100 MB file with the wrong bytes is refused and deleted; 12 bytes are asked for and storage is not read", async () => {
+    const s = await audio();
+    const bad = await s.addTrack(HTML, 100 * MB);
+    const good = await s.addTrack(MP3, 100 * MB);
+    const whole = [vi.spyOn(Blob.prototype, "arrayBuffer"), vi.spyOn(Blob.prototype, "stream"), vi.spyOn(Blob.prototype, "slice")];
+    await s.settle();
+    for (const spy of whole) expect(spy).not.toHaveBeenCalled();
+    expect(requests.map((r) => r.range)).toEqual(["bytes=0-11", "bytes=0-11"]);
+    expect(await s.kept(bad)).toEqual({ blob: false, row: false });
+    expect(await s.kept(good)).toEqual({ blob: true, row: true });
+    expect(await s.tracks()).toBe(1);
+  });
+
+  it("an answer that ignores Range is cut off after its first chunk", async () => {
+    const s = await audio();
+    const bad = await s.addTrack(HTML, 100 * MB);
+    const { read, body } = counted(HTML, 100 * MB);
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      signal = init?.signal;
+      return new Response(body, { status: 200 });
+    }));
+    await s.settle();
+    expect(read).toEqual({ bytes: CHUNK, cancelled: true });
+    expect(signal?.aborted).toBe(true);
+    expect(await s.kept(bad)).toEqual({ blob: false, row: false });
+  });
+
+  it("first bytes that arrive in small pieces are put together", async () => {
+    const s = await audio();
+    const wav = bytesOf([...Buffer.from("RIFF"), 0, 0, 0, 0, ...Buffer.from("WAVE")]);
+    const storageId = await s.addTrack(wav);
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      const pieces = [wav.slice(0, 5), wav.slice(5, 10), wav.slice(10, 12)];
+      return new Response(new ReadableStream<Uint8Array>({
+        pull(controller) {
+          const piece = pieces.shift();
+          if (piece === undefined) controller.close();
+          else controller.enqueue(piece);
+        },
+      }), { status: 206 });
+    }));
+    await s.settle();
+    expect(await s.kept(storageId)).toEqual({ blob: true, row: true });
+  });
+
+  for (const [name, answer] of [
+    ["fails", () => Promise.reject(new TypeError("fetch failed"))],
+    ["answers 500", () => Promise.resolve(new Response("no", { status: 500 }))],
+  ] as const) {
+    it(`when the URL ${name}, the first chunk of the stored file decides, not the whole file`, async () => {
+      const s = await audio();
+      const bad = await s.addTrack(HTML, 100 * MB);
+      const { read, body } = counted(HTML, 100 * MB);
+      vi.stubGlobal("fetch", vi.fn(answer));
+      const stream = vi.spyOn(Blob.prototype, "stream").mockReturnValue(body as ReadableStream<Uint8Array<ArrayBuffer>>);
+      await s.settle();
+      expect(stream).toHaveBeenCalledTimes(1);
+      expect(read).toEqual({ bytes: CHUNK, cancelled: true });
+      stream.mockRestore();
+      expect(await s.kept(bad)).toEqual({ blob: false, row: false });
+
+      const good = await s.addTrack(MP3);
+      await s.settle();
+      expect(await s.kept(good)).toEqual({ blob: true, row: true });
+    });
+  }
+
+  it("an image is read from storage, and only its first chunk", async () => {
+    const s = await setup();
+    const bad = await s.store("image/png", HTML);
+    await s.gm.mutation(api.maps.attachMapImage, { campaignId: s.campaignId, storageId: bad, width: 100, height: 80 });
+    const { read, body } = counted(HTML, 8 * MB);
+    const stream = vi.spyOn(Blob.prototype, "stream").mockReturnValue(body as ReadableStream<Uint8Array<ArrayBuffer>>);
+    await s.settle();
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect(read).toEqual({ bytes: CHUNK, cancelled: true });
+    expect(requests).toEqual([]);
+    stream.mockRestore();
+    expect(await s.kept(bad)).toEqual({ blob: false, row: false });
+  });
+
+  it("an empty file is refused and deleted", async () => {
+    const s = await setup();
+    const empty = await s.store("image/png", new Uint8Array());
+    expect(await s.gm.mutation(api.maps.attachMapImage, { campaignId: s.campaignId, storageId: empty, width: 100, height: 80 })).toMatchObject({ ok: true });
+    await s.settle();
+    expect(await s.kept(empty)).toEqual({ blob: false, row: false });
+  });
+
+  it("a photo recorded as another type is still copied whole under the type its bytes show", async () => {
+    const s = await setup();
+    const png = bytesOf(MAGIC["image/png"]!, 5000);
+    const storageId = await s.store("image/jpeg", png);
+    await s.gm.mutation(api.photoImport.claim, { campaignId: s.campaignId, storageId });
+    await s.settle();
+    const copy = await s.t.run(async (c) => {
+      const row = (await c.db.query("files").collect())[0]!;
+      const blob = (await c.storage.get(row.storageId))!;
+      return { contentType: row.contentType, type: blob.type, size: blob.size, moved: row.storageId !== storageId };
+    });
+    expect(copy).toEqual({ contentType: "image/png", type: "image/png", size: 5000, moved: true });
+    expect((await s.kept(storageId)).blob).toBe(false);
   });
 });

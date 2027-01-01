@@ -12,12 +12,14 @@
  * - forgets which adversaries the party has seen this scene (`combatSeen`, user 2026-11-03, convex/lib/spotlightSeen.ts);
  * - DA10: ends what ends with the stance (Grappling's Restrain on its instance, convex/lib/stanceDrop.ts); the campaign
  *   row carries the instances' `adversaryBefore`, so undo restores them.
+ * - starts the playlist attached to the world map (user 2027-01-01: "any scene ending brings the world map's playlist
+ *   back, whether or not there was a fight"; `startPlaceMusic`, the same guards as a map set live).
  * The dashboard's End scene (`scenes.end`, RF1) runs the same `endScene`; the session end (`sessions.end`) closes the
- * `scene` and `session` areas through `endSceneAreas` (plan drawer-answers DA4).
+ * `scene` and `session` areas through `endSceneAreas` (plan drawer-answers DA4) and starts no music.
  *
  * One mutation writes one undoable `actionLog` group (kind `session`, a row per changed PC and a campaign row "Scene
  * ended"); undoing the campaign row restores every sheet. Areas keep their own history (like trackers): undo does not
- * bring one back, the feature is used again.
+ * bring one back, the feature is used again. Nor does undo touch the music, as for a map set live.
  */
 import { v, type Infer } from "convex/values";
 
@@ -29,6 +31,7 @@ import type { CharacterSheet } from "../src/lib/validation/characters";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { logAction, newGroupId } from "./lib/actionLog";
+import { startPlaceMusic } from "./lib/audio";
 import { campaignLight } from "./lib/campaignLight";
 import { MAX_CHARACTERS_PER_CAMPAIGN, readSheet, saveSheet } from "./lib/characterSheet";
 import { liveCombatMap, loadCombatMap, loadCombatToken, MAX_COMBAT_TOKENS } from "./lib/combatMaps";
@@ -117,6 +120,8 @@ export async function endScene(ctx: MutationCtx, campaign: Doc<"campaigns">, act
   // The next scene starts unseen: players learn a spotlighted adversary only once the party sees it again (user
   // 2026-11-03, convex/lib/spotlightSeen.ts). Outside the undo group, like the areas.
   await forgetSeen(ctx, campaignId);
+  // The table is back on the world map, also when nothing on the sheets ended. Outside the undo group too.
+  await startPlaceMusic(ctx, campaignId, "world");
   if (changes.length === 0) return { ended: 0, areas, entryId: null };
 
   const groupId = newGroupId();

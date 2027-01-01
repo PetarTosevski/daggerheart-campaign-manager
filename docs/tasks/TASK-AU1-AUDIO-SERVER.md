@@ -5,7 +5,7 @@ Plan `.omc/plans/audio-player.yaml`, tracer AU1. Bead dcm-tpbk. Tooling, not a g
 ## What the user asked (2026-12-29)
 
 A music and sound player, following Foundry's choices. Playlists attach to both the combat map and the world map.
-Upload limits: no preference ("IDK"). Phone app: yes, later.
+Upload limits: no preference then ("IDK"); set on 2027-01-01. Phone app: yes, later.
 
 ## Decisions
 
@@ -15,10 +15,10 @@ Upload limits: no preference ("IDK"). Phone app: yes, later.
 | Playlists | Up to 20 per campaign; mode sequential, shuffle or soundboard; fade 0 to 10 s | Foundry |
 | Tracks | Up to 500 per campaign; name, volume (0 to 1), repeat, order | Foundry |
 | Sources | Uploaded file, or a direct https link the server never fetches | Foundry |
-| Upload limits | 20 MB per file, 300 MB per campaign; MP3, OGG, WAV, FLAC, M4A, WebM | ORCHESTRATOR DEFAULT, user undecided |
+| Upload limits | 100 MB per file, 2 GB per campaign; MP3, OGG, WAV, FLAC, M4A, WebM | user, 2027-01-01 (AL1) |
 | Sync | One `audioPlayback` row per campaign holds the track and its start time; each device works out the position | design |
 | Next track | `audio.next({ fromTrackId })` acts only while that track still plays, so two GM tabs never skip twice | design |
-| Place links | `audioLinks`: "world" or a combat map id, one playlist each. AU3 makes them start music | user: "attach to both" |
+| Place links | `audioLinks`: "world" or a combat map id, one playlist each. AU3 and AL2 make them start music | user: "attach to both" |
 
 Not built here: sounds placed on the map, layered playback, streaming services.
 
@@ -26,7 +26,7 @@ Not built here: sounds placed on the map, layered playback, streaming services.
 
 `audio.uploadUrl` (GM, rate limit `uploadUrl`) issues the URL. `audio.addFileTrack` takes only an unclaimed file, checks
 the recorded type and size and the campaign's room, deletes a refused file and answers `{ ok: false }`, else claims it
-(`files.kind = "audio"`). The byte check (`lib/files:checkUploadBytes`) reads the first bytes; a file that is not an audio
+(`files.kind = "audio"`). The byte check (`lib/files:checkUploadBytes`) reads the first 12 bytes and no more (AL2); a file that is not an audio
 container is removed with its track, the music stops if it was playing, and the uploader gets a notice.
 
 ## Deletes
