@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import { openCombatMap } from "./visual/helpers";
 
 // Universal VTT import (plan .omc/plans/uvtt-import.yaml, tracer UV1): the GM picks a .dd2vtt file under New map and
-// gets a map made from its image, with the grid lined up and the file's walls and doors on it.
+// gets a map made from its image, with the grid lined up, the file's walls and doors on it and its lights as wall torches (UL1).
 
 /** A 20 x 15 square map file at 70 px per square: a PNG drawn in the browser, two walls, a closed door and a light. */
 async function mapFile(page: Page): Promise<Buffer> {
@@ -45,7 +45,7 @@ test("the GM imports a Universal VTT map file: the image, its grid, walls and do
   await expect(box.getByRole("button", { name: /From a map file with walls/ })).toBeVisible();
   await box.getByTestId("map-uvtt-input").setInputFiles({ name: "Old keep.dd2vtt", mimeType: "application/json", buffer: await mapFile(page) });
 
-  await expect(tools.getByTestId("map-uvtt-summary")).toHaveText("Imported 2 walls and 1 door. 1 light was not imported.");
+  await expect(tools.getByTestId("map-uvtt-summary")).toHaveText("Imported 2 walls, 1 door and 1 wall torch.");
   const row = tools.getByRole("list", { name: "Campaign maps" }).getByRole("listitem").filter({ hasText: "Old keep" });
   await expect(row).toContainText("20 × 15 · Image");
   await expect(page.getByText("Old keep · 20 × 15 squares · 0 tokens")).toBeVisible();
@@ -58,6 +58,9 @@ test("the GM imports a Universal VTT map file: the image, its grid, walls and do
     ["wall", 4],
     ["wall", 3],
   ]);
+  const { objects } = (await client.query(api.combatMaps.get, { campaignId, mapId }))!;
+  expect(objects.map(({ kind, x, y }) => ({ kind, x, y }))).toEqual([{ kind: "walltorch", x: 4, y: 4 }]);
+  // Not checked: the torch on screen. An image map's canvas draws no objects yet (docs/tasks/TASK-UL1-UVTT-LIGHTS.md).
 
   // A file that is not a map is refused under the button; no map is made.
   await tools.getByRole("button", { name: "＋ New map" }).click();
