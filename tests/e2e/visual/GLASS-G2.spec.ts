@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoSeriousA11yViolations } from "../a11y";
 import { openPlayers } from "../config/helpers";
 import { gmAndPlayer } from "../live";
-import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { capture, setScreen, touchFloor } from "../zoom";
 
 // Shots for docs/tasks/TASK-GLASS-G2.md (E2E_VISUAL=1): the dashboard and the campaign shell's own buttons as glass
 // buttons in the viewer's colours. A Witherwild campaign (time arc, Wither panel, End scene) and a core one (the day
@@ -16,54 +16,6 @@ const VIEWPORTS = [
   { width: 1024, height: 768 },
   { width: 390, height: 844 },
 ] as const;
-
-/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
-const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
-
-async function setScreen(page: Page, viewport: { width: number; height: number }) {
-  await emulateTouch(page, viewport.width <= 1180);
-  await page.setViewportSize(viewport);
-}
-
-/**
- * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
- * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
- * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
- * real window's so a map does not stretch, and put back afterwards.
- */
-async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
-  const page = "goto" in target ? target : target.page();
-  if (!isTouch(page)) {
-    await target.screenshot(options);
-    return;
-  }
-  const viewport = page.viewportSize()!;
-  const { fullPage, ...rest } = options;
-  const needed = async () => {
-    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
-    return Math.ceil((await target.boundingBox())!.height) + 2;
-  };
-  const units = ["--vh", "--dvh", "--svh"];
-  const scrollY = await page.evaluate(() => window.scrollY);
-  const grow = (await needed()) > viewport.height;
-  if (grow) {
-    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
-    await page.setViewportSize({ width: viewport.width, height: await needed() });
-    await emulateTouch(page);
-    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForTimeout(300);
-  }
-  await target.screenshot(rest);
-  if (grow) {
-    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
-    await setScreen(page, viewport);
-    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
-  }
-  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
-}
-
-/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
-const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
 
 /** The parts of the page G2 owns (the rest of the dashboard is other tracers'). */
 const OWNED = [

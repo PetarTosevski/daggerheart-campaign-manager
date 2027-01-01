@@ -1,4 +1,4 @@
-import type { CDPSession, Page } from "@playwright/test";
+import { expect, type CDPSession, type Locator, type Page } from "@playwright/test";
 
 import { TEXT_SIZE_ZOOM } from "../../src/lib/config/preferences";
 
@@ -54,4 +54,63 @@ export async function touchTwin(page: Page, viewport: { width: number; height: n
   if (!browser) throw new Error("touchTwin: the page has no browser");
   const context = await browser.newContext({ hasTouch: true, viewport, storageState: await page.context().storageState() });
   return context.newPage();
+}
+
+/** The widest viewport `setScreen` makes a touch screen; wider ones (1440) are mouse screens. */
+export const TOUCH_MAX_WIDTH = 1180;
+
+/** Whether `page` has a phone or tablet size, the sizes `setScreen` makes touch screens. */
+export const isTouch = (page: Page) => page.viewportSize()!.width <= TOUCH_MAX_WIDTH;
+
+/**
+ * Sets the viewport with the input that goes with it: phone and tablet sizes are touch screens (zoom 1, breakpoints as
+ * written, dcm-jkxa), wider ones mouse screens at 0.8. Use it for every size change of a spec that uses `capture` or
+ * `touchFloor`, which go by the viewport's width.
+ */
+export async function setScreen(page: Page, viewport: { width: number; height: number }): Promise<void> {
+  await emulateTouch(page, viewport.width <= TOUCH_MAX_WIDTH);
+  await page.setViewportSize(viewport);
+}
+
+/** The 44 px touch floor in screen pixels at the size `setScreen` set: 44 on a touch screen, 44 x 0.8 on a mouse screen. */
+export const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
+
+/**
+ * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
+ * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
+ * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
+ * real window's so a map does not stretch, and put back afterwards.
+ */
+export async function capture(
+  target: Page | Locator,
+  options: { path: string; animations?: "disabled"; fullPage?: boolean },
+): Promise<void> {
+  const page = "goto" in target ? target : target.page();
+  if (!isTouch(page)) {
+    await target.screenshot(options);
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const { fullPage, ...rest } = options;
+  const needed = async () => {
+    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
+    return Math.ceil((await target.boundingBox())!.height) + 2;
+  };
+  const units = ["--vh", "--dvh", "--svh"];
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const grow = (await needed()) > viewport.height;
+  if (grow) {
+    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
+    await page.setViewportSize({ width: viewport.width, height: await needed() });
+    await emulateTouch(page);
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  }
+  await target.screenshot(rest);
+  if (grow) {
+    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
+    await setScreen(page, viewport);
+    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
 }

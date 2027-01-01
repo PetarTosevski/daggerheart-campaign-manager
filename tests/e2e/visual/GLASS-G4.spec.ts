@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { FrameId } from "../../../src/lib/frames";
 import { expectNoSeriousA11yViolations } from "../a11y";
 import { gmAndPlayer } from "../live";
-import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { capture, setScreen, touchFloor } from "../zoom";
 
 // Shots for docs/tasks/TASK-GLASS-G4.md (E2E_VISUAL=1): the six frame trackers on the dashboard with glass buttons in
 // the viewer's colours. For each frame the GM first fills the tracker through the UI (so its row buttons show), then the
@@ -18,65 +18,8 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ] as const;
 
-/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
-const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
-
-async function setScreen(page: Page, viewport: { width: number; height: number }) {
-  await emulateTouch(page, viewport.width <= 1180);
-  await page.setViewportSize(viewport);
-}
-
-/**
- * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
- * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
- * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
- * real window's so a map does not stretch, and put back afterwards.
- */
-async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
-  const page = "goto" in target ? target : target.page();
-  if (!isTouch(page)) {
-    await target.screenshot(options);
-    return;
-  }
-  const viewport = page.viewportSize()!;
-  const { fullPage, ...rest } = options;
-  const needed = async () => {
-    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
-    return Math.ceil((await target.boundingBox())!.height) + 2;
-  };
-  const units = ["--vh", "--dvh", "--svh"];
-  const scrollY = await page.evaluate(() => window.scrollY);
-  const grow = (await needed()) > viewport.height;
-  if (grow) {
-    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
-    await page.setViewportSize({ width: viewport.width, height: await needed() });
-    await emulateTouch(page);
-    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForTimeout(300);
-  }
-  await target.screenshot(rest);
-  if (grow) {
-    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
-    await setScreen(page, viewport);
-    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
-  }
-  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
-}
-
-/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
-const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
 /** Every TrackerCard (its heading id starts with tr-). */
 const CARDS = 'section[aria-labelledby^="tr-"]';
-/**
- * App finding (docs/tasks/TASK-ZT2-GLASS-TOUCH.md): on a mouse screen the three nested Doom Track checkboxes are
- * 16 CSS px, 12.8 px on screen at zoom 0.8, and axe target-size flags their size and spacing. Only these three are
- * left out; remove this once the app is fixed.
- */
-const CARDS_AXE = {
-  include: CARDS,
-  exclude: ["#doom-1a1", "#doom-1a2", "#doom-1a3"],
-  reason: "known finding: the nested Doom Track checkboxes are under 24 px on a mouse screen (not glass buttons)",
-};
 
 type Frame = {
   id: FrameId;
@@ -267,7 +210,7 @@ for (const frame of FRAMES) {
       await hover.hover();
       await gm.waitForTimeout(400);
       await shoot(gm, `${frame.slug}-gm-hover`, false);
-      await expectNoSeriousA11yViolations(gm, CARDS_AXE);
+      await expectNoSeriousA11yViolations(gm, { include: CARDS });
       await gm.mouse.move(0, 0);
       const focus = frame.focus(gm);
       await focus.focus();
@@ -276,7 +219,7 @@ for (const frame of FRAMES) {
       await expect(focus).toBeFocused();
       await gm.waitForTimeout(400);
       await shoot(gm, `${frame.slug}-gm-focus`, false);
-      await expectNoSeriousA11yViolations(gm, CARDS_AXE);
+      await expectNoSeriousA11yViolations(gm, { include: CARDS });
     } finally {
       await table.close();
     }
