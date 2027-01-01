@@ -39,16 +39,16 @@ describe("the nav entry", () => {
   it("counts the open clashes for a GM only", () => {
     fake.queries["backstoryFlags:count"] = 3;
     const gm = nav(true);
-    expect(screen.getByRole("link", { name: /^Backstory\s*\(3 to look at\)$/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^The Weaver\s*\(3 to look at\)$/ })).toHaveAttribute("aria-current", "page");
     gm.unmount();
     fake.broken.add("backstoryFlags:count");
     nav(false);
-    expect(screen.getByRole("link", { name: "Backstory" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "The Weaver" })).toBeInTheDocument();
   });
 
   it("shows no zero, and 100 as 100+", () => {
     const none = nav(true);
-    expect(screen.getByRole("link", { name: "Backstory" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "The Weaver" })).toBeInTheDocument();
     none.unmount();
     fake.queries["backstoryFlags:count"] = 100;
     nav(true);
@@ -58,13 +58,13 @@ describe("the nav entry", () => {
   it("is hidden while the feature is off, and stays when the switch can't be read", () => {
     resetFake({ "features:mine": { backstory: false } });
     const off = nav(true);
-    expect(screen.queryByRole("link", { name: /Backstory/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /The Weaver/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Lorekeeper" })).toBeInTheDocument();
     off.unmount();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     fake.broken.add("features:mine");
     nav(false);
-    expect(screen.getByRole("link", { name: "Backstory" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "The Weaver" })).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 });
@@ -91,7 +91,7 @@ describe("the owner's daily limit", () => {
   it("saves a whole number from 1 to 500 and refuses others", async () => {
     fake.queries["adminBackstory:settings"] = { dailyMessages: 40, defaultDailyMessages: 40 };
     render(<BackstoryCard />);
-    const input = screen.getByLabelText("Backstory messages per person per day");
+    const input = screen.getByLabelText("Weaver messages per person per day");
     expect(input).toHaveValue("40");
     for (const bad of ["0", "501", "many", ""]) {
       fireEvent.change(input, { target: { value: bad } });

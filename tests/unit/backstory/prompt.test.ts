@@ -81,6 +81,14 @@ it("the prompts use no long dashes, and the talker's never speaks of a check or 
   expect(TALKER_PROMPT).not.toMatch(/checker|gm_secrets/);
 });
 
+it("the talker is named the Weaver, and still asks instead of writing the backstory", () => {
+  expect(TALKER_PROMPT).toMatch(/^You are The Weaver\. /);
+  expect(TALKER_PROMPT).toContain("Your name is the Weaver.");
+  expect(TALKER_PROMPT).toContain("You ask, they invent.");
+  expect(TALKER_PROMPT).toContain("When the player asks you to write the backstory for them, decline kindly");
+  expect(TALKER_PROMPT).toContain("Never offer a finished story.");
+});
+
 it("the talker treats the class's questions as optional examples and opens by offering them", () => {
   expect(TALKER_PROMPT).toContain("They are optional");
   expect(TALKER_PROMPT).toContain("Never treat what it supposes");

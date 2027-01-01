@@ -32,7 +32,7 @@ export const LORE_TEXT = {
   web: { label: "Search the internet when the books don’t say", hint: "Results are marked “From the internet · unofficial”." },
   whoCanAsk: "Who can ask",
   backstory: {
-    label: "Backstory: check ideas against my private notes",
+    label: "The Weaver: check ideas against my private notes",
     hint: "When a player's idea clashes with your private notes or the hidden parts of the frame, only you are told. Players are never shown that material.",
   },
   alwaysOn: "Always on",

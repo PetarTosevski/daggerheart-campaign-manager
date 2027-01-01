@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 import { BackstoryView } from "@/components/backstory";
+import { BACKSTORY_NAME } from "@/components/backstory/copy";
 import { rootScale } from "@/lib/css-zoom";
 
 import { useCampaign } from "../campaign-shell";
@@ -28,7 +29,7 @@ export default function BackstoryPage() {
   }, []);
   return (
     <div ref={root} className="lk-root bs-root" data-page="" data-role={campaign.role === "gm" ? "gm" : "player"}>
-      <title>{`Backstory · ${campaign.name}`}</title>
+      <title>{`${BACKSTORY_NAME} · ${campaign.name}`}</title>
       <BackstoryView campaign={campaign} />
     </div>
   );

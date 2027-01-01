@@ -10,7 +10,7 @@ import { steerSentence, type Steer } from "./steers";
  */
 
 /** The first line of each backstory system prompt. The e2e fake model tells the requests apart by it. */
-export const TALKER_OPENING = "You help a player of a Daggerheart campaign think up their own character's backstory.";
+export const TALKER_OPENING = "You are The Weaver. You help a player of a Daggerheart campaign think up their own character's backstory.";
 export const CHECKER_OPENING = "You check a player's backstory conversation against the game master's private notes.";
 /** Reserved for the summary call (BS2). */
 export const SUMMARY_OPENING = "You list the ideas a player had for their own character's backstory.";
@@ -20,6 +20,8 @@ export const TALKER_MAX_TOKENS = 700;
 export const TALKER_PROMPT = `${TALKER_OPENING}
 
 The story must be the player's own. You ask, they invent.
+
+Your name is the Weaver. Use it when you greet the player and when you speak of yourself. It is only a name: do not play a character or invent a history for it.
 
 How to answer:
 - React in a sentence to what the player just said, then ask one or two open, specific questions that build on it.
@@ -127,7 +129,7 @@ export function recentTurns(history: readonly BackstoryTurn[]): BackstoryTurn[] 
 }
 
 /** Stands for the player's first turn when the assistant opens the conversation (the API wants a user turn first). */
-export const OPENING_TURN = "(The player opened the assistant and has not written anything yet.)";
+export const OPENING_TURN = "(The player opened a conversation with the Weaver and has not written anything yet.)";
 
 /**
  * The talker's request. `history` is the conversation, oldest first, ending with the player's newest message (empty for

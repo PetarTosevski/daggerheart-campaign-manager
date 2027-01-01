@@ -7,7 +7,7 @@ const slugs = (isGm: boolean, withBackstory = true) => navSections(isGm, { withL
 
 describe("campaign sections", () => {
   it("lists Backstory last, for players too", () => {
-    expect(CAMPAIGN_SECTIONS.at(-1)).toMatchObject({ slug: "backstory", label: "Backstory" });
+    expect(CAMPAIGN_SECTIONS.at(-1)).toMatchObject({ slug: "backstory", label: "The Weaver" });
     expect(visibleToPlayers(findSection("backstory")!)).toBe(true);
     expect(slugs(false)).toEqual(["", "party", "codex", "world", "combat-map", "journal", "lorekeeper", "backstory"]);
   });

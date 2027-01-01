@@ -2,6 +2,7 @@
 
 import "../lorekeeper/lorekeeper.css";
 
+import { BACKSTORY_NAME } from "@/components/backstory/copy";
 import { BrandButton } from "@/components/brand/buttons";
 import { useSessionEndedRedirect } from "@/lib/auth/use-session-ended-redirect";
 import { errorMessage } from "@/lib/convex-errors";
@@ -13,12 +14,12 @@ export default function BackstoryError({ error, retry }: { error: Error & { dige
   return (
     <div className="lk-root">
       <main className="lk-main" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
-        <h1 className="lk-name">Backstory</h1>
+        <h1 className="lk-name">{BACKSTORY_NAME}</h1>
         {sessionEnded ? (
           <p role="status">Your session ended. Taking you to sign in…</p>
         ) : (
           <div role="alert" className="lk-alert">
-            <span>Backstory failed to load. {errorMessage(error)}</span>
+            <span>{BACKSTORY_NAME} failed to load. {errorMessage(error)}</span>
             <BrandButton variant="neutral" size="sm" onClick={() => retry()}>
               Try again
             </BrandButton>

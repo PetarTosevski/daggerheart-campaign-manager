@@ -68,7 +68,7 @@ export const FEATURES: readonly FeatureInfo[] = [
   },
   {
     key: "backstory",
-    name: "Backstory assistant",
+    name: "The Weaver",
     description: "Asks players questions that help them write their own backstory.",
     inert: false,
   },

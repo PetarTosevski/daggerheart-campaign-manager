@@ -39,12 +39,12 @@ async function toBackgroundStep(page: Page) {
 }
 
 function backstory(page: Page) {
-  const chat = page.getByRole("region", { name: "Backstory", exact: true });
+  const chat = page.getByRole("region", { name: "The Weaver", exact: true });
   const log = chat.getByRole("log", { name: "Conversation" });
   return {
     chat,
     log,
-    replies: log.getByRole("article", { name: "The assistant's reply" }).filter({ hasText: REPLY }),
+    replies: log.getByRole("article", { name: "The Weaver's reply" }).filter({ hasText: REPLY }),
     box: chat.getByRole("textbox", { name: "Your message" }),
     send: chat.getByRole("button", { name: "Send" }),
     list: page.getByRole("complementary", { name: /^Conversations/ }),
@@ -76,10 +76,10 @@ test("a player plans a backstory from the wizard, shares it, and only the GM hea
     await expect(page).toHaveURL(`/campaigns/${campaignId}/backstory?about=draft`);
     await expect(player.getByRole("heading", { level: 2, name: "Background" })).toBeVisible();
 
-    // Nothing starts by itself. New conversation: the assistant speaks first.
+    // Nothing starts by itself. New conversation: the Weaver speaks first.
     const mine = backstory(page);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(page.getByRole("heading", { level: 1, name: "Backstory" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "The Weaver" })).toBeVisible();
     await expect(page.getByText("No conversations yet.")).toBeVisible();
     await expect(mine.list.getByRole("button", { name: "New conversation" })).toBeEnabled();
     await page.screenshot({ path: `${SHOTS}/empty-player-1280.png` });
@@ -103,7 +103,7 @@ test("a player plans a backstory from the wizard, shares it, and only the GM hea
     await expect(theirs.clashes.getByText("This player's story comes close to one of your secrets.")).toBeVisible();
     await expect(theirs.list.getByText("No player shares a conversation with you.")).toBeVisible();
     await expect(theirs.clashes.getByRole("button", { name: "Open conversation" })).toHaveCount(0);
-    await expect(gm.getByRole("navigation", { name: "Campaign sections" }).getByRole("link", { name: /^Backstory/ })).toContainText("1");
+    await expect(gm.getByRole("navigation", { name: "Campaign sections" }).getByRole("link", { name: /^The Weaver/ })).toContainText("1");
 
     // Shared, it appears for the GM live, read only.
     await mine.chat.getByRole("switch", { name: "Share with the GM" }).click();
@@ -149,7 +149,9 @@ test("a player plans a backstory from the wizard, shares it, and only the GM hea
     await expectNoSeriousA11yViolations(page);
 
     // Opened on a phone, a conversation shows its end, and the page has no floating Lorekeeper button to cover Send.
-    await page.reload();
+    // Opened from the campaign bar's address: with the wizard link's `?about=draft` the page opens no conversation, it
+    // waits for a new one.
+    await page.goto(`/campaigns/${campaignId}/backstory`);
     await expect(mine.replies).toHaveCount(2);
     await expect(mine.send).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("button", { name: "Ask the Lorekeeper" })).toHaveCount(0);
@@ -174,7 +176,7 @@ test("the campaign's switch turns the check off, and a player renames and delete
   try {
     const { gm, player, campaignId } = table;
     await gm.goto(`/campaigns/${campaignId}?settings=lorekeeper`);
-    const check = gm.getByRole("switch", { name: "Backstory: check ideas against my private notes" });
+    const check = gm.getByRole("switch", { name: "The Weaver: check ideas against my private notes" });
     await expect(check).toHaveAttribute("aria-checked", "true");
     await check.click();
     await expect(check).toHaveAttribute("aria-checked", "false");

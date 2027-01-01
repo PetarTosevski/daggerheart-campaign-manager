@@ -31,7 +31,7 @@ type ConversationId = Id<"backstoryConversations">;
  */
 export function BackstoryView({ campaign }: { campaign: CampaignSummary }) {
   return (
-    <ChatBoundary label="Backstory">
+    <ChatBoundary label={BACKSTORY_NAME}>
       <Gate campaign={campaign} />
     </ChatBoundary>
   );

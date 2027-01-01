@@ -70,6 +70,8 @@ function adminCalls(ids: Ids): Record<string, (client: ConvexHttpClient) => Prom
     "adminAccountActions.statuses": (c) => c.query(api.adminAccountActions.statuses, {}),
     "adminLorekeeper.setLimit": (c) => c.mutation(api.adminLorekeeper.setLimit, { change: { field: "dailyQuestions", value: -1 } }),
     "adminLorekeeper.useByCampaign": (c) => c.query(api.adminLorekeeper.useByCampaign, { month: MONTH }),
+    "adminBackstory.settings": (c) => c.query(api.adminBackstory.settings, {}),
+    "adminBackstory.setDailyLimit": (c) => c.mutation(api.adminBackstory.setDailyLimit, { dailyMessages: 0 }),
     "adminLibrary.list": (c) => c.query(api.adminLibrary.list, {}),
     "adminLibrary.ingestStatus": (c) => c.query(api.adminLibrary.ingestStatus, { bookKey: "core" }),
     "adminLibrary.uploadUrl": (c) => c.mutation(api.adminLibrary.uploadUrl, {}),
@@ -144,6 +146,7 @@ test("only the owner reaches App admin: GM and player get 'Not allowed' and FORB
   let ownerClient: ConvexHttpClient | null = null;
   let gmClient: ConvexHttpClient | null = null;
   let allowGmRequestsBefore: boolean | null = null;
+  let weaverDailyBefore: number | null = null;
   let requestId: Id<"lorekeeperLimitRequests"> | null = null;
   let storageId: Id<"_storage"> | null = null;
   let campaignId: Id<"campaigns"> | null = null;
@@ -186,6 +189,12 @@ test("only the owner reaches App admin: GM and player get 'Not allowed' and FORB
     ] as const) {
       for (const [fn, call] of Object.entries(calls)) await expectForbidden(`${who}: ${fn}`, call(client));
     }
+
+    // ---- The owner reads and sets the Weaver's daily limit (put back afterwards).
+    weaverDailyBefore = (await ownerClient.query(api.adminBackstory.settings, {})).dailyMessages;
+    const weaverDaily = weaverDailyBefore === 41 ? 42 : 41;
+    await ownerClient.mutation(api.adminBackstory.setDailyLimit, { dailyMessages: weaverDaily });
+    expect((await ownerClient.query(api.adminBackstory.settings, {})).dailyMessages).toBe(weaverDaily);
 
     // ---- /admin in the browser: 'Not allowed' for both.
     await expectNotAllowed(gm);
@@ -230,6 +239,9 @@ test("only the owner reaches App admin: GM and player get 'Not allowed' and FORB
     if (ownerClient && requestId) await ownerClient.mutation(api.lorekeeperLimitRequests.decide, { requestId, approve: false }).catch(() => {});
     if (ownerClient && allowGmRequestsBefore === false) {
       await ownerClient.mutation(api.adminLorekeeper.setLimit, { change: { field: "allowGmRequests", value: false } }).catch(() => {});
+    }
+    if (ownerClient && weaverDailyBefore !== null) {
+      await ownerClient.mutation(api.adminBackstory.setDailyLimit, { dailyMessages: weaverDailyBefore }).catch(() => {});
     }
     if (gmClient && campaignId && storageId) {
       await gmClient.mutation(api.campaignBooks.add, { campaignId, storageId, title: "not a book", firstPrintedPage: 1 }).catch(() => {});

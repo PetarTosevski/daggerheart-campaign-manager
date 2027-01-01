@@ -240,7 +240,7 @@ function lorekeeperChange(row: AuditRow): string {
     case "dailyQuestions":
       return `set Lorekeeper questions per day to ${value(to)}`;
     case "backstoryDaily":
-      return `set backstory messages per day to ${value(to)}`;
+      return `set Weaver messages per day to ${value(to)}`;
     case "dailyWebSearches":
       return `set internet searches per day to ${value(to)}`;
     case "atLimit":

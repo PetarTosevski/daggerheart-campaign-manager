@@ -37,7 +37,7 @@ const PAGES: { segment: string; load: () => Promise<{ default: ErrorPage }>; fai
   {
     segment: "backstory",
     load: () => import("@/app/(gm)/campaigns/[campaignId]/backstory/error"),
-    failed: "Backstory failed to load.",
+    failed: "The Weaver failed to load.",
   },
   {
     segment: "lorekeeper",

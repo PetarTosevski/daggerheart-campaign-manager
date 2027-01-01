@@ -125,7 +125,7 @@ describe("chat", () => {
   it("a failed reply shows its reason and Try again sends the same message", async () => {
     setQuery("backstory:listMessages", [message("m2", "assistant", "", { status: "error", errorCode: "BACKSTORY_TIMEOUT" }), message("m1", "player", "Hi")]);
     show();
-    expect(screen.getByText("The assistant took too long to answer. Try again.")).toBeInTheDocument();
+    expect(screen.getByText("The Weaver took too long to answer. Try again.")).toBeInTheDocument();
     await click(screen.getByRole("button", { name: "Try again" }));
     expect(called("backstory:ask")).toEqual([{ campaignId: "c1", conversationId: "v1", message: "Hi" }]);
   });
@@ -143,7 +143,7 @@ describe("chat", () => {
     fake.broken.add("backstory:getConversation");
     show();
     expect(screen.getByRole("button", { name: "Back to your conversations" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Backstory" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "The Weaver" })).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 });
@@ -163,8 +163,8 @@ describe("starting and limits", () => {
 
   it("says why nothing can be sent: not set up, the day's messages, the budget", () => {
     const cases = [
-      [{ available: false, canAsk: false, remaining: 40, budgetReached: false }, "The backstory assistant isn't set up on this server."],
-      [{ available: true, canAsk: false, remaining: 0, budgetReached: false }, "You've used today's messages. The assistant is back tomorrow."],
+      [{ available: false, canAsk: false, remaining: 40, budgetReached: false }, "The Weaver isn't set up on this server."],
+      [{ available: true, canAsk: false, remaining: 0, budgetReached: false }, "You've used today's messages. The Weaver is back tomorrow."],
       [{ available: true, canAsk: false, remaining: 5, budgetReached: true }, copy.BUDGET_REACHED],
     ] as const;
     for (const [access, text] of cases) {
@@ -241,11 +241,11 @@ describe("summary", () => {
     fake.refuse["backstorySummary:request"] = refusal("BACKSTORY_NO_IDEAS");
     show();
     await click(screen.getByRole("button", { name: copy.SAVE_SUMMARY }));
-    expect(await screen.findByText("Tell the assistant about your character first, then save a summary.")).toBeInTheDocument();
+    expect(await screen.findByText("Tell the Weaver about your character first, then save a summary.")).toBeInTheDocument();
     delete fake.refuse["backstorySummary:request"];
     await click(screen.getByRole("button", { name: copy.SAVE_SUMMARY }));
     act(() => setQuery("backstorySummary:status", { status: "error", at: NOON, errorCode: "BACKSTORY_FAILED" }));
-    expect(screen.getByText("The assistant couldn't answer just now. Try again.")).toBeInTheDocument();
+    expect(screen.getByText("The Weaver couldn't answer just now. Try again.")).toBeInTheDocument();
   });
 });
 

@@ -11,7 +11,7 @@ import { BackstoryCard } from "./backstory-card";
 import { LibraryCard } from "./library-card";
 import { RequestsCard } from "./requests-card";
 import { BudgetCard, PerPersonCard } from "./settings-cards";
-import { utcMonth } from "./text";
+import { BACKSTORY, utcMonth } from "./text";
 import { UseCard } from "./use-card";
 
 function Failed({ what }: { what: string }) {
@@ -38,7 +38,7 @@ export const LorekeeperTab: ComponentType<AdminTabProps> = () => {
       <SlotBoundary fallback={<Failed what="Limits per person" />}>
         <PerPersonCard />
       </SlotBoundary>
-      <SlotBoundary fallback={<Failed what="Backstory assistant" />}>
+      <SlotBoundary fallback={<Failed what={BACKSTORY.title} />}>
         <BackstoryCard />
       </SlotBoundary>
       <SlotBoundary fallback={<Failed what="Requests" />}>

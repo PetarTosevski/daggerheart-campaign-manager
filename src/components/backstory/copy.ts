@@ -1,6 +1,9 @@
-/** The Backstory page's words (plan backstory-assistant, BS3). The feature's name is undecided: it is only here. */
+/**
+ * The Backstory page's words (plan backstory-assistant, BS3). The assistant is called the Weaver (user, 2027-01-01);
+ * "backstory" is the thing the player writes, and the word code and routes use.
+ */
 
-export const BACKSTORY_NAME = "Backstory";
+export const BACKSTORY_NAME = "The Weaver";
 export const BACKSTORY_HELP = "A guide that asks questions to help you build your character's backstory. It won't write it for you.";
 export const BACKSTORY_LINK = "Need help planning a backstory?";
 
@@ -9,16 +12,17 @@ export const MINE_TITLE = "Your conversations";
 export const MINE_EMPTY = "No conversations yet.";
 export const SHARED_TITLE = "Shared by players";
 export const SHARED_EMPTY = "No player shares a conversation with you.";
-export const INTRO = "Start a conversation and the assistant asks its first questions.";
-export const INTRO_DRAFT = "Start a conversation about the character you are creating. The assistant reads what you have picked so far and asks its first questions.";
-export const INTRO_SHEET = "Start a conversation about this character and the assistant asks its first questions.";
-export const ANSWER_LABEL = "The assistant's reply";
+export const INTRO = "Start a conversation and the Weaver asks its first questions.";
+export const INTRO_DRAFT = "Start a conversation about the character you are creating. The Weaver reads what you have picked so far and asks its first questions.";
+export const INTRO_SHEET = "Start a conversation about this character and the Weaver asks its first questions.";
+export const ANSWER_LABEL = "The Weaver's reply";
 export const THINKING = "Thinking…";
 export const STOPPED = "Stopped.";
 export const YOU = "You";
 
+export const COMPOSER_GROUP = "Write to the Weaver";
 export const COMPOSER_LABEL = "Your message";
-export const COMPOSER_PLACEHOLDER = "Answer, or tell it an idea…";
+export const COMPOSER_PLACEHOLDER = "Answer, or tell the Weaver an idea…";
 
 export const SHARE_LABEL = "Share with the GM";
 export const SHARE_OFF = "Only you can read this conversation unless you share it.";
@@ -44,6 +48,6 @@ export const FLAGS_HINT = "Only you and co-GMs see these. The player was not tol
 export const FLAGS_EMPTY = "No clashes to look at.";
 export const FLAGS_OFF = "The check against your private notes is off. Turn it on in Campaign settings, Lorekeeper.";
 
-export const FEATURE_OFF = "Backstory is switched off.";
+export const FEATURE_OFF = "The Weaver is switched off.";
 /** The Lorekeeper's message for the shared monthly budget speaks of the Lorekeeper; this page has its own. */
-export const BUDGET_REACHED = "This month's budget for AI replies is used up. The assistant is back next month.";
+export const BUDGET_REACHED = "This month's budget for AI replies is used up. The Weaver is back next month.";

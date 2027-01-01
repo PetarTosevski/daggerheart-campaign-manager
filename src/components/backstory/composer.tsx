@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { BrandButton } from "@/components/brand/buttons";
 import { sendsOnKey } from "@/lib/lorekeeper/composer-model";
 
-import { COMPOSER_LABEL, COMPOSER_PLACEHOLDER, NEW_CONVERSATION } from "./copy";
+import { COMPOSER_GROUP, COMPOSER_LABEL, COMPOSER_PLACEHOLDER, NEW_CONVERSATION } from "./copy";
 import { counterText, MESSAGE_MAX } from "./model";
 
 export type ComposerProps = {
@@ -43,7 +43,7 @@ export function Composer({ disabled, left, disclosure, streaming, sending, onSen
   };
 
   return (
-    <div className="lk-compose" role="group" aria-label="Write to the assistant" data-blocked={disabled !== null ? "" : undefined}>
+    <div className="lk-compose" role="group" aria-label={COMPOSER_GROUP} data-blocked={disabled !== null ? "" : undefined}>
       {disabled !== null ? (
         <div id={noticeId} className="lk-notice" role="alert">
           {disabled}

@@ -51,7 +51,7 @@ async function expectServerRedirect(from: string, to: string) {
 test("the nav shows Journal where Sessions was; Sessions and Notes are gone; the Last Session card opens the Journal", async () => {
   await page.goto(base());
   const nav = page.getByRole("navigation", { name: "Campaign sections" });
-  await expect(nav.getByRole("link")).toHaveText(["Dashboard", "Party", "Codex", "World Map", "Combat Map", "Adversaries", "Journal", "Lorekeeper", "Backstory"]);
+  await expect(nav.getByRole("link")).toHaveText(["Dashboard", "Party", "Codex", "World Map", "Combat Map", "Adversaries", "Journal", "Lorekeeper", "The Weaver"]);
   const last = page.getByRole("region", { name: "Last Session" });
   await expect(last.getByRole("link", { name: "All sessions" })).toHaveCount(0);
   await last.getByRole("link", { name: "Open the Journal" }).click();

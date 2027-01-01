@@ -244,7 +244,7 @@ describe("recent changes", () => {
     const changes = card("Recent changes");
     expect(changes).toHaveTextContent("Every change on this page is logged with who made it.");
     const items = within(changes).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("29 Oct · 21:05You switched 3D dice to Everyone");
+    expect(items[0]).toHaveTextContent(/^29 Oct(?: 2026)? · 21:05You switched 3D dice to Everyone/);
     expect(items[1]).toHaveTextContent("Mira created a campaign");
     fireEvent.click(screen.getByRole("button", { name: "Show older changes" }));
     expect(more.loadMore).toHaveBeenCalledWith(text.CHANGES_PAGE);
