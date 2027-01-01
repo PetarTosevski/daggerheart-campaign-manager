@@ -56,6 +56,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name,
     slug: "dualityheart",
+    // The Expo account and project that EAS builds belong to (`eas init`, 2027-01-02).
+    owner: "blackrobin",
+    extra: { ...config.extra, eas: { projectId: "533dbd41-910c-425e-9881-8dad3743eeb2" } },
     scheme,
     version: "1.0.0",
     orientation: "portrait",
