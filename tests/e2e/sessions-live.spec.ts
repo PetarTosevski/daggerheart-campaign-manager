@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { cardsForDomains, getClass } from "../../src/lib/srd/index";
 import { bardDraft, endFromJournal, expectNoHorizontalScroll, journalLiveChip, journalReport, openSessions } from "./visual/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch } from "./zoom";
 
 // D10 S3 in the Journal (JH; old live card removed in Journal JX2): the GM selects Session 1 and starts it from the
 // header ('Start session 1', B2, B10, K3: a Seraph's Prayer Dice appear on the sheet and in the start report), the list
@@ -78,11 +78,13 @@ test("the GM starts and ends a session from the Journal header; the party sync r
   await expect(page.getByRole("button", { name: `Fear ${tokens + 1} of 12` })).toHaveAttribute("aria-pressed", "false");
 
   // Phone: the Start button is a 44 px target, no horizontal scroll.
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
   const start = page.getByRole("button", { name: "Start session 2" });
   await expect(start).toBeVisible();
   const box = await start.boundingBox();
-  expect(box!.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+  expect(box!.height).toBeGreaterThanOrEqual(44);
   await expectNoHorizontalScroll(page);
 });

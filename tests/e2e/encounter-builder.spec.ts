@@ -6,7 +6,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { signInAsTestGm } from "./fixtures";
 import { convexAs, expectNoHorizontalScroll } from "./visual/helpers";
 import { gmJoinCode } from "./config/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch } from "./zoom";
 
 // D8 A3: the GM builds an encounter on the Adversaries page's Encounters tab and reads its Battle Points budget
 // (CB p.197); players cannot reach encounters through the API.
@@ -102,6 +102,8 @@ test("the GM builds an encounter, reads its Battle Points and starts it; a playe
 
 test("at 390 px the builder stacks without horizontal scroll and every control has a 44 px target", async ({ page }) => {
   const { campaignId } = await gmCreatesCampaign(page);
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/campaigns/${campaignId}/adversaries`);
   await page.getByRole("tab", { name: "Encounters" }).click();
@@ -112,6 +114,6 @@ test("at 390 px the builder stacks without horizontal scroll and every control h
   await expectNoHorizontalScroll(page);
   for (const control of await panel.getByRole("button").all()) {
     const box = await control.boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
 });

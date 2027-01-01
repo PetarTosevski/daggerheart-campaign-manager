@@ -5,7 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { signInAsTestGm } from "./fixtures";
 import { bardDraft, convexAs, expectNoHorizontalScroll } from "./visual/helpers";
 import { gmJoinCode } from "./config/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch } from "./zoom";
 
 // D8 A4: the live encounter tracker on the Adversaries page's Encounters tab. Damage through thresholds (CB p.91),
 // Stress, conditions, Spend Fear (the dashboard's GM Fear goes down, CB p.154), spotlights per GM turn (CB p.153) and
@@ -150,13 +150,15 @@ test("the GM tracks damage, Stress, conditions, Fear, the spotlight and attacks 
 
 test("at 390 px the tracker stacks without horizontal scroll and its buttons are 44 px high", async ({ page }) => {
   const { campaignId } = await gmCreatesCampaign(page);
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const { tracker } = await runningBear(page, campaignId);
   await expect(tracker.getByRole("article", { name: "Bear stat block" })).toBeVisible();
   await expectNoHorizontalScroll(page);
   for (const control of await tracker.getByRole("button").all()) {
     const box = await control.boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
 });
 

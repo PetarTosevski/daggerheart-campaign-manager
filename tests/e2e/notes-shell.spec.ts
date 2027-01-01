@@ -3,7 +3,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { signInAsTestGm } from "./fixtures";
 import { expectNoHorizontalScroll, visual } from "./visual/helpers";
 import { gmJoinCode } from "./config/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch } from "./zoom";
 
 // D11 N0: the Notes shell (.omc/plans/d11-notes.yaml), since Journal JX1 the Journal's Notes sub-tab. The GM and a
 // player each open the Journal from the nav, pick Notes and get the index column (search, the three page groups, the
@@ -131,6 +131,8 @@ test("a player opens Notes and gets the same shell with the two Shared tabs; an 
 
 test("the shell fits a phone: one column, no horizontal scroll, 44 px targets at 390 px", async ({ page }) => {
   const { campaignId } = await gmCreatesCampaign(page);
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/campaigns/${campaignId}/journal?tab=notes`);
   await expect(page.getByRole("group", { name: "Writing as" }).getByRole("button", { name: "Game Master", pressed: true })).toBeVisible();
@@ -138,8 +140,8 @@ test("the shell fits a phone: one column, no horizontal scroll, 44 px targets at
   const index = await page.getByRole("complementary", { name: "Journal index" }).boundingBox();
   const paper = await page.getByRole("region", { name: "Journal page" }).boundingBox();
   expect(paper!.y).toBeGreaterThan(index!.y + index!.height - 1);
-  for (const tab of await page.getByRole("tab").all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
-  expect((await page.getByRole("button", { name: /^Open threads: \d+$/ }).boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+  for (const tab of await page.getByRole("tab").all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await page.getByRole("button", { name: /^Open threads: \d+$/ }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
 // Shots for the N0 task doc (E2E_VISUAL=1); board counterparts: `node scripts/board-shots.mjs notes:empty notes:threads`.

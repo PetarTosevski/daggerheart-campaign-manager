@@ -304,11 +304,16 @@ test("the GM's-turn notices dock under the party banners, clear of the HUD and t
   const { gm, player, client, campaignId, enemies } = s;
   try {
     await client.mutation(api.combatSpotlight.gmTake, { campaignId, tokenId: enemies.lieutenant.tokenId, idempotencyKey: crypto.randomUUID() });
-    for (const [width, height] of [
-      [1440, 900],
-      [1280, 800],
-      [1024, 768],
+    // 1024 runs twice: as a narrow laptop window (a mouse screen at zoom 0.8; dcm-ft1k is about laptop widths) and as a
+    // tablet (a touch screen at zoom 1, dcm-jkxa).
+    for (const [width, height, touch] of [
+      [1440, 900, false],
+      [1280, 800, false],
+      [1024, 768, false],
+      [1024, 768, true],
     ] as const) {
+      const size = `${width}${touch ? "-touch" : ""}`;
+      await emulateTouch(player, touch);
       await player.setViewportSize({ width, height });
       await player.goto(s.url);
       const dock = player.getByTestId("hud-gm-turn-dock");
@@ -317,7 +322,7 @@ test("the GM's-turn notices dock under the party banners, clear of the HUD and t
       await expect(dock.getByTestId("hud-gm-turn-title")).toHaveText(`${enemies.lieutenant.name} has the spotlight`);
       await expect(dock.getByText("Reactions only until the spotlight comes back to you")).toBeVisible();
       await player.mouse.move(1, 400);
-      await dockShot(player, `player-${width}`);
+      await dockShot(player, `player-${size}`);
       await expectNoSeriousA11yViolations(player);
 
       const box = (await dock.boundingBox())!;
@@ -346,7 +351,7 @@ test("the GM's-turn notices dock under the party banners, clear of the HUD and t
       for (const other of others) {
         for (const el of await other.all()) {
           if (!(await el.isVisible())) continue;
-          expect(intersects(box, (await el.boundingBox())!), `the dock overlaps ${await el.evaluate((e) => e.className || e.tagName)} at ${width}`).toBe(false);
+          expect(intersects(box, (await el.boundingBox())!), `the dock overlaps ${await el.evaluate((e) => e.className || e.tagName)} at ${size}`).toBe(false);
         }
       }
 
@@ -360,20 +365,22 @@ test("the GM's-turn notices dock under the party banners, clear of the HUD and t
       expect(open.x + open.width).toBeLessThanOrEqual(hud.x + hud.width / 2);
       for (const el of await player.locator(".hud-r-banners .hbn").all()) expect(intersects(open, (await el.boundingBox())!)).toBe(false);
       await player.mouse.move(1, 400);
-      await dockShot(player, `player-${width}-sheet-open`);
+      await dockShot(player, `player-${size}-sheet-open`);
     }
 
     // The GM: no notices (the disc says who has it).
-    for (const [width, height] of [
-      [1440, 900],
-      [1024, 768],
+    for (const [width, height, touch] of [
+      [1440, 900, false],
+      [1024, 768, false],
+      [1024, 768, true],
     ] as const) {
+      await emulateTouch(gm, touch);
       await gm.setViewportSize({ width, height });
       await gm.goto(s.url);
       await expect(gm.getByTestId("hud-spotlight-disc")).toBeVisible({ timeout: 30_000 });
       await expect(gm.getByTestId("hud-gm-turn-dock")).toHaveCount(0);
       await gm.mouse.move(1, 400);
-      await dockShot(gm, `gm-${width}`);
+      await dockShot(gm, `gm-${width}${touch ? "-touch" : ""}`);
     }
   } finally {
     await s.close();

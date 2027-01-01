@@ -5,7 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { signInAsTestGm } from "./fixtures";
 import { bardDraft, convexAs, expectNoHorizontalScroll } from "./visual/helpers";
 import { gmJoinCode } from "./config/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch } from "./zoom";
 
 // D11 N5: the @ picker and mention links (.omc/plans/d11-notes.yaml). The GM mentions an NPC the party has not met and
 // a rename shows on the link at once. The player's picker does not offer that NPC until the GM marks it known; the
@@ -136,6 +136,8 @@ test("at 390 px: the picker is usable by touch, 44 px options, no horizontal scr
   const gm = await convexAs(page);
   const { entryId: ford } = await gm.mutation(api.codex.create, { campaignId, kind: "location", idempotencyKey: crypto.randomUUID() });
   await gm.mutation(api.codex.update, { entryId: ford, patch: { name: "Mabry Ford" } });
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/campaigns/${campaignId}/journal?tab=notes&page=template-0`);
 
@@ -144,7 +146,7 @@ test("at 390 px: the picker is usable by touch, 44 px options, no horizontal scr
   await input.pressSequentially("camped at @mabry");
   const option = paper(page).getByRole("option", { name: /Mabry Ford/ });
   await expect(option).toBeVisible();
-  expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+  expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expectNoHorizontalScroll(page);
   await option.click();
   await expect(input).toBeFocused();

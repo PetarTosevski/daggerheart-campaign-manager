@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import { signInAsTestGm } from "./fixtures";
 import { convexAs, expectNoHorizontalScroll, openCombatMap } from "./visual/helpers";
 import { openMapTools } from "./hud/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch } from "./zoom";
 
 // Sprite packs P6 (.omc/plans/sprite-packs.yaml): the GM flips a generated map between Classic and Sprites with one
 // click in the Combat Map header (optimistic: the canvas changes before the server answers), a player sees the live
@@ -108,6 +108,8 @@ test("the GM switches a generated map to Sprites and back; a player sees it chan
 
 test("the style switch fits a phone: 44 px targets, no horizontal scroll at 390 px", async ({ page }) => {
   const { client, campaignId, mapId, url } = await generatedMap(page, "a dark dungeon with a crypt");
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
   await openMapTools(page);
@@ -116,7 +118,7 @@ test("the style switch fits a phone: 44 px targets, no horizontal scroll at 390 
   await expect(sprites).toBeVisible();
   for (const button of [sprites, style.getByRole("button", { name: "Classic" })]) {
     const box = (await button.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+    expect(box.height).toBeGreaterThanOrEqual(44);
   }
   await sprites.focus();
   await page.keyboard.press("Enter");

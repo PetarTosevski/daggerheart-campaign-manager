@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { signInAsTestGm } from "./fixtures";
 import { bardDraft, convexAs } from "./visual/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "./zoom";
 
 // countdowns-advanced K3: chase countdowns (CB p.163). The GM starts a chase from "+ New chase" (d6, decent lead, the
 // PCs pursuing); the player's manual action rolls move the two tracks by the Dynamic Countdown Advancement table; the
@@ -169,11 +169,14 @@ test("both chase sides reach 0 on one roll: the GM decides, the player waits and
   await player.setViewportSize({ width: 1440, height: 900 });
   await card.scrollIntoViewIfNeeded();
   await card.screenshot({ path: "test-results/visual/CD-K6/double-zero-1440.png" });
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await card.scrollIntoViewIfNeeded();
   await card.screenshot({ path: "test-results/visual/CD-K6/double-zero-390.png" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await theirs.screenshot({ path: "test-results/visual/CD-K6/double-zero-player-1440.png" });
+  await emulateTouch(page, false);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await caught.click();

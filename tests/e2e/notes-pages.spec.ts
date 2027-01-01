@@ -5,7 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { signInAsTestGm } from "./fixtures";
 import { bardDraft, convexAs, expectNoHorizontalScroll } from "./visual/helpers";
 import { gmJoinCode } from "./config/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "./zoom";
+import { emulateTouch } from "./zoom";
 
 // D11 N2: own journal and pages (.omc/plans/d11-notes.yaml), since JX1 in the Journal's Notes sub-tab. The GM opens
 // Notes and sees the four default pages; with Session 2 live, adds a session log titled 'Session 2' that shows its date;
@@ -146,6 +146,8 @@ test("a player sees the player defaults under '<character>’s Journal'", async 
 
 test("at 390 px the pages sit behind a 'Pages' disclosure; the session picker fits", async ({ page }) => {
   const { campaignId } = await gmCreatesCampaign(page);
+  // A phone is a touch screen: zoom 1 and the breakpoints as written (dcm-jkxa).
+  await emulateTouch(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/campaigns/${campaignId}/journal?tab=notes`);
   await expect(page.getByRole("group", { name: "Writing as" }).getByRole("button", { name: "Game Master", pressed: true })).toBeVisible();
@@ -155,7 +157,7 @@ test("at 390 px the pages sit behind a 'Pages' disclosure; the session picker fi
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const rumors = group(page, "Collections").getByRole("button", { name: /Rumors & hooks/ });
-  expect((await rumors.boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+  expect((await rumors.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await rumors.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("article", { name: "Page" }).getByLabel("Page title")).toHaveValue("Rumors & hooks");
