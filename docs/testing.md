@@ -249,6 +249,14 @@ there is no shared index to edit.
   minor findings; `summarizeViolations` formats them for the task doc.
 - `TABLET_VIEWPORTS`: 768x1024 and 1024x768. At each, `expectFitsViewport`
   (no sideways scroll) and `expectTouchTargets(locator)` (at least 44 px).
+- A spec that checks several sizes in one page sets each with
+  `setScreen(page, viewport)` from `tests/e2e/zoom.ts`: widths up to 1180 px
+  (`TOUCH_MAX_WIDTH`) become touch screens at zoom 1, wider ones stay mouse
+  screens at 0.8, and `touchFloor(page)` gives the 44 px floor in screen pixels
+  for the current size. Take its screenshots with `capture(target, options)`,
+  not `screenshot()`: Chromium drops touch emulation before it paints a
+  `fullPage` shot or an element taller than the window, so a plain shot shows
+  the mouse layout.
 
 ## Live-update specs
 

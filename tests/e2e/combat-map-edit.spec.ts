@@ -175,7 +175,7 @@ async function gridPng(page: Page): Promise<Blob> {
   return new Blob([Buffer.from(base64, "base64")], { type: "image/png" });
 }
 
-test("an uploaded image offers the sight tools only; Move view lets the map pan", async ({ page }) => {
+test("an uploaded image offers Select, Objects, Walls and the sight tools; Move view lets the map pan", async ({ page }) => {
   const { client, campaignId, url } = await openCombatMap(page);
   await client.mutation(api.combatMaps.create, { campaignId, size: "small", name: "Glade", idempotencyKey: crypto.randomUUID() });
   const uploadUrl = await client.mutation(api.combatMaps.imageUploadUrl, { campaignId });
@@ -210,10 +210,10 @@ test("an uploaded image offers the sight tools only; Move view lets the map pan"
   await toolGroup.getByRole("button", { name: /Terrain/ }).click();
   await expect(page.getByTestId("combat-editor-layer")).toHaveCSS("pointer-events", "auto");
 
-  // The image: no painted terrain, drawn objects or areas, so Select, Walls and the sight tools (Terrain falls back to
-  // Move view).
+  // The image: no painted terrain or areas, so Select, Objects (UL2: an image map draws its objects), Walls and the
+  // sight tools (Terrain falls back to Move view).
   await maps.getByRole("button", { name: "Crypt", exact: true }).click();
-  await expect(toolGroup.getByRole("button")).toHaveText(["✋ Move view", "⬚ Select", "🧱 Walls", "▦ Block sight", "⌫ Clear sight"]);
+  await expect(toolGroup.getByRole("button")).toHaveText(["✋ Move view", "⬚ Select", "🌲 Objects", "🧱 Walls", "▦ Block sight", "⌫ Clear sight"]);
   await expect(toolGroup.getByRole("button", { name: /Move view/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("group", { name: "Grid over the image" })).toBeVisible();
   await toolGroup.getByRole("button", { name: /Block sight/ }).click();
