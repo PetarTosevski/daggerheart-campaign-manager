@@ -161,6 +161,27 @@ export async function startPlaylist(ctx: MutationCtx, playlist: Doc<"audioPlayli
   return "started";
 }
 
+/** The playlist attached to a place (plan audio-player AU3: `audioLinks`; "world" or a combat map's id), or null. */
+export function musicLinkOf(ctx: QueryCtx, campaignId: Id<"campaigns">, target: string): Promise<Doc<"audioLinks"> | null> {
+  return ctx.db
+    .query("audioLinks")
+    .withIndex("by_campaign_target", (q) => q.eq("campaignId", campaignId).eq("target", target))
+    .first();
+}
+
+/**
+ * The table moved to a place: its attached playlist starts (a combat map set live, plan audio-player AU3). Nothing
+ * changes when the place has no playlist, when that playlist is already playing as the music or as a layer (it does not
+ * restart), or when it is empty, a soundboard, or a layer with the most layers already playing (audio-player-v2 AV1).
+ */
+export async function startPlaceMusic(ctx: MutationCtx, campaignId: Id<"campaigns">, target: string): Promise<void> {
+  const link = await musicLinkOf(ctx, campaignId, target);
+  if (link === null) return;
+  if ((await channelsOf(ctx, campaignId)).some((channel) => channel.playlistId === link.playlistId)) return;
+  const playlist = await ctx.db.get("audioPlaylists", link.playlistId);
+  if (playlist !== null) await startPlaylist(ctx, playlist);
+}
+
 /**
  * Moves the channel that plays `trackId` on to its playlist's next track (in order, wrapping; a random other one when
  * it shuffles); a soundboard or an emptied playlist stops the channel. It acts only while that track still plays and,

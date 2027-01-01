@@ -93,16 +93,20 @@ describe("audio uploads (AU1)", () => {
     expect(lib.bytesMax).toBe(MAX_AUDIO_CAMPAIGN_BYTES);
   });
 
-  it("refuses a file that would pass the campaign's 300 MB", async () => {
+  it("takes files of 100 MB until the campaign holds 2 GB, then refuses and deletes the next", async () => {
     const { gm, campaignId, playlistId, store, blobExists, library } = await setup();
-    const full = Math.floor(MAX_AUDIO_CAMPAIGN_BYTES / MAX_AUDIO_FILE_BYTES);
-    for (let i = 0; i < full; i++) {
-      expect(await gm.mutation(api.audio.addFileTrack, { campaignId, playlistId, storageId: await store("audio/ogg", MP3, MAX_AUDIO_FILE_BYTES) })).toMatchObject({ ok: true });
-    }
-    expect((await library()).bytesUsed).toBe(full * MAX_AUDIO_FILE_BYTES);
-    const over = await store("audio/ogg", MP3, MAX_AUDIO_FILE_BYTES);
-    expect(await gm.mutation(api.audio.addFileTrack, { campaignId, playlistId, storageId: over })).toMatchObject({ ok: false, code: "INVALID" });
+    const MB = 1024 * 1024;
+    const add = (storageId: Id<"_storage">) => gm.mutation(api.audio.addFileTrack, { campaignId, playlistId, storageId });
+    for (let i = 0; i < 20; i++) expect(await add(await store("audio/ogg", MP3, 100 * MB))).toMatchObject({ ok: true });
+    // 48 MB are left: one byte more does not fit, exactly that does.
+    const over = await store("audio/ogg", MP3, 48 * MB + 1);
+    expect(await add(over)).toMatchObject({ ok: false, code: "INVALID" });
     expect(await blobExists(over)).toBe(false);
+    expect(await add(await store("audio/ogg", MP3, 48 * MB))).toMatchObject({ ok: true });
+    expect((await library()).bytesUsed).toBe(2048 * MB);
+    const next = await store("audio/ogg");
+    expect(await add(next)).toMatchObject({ ok: false, code: "INVALID" });
+    expect(await blobExists(next)).toBe(false);
   });
 
   it("the byte check removes a track whose bytes are not audio, and stops it if it is playing", async () => {

@@ -1,3 +1,5 @@
+import { audioSize, MAX_AUDIO_FILE_BYTES } from "@/lib/domain/audio";
+
 // The sound dock's words (plan audio-player AU2; docs/tasks/TASK-AU2-AUDIO-WEB.md).
 export const SOUND = {
   dock: "Sound",
@@ -30,8 +32,8 @@ export const SOUND = {
   addLink: "Add link",
   upload: "Upload files",
   uploading: "Uploading…",
-  limits: "MP3, OGG, WAV, FLAC, M4A or WebM, at most 20 MB each.",
-  tooBig: "is over 20 MB.",
+  limits: `MP3, OGG, WAV, FLAC, M4A or WebM, at most ${audioSize(MAX_AUDIO_FILE_BYTES)} each.`,
+  tooBig: `is over ${audioSize(MAX_AUDIO_FILE_BYTES)}.`,
   wrongType: "is not an audio file this player takes.",
   deleteList: "Delete playlist",
   confirmDelete: "Delete it and its tracks",
@@ -40,5 +42,3 @@ export const SOUND = {
   playHere: "Play",
   modes: { sequential: "In order", shuffle: "Shuffled", soundboard: "Soundboard" },
 } as const;
-
-export const megabytes = (bytes: number) => `${Math.round(bytes / (1024 * 1024))} MB`;

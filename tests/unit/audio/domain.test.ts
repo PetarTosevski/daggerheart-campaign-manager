@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanName, cleanTrackUrl, isAllowedAudio, MAX_AUDIO_FILE_BYTES, nameFromSource, nextTrackId, sniffAudioType, trackPosition } from "@/lib/domain/audio";
+import { audioSize, cleanName, cleanTrackUrl, isAllowedAudio, MAX_AUDIO_CAMPAIGN_BYTES, MAX_AUDIO_FILE_BYTES, nameFromSource, nextTrackId, sniffAudioType, trackPosition } from "@/lib/domain/audio";
 
 const bytes = (...values: (number | string)[]) => new Uint8Array(values.flatMap((v) => (typeof v === "string" ? [...v].map((c) => c.charCodeAt(0)) : [v])));
 
 describe("audio rules (AU1)", () => {
+  it("shows the upload limits as 100 MB and 2 GB", () => {
+    expect(audioSize(MAX_AUDIO_FILE_BYTES)).toBe("100 MB");
+    expect(audioSize(MAX_AUDIO_CAMPAIGN_BYTES)).toBe("2 GB");
+    expect(audioSize(0)).toBe("0 MB");
+    expect(audioSize(1023 * 1024 * 1024)).toBe("1023 MB");
+    expect(audioSize(1.5 * 1024 * 1024 * 1024)).toBe("1.5 GB");
+  });
+
   it("allows audio types up to the size cap", () => {
     expect(isAllowedAudio({ contentType: "audio/mpeg", size: 1000 }, MAX_AUDIO_FILE_BYTES)).toBe(true);
+    expect(isAllowedAudio({ contentType: "audio/mpeg", size: MAX_AUDIO_FILE_BYTES }, MAX_AUDIO_FILE_BYTES)).toBe(true);
     expect(isAllowedAudio({ contentType: "audio/mpeg", size: MAX_AUDIO_FILE_BYTES + 1 }, MAX_AUDIO_FILE_BYTES)).toBe(false);
     expect(isAllowedAudio({ contentType: "audio/mpeg", size: 0 }, MAX_AUDIO_FILE_BYTES)).toBe(false);
     expect(isAllowedAudio({ contentType: "video/mp4", size: 1000 }, MAX_AUDIO_FILE_BYTES)).toBe(false);

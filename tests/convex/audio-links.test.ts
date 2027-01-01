@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import { api } from "../../convex/_generated/api";
+import { startPlaceMusic } from "../../convex/lib/audio";
+import { MAX_LAYERS } from "../../src/lib/domain/audio";
 import { key, setupWithCampaign } from "./helpers";
 
 async function setup() {
@@ -75,5 +77,61 @@ describe("combat map music (AU3)", () => {
 
     await gm.mutation(api.combatMaps.remove, { campaignId, mapId: hall });
     expect((await gm.query(api.audio.library, { campaignId })).links).toEqual([]);
+  });
+});
+
+// The same start for the world map's link (plan answers-0101, AL1). No mutation calls it with "world" yet: see
+// docs/tasks/TASK-AL1-AUDIO-LIMITS-WORLD.md, "Open".
+describe("starting the world map's playlist (AL1)", () => {
+  async function world() {
+    const base = await setup();
+    const { t, gm, campaignId } = base;
+    return {
+      ...base,
+      startWorld: () => t.run((ctx) => startPlaceMusic(ctx, campaignId, "world")),
+      layers: async () => (await gm.query(api.audio.nowPlaying, { campaignId })).layers.length,
+      change: (playlistId: string, change: { mode: "soundboard" } | { layered: boolean }) => gm.mutation(api.audio.updatePlaylist, { campaignId, playlistId, change }),
+    };
+  }
+
+  it("replaces the music with the linked playlist and does not restart it", async () => {
+    const { gm, campaignId, playlist, map, hears, setLive, link, startWorld } = await world();
+    const cave = await map();
+    await link(cave, await playlist("Cave", "drips"));
+    await link("world", await playlist("Road", "walk", "ride"));
+    await setLive(cave);
+    await startWorld();
+    expect(await hears()).toMatchObject({ name: "walk", playlist: "Road" });
+    await gm.mutation(api.audio.next, { campaignId, fromTrackId: (await hears())!.trackId });
+    await startWorld();
+    expect(await hears()).toMatchObject({ name: "ride" });
+  });
+
+  it("changes nothing with no link, an empty playlist, a soundboard or a full set of layers", async () => {
+    const { gm, campaignId, playlist, hears, link, startWorld, layers, change } = await world();
+    await gm.mutation(api.audio.playPlaylist, { campaignId, playlistId: await playlist("Cave", "drips") });
+    const same = async () => {
+      const before = await hears();
+      await startWorld();
+      expect(await hears()).toEqual(before);
+    };
+    await same();
+    await link("world", await playlist("Empty"));
+    await same();
+    const board = await playlist("Board", "gong");
+    await change(board, { mode: "soundboard" });
+    await link("world", board);
+    await same();
+
+    for (let i = 0; i < MAX_LAYERS; i++) {
+      const layer = await playlist(`Layer ${i}`, "rain");
+      await change(layer, { layered: true });
+      await gm.mutation(api.audio.playPlaylist, { campaignId, playlistId: layer });
+    }
+    const wind = await playlist("Wind", "wind");
+    await change(wind, { layered: true });
+    await link("world", wind);
+    await same();
+    expect(await layers()).toBe(MAX_LAYERS);
   });
 });

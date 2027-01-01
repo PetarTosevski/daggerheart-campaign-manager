@@ -21,7 +21,7 @@ import {
   objectsOnMap,
   tokensOnMap,
 } from "./lib/combatMaps";
-import { channelsOf, startPlaylist } from "./lib/audio";
+import { musicLinkOf, startPlaceMusic } from "./lib/audio";
 import { deleteDraftRows, draftOfMap, readTarget } from "./lib/combatMapDraft";
 import { wallsOnMap } from "./lib/combatMapWalls";
 import { claimFile, deleteOwnFile, isAllowedImage, isClaimed } from "./lib/fileClaims";
@@ -266,27 +266,6 @@ async function makeLive(ctx: MutationCtx, campaignId: Id<"campaigns">, mapId: Id
   await ctx.db.patch("combatMaps", mapId, { live: true });
 }
 
-/** The playlist attached to a combat map (plan audio-player AU3: `audioLinks`, target = the map's id), or null. */
-function musicLinkOf(ctx: QueryCtx, campaignId: Id<"campaigns">, mapId: Id<"combatMaps">) {
-  return ctx.db
-    .query("audioLinks")
-    .withIndex("by_campaign_target", (q) => q.eq("campaignId", campaignId).eq("target", mapId))
-    .first();
-}
-
-/**
- * The GM set a map live: its attached playlist starts for the table (plan audio-player AU3). Nothing changes when the
- * map has no playlist, when that playlist is already playing as the music or as a layer (it does not restart), or when
- * it is empty, a soundboard, or a layer with the most layers already playing (plan audio-player-v2 AV1).
- */
-async function startMapMusic(ctx: MutationCtx, campaignId: Id<"campaigns">, mapId: Id<"combatMaps">): Promise<void> {
-  const link = await musicLinkOf(ctx, campaignId, mapId);
-  if (link === null) return;
-  if ((await channelsOf(ctx, campaignId)).some((channel) => channel.playlistId === link.playlistId)) return;
-  const playlist = await ctx.db.get("audioPlaylists", link.playlistId);
-  if (playlist !== null) await startPlaylist(ctx, playlist);
-}
-
 function validImageSize(width: number, height: number): boolean {
   const ok = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_IMAGE_SIDE;
   return ok(width) && ok(height);
@@ -454,7 +433,8 @@ export const setLive = gmMutation({
   handler: async (ctx, { mapId }) => {
     const map = await loadCombatMap(ctx, ctx.campaign._id, mapId);
     await makeLive(ctx, ctx.campaign._id, map._id);
-    await startMapMusic(ctx, ctx.campaign._id, map._id);
+    // Its attached playlist starts for the table (plan audio-player AU3).
+    await startPlaceMusic(ctx, ctx.campaign._id, map._id);
     return null;
   },
 });

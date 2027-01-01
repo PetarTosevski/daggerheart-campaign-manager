@@ -1,6 +1,7 @@
 import { v, type Infer } from "convex/values";
 
 import {
+  audioSize,
   clampFade,
   clampVolume,
   cleanDuration,
@@ -278,7 +279,7 @@ const addResultValidator = v.union(
 
 /**
  * GM: a just-uploaded audio file as a playlist's last track. The file must be unclaimed, of an allowed audio type, at
- * most 20 MB, and fit the campaign's 300 MB; otherwise it is deleted and the result is `{ ok: false }` (as
+ * most MAX_AUDIO_FILE_BYTES, and fit the campaign's MAX_AUDIO_CAMPAIGN_BYTES; otherwise it is deleted and the result is `{ ok: false }` (as
  * `combatMaps.attachImage`, CF16). The byte check then removes a file whose bytes are not audio, with its track.
  */
 export const addFileTrack = gmMutation({
@@ -295,9 +296,9 @@ export const addFileTrack = gmMutation({
       await ctx.storage.delete(storageId);
       return { ok: false as const, code: "INVALID" as const, message };
     };
-    if (!isAllowedAudio(meta, MAX_AUDIO_FILE_BYTES)) return refuse("Tracks must be MP3, OGG, WAV, FLAC, M4A or WebM files of at most 20 MB.");
+    if (!isAllowedAudio(meta, MAX_AUDIO_FILE_BYTES)) return refuse(`Tracks must be MP3, OGG, WAV, FLAC, M4A or WebM files of at most ${audioSize(MAX_AUDIO_FILE_BYTES)}.`);
     const all = await campaignTracks(ctx, campaignId);
-    if (uploadedBytes(all) + meta.size > MAX_AUDIO_CAMPAIGN_BYTES) return refuse("This campaign's 300 MB of uploaded audio is full. Delete a track, or add this one as a link.");
+    if (uploadedBytes(all) + meta.size > MAX_AUDIO_CAMPAIGN_BYTES) return refuse(`This campaign's ${audioSize(MAX_AUDIO_CAMPAIGN_BYTES)} of uploaded audio is full. Delete a track, or add this one as a link.`);
     if (all.length >= MAX_TRACKS) return refuse(`A campaign holds at most ${MAX_TRACKS} tracks. Delete some first.`);
     const order = await nextOrder(ctx, playlist, all);
     const fileId = await claimFile(ctx, { storageId, campaignId, uploadedBy: ctx.user._id, kind: "audio", refId: playlist._id });

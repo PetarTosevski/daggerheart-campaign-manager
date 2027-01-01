@@ -52,6 +52,8 @@ test("the GM plays a track and the player's page follows it", async ({ browser }
     }).toPass();
     const dock = gm.getByRole("region", { name: "Sound" });
     await expect(dock.getByText("Nothing is playing.")).toBeVisible();
+    // The upload limits (user decision 2027-01-01): 100 MB a file, 2 GB a campaign.
+    await expect(dock.getByText("0 MB of 2 GB of uploads used. MP3, OGG, WAV, FLAC, M4A or WebM, at most 100 MB each.")).toBeVisible();
     await dock.getByRole("textbox", { name: "Playlist name" }).fill("Tavern");
     await dock.getByRole("button", { name: "Add", exact: true }).click();
     const playlist = dock.getByRole("region", { name: "Tavern" });

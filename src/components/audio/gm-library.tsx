@@ -7,11 +7,11 @@ import { useRef, useState } from "react";
 import { BrandButton, brandButton } from "@/components/brand/buttons";
 import { UploadNotice } from "@/components/uploads/upload-notice";
 import { errorMessage } from "@/lib/convex-errors";
-import { AUDIO_TYPES, MAX_AUDIO_FILE_BYTES, nameFromSource, PLAYLIST_MODES, type PlaylistMode } from "@/lib/domain/audio";
+import { AUDIO_TYPES, audioSize, MAX_AUDIO_FILE_BYTES, nameFromSource, PLAYLIST_MODES, type PlaylistMode } from "@/lib/domain/audio";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { megabytes, SOUND } from "./labels";
+import { SOUND } from "./labels";
 
 type Library = FunctionReturnType<typeof api.audio.library>;
 type Playlist = Library["playlists"][number];
@@ -66,7 +66,7 @@ export function GmLibrary({ campaignId, playingIds }: { campaignId: Id<"campaign
         <PlaylistBox key={playlist._id} campaignId={campaignId} playlist={playlist} playingIds={playingIds} />
       ))}
       <p className="snd-dim">
-        {megabytes(library.bytesUsed)} of {megabytes(library.bytesMax)} of uploads used. {SOUND.limits}
+        {audioSize(library.bytesUsed)} of {audioSize(library.bytesMax)} of uploads used. {SOUND.limits}
       </p>
     </div>
   );

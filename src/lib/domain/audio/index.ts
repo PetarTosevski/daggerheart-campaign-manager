@@ -11,10 +11,10 @@ export const MAX_TRACKS = 500;
 export const MAX_PLAYLIST_NAME = 60;
 export const MAX_TRACK_NAME = 80;
 export const MAX_TRACK_URL = 500;
-/** One uploaded audio file (orchestrator default 2026-12-29; the user had no preference). */
-export const MAX_AUDIO_FILE_BYTES = 20 * 1024 * 1024;
-/** All of a campaign's uploaded audio together (same default). */
-export const MAX_AUDIO_CAMPAIGN_BYTES = 300 * 1024 * 1024;
+/** One uploaded audio file: 100 MB (user decision 2027-01-01; docs/tasks/TASK-AL1-AUDIO-LIMITS-WORLD.md). */
+export const MAX_AUDIO_FILE_BYTES = 100 * 1024 * 1024;
+/** All of a campaign's uploaded audio together: 2 GB (same decision). */
+export const MAX_AUDIO_CAMPAIGN_BYTES = 2 * 1024 * 1024 * 1024;
 /** Longest fade in or out. */
 export const MAX_FADE_MS = 10_000;
 export const DEFAULT_FADE_MS = 1000;
@@ -37,6 +37,12 @@ export function cleanDuration(ms: number): number | null {
 
 /** How long (ms, never negative) until a track of `durationMs` that started at `startedAt` ends. */
 export const msUntilEnd = (startedAt: number, durationMs: number, now: number) => Math.max(0, startedAt + durationMs - now);
+
+/** A size as the player's texts show it: whole MB, from 1 GB on in GB with at most two decimals ("100 MB", "1.5 GB", "2 GB"). */
+export function audioSize(bytes: number): string {
+  const mb = Math.round(bytes / (1024 * 1024));
+  return mb < 1024 ? `${mb} MB` : `${Math.round((mb / 1024) * 100) / 100} GB`;
+}
 
 /** Audio types an upload may have, as the browser records them. */
 export const AUDIO_TYPES = ["audio/mpeg", "audio/ogg", "audio/wav", "audio/x-wav", "audio/flac", "audio/x-flac", "audio/mp4", "audio/x-m4a", "audio/webm"] as const;
