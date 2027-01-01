@@ -1,0 +1,91 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/.next-e2e/
+/.next-e2e-*/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files
+.env
+.env.local
+.env*.local
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# playwright
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
+
+# private references (must never be required by build, tests, CI, or deploy)
+.reference-private/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
+
+# OMC runtime state (plans and specs are tracked)
+/.omc/*
+!/.omc/plans/
+!/.omc/specs/
+
+# oh-my-claudecode state created by hooks in subfolders
+**/.omc/state/
+.claude/worktrees/
+
+# Raw sprite sheets generated for sprite packs (large; never committed). See docs/sprite-packs/prompts.md.
+/sprite-sheets/
+
+# --- EAS Build only (this file replaces .gitignore for the build upload) ---
+# Local tool state that nested or global ignore files hide from git, but not from EAS.
+.git/
+.convex/
+.claude/
+.beads/
+.omc/
+.agents/
+.cursor/
+.codex/
+node_modules/
+# The website's own files: the phone app bundles `src/` and `convex/`, nothing from these.
+/public/
+/tests/
+/docs/
+/reference/
+/sprite-sheets/
