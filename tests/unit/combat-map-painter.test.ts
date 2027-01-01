@@ -7,6 +7,7 @@ import {
   objectBounds,
   paintMap,
   paintMapRect,
+  paintObjectsOver,
   pixelScale,
   prepareMap,
   terrainDirtyRect,
@@ -382,6 +383,31 @@ describe("painter", () => {
     // the far-away tree (2, 8) and crate (1, 1) are not drawn: fewer canopy arcs than the full paint
     expect(count(r, "arc")).toBeLessThan(count(full, "arc"));
     expect(count(r, "quadraticCurveTo")).toBe(2); // the mast at (4, 6) with a 3-square sail reaches in
+  });
+
+  it("paints only the objects over an image map, exactly as a painted map draws them (UL2)", () => {
+    const full = recorder(), over = recorder();
+    paintMap(full.ctx, scene, { cell: CELL, grid: false, vignette: false });
+    paintObjectsOver(over.ctx, scene, { cell: CELL });
+    // No terrain image, and nothing but the save / restore around the calls the painted map makes for its objects.
+    expect(over.puts).toHaveLength(0);
+    const drawn = over.calls.slice(1, -1);
+    expect(drawn.length).toBeGreaterThan(50);
+    expect([over.calls[0]!.op, over.calls.at(-1)!.op]).toEqual(["save", "restore"]);
+    // As text: a gradient is a new object each time.
+    expect(JSON.stringify(full.calls.slice(-1 - drawn.length, -1))).toBe(JSON.stringify(drawn));
+  });
+
+  it("an image map's torch glows while lit, and a map without objects draws nothing (UL2)", () => {
+    const torch = { kind: "walltorch", x: 4, y: 4, r: 0.6, rot: 0 };
+    const glows = (objects: PaintSpec["objects"]) => {
+      const r = recorder();
+      paintObjectsOver(r.ctx, { seed: 3, objects }, { cell: CELL });
+      return [count(r, "createRadialGradient"), count(r, "fill") > 0];
+    };
+    expect(glows([torch])).toEqual([1, true]);
+    expect(glows([{ ...torch, lit: false }])).toEqual([0, true]);
+    expect(glows([])).toEqual([0, false]);
   });
 
   it("accepts a spec directly and ignores rectangles outside the map", () => {

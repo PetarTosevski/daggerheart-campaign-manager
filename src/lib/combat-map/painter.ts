@@ -9,6 +9,7 @@
 //   paintMap(ctx, spec, opts)            the whole map (C3). Size the canvas with mapPixelSize first.
 //   paintMapRect(ctx, map, rect, opts)   repaint one rectangle in squares (C5 edits, light switches). Pass the old and
 //                                        new objectBounds() of a changed object, or terrainDirtyRect() of painted squares.
+//   paintObjectsOver(ctx, spec, opts)    only the objects, over an uploaded image (UL2).
 //   prepareMap(spec, paint)              rasters and edge map, reusable across several paintMapRect calls.
 // The context must have an identity transform (putImageData ignores transforms); scale with CSS or by drawing this
 // canvas into another one, or paint at a bigger cell. Fixed pixel sizes (line widths, shadow offsets, noise frequency,
@@ -217,7 +218,7 @@ export const prepareMap = (spec: PaintSpec, paint?: PaintedTerrain): PreparedMap
     }
   const crisp = new Set<TerrainId>(["wood"]);
   if (spec.base === "wall" || spec.base === "void") crisp.add("stone");
-  const prepared: PreparedMap = { spec, w, h, seed: (spec.seed || 1) | 0, grid, fine, edge, crisp };
+  const prepared: PreparedMap = { spec, w, h, seed: mapSeed(spec), grid, fine, edge, crisp };
   const glow = glowField(fine, FW, FH);
   return glow ? { ...prepared, glow } : prepared;
 };
@@ -683,8 +684,27 @@ const paintObject = (ctx: PaintContext, o: PaintObject, C: number, seed: number,
 
 // ---------------------------------------------------------------------------------------------------- entry points
 
-const drawableObjects = (spec: PaintSpec): PaintObject[] =>
+const drawableObjects = (spec: Pick<PaintSpec, "objects">): PaintObject[] =>
   (spec.objects ?? []).filter((o) => o && Number.isFinite(o.x) && Number.isFinite(o.y)).slice(0, MAX_DRAWN_OBJECTS);
+
+const mapSeed = (spec: Pick<PaintSpec, "seed">): number => (spec.seed || 1) | 0;
+
+/** Draws objects in the board's order: hulls, then shadows, then bodies. */
+const paintObjects = (ctx: PaintContext, objs: readonly PaintObject[], C: number, seed: number, lights: PaintOptions["lights"]) => {
+  for (const o of objs) if (o.kind === "hull" && o.points && o.points.length > 2) paintHull(ctx, o, C, seed);
+  for (const o of objs) paintShadow(ctx, o, C);
+  for (const o of objs) paintObject(ctx, o, C, seed, lights);
+};
+
+/**
+ * Draws only a map's objects, over what the canvas already shows: an uploaded image map, which has no painted terrain
+ * (plan answers-0101, UL2). The same pictures as on a painted map; the grid and everything else is the caller's.
+ */
+export const paintObjectsOver = (ctx: PaintContext, spec: Pick<PaintSpec, "objects" | "seed">, opts: Pick<PaintOptions, "cell" | "lights"> = {}): void => {
+  ctx.save();
+  paintObjects(ctx, drawableObjects(spec), opts.cell ?? DEFAULT_CELL, mapSeed(spec), opts.lights);
+  ctx.restore();
+};
 
 /**
  * Repaint one rectangle (in squares) of the map: terrain, texture strokes, every object that reaches into it
@@ -712,9 +732,7 @@ export const paintMapRect = (ctx: PaintContext, map: PreparedMap | PaintSpec, re
   opts.overTerrain?.(ctx, x0, y0, x1, y1);
 
   const objs = drawableObjects(m.spec).filter((o) => intersects(objectBounds(o, C), area));
-  for (const o of objs) if (o.kind === "hull" && o.points && o.points.length > 2) paintHull(ctx, o, C, m.seed);
-  for (const o of objs) paintShadow(ctx, o, C);
-  for (const o of objs) paintObject(ctx, o, C, m.seed, opts.lights);
+  paintObjects(ctx, objs, C, m.seed, opts.lights);
 
   if (opts.grid !== false) {
     // One 48 px pixel wide, on whole device pixels: centred half its width past the square's edge.

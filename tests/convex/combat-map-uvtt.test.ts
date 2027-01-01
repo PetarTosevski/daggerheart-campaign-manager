@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import { MAX_WALL_RUNS } from "../../convex/lib/combatMapWalls";
 import { MAX_COMBAT_OBJECTS } from "../../convex/lib/combatMaps";
+import { DIM_REACH_MAX } from "../../src/lib/domain/combat-map/light";
 import { errorCode, key, setupWithCampaign } from "./helpers";
 
 type Point = [number, number];
@@ -79,6 +80,54 @@ describe("combatMapWalls.importRuns (UV1)", () => {
       { kind: "walltorch", x: 0, y: layout.h, r: 0.6, rot: 0, lit: undefined },
     ]);
     expect(await gm.query(api.combatMapDraft.status, { campaignId, mapId })).toBeNull();
+  });
+
+  it("stores a light's range as the torch's dim edge; an unusable one leaves the standard reach (UL2)", async () => {
+    const { gm, campaignId, mapId } = await setup();
+    const ranges = [8, undefined, 0, -4, NaN, Infinity, 500];
+    await gm.mutation(api.combatMapWalls.importRuns, {
+      campaignId,
+      mapId,
+      runs: [],
+      lights: ranges.map((range, i) => ({ x: i + 1, y: 2, ...(range === undefined ? {} : { range }) })),
+    });
+    const { objects } = (await gm.query(api.combatMaps.get, { campaignId, mapId }))!;
+    expect(objects.map((o) => o.dimReach)).toEqual([8, undefined, undefined, undefined, undefined, undefined, DIM_REACH_MAX]);
+    expect(objects.filter((o) => "dimReach" in o)).toHaveLength(2);
+  });
+
+  it("a torch's reach survives the draft, other edits, a delete and its undo, Publish and a map copy (UL2)", async () => {
+    const { gm, campaignId, mapId } = await setup();
+    await gm.mutation(api.combatMapWalls.importRuns, { campaignId, mapId, runs: [], lights: [{ x: 4, y: 4, range: 8 }, { x: 9, y: 9, range: 5 }] });
+    const torches = async (id: string, draft = false) => (await gm.query(api.combatMaps.get, { campaignId, mapId: id, ...(draft ? { draft: true } : {}) }))!.objects;
+    const [first, second] = await torches(mapId);
+
+    // The first edit makes the draft: both copies carry the reach, and a move and a resize keep it.
+    await gm.mutation(api.combatMapEdit.moveObject, { campaignId, objectId: first!._id, x: 6, y: 4 });
+    await gm.mutation(api.combatMapEdit.updateObject, { campaignId, objectId: first!._id, r: 1, lit: false });
+    expect((await torches(mapId, true)).map((o) => o.dimReach)).toEqual([8, 5]);
+
+    // Delete and undo (the editor sends the object back as it read it).
+    const copy = (await torches(mapId, true)).find((o) => o.dimReach === 5)!;
+    const { _id, ...object } = copy;
+    const { original } = await gm.mutation(api.combatMapEdit.removeObject, { campaignId, objectId: _id });
+    expect(original).toBe(second!._id);
+    await gm.mutation(api.combatMapEdit.restoreObject, { campaignId, mapId, object, original: original! });
+    await gm.mutation(api.combatMapDraft.publish, { campaignId, mapId });
+    const published = await torches(mapId);
+    expect(published.map(({ _id: id, x, dimReach }) => ({ id, x, dimReach }))).toEqual([
+      { id: first!._id, x: 6, dimReach: 8 },
+      { id: second!._id, x: 9, dimReach: 5 },
+    ]);
+
+    const { mapId: copied } = await gm.mutation(api.combatMaps.duplicate, { campaignId, mapId, idempotencyKey: key() });
+    expect((await torches(copied)).map((o) => o.dimReach)).toEqual([8, 5]);
+
+    // A restore with a reach no import would store is refused.
+    for (const dimReach of [0, -1, NaN, DIM_REACH_MAX + 1]) {
+      const call = gm.mutation(api.combatMapEdit.restoreObject, { campaignId, mapId, object: { ...object, dimReach } });
+      expect(errorCode(await call.catch((e) => e))).toBe("INVALID");
+    }
   });
 
   it("stops at the map's object cap, still adds the walls and says how many torches came in (UL1)", async () => {

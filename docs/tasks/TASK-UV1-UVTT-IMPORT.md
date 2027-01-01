@@ -8,14 +8,14 @@ building". Tooling only: no game rule is added or changed.
 
 Combat map, Maps, "New map", "From a map file with walls (.dd2vtt, .uvtt)". The file is a Universal VTT export
 (Dungeondraft and other map makers; also .df2vtt). A new map appears, made from the file's image, with the grid
-lined up and the file's walls and doors on it. A line under the Maps heading says what came in, for example
-"Imported 34 walls and 6 doors. 12 lights were not imported."
+lined up, the file's walls and doors on it and its lights as wall torches (UL1, UL2). A line under the Maps heading says
+what came in, for example "Imported 34 walls, 6 doors and 12 wall torches."
 
 ## How it works
 
 - `src/lib/domain/combat-map/uvtt.ts` (pure) reads the JSON: `resolution.map_size` and `pixels_per_grid`, the base64
   `image`, `line_of_sight` and `objects_line_of_sight` (walls), `portals` (doors; `closed: false` is an open door),
-  `lights` (counted only). Points are moved by `map_origin`, clamped onto the map and rounded to 1/1000 square; a
+  `lights` (position and range). Points are moved by `map_origin`, clamped onto the map and rounded to 1/1000 square; a
   run of more than 64 points is cut into runs that share an end; a run with no length is dropped.
 - The browser uploads the image through the existing map image path (`combatMaps.imageUploadUrl`, `attachImage`),
   sets the grid to the file's pixels per square (`combatMaps.setGrid`) and calls the new
@@ -31,8 +31,9 @@ lined up and the file's walls and doors on it. A line under the Maps heading say
   out.
 - The image must fit 8 MB on the server. A larger one is re-encoded in the browser (WebP, then JPEG); if it still
   does not fit, the import is refused.
-- Lights are not imported. The app's lights are objects with a drawn sprite (campfire, wall torch); how a file's
-  light (position, range, colour) should become one is not decided.
+- Each light becomes a wall torch (`docs/tasks/TASK-UL1-UVTT-LIGHTS.md`) whose dim light reaches as far as the file's
+  range and whose clear light reaches half of it (`docs/tasks/TASK-UL2-TORCH-REACH-IMAGE-OBJECTS.md`). Its colour,
+  intensity and shadows are not imported.
 - If the image is stored but the grid or walls fail, the image map stays and the summary says the walls were not
   imported.
 - Every imported wall is the plain kind "wall" in the default style; windows, low walls and one-way walls do not

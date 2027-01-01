@@ -17,12 +17,15 @@ import { INITIAL_WALL_TOOL, type WallToolState } from "./wall-model";
  * deletes a generated map's terrain areas (painted maps only). Furnish (ME11) picks a room and lets Claude furnish it. */
 export type EditTool = "pan" | "select" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock" | "wall" | "area" | "furnish";
 
-/** Tools that need the painter (terrain, drawn objects): an uploaded image offers the sight tools only. */
-const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "object", "area", "furnish"]);
+/**
+ * Tools for a painted map only: an uploaded image has no terrain or areas, and the server furnishes painted maps only.
+ * Objects are drawn on an image too (UL2), so their tool works there.
+ */
+const PAINTED_MAP_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "eraseTerrain", "area", "furnish"]);
 
-/** The tool in effect on a map: a painter tool on an image map falls back to moving the view. */
+/** The tool in effect on a map: a painted-map tool on an image map falls back to moving the view. */
 export function toolFor(tool: EditTool, isImage: boolean): EditTool {
-  return isImage && PAINTER_TOOLS.has(tool) ? "pan" : tool;
+  return isImage && PAINTED_MAP_TOOLS.has(tool) ? "pan" : tool;
 }
 
 /** Where an edit goes: the campaign and the published map's id (the server writes it to the map's draft, ME5). */

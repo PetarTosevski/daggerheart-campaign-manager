@@ -98,7 +98,7 @@ export function UvttImportButton({
       // From here on the map exists: a failure below still leaves a usable image map, so it is opened either way.
       try {
         await setGrid({ campaignId, mapId, grid: { cell: map.pixelsPerGrid, offsetX: 0, offsetY: 0 }, imageWidth: width, imageHeight: height });
-        const { torches } = await importRuns({ campaignId, mapId, runs: map.runs, lights: map.lights.map(({ x, y }) => ({ x, y })) });
+        const { torches } = await importRuns({ campaignId, mapId, runs: map.runs, lights: map.lights.map(({ x, y, range }) => ({ x, y, ...(range === null ? {} : { range }) })) });
         onDone(mapId, importSummary(map, torches));
       } catch (e) {
         onDone(mapId, `The map image was imported, but its walls, doors and lights were not: ${errorMessage(e)}`);

@@ -22,6 +22,7 @@ import {
   type StrokeLayer,
 } from "../src/components/combat-map/editor/edit-model";
 import { CELL_UNPAINTED, codeOfTerrain } from "../src/components/combat-map/map-view/cells";
+import { cleanDimReach, DIM_REACH_MAX } from "../src/lib/domain/combat-map/light";
 import type { Terrain } from "../src/lib/domain/combat-map/spec";
 import { appError } from "../src/lib/errors/app-error";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -255,11 +256,12 @@ const restoredObjectValidator = v.object({
   open: v.optional(v.boolean()),
   sprite: v.optional(spriteRefValidator),
   light: v.optional(objectLightValidator),
+  dimReach: v.optional(v.number()),
 });
 
 /**
  * GM: puts a deleted object back exactly as it was (map editor MF1: the editor's undo of a delete): any kind, a
- * generated object's off-grid position, length, span, outline and variant, its sight, light and lit settings and a
+ * generated object's off-grid position, length, span, outline and variant, its sight, light, lit and reach settings, a
  * door's open state. The position is kept on the map but not snapped; `r` must be positive and no larger than the
  * largest map. A sprite must still exist (SPRITE_UNKNOWN / SPRITE_NOT_FOUND). `original` (optional): the published
  * object the deleted draft copy stood for; when it is still on the published map and no other draft object copies
@@ -278,6 +280,9 @@ export const restoreObject = gmMutation({
       throw appError("INVALID", "An object's outline is a list of [x, y] points.");
     }
     if (variant !== undefined && variant.length > MAX_VARIANT_LENGTH) throw appError("INVALID", "That variant is too long.");
+    if (object.dimReach !== undefined && cleanDimReach(object.dimReach) !== object.dimReach) {
+      throw appError("INVALID", `A light reaches at most ${DIM_REACH_MAX} squares.`);
+    }
     if (sprite !== undefined) await spritePlacement(ctx, ctx.campaign._id, sprite);
     await assertCanAddObjects(ctx, map._id);
     let copyOf: Id<"combatMapObjects"> | undefined;

@@ -71,6 +71,7 @@ describe("Universal VTT map files (UV1)", () => {
         { position: pt(0, 99), range: 3 },
         { position: pt(5, 5) },
         { position: pt(5, 6), range: -1 },
+        { position: pt(5, 7), range: 0 },
         { position: { x: "a", y: 1 }, range: 2 },
         "junk",
       ],
@@ -80,6 +81,7 @@ describe("Universal VTT map files (UV1)", () => {
       { x: 0, y: 15, range: 3 },
       { x: 3, y: 2, range: null },
       { x: 3, y: 3, range: null },
+      { x: 3, y: 4, range: null },
     ]);
     expect(map).toMatchObject({ lightsOverCap: 0, lightsUnread: 2 });
     expect(parsed({ lights: undefined })).toMatchObject({ lights: [], lightsOverCap: 0, lightsUnread: 0 });

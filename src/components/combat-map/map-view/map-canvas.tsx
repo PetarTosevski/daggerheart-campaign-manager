@@ -8,6 +8,7 @@ import {
   objectBounds,
   paintMap,
   paintMapRect,
+  paintObjectsOver,
   prepareMap,
   terrainDirtyRect,
   unionRect,
@@ -351,12 +352,14 @@ function repaintArrived(kit: SpriteKit, canvas: HTMLCanvasElement, painted: Spri
 }
 
 /**
- * Draws an uploaded image under its square grid (the board: image scaled so one grid square = one map square) at
- * `cell` pixels per square; the grid lines stay one 48 px pixel wide at any render scale.
+ * Draws an uploaded image, the map's objects on it (UL2: with the Classic painter, as a painted map draws them) and its
+ * square grid on top (the board: image scaled so one grid square = one map square) at `cell` pixels per square; the grid
+ * lines stay one 48 px pixel wide at any render scale.
  */
-function paintImage(canvas: HTMLCanvasElement, w: number, h: number, image: HTMLImageElement | null, grid: ImageGrid, cell: number) {
+function paintImage(canvas: HTMLCanvasElement, layout: CombatMapLayout, image: HTMLImageElement | null, grid: ImageGrid, cell: number) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  const { w, h } = layout;
   canvas.width = w * cell;
   canvas.height = h * cell;
   ctx.fillStyle = OFF_IMAGE;
@@ -365,6 +368,7 @@ function paintImage(canvas: HTMLCanvasElement, w: number, h: number, image: HTML
     const k = cell / grid.cell;
     ctx.drawImage(image, -grid.offsetX * k, -grid.offsetY * k, image.naturalWidth * k, image.naturalHeight * k);
   }
+  paintObjectsOver(ctx, toPaintSpec(layout), { cell });
   const line = cell / MAP_CELL;
   ctx.strokeStyle = "rgba(0,0,0,0.3)";
   ctx.lineWidth = line;
@@ -404,7 +408,7 @@ type MapCanvasProps = {
 
 /**
  * The map itself: C2's painted layout (Classic) or the sprite painter's (Sprites, sprite packs P6), or the uploaded
- * image with its grid (`grid` may be a drag preview). Positioned at the stage's pad and scaled by `zoom` with CSS;
+ * image with the objects and its grid (`grid` may be a drag preview). Positioned at the stage's pad and scaled by `zoom` with CSS;
  * the canvas draws MAP_CELL x the render scale pixels per square (sharp on a HiDPI screen and zoomed in, HD1). A Sprites map that uses uploaded sprites reads their URLs from
  * `combatMapStyle.spriteSources`; if that read fails, the map still draws (those objects Classic).
  */
@@ -533,7 +537,7 @@ function CanvasView({
     const prev = state.current;
     if (isImage) {
       state.current = null;
-      paintImage(el, layout.w, layout.h, image, grid ?? { cell: MAP_CELL, offsetX: 0, offsetY: 0 }, cell);
+      paintImage(el, layout, image, grid ?? { cell: MAP_CELL, offsetX: 0, offsetY: 0 }, cell);
     } else if (style === "sprites" && kit !== null) {
       const painted = paintSpriteLayout(kit, el, layout, paint, uploaded, packExtends, prev?.style === "sprites" ? prev.painted : null, cell);
       state.current = painted ? { style, painted } : null;

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { PLACEABLE_OBJECTS } from "../src/components/combat-map/editor/edit-core";
+import { cleanDimReach } from "../src/lib/domain/combat-map/light";
 import { appError } from "../src/lib/errors/app-error";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -47,6 +48,8 @@ import { pointValidator } from "./lib/validators/combatMaps";
 type CampaignCtx = QueryCtx & { campaign: Doc<"campaigns">; permission: Permission };
 
 const pointArgsValidator = v.object({ x: v.number(), y: v.number() });
+/** A map file's light: its place and its range in squares (absent: the file gives none). */
+const lightArgsValidator = v.object({ x: v.number(), y: v.number(), range: v.optional(v.number()) });
 
 /**
  * The map a read is about and the row whose runs it shows: the GM any of the campaign's maps (default: the live one),
@@ -133,15 +136,17 @@ export const add = gmMutation({
  * not a draft: the map is new and has no layout a draft would protect. INVALID when the map has a draft (the editor is
  * open on it: publish or discard first); COMBAT_WALL_LIMIT when the map would hold more than MAX_WALL_RUNS runs (nothing
  * is added). Each run is checked as `add` checks it; only walls and doors (open or closed) come from a file.
- * `lights` (plan answers-0101, UL1): each becomes a lit wall torch of the editor's size, clamped onto the map, with the
- * reach every wall torch has. Torches stop at MAX_COMBAT_OBJECTS objects on the map: `torches` says how many were added,
- * and the rest are left out without failing the import.
+ * `lights` (plan answers-0101, UL1): each becomes a lit wall torch of the editor's size, clamped onto the map. Its `range`
+ * is the torch's dim edge (`dimReach`, UL2; at most DIM_REACH_MAX squares), clear light being half of it; without a usable
+ * range (absent, zero, negative, not finite) the torch has the reach every wall torch has. Torches stop at
+ * MAX_COMBAT_OBJECTS objects on the map: `torches` says how many were added, and the rest are left out without failing
+ * the import.
  */
 export const importRuns = gmMutation({
   args: {
     mapId: v.string(),
     runs: v.array(v.object({ kind: v.union(v.literal("wall"), v.literal("door")), points: v.array(pointValidator), open: v.optional(v.boolean()) })),
-    lights: v.optional(v.array(pointArgsValidator)),
+    lights: v.optional(v.array(lightArgsValidator)),
   },
   returns: v.object({ added: v.number(), torches: v.number() }),
   handler: async (ctx, { mapId, runs, lights = [] }) => {
@@ -150,14 +155,22 @@ export const importRuns = gmMutation({
     if (runs.length === 0 && lights.length === 0) return { added: 0, torches: 0 };
     if (runs.length > 0) await assertCanAddWalls(ctx, map._id, runs.length);
     const clean = runs.map((run) => ({ kind: run.kind, points: wallPoints(run.points, map.w, map.h), open: run.open }));
-    const places = lights.map((light) => wallPoint(light.x, light.y, map.w, map.h));
+    const places = lights.map((light) => ({ at: wallPoint(light.x, light.y, map.w, map.h), dimReach: cleanDimReach(light.range) }));
     const room = places.length === 0 ? 0 : Math.max(0, MAX_COMBAT_OBJECTS - (await objectsOnMap(ctx, map._id)).length);
     const torches = places.slice(0, room);
     for (const run of clean) {
       await ctx.db.insert("combatMapWalls", { mapId: map._id, kind: run.kind, points: run.points, ...defined(kindFields(run.kind, { open: run.open })) });
     }
-    for (const [x, y] of torches) {
-      await ctx.db.insert("combatMapObjects", { mapId: map._id, kind: "walltorch", x, y, r: PLACEABLE_OBJECTS.walltorch.r, rot: 0 });
+    for (const { at: [x, y], dimReach } of torches) {
+      await ctx.db.insert("combatMapObjects", {
+        mapId: map._id,
+        kind: "walltorch",
+        x,
+        y,
+        r: PLACEABLE_OBJECTS.walltorch.r,
+        rot: 0,
+        ...(dimReach === null ? {} : { dimReach }),
+      });
     }
     await ctx.db.patch("combatMaps", map._id, { updatedAt: Date.now() });
     return { added: clean.length, torches: torches.length };

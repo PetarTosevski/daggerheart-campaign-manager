@@ -11,12 +11,14 @@
  *
  * R9 at night, [clear, dim] reach in squares: no light [1, 3]; torch and
  * lantern [6, 12]; Alistair's Torch [12, 12] (clear to Far, CB p.129);
- * wall torch [6, 12]; campfire [12, 24].
+ * wall torch [6, 12]; campfire [12, 24]. A light object may carry its own
+ * reach (`dimReach`, plan answers-0101 UL2): dim to it, clear to half of it.
  */
 
 import type { ModeOf } from "../../rules/registry";
 import type { CampaignPhaseName } from "../campaign-time";
 import { RANGE_SQUARES } from "./ranges";
+import { MAP_H_MAX, MAP_W_MAX } from "./spec-constants";
 import type { LightTrait } from "./traits";
 
 /** "day": full vision; "dim": full vision + disadvantage badge; "night": lights only. */
@@ -202,15 +204,41 @@ export function isLightObject(kind: string): boolean {
 export type LightSubject = {
   readonly kind: string;
   readonly lit?: boolean | null;
+  /** The light's own dim edge in squares (UL2); absent = the reach of its trait or kind. */
+  readonly dimReach?: number | null;
   readonly traits?: { readonly light?: LightTrait | null } | null;
 };
 
 /**
+ * The farthest dim edge a light object may store, in squares: the longest side a map can have. A technical bound on
+ * what a file or a call may send, not a game rule.
+ */
+export const DIM_REACH_MAX = Math.max(MAP_W_MAX, MAP_H_MAX);
+
+/**
+ * A light's own dim edge as it may be stored (UL2): at most `DIM_REACH_MAX`. Null for a missing, zero, negative or
+ * non-finite number: the light then has the standard reach of its kind.
+ */
+export function cleanDimReach(squares: number | null | undefined): number | null {
+  if (typeof squares !== "number" || !Number.isFinite(squares) || squares <= 0) return null;
+  return Math.min(DIM_REACH_MAX, squares);
+}
+
+/**
  * The reach of an object's light when lit, or null if it gives none: the
  * sprite's light trait when it has one (Q1; "none" = no light, even on a
- * Classic light kind), else the Classic kind (R9, D2).
+ * Classic light kind), else the Classic kind (R9, D2). A light with its own
+ * `dimReach` (UL2, user 2027-01-02: "Range is the dim edge") is dim to that
+ * and clear to half of it; the field never makes a light of anything else.
  */
 export function mapLightReach(object: LightSubject): LightReach | null {
+  const standard = standardReach(object);
+  const dim = standard === null ? null : cleanDimReach(object.dimReach);
+  return dim === null ? standard : [dim / 2, dim];
+}
+
+/** The reach by sprite light trait or Classic kind, without the object's own `dimReach`. */
+function standardReach(object: LightSubject): LightReach | null {
   const trait = object.traits?.light;
   if (trait) return trait === "none" ? null : (MAP_LIGHT_REACH[trait] ?? null);
   return isLightObject(object.kind) ? MAP_LIGHT_REACH[object.kind] : null;

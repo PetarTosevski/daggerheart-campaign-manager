@@ -21,6 +21,7 @@ import {
   type VisionObject,
   type VisionToken,
 } from "../../src/lib/domain/combat-map/index";
+import type { LightSubject } from "../../src/lib/domain/combat-map/light";
 import { appError } from "../../src/lib/errors/app-error";
 import { CLASSES } from "../../src/lib/srd/classes";
 import type { TokenView } from "./validators/combatTokens";
@@ -161,7 +162,7 @@ function visionTokenOf(token: Doc<"combatTokens">): VisionToken {
 
 /**
  * The map's objects as the engine reads them (sprite packs P5): kind, position, radius, rotation, the GM's sight
- * override, the light switch, the door switch (map-movement M2: an open door blocks no sight) and, for a sprite object, its resolved traits (P1 catalog or uploaded row, D3, Q1), so
+ * override, the light switch, a light's own reach (UL2), the door switch (map-movement M2: an open door blocks no sight) and, for a sprite object, its resolved traits (P1 catalog or uploaded row, D3, Q1), so
  * sight blocking, rect footprints (`rot` turns them) and sprite lights follow the manifest for every viewer and for
  * toggleLight's "has seen" check alike. An unknown or deleted sprite has no traits: its Classic kind decides (D1, D9).
  */
@@ -174,7 +175,7 @@ export async function visionObjects(
 }
 
 /** `visionObjects` with the uploaded rows already resolved. */
-function visionObjectsWith(objects: readonly Doc<"combatMapObjects">[], uploaded: UploadedSprites): VisionObject[] {
+function visionObjectsWith(objects: readonly Doc<"combatMapObjects">[], uploaded: UploadedSprites): (VisionObject & Pick<LightSubject, "dimReach">)[] {
   return objects.map((o) => ({
     kind: o.kind,
     x: o.x,
@@ -184,6 +185,8 @@ function visionObjectsWith(objects: readonly Doc<"combatMapObjects">[], uploaded
     sight: o.sight ?? null,
     lit: o.lit ?? null,
     open: o.open ?? null,
+    // UL2: a light's own reach; the engine's `prepareMap` reads it through `mapLightReach`.
+    dimReach: o.dimReach ?? null,
     traits: objectTraits(o, uploaded),
   }));
 }

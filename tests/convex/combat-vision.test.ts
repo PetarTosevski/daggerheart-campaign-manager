@@ -558,6 +558,47 @@ describe("combat vision: lights and explored areas", () => {
   });
 });
 
+describe("combat vision: a light's own reach (plan answers-0101, UL2)", () => {
+  useAllowlist("gm@example.com,other@example.com,outsider@example.com");
+
+  /** Ash at (5, 10) looks east at night at a torch in square (15, 10): the light level `d` squares east of the torch. */
+  async function atNight() {
+    const f = await withScene();
+    await f.setTime(NIGHT);
+    const level = async (d: number) => {
+      const { vision } = await f.okView();
+      const i = Math.floor(10.5 * vision.scale) * vision.sw + Math.floor((15.5 + d) * vision.scale);
+      const on = (bits: string) => decodeExplored(bits, vision.sw * vision.sh)[i] === 1;
+      return on(vision.clear) ? "clear" : on(vision.seen) ? "dim" : "dark";
+    };
+    const levels = async (...at: number[]) => Object.fromEntries(await Promise.all(at.map(async (d) => [d, await level(d)] as const)));
+    return { ...f, levels };
+  }
+
+  it("a file light of range 8 is clear to 4 squares and dim to 8; a hand-placed torch keeps 6 and 12", async () => {
+    const f = await atNight();
+    const { gm, campaignId, mapId } = f;
+    expect(await f.levels(4, 8)).toEqual({ 4: "dark", 8: "dark" });
+    await gm.mutation(api.combatMapWalls.importRuns, { campaignId, mapId, runs: [], lights: [{ x: 15.5, y: 10.5, range: 8 }] });
+    expect(await f.levels(4, 5, 7, 8, 9)).toEqual({ 4: "clear", 5: "dim", 7: "dim", 8: "dim", 9: "dark" });
+
+    const [torch] = (await gm.query(api.combatMaps.get, { campaignId, mapId }))!.objects;
+    await gm.mutation(api.combatMapEdit.removeObject, { campaignId, objectId: torch!._id });
+    await gm.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "walltorch", x: 15.5, y: 10.5 });
+    expect((await gm.query(api.combatMaps.get, { campaignId, mapId }))!.objects[0]).not.toHaveProperty("dimReach");
+    expect(await f.levels(6, 7, 9, 12, 13)).toEqual({ 6: "clear", 7: "dim", 9: "dim", 12: "dim", 13: "dark" });
+  });
+
+  it("a torch with its own reach that is put out lights nothing", async () => {
+    const f = await atNight();
+    const { gm, campaignId, mapId } = f;
+    await gm.mutation(api.combatMapWalls.importRuns, { campaignId, mapId, runs: [], lights: [{ x: 15.5, y: 10.5, range: 8 }] });
+    const [torch] = (await gm.query(api.combatMaps.get, { campaignId, mapId }))!.objects;
+    await gm.mutation(api.combatVision.toggleLight, { campaignId, objectId: torch!._id, lit: false });
+    expect(await f.levels(4, 8)).toEqual({ 4: "dark", 8: "dark" });
+  });
+});
+
 describe("combat vision: cost on the largest map", () => {
   useAllowlist();
 

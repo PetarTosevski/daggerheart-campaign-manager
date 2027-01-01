@@ -217,6 +217,12 @@ export const combatObjectFields = {
    * Absent = the sprite's light trait. Read by `objectTraits` (vision, light switches) and the sprite painter's glow.
    */
   light: v.optional(objectLightValidator),
+  /**
+   * Plan answers-0101 UL2 (widen only): lights only, the light's own dim edge in squares; clear light is half of it, never
+   * stored. Absent = the reach of its kind or sprite (`mapLightReach`). Above 0 and at most `DIM_REACH_MAX`
+   * (src/lib/domain/combat-map/light.ts). Written by `combatMapWalls.importRuns` from a map file's light range.
+   */
+  dimReach: v.optional(v.number()),
 };
 
 /**

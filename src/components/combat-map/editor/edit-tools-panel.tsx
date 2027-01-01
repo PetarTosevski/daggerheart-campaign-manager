@@ -37,12 +37,12 @@ import { AreaToolOptions } from "./area-tools";
 import { FurnishPanel } from "./furnish-panel";
 import { ResizeMap } from "./resize-dialog";
 
-/** The board's tool buttons; an uploaded image has no painted terrain or drawn objects, so it gets the sight tools only. */
+/** The board's tool buttons. `painted`: for painted maps only (an uploaded image has no terrain or areas to edit). */
 const TOOLS: readonly { tool: EditTool; label: string; painted: boolean; key: string }[] = [
   { tool: "pan", label: "✋ Move view", painted: false, key: "H" },
   { tool: "select", label: "⬚ Select", painted: false, key: "V" },
   { tool: "terrain", label: "🖌 Terrain", painted: true, key: "B" },
-  { tool: "object", label: "🌲 Objects", painted: true, key: "O" },
+  { tool: "object", label: "🌲 Objects", painted: false, key: "O" },
   { tool: "wall", label: "🧱 Walls", painted: false, key: "W" },
   { tool: "area", label: "⬠ Areas", painted: true, key: "A" },
   { tool: "furnish", label: "✨ Furnish", painted: true, key: "" },
@@ -157,6 +157,7 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
       )}
 
       <div className="cm-ed-tools" role="group" aria-label="Edit tool">
+        {/* The O shortcut is off on an image map (`editor-layer.tsx`), so its button does not name it there. */}
         {tools.map((t) => (
           <BrandButton
             key={t.tool}
@@ -164,7 +165,7 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
             variant="tool"
             size="sm"
             aria-pressed={tool === t.tool}
-            title={t.key ? `${t.label.slice(2)} (${t.key})` : undefined}
+            title={t.key && !(isImage && t.tool === "object") ? `${t.label.slice(2)} (${t.key})` : undefined}
             onClick={() => editor.setTool(t.tool)}
           >
             {t.label}
@@ -469,7 +470,7 @@ function ObjectPanel({
   const label = sprites.nameOf(object) ?? objectLabel(object.kind);
   const effective = sightOf({ kind: object.kind, sight: object.sight ?? null, traits, open: object.open ?? null });
   const fallback: SightMode = traits?.sight ?? (SIGHT_DEFAULTS as Readonly<Record<string, SightMode>>)[object.kind as ObjectKind] ?? "none";
-  const reach = mapLightReach({ kind: object.kind, traits });
+  const reach = mapLightReach({ kind: object.kind, traits, dimReach: object.dimReach });
   const lit = object.lit !== false;
   return (
     <div className="cm-ed-obj" role="group" aria-label={`Selected object: ${label}`} data-testid="combat-object-panel">

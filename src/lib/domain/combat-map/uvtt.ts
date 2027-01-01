@@ -2,7 +2,7 @@
 // image (base64), `resolution` (the map's size in squares and pixels per square), `line_of_sight` polylines, `portals`
 // (doors) and `lights`. This module reads one into what the combat map stores: a size in squares, the grid's square
 // size in image pixels, wall runs (plan .omc/plans/uvtt-import.yaml, tracer UV1; docs/tasks/TASK-UV1-UVTT-IMPORT.md) and
-// light positions, which become wall torches (plan answers-0101, UL1; docs/tasks/TASK-UL1-UVTT-LIGHTS.md).
+// lights, which become wall torches (plan answers-0101, UL1 and UL2; docs/tasks/TASK-UL1-UVTT-LIGHTS.md).
 // Pure: no DOM, no Convex. The format gives every position and size in squares (arkenforge.com/universal-vtt-files).
 import { MAP_H_MAX, MAP_W_MAX, MAX_OBJECTS, MAX_POINTS } from "./spec-constants";
 
@@ -16,8 +16,8 @@ export const UVTT_MAX_TEXT = 64 * 1024 * 1024;
 export type UvttRun = { kind: "wall" | "door"; points: [number, number][]; open?: true };
 
 /**
- * A light's place on the map. `range` is the file's, in squares (null when it has none): read, but not used yet, because
- * every wall torch has the same reach (`MAP_LIGHT_REACH`, ./light.ts).
+ * A light's place on the map. `range` is the file's, in squares: how far the torch's dim light reaches, clear light being
+ * half of it (UL2, `mapLightReach`, ./light.ts). Null when the file gives none above 0: the torch has the standard reach.
  */
 export type UvttLight = { x: number; y: number; range: number | null };
 
@@ -134,7 +134,7 @@ export function parseUvtt(text: string): UvttResult {
     if (!isRecord(light) || position === null) return [];
     const [x, y] = onMap(position, origin, w, h);
     const range = num(light.range);
-    return [{ x, y, range: range !== null && range >= 0 ? range : null }];
+    return [{ x, y, range: range !== null && range > 0 ? range : null }];
   });
   return {
     ok: true,

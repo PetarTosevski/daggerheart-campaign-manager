@@ -92,6 +92,8 @@ const objectViewValidator = v.object({
   sprite: v.optional(spriteRefValidator),
   /** Plan lanes-2 E4.4 (dcm-bxp.84): a sprite object's light override (absent = the sprite's own light). */
   light: v.optional(objectLightValidator),
+  /** Plan answers-0101 UL2: a light's own dim edge in squares, clear to half of it (absent = its kind's reach). */
+  dimReach: v.optional(v.number()),
 });
 
 /**
@@ -221,7 +223,7 @@ async function layoutOf(ctx: QueryCtx, map: Doc<"combatMaps">, gm: boolean): Pro
     seed: map.seed,
     updatedAt: map.updatedAt,
     image: map.image ? { url: await imageUrl(ctx, map), grid: map.image.grid } : null,
-    objects: objects.map(({ _id, kind, x, y, r, rot, variant, len, span, points, sight, lit, open, sprite, light }) => ({
+    objects: objects.map(({ _id, kind, x, y, r, rot, variant, len, span, points, sight, lit, open, sprite, light, dimReach }) => ({
       _id,
       kind,
       x,
@@ -237,6 +239,7 @@ async function layoutOf(ctx: QueryCtx, map: Doc<"combatMaps">, gm: boolean): Pro
       ...(open === true ? { open } : {}),
       ...(sprite === undefined ? {} : { sprite }),
       ...(light === undefined ? {} : { light }),
+      ...(dimReach === undefined ? {} : { dimReach }),
     })),
     cells: cells.flatMap(({ layer, tile, cells: text }) => (layer === "texture" ? [] : [{ layer, tile, cells: text }])),
     ...(textureCells.length === 0 ? {} : { textureCells }),
