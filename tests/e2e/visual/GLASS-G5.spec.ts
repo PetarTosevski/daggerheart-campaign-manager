@@ -1,9 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { api } from "../../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "../a11y";
 import { gmAndPlayer } from "../live";
-import { TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
 
 // Shots for docs/tasks/TASK-GLASS-G5.md (E2E_VISUAL=1): the Party page, a roster card's delete confirm, the
 // new-character wizard, the dashboard's rest launcher (idle, under way, after) and party cards, and the sheet (its
@@ -19,10 +19,58 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ] as const;
 
+/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
+const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
+
+async function setScreen(page: Page, viewport: { width: number; height: number }) {
+  await emulateTouch(page, viewport.width <= 1180);
+  await page.setViewportSize(viewport);
+}
+
+/**
+ * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
+ * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
+ * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
+ * real window's so a map does not stretch, and put back afterwards.
+ */
+async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
+  const page = "goto" in target ? target : target.page();
+  if (!isTouch(page)) {
+    await target.screenshot(options);
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const { fullPage, ...rest } = options;
+  const needed = async () => {
+    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
+    return Math.ceil((await target.boundingBox())!.height) + 2;
+  };
+  const units = ["--vh", "--dvh", "--svh"];
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const grow = (await needed()) > viewport.height;
+  if (grow) {
+    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
+    await page.setViewportSize({ width: viewport.width, height: await needed() });
+    await emulateTouch(page);
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  }
+  await target.screenshot(rest);
+  if (grow) {
+    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
+    await setScreen(page, viewport);
+    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
+}
+
+/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
+const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
+
 async function shoot(page: Page, name: string, fullPage = false) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled", fullPage });
+  await capture(page, { path: `${OUT}/${name}.png`, animations: "disabled", fullPage });
 }
 
 /** Keyboard focus on `name` (Tab into it, so :focus-visible applies). */
@@ -48,12 +96,12 @@ test("GLASS-G5 the Party page, the wizard, the rest launcher and the sheet as th
       ["player", player],
     ] as const) {
       for (const viewport of VIEWPORTS) {
-        await page.setViewportSize(viewport);
+        await setScreen(page, viewport);
         await page.goto(`/campaigns/${campaignId}/party`);
         await expect(page.getByRole("article", { name: characterName })).toBeVisible();
         await shoot(page, `party-${who}-${viewport.width}`, true);
       }
-      await page.setViewportSize(VIEWPORTS[0]);
+      await setScreen(page, VIEWPORTS[0]);
       const create = page.getByRole("link", { name: "+ Create character" });
       await expect(create).toHaveClass(/\bgb-confirm\b/);
       await create.hover();
@@ -69,7 +117,7 @@ test("GLASS-G5 the Party page, the wizard, the rest launcher and the sheet as th
 
     // The GM's delete confirm on a roster card: Delete (danger) opens it; Keep is a cancel (Hope for the GM).
     for (const viewport of VIEWPORTS) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await gm.goto(`/campaigns/${campaignId}/party`);
       const card = gm.getByRole("article", { name: characterName });
       await card.getByRole("button", { name: `Delete ${characterName}` }).click();
@@ -80,11 +128,11 @@ test("GLASS-G5 the Party page, the wizard, the rest launcher and the sheet as th
         // Touch / tablet width: the small glass buttons are 44 px tall.
         for (const name of ["Keep", "Delete character"]) {
           const box = await confirm.getByRole("button", { name }).boundingBox();
-          expect(box!.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+          expect(box!.height).toBeGreaterThanOrEqual(touchFloor(gm));
         }
       }
       await card.scrollIntoViewIfNeeded();
-      await card.screenshot({ path: `${OUT}/roster-delete-gm-${viewport.width}.png`, animations: "disabled" });
+      await capture(card, { path: `${OUT}/roster-delete-gm-${viewport.width}.png`, animations: "disabled" });
       if (viewport.width === 1440) {
         await confirm.getByRole("button", { name: "Delete character" }).hover();
         await gm.waitForTimeout(400);
@@ -100,12 +148,12 @@ test("GLASS-G5 the Party page, the wizard, the rest launcher and the sheet as th
       ["player", player],
     ] as const) {
       for (const viewport of VIEWPORTS) {
-        await page.setViewportSize(viewport);
+        await setScreen(page, viewport);
         await page.goto(`/campaigns/${campaignId}/party/new`);
         await expect(page.getByRole("navigation", { name: "Character creation steps" })).toBeVisible();
         await shoot(page, `wizard-${who}-${viewport.width}`, true);
       }
-      await page.setViewportSize(VIEWPORTS[0]);
+      await setScreen(page, VIEWPORTS[0]);
       // Next while the step is incomplete (aria-disabled: the dark disabled glass on the paper).
       const next = page.getByRole("button", { name: /^Next:/ });
       await expect(next).toHaveAttribute("aria-disabled", "true");
@@ -128,13 +176,13 @@ test("GLASS-G5 the Party page, the wizard, the rest launcher and the sheet as th
 
     // ── Dashboard: the rest launcher and the party cards ──
     for (const viewport of VIEWPORTS) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await gm.goto(`/campaigns/${campaignId}`);
       await expect(gm.getByRole("region", { name: "Rest", exact: true })).toBeVisible();
       await shoot(gm, `dashboard-gm-${viewport.width}`, true);
-      await gm.getByRole("region", { name: "Rest", exact: true }).screenshot({ path: `${OUT}/rest-idle-gm-${viewport.width}.png`, animations: "disabled" });
+      await capture(gm.getByRole("region", { name: "Rest", exact: true }), { path: `${OUT}/rest-idle-gm-${viewport.width}.png`, animations: "disabled" });
     }
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
     const rest = gm.getByRole("region", { name: "Rest", exact: true });
     await expect(rest.getByRole("button", { name: "Start short rest" })).toHaveClass(/\bgb-confirm\b/);
     await rest.getByRole("button", { name: "Start short rest" }).hover();
@@ -150,15 +198,15 @@ test("GLASS-G5 the Party page, the wizard, the rest launcher and the sheet as th
     await rest.getByRole("button", { name: "Start short rest" }).click();
     await expect(rest.getByTestId("open-rest")).toBeVisible();
     for (const viewport of VIEWPORTS) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await rest.scrollIntoViewIfNeeded();
-      await rest.screenshot({ path: `${OUT}/rest-open-gm-${viewport.width}.png`, animations: "disabled" });
-      await player.setViewportSize(viewport);
+      await capture(rest, { path: `${OUT}/rest-open-gm-${viewport.width}.png`, animations: "disabled" });
+      await setScreen(player, viewport);
       await player.goto(`/campaigns/${campaignId}`);
       await expect(player.getByRole("region", { name: "Rest", exact: true })).toBeVisible();
       await shoot(player, `dashboard-player-${viewport.width}`, true);
     }
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
     await expect(rest.getByRole("button", { name: "Finish rest" })).toHaveClass(/\bgb-confirm\b/);
     await expect(rest.getByRole("button", { name: "Interrupt" })).toHaveClass(/\bgb-danger\b/);
     await rest.getByRole("button", { name: "Interrupt" }).hover();
@@ -176,7 +224,7 @@ test("GLASS-G5 the Party page, the wizard, the rest launcher and the sheet as th
 
     // ── The sheet: the portrait button (shared with the roster); the level-up ▲ keeps the sheet's look ──
     for (const viewport of VIEWPORTS) {
-      await player.setViewportSize(viewport);
+      await setScreen(player, viewport);
       await player.goto(`/campaigns/${campaignId}/party/${table.characterId}`);
       await expect(player.getByRole("img", { name: "Level 1" })).toBeVisible();
       await shoot(player, `sheet-player-${viewport.width}`);

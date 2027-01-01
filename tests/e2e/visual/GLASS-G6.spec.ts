@@ -6,7 +6,7 @@ import { expectNoSeriousA11yViolations } from "../a11y";
 import { signInAsTestGm } from "../fixtures";
 import { gmAndPlayer } from "../live";
 import { convexAs } from "./helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
 
 // Plan glass-buttons G6 (docs/tasks/TASK-GLASS-G6.md; E2E_VISUAL=1): the Codex and the World Map as the GM and as a
 // player at 1440 x 900, 1024 x 768 and 390 x 844, plus the Horizon hex-crawl panels (GM). New entry / Send party /
@@ -24,13 +24,61 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ] as const;
 
+/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
+const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
+
+async function setScreen(page: Page, viewport: { width: number; height: number }) {
+  await emulateTouch(page, viewport.width <= 1180);
+  await page.setViewportSize(viewport);
+}
+
+/**
+ * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
+ * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
+ * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
+ * real window's so a map does not stretch, and put back afterwards.
+ */
+async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
+  const page = "goto" in target ? target : target.page();
+  if (!isTouch(page)) {
+    await target.screenshot(options);
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const { fullPage, ...rest } = options;
+  const needed = async () => {
+    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
+    return Math.ceil((await target.boundingBox())!.height) + 2;
+  };
+  const units = ["--vh", "--dvh", "--svh"];
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const grow = (await needed()) > viewport.height;
+  if (grow) {
+    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
+    await page.setViewportSize({ width: viewport.width, height: await needed() });
+    await emulateTouch(page);
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  }
+  await target.screenshot(rest);
+  if (grow) {
+    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
+    await setScreen(page, viewport);
+    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
+}
+
+/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
+const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
+
 const HOPE_RIM = "rgb(227, 180, 90)"; // --gb-hope
 const FEAR_RIM = "rgb(143, 123, 209)"; // --gb-fear
 
 async function shoot(page: Page, name: string, fullPage = true) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled", fullPage });
+  await capture(page, { path: `${OUT}/${name}.png`, animations: "disabled", fullPage });
 }
 
 /** Keyboard focus on `locator` (Tab into it, so :focus-visible applies). */
@@ -46,10 +94,11 @@ async function expectAtLeast44(buttons: Locator[]) {
   for (const button of buttons) {
     const box = await button.boundingBox();
     expect(box, (await button.textContent()) ?? "").not.toBeNull();
-    expect(box!.height, (await button.textContent()) ?? "").toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+    expect(box!.height, (await button.textContent()) ?? "").toBeGreaterThanOrEqual(touchFloor(button.page()));
   }
 }
 
+/** The computed shadow; poll it, because it fades (a button just clicked is still easing out of its hover). */
 const rim = (button: Locator) => button.evaluate((el) => getComputedStyle(el).boxShadow);
 
 /** A small PNG drawn in the page (the gallery re-encodes it as JPEG). */
@@ -101,10 +150,10 @@ test("GLASS-G6 the Codex as the GM and as a player", { tag: "@visual" }, async (
     await expect(detail.getByRole("button", { name: "Use as the main picture" })).toHaveClass(/\bgb-neutral\b/);
     await expect(detail.getByRole("button", { name: "Revealed", exact: true })).toHaveClass(/\bgb-neutral\b/);
     // The confirm follows the viewer: Fear rim for the GM.
-    expect(await rim(newCharacter)).toContain(FEAR_RIM);
+    await expect.poll(() => rim(newCharacter)).toContain(FEAR_RIM);
 
     for (const viewport of VIEWPORTS) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await gm.goto(`/campaigns/${campaignId}/codex`);
       await gm.getByRole("complementary", { name: "Entries" }).getByRole("button", { name: new RegExp(npc) }).click();
       await expect(detail.getByRole("button", { name: "Revealed", exact: true })).toBeVisible();
@@ -114,7 +163,7 @@ test("GLASS-G6 the Codex as the GM and as a player", { tag: "@visual" }, async (
       }
     }
 
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
     // A hovered confirm, then a keyboard-focused switch; both pass axe.
     await newCharacter.hover();
     await gm.waitForTimeout(400);
@@ -151,7 +200,7 @@ test("GLASS-G6 the Codex as the GM and as a player", { tag: "@visual" }, async (
     const lightbox = gm.getByRole("dialog", { name: npc });
     const close = lightbox.getByRole("button", { name: "Close · Esc" });
     await expect(close).toHaveClass(/\bgb-cancel\b/);
-    expect(await rim(close)).toContain(HOPE_RIM);
+    await expect.poll(() => rim(close)).toContain(HOPE_RIM);
     await expect(lightbox.getByRole("button", { name: "Next image" })).toHaveClass(/\bgb-neutral\b/);
     await shoot(gm, "codex-gm-lightbox", false);
     await close.click();
@@ -168,16 +217,16 @@ test("GLASS-G6 the Codex as the GM and as a player", { tag: "@visual" }, async (
 
     // The player: the known character, its revealed image and the lightbox (Close = cancel, Fear for a player).
     for (const viewport of VIEWPORTS) {
-      await player.setViewportSize(viewport);
+      await setScreen(player, viewport);
       await player.goto(`/campaigns/${campaignId}/codex`);
       await player.getByRole("complementary", { name: "Entries" }).getByRole("button", { name: new RegExp(npc) }).click();
       await expect(player.getByRole("button", { name: /^Open image of/ })).toBeVisible();
       await shoot(player, `codex-player-${viewport.width}`);
     }
-    await player.setViewportSize(VIEWPORTS[0]);
+    await setScreen(player, VIEWPORTS[0]);
     await player.getByRole("button", { name: /^Open image of/ }).click();
     const playerClose = player.getByRole("dialog", { name: npc }).getByRole("button", { name: "Close · Esc" });
-    expect(await rim(playerClose)).toContain(FEAR_RIM);
+    await expect.poll(() => rim(playerClose)).toContain(FEAR_RIM);
     await keyboardFocus(player, playerClose);
     await shoot(player, "codex-player-lightbox-focus-close", false);
     await expectNoSeriousA11yViolations(player, { include: '[role="dialog"]' });
@@ -202,13 +251,13 @@ test("GLASS-G6 the World Map as the GM and as a player", { tag: "@visual" }, asy
     const send = editor.getByRole("button", { name: "Send party here" });
     await expect(send).toHaveClass(/\bgb-confirm\b/);
     await expect(editor.getByRole("button", { name: "Delete" })).toHaveClass(/\bgb-danger\b/);
-    expect(await rim(send)).toContain(FEAR_RIM);
+    await expect.poll(() => rim(send)).toContain(FEAR_RIM);
     await expect(gm.getByRole("button", { name: "Zoom in" })).toHaveClass(/\bgb-tool\b/);
     await expect(gm.getByRole("button", { name: /Measure/ })).toHaveClass(/\bgb-tool\b/);
     await expect(gm.getByRole("complementary", { name: "Map tokens" }).getByRole("button", { name: "Village", exact: true })).toHaveClass(/\bgb-tool\b/);
 
     for (const viewport of VIEWPORTS) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await map.scrollIntoViewIfNeeded();
       await shoot(gm, `world-gm-${viewport.width}`);
       if (viewport.width <= 1100) {
@@ -219,7 +268,7 @@ test("GLASS-G6 the World Map as the GM and as a player", { tag: "@visual" }, asy
         ]);
       }
     }
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
 
     // A hovered confirm (Send party here) and a keyboard-focused tool with its tooltip; both pass axe.
     await send.hover();
@@ -256,12 +305,12 @@ test("GLASS-G6 the World Map as the GM and as a player", { tag: "@visual" }, asy
     await expect(route.getByRole("button", { name: "Done" })).toHaveClass(/\bgb-cancel\b/);
     await route.screenshot({ path: `${OUT}/world-gm-measure.png` });
     for (const viewport of VIEWPORTS.slice(1)) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await route.scrollIntoViewIfNeeded();
-      await route.screenshot({ path: `${OUT}/world-gm-measure-${viewport.width}.png` });
+      await capture(route, { path: `${OUT}/world-gm-measure-${viewport.width}.png` });
       await expectAtLeast44([route.getByRole("button", { name: "Waypoints" }), route.getByRole("button", { name: "Done" })]);
     }
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
     await route.getByRole("button", { name: "Done" }).click();
 
     // The speeds dialog: Restore = neutral, Save speeds = confirm.
@@ -276,17 +325,17 @@ test("GLASS-G6 the World Map as the GM and as a player", { tag: "@visual" }, asy
 
     // The player: the map toolbar only (tools), in the player's colours.
     for (const viewport of VIEWPORTS) {
-      await player.setViewportSize(viewport);
+      await setScreen(player, viewport);
       await player.goto(`/campaigns/${campaignId}/world`);
       await expect(player.getByRole("application", { name: /^Map of/ })).toBeVisible();
       await shoot(player, `world-player-${viewport.width}`);
     }
-    await player.setViewportSize(VIEWPORTS[0]);
+    await setScreen(player, VIEWPORTS[0]);
     await expect(player.getByRole("button", { name: "Fit map" })).toHaveClass(/\bgb-tool\b/);
     await player.getByRole("button", { name: /Measure/ }).click();
     const playerRoute = player.getByRole("region", { name: "Measure and plan a route" });
     const playerDone = playerRoute.getByRole("button", { name: "Done" });
-    expect(await rim(playerDone)).toContain(FEAR_RIM);
+    await expect.poll(() => rim(playerDone)).toContain(FEAR_RIM);
     await keyboardFocus(player, playerDone);
     await shoot(player, "world-player-focus-done", false);
     await expectNoSeriousA11yViolations(player, { include: "main" });
@@ -323,12 +372,12 @@ test("GLASS-G6 the Horizon hex-crawl panels (GM)", { tag: "@visual" }, async ({ 
   await expect(page.getByRole("button", { name: /Hex grid/ })).toHaveClass(/\bgb-tool\b/);
 
   for (const viewport of VIEWPORTS) {
-    await page.setViewportSize(viewport);
+    await setScreen(page, viewport);
     await page.goto(`/campaigns/${id}/world`);
     await expect(panel).toBeVisible();
     await shoot(page, `horizon-gm-${viewport.width}`);
   }
-  await page.setViewportSize(VIEWPORTS[0]);
+  await setScreen(page, VIEWPORTS[0]);
   await panel.getByRole("button", { name: "Generate region" }).hover();
   await page.waitForTimeout(400);
   await panel.screenshot({ path: `${OUT}/horizon-gm-hover-generate.png` });

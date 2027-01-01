@@ -4,7 +4,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { expectNoSeriousA11yViolations } from "../a11y";
 import { gmAndPlayer } from "../live";
-import { TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
 
 // Shots for docs/tasks/TASK-GLASS-G3.md (E2E_VISUAL=1): the dashboard's Countdowns section (a standard countdown, a
 // long-term track and a chase) as glass buttons in the viewer's colours, as the GM and as a player (read-only: no
@@ -18,6 +18,54 @@ const VIEWPORTS = [
   { width: 1024, height: 768 },
   { width: 390, height: 844 },
 ] as const;
+
+/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
+const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
+
+async function setScreen(page: Page, viewport: { width: number; height: number }) {
+  await emulateTouch(page, viewport.width <= 1180);
+  await page.setViewportSize(viewport);
+}
+
+/**
+ * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
+ * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
+ * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
+ * real window's so a map does not stretch, and put back afterwards.
+ */
+async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
+  const page = "goto" in target ? target : target.page();
+  if (!isTouch(page)) {
+    await target.screenshot(options);
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const { fullPage, ...rest } = options;
+  const needed = async () => {
+    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
+    return Math.ceil((await target.boundingBox())!.height) + 2;
+  };
+  const units = ["--vh", "--dvh", "--svh"];
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const grow = (await needed()) > viewport.height;
+  if (grow) {
+    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
+    await page.setViewportSize({ width: viewport.width, height: await needed() });
+    await emulateTouch(page);
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  }
+  await target.screenshot(rest);
+  if (grow) {
+    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
+    await setScreen(page, viewport);
+    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
+}
+
+/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
+const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
 const REGION = 'section[aria-labelledby="cd-h"]';
 /** The sand grains are progress pips, not glass buttons (left alone, like HP pips); their size is the dashboard's, not G3's. */
 const GRAINS_AXE = {
@@ -33,7 +81,7 @@ async function settle(page: Page) {
 
 async function shoot(target: Locator, name: string) {
   await settle(target.page());
-  await target.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled" });
+  await capture(target, { path: `${OUT}/${name}.png`, animations: "disabled" });
 }
 
 /** Keyboard focus on `locator` (Tab into it, so :focus-visible applies). */
@@ -50,7 +98,7 @@ async function expectAtLeast44(buttons: Locator) {
     if (!(await button.isVisible())) continue;
     const box = await button.boundingBox();
     const name = (await button.getAttribute("aria-label")) ?? (await button.textContent()) ?? "";
-    expect(box!.height, name).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+    expect(box!.height, name).toBeGreaterThanOrEqual(touchFloor(button.page()));
   }
 }
 
@@ -99,7 +147,7 @@ test("GLASS-G3 the Countdowns section and its dialogs as the GM and as a player"
       ["player", player],
     ] as const) {
       for (const viewport of VIEWPORTS) {
-        await page.setViewportSize(viewport);
+        await setScreen(page, viewport);
         await page.goto(`/campaigns/${campaignId}`);
         const region = page.getByRole("region", { name: "Countdowns" });
         await expect(region.getByRole("article", { name: "The ritual" })).toBeVisible();
@@ -110,7 +158,7 @@ test("GLASS-G3 the Countdowns section and its dialogs as the GM and as a player"
     }
 
     const page = gm;
-    await page.setViewportSize(VIEWPORTS[0]);
+    await setScreen(page, VIEWPORTS[0]);
     await page.goto(`/campaigns/${campaignId}`);
     const region = page.getByRole("region", { name: "Countdowns" });
     const ritualCard = region.getByRole("article", { name: "The ritual" });
@@ -153,9 +201,10 @@ test("GLASS-G3 the Countdowns section and its dialogs as the GM and as a player"
     await expectNoSeriousA11yViolations(page, GRAINS_AXE);
     await confirm.getByRole("button", { name: "Keep it" }).click();
 
-    // The long-term track: rest switch and Edit steps.
+    // The long-term track: the rest switch (behind the card's Rest ticks disclosure since RT2) and Edit steps.
     const invasion = region.getByRole("article", { name: "Invasion" });
-    const automatic = invasion.getByRole("button", { name: "Automatic" });
+    await invasion.getByRole("button", { name: "Rest ticks of Invasion" }).click();
+    const automatic = invasion.getByRole("group", { name: "On long rest" }).getByRole("button", { name: "Automatic" });
     await expect(automatic).toHaveClass(/\bgb-neutral\b/);
     await expect(automatic).toHaveAttribute("aria-pressed", "true");
     await invasion.getByRole("button", { name: "Edit steps" }).click();
@@ -195,7 +244,7 @@ test("GLASS-G3 the Countdowns section and its dialogs as the GM and as a player"
     await who.getByRole("button", { name: "Cancel" }).click();
 
     // A player sees no glass buttons in the section (read-only; the grains stay, disabled).
-    await player.setViewportSize(VIEWPORTS[0]);
+    await setScreen(player, VIEWPORTS[0]);
     await player.goto(`/campaigns/${campaignId}`);
     const seen = player.getByRole("region", { name: "Countdowns" });
     await expect(seen.getByRole("article", { name: "The ritual" })).toBeVisible();

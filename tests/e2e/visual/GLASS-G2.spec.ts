@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoSeriousA11yViolations } from "../a11y";
 import { openPlayers } from "../config/helpers";
 import { gmAndPlayer } from "../live";
-import { TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
 
 // Shots for docs/tasks/TASK-GLASS-G2.md (E2E_VISUAL=1): the dashboard and the campaign shell's own buttons as glass
 // buttons in the viewer's colours. A Witherwild campaign (time arc, Wither panel, End scene) and a core one (the day
@@ -17,6 +17,54 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ] as const;
 
+/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
+const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
+
+async function setScreen(page: Page, viewport: { width: number; height: number }) {
+  await emulateTouch(page, viewport.width <= 1180);
+  await page.setViewportSize(viewport);
+}
+
+/**
+ * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
+ * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
+ * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
+ * real window's so a map does not stretch, and put back afterwards.
+ */
+async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
+  const page = "goto" in target ? target : target.page();
+  if (!isTouch(page)) {
+    await target.screenshot(options);
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const { fullPage, ...rest } = options;
+  const needed = async () => {
+    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
+    return Math.ceil((await target.boundingBox())!.height) + 2;
+  };
+  const units = ["--vh", "--dvh", "--svh"];
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const grow = (await needed()) > viewport.height;
+  if (grow) {
+    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
+    await page.setViewportSize({ width: viewport.width, height: await needed() });
+    await emulateTouch(page);
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  }
+  await target.screenshot(rest);
+  if (grow) {
+    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
+    await setScreen(page, viewport);
+    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
+}
+
+/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
+const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
+
 /** The parts of the page G2 owns (the rest of the dashboard is other tracers'). */
 const OWNED = [
   'section[aria-label="Campaign header"]',
@@ -28,7 +76,7 @@ const OWNED = [
 
 async function shoot(page: Page, name: string, full = true) {
   await page.waitForLoadState("networkidle");
-  await page.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled", fullPage: full });
+  await capture(page, { path: `${OUT}/${name}.png`, animations: "disabled", fullPage: full });
 }
 
 async function expectAtLeast44(buttons: Locator[]) {
@@ -36,7 +84,7 @@ async function expectAtLeast44(buttons: Locator[]) {
     const box = await button.boundingBox();
     const name = (await button.textContent()) ?? "";
     expect(box, name).not.toBeNull();
-    expect(box!.height, name).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+    expect(box!.height, name).toBeGreaterThanOrEqual(touchFloor(button.page()));
   }
 }
 
@@ -49,7 +97,7 @@ test("GLASS-G2 Witherwild dashboard as the GM and as a player", { tag: "@visual"
       ["player", table.player],
     ] as const) {
       for (const viewport of VIEWPORTS) {
-        await page.setViewportSize(viewport);
+        await setScreen(page, viewport);
         await page.goto(`/campaigns/${table.campaignId}`);
         await expect(page.getByRole("heading", { level: 1, name: table.campaignName })).toBeVisible();
         await expect(page.getByRole("button", { name: "Open the Tome" })).toHaveClass(/\bgb-neutral\b/);
@@ -75,7 +123,7 @@ test("GLASS-G2 Witherwild dashboard as the GM and as a player", { tag: "@visual"
     }
 
     const gm = table.gm;
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
     await gm.goto(`/campaigns/${table.campaignId}`);
     const start = gm.getByRole("button", { name: "Start Session", exact: true });
     await expect(start).toHaveClass(/\bgb-confirm\b.*\bgb-lg\b/);
@@ -101,7 +149,7 @@ test("GLASS-G2 Witherwild dashboard as the GM and as a player", { tag: "@visual"
 
     // The dialogs: Start session (confirm / cancel), End scene (danger / cancel), End session (danger / cancel), Players.
     for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]]) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await gm.goto(`/campaigns/${table.campaignId}`);
       await gm.getByRole("button", { name: "Start Session", exact: true }).click();
       let dialog = gm.getByRole("dialog", { name: "Start the session?" });
@@ -148,7 +196,7 @@ test("GLASS-G2 core day card: End day and its Undo", { tag: "@visual" }, async (
       ["player", table.player],
     ] as const) {
       for (const viewport of VIEWPORTS) {
-        await page.setViewportSize(viewport);
+        await setScreen(page, viewport);
         await page.goto(`/campaigns/${table.campaignId}`);
         await expect(page.getByTestId("campaign-day")).toBeVisible();
         await shoot(page, `core-dashboard-${who}-${viewport.width}`);
@@ -156,14 +204,14 @@ test("GLASS-G2 core day card: End day and its Undo", { tag: "@visual" }, async (
     }
     const gm = table.gm;
     for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]]) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await gm.goto(`/campaigns/${table.campaignId}`);
       const day = gm.getByTestId("campaign-day");
       await day.getByTestId("end-day").click();
       const undo = day.getByTestId("undo-end-day");
       await expect(undo).toHaveClass(/\bgb-cancel\b/);
       await expectAtLeast44([day.getByTestId("end-day"), undo, day.getByTestId("time-of-day-cycle")]);
-      await day.screenshot({ path: `${OUT}/day-card-gm-undo-${viewport.width}.png`, animations: "disabled" });
+      await capture(day, { path: `${OUT}/day-card-gm-undo-${viewport.width}.png`, animations: "disabled" });
       await undo.click();
       await expect(undo).toBeHidden();
     }

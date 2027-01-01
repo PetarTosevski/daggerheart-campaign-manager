@@ -1,10 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { expectNoSeriousA11yViolations } from "../a11y";
 import { gmAndPlayer } from "../live";
-import { TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
 
 // Plan glass-buttons G13 (docs/tasks/TASK-GLASS-G13.md; E2E_VISUAL=1): the Journal's Notes sub-tab as the GM and as a
 // player at 1440 x 900, 1024 x 768 and 390 x 844. The dark frame's buttons are glass (New page = confirm, the session
@@ -19,12 +19,60 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ] as const;
 
+/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
+const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
+
+async function setScreen(page: Page, viewport: { width: number; height: number }) {
+  await emulateTouch(page, viewport.width <= 1180);
+  await page.setViewportSize(viewport);
+}
+
+/**
+ * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
+ * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
+ * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
+ * real window's so a map does not stretch, and put back afterwards.
+ */
+async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
+  const page = "goto" in target ? target : target.page();
+  if (!isTouch(page)) {
+    await target.screenshot(options);
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const { fullPage, ...rest } = options;
+  const needed = async () => {
+    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
+    return Math.ceil((await target.boundingBox())!.height) + 2;
+  };
+  const units = ["--vh", "--dvh", "--svh"];
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const grow = (await needed()) > viewport.height;
+  if (grow) {
+    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
+    await page.setViewportSize({ width: viewport.width, height: await needed() });
+    await emulateTouch(page);
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  }
+  await target.screenshot(rest);
+  if (grow) {
+    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
+    await setScreen(page, viewport);
+    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
+}
+
+/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
+const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
+
 const HOPE_RIM = "rgb(227, 180, 90)"; // --gb-hope
 const FEAR_RIM = "rgb(143, 123, 209)"; // --gb-fear
 
 async function shoot(page: Page, name: string) {
   await page.waitForLoadState("networkidle");
-  await page.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled" });
+  await capture(page, { path: `${OUT}/${name}.png`, animations: "disabled" });
 }
 
 const index = (page: Page) => page.getByRole("complementary", { name: "Journal index" });
@@ -59,12 +107,12 @@ test("GLASS-G13 Notes as the GM and as a player", { tag: "@visual" }, async ({ b
 
       const url = `/campaigns/${campaignId}/journal?tab=notes&page=${pageId}`;
       for (const viewport of VIEWPORTS) {
-        await page.setViewportSize(viewport);
+        await setScreen(page, viewport);
         await page.goto(url);
         await expect(paper(page).getByRole("listitem")).toHaveCount(3);
         await openIndex(page);
         await shoot(page, `notes-${who}-${viewport.width}`);
-        await page.screenshot({ path: `${OUT}/notes-${who}-${viewport.width}-full.png`, fullPage: true, animations: "disabled" });
+        await capture(page, { path: `${OUT}/notes-${who}-${viewport.width}-full.png`, fullPage: true, animations: "disabled" });
 
         const add = index(page).getByRole("button", { name: "New session log" });
         await expect(add).toHaveClass(/\bgb-confirm\b/);
@@ -72,12 +120,12 @@ test("GLASS-G13 Notes as the GM and as a player", { tag: "@visual" }, async ({ b
         await expect(restore).toHaveClass(/\bgb-neutral\b/);
         if (viewport.width <= 1100) {
           // The touch breakpoint: small glass buttons are 44 px tall.
-          for (const button of [add, restore]) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+          for (const button of [add, restore]) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(touchFloor(page));
         }
       }
 
       // The confirm follows the viewer: Hope rim for a player, Fear rim for the GM.
-      await page.setViewportSize(VIEWPORTS[0]);
+      await setScreen(page, VIEWPORTS[0]);
       await page.goto(url);
       await expect(paper(page).getByRole("listitem")).toHaveCount(3);
       const add = index(page).getByRole("button", { name: "New session log" });
@@ -151,7 +199,7 @@ test("GLASS-G13 Notes as the GM and as a player", { tag: "@visual" }, async ({ b
 
     // The 'Writing as' chips (GM): neutral glass with aria-pressed; the pressed one glows.
     const gm = table.gm;
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
     await gm.goto(`/campaigns/${table.campaignId}/journal?tab=notes`);
     const chips = gm.getByRole("group", { name: "Writing as" }).getByRole("button");
     await expect(chips.first()).toHaveClass(/\bgb-neutral\b/);

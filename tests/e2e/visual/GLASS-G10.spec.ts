@@ -4,7 +4,7 @@ import { api } from "../../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "../a11y";
 import { publishMapDraft } from "../fixtures";
 import { hudScene, HUD_MAP_W } from "../hud/helpers";
-import { TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
 
 // Shots for docs/tasks/TASK-GLASS-G10.md (E2E_VISUAL=1): the Combat Map's edit side as glass buttons. The GM's Edit
 // mode (Maps, the Play / Edit switch, Scene, Edit by hand, the selected object, the header tools) at 1440 x 900,
@@ -20,6 +20,54 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ] as const;
 
+/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
+const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
+
+async function setScreen(page: Page, viewport: { width: number; height: number }) {
+  await emulateTouch(page, viewport.width <= 1180);
+  await page.setViewportSize(viewport);
+}
+
+/**
+ * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
+ * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
+ * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
+ * real window's so a map does not stretch, and put back afterwards.
+ */
+async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
+  const page = "goto" in target ? target : target.page();
+  if (!isTouch(page)) {
+    await target.screenshot(options);
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const { fullPage, ...rest } = options;
+  const needed = async () => {
+    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
+    return Math.ceil((await target.boundingBox())!.height) + 2;
+  };
+  const units = ["--vh", "--dvh", "--svh"];
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const grow = (await needed()) > viewport.height;
+  if (grow) {
+    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
+    await page.setViewportSize({ width: viewport.width, height: await needed() });
+    await emulateTouch(page);
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  }
+  await target.screenshot(rest);
+  if (grow) {
+    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
+    await setScreen(page, viewport);
+    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
+}
+
+/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
+const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
+
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(400);
@@ -29,11 +77,11 @@ async function settle(page: Page) {
 async function shoot(target: Locator | Page, name: string, fullPage = false) {
   if ("goto" in target) {
     await settle(target);
-    await target.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled", fullPage });
+    await capture(target, { path: `${OUT}/${name}.png`, animations: "disabled", fullPage });
     return;
   }
   await settle(target.page());
-  await target.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled" });
+  await capture(target, { path: `${OUT}/${name}.png`, animations: "disabled" });
 }
 
 /** Keyboard focus on `locator` (Tab into it, so :focus-visible applies). */
@@ -50,7 +98,7 @@ async function expectAtLeast44(buttons: Locator) {
     if (!(await button.isVisible())) continue;
     const box = await button.boundingBox();
     const name = (await button.getAttribute("aria-label")) ?? (await button.textContent()) ?? "";
-    expect(box!.height, name).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+    expect(box!.height, name).toBeGreaterThanOrEqual(touchFloor(button.page()));
   }
 }
 
@@ -73,7 +121,7 @@ test("GLASS-G10 the Combat Map's edit side, the Map tools drawer and the player'
     await publishMapDraft(client, { campaignId, mapId });
 
     // ── Play: the HUD's Map tools drawer holds the classic column (glass); the dock keeps the HUD's own buttons ──
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
     await gm.goto(s.url);
     const dock = gm.getByRole("toolbar", { name: "Map controls" });
     await expect(dock).toBeVisible();
@@ -125,13 +173,13 @@ test("GLASS-G10 the Combat Map's edit side, the Map tools drawer and the player'
     await expect(column.getByRole("button", { name: "✦ Generate map" })).toBeVisible();
 
     for (const viewport of VIEWPORTS) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await expect(column.getByRole("heading", { name: "Scene" })).toBeVisible();
       await shoot(gm, `edit-gm-${viewport.width}`);
       await shoot(gm, `edit-gm-${viewport.width}-full`, true);
       if (viewport.width < 1440) await expectAtLeast44(gm.locator(".cm-root button.gb"));
     }
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
 
     // The GM's confirm wears Fear (purple), not the player's Hope gold; Stop / Done are cancel.
     const confirm = column.getByRole("button", { name: "✦ Generate map" });
@@ -178,17 +226,17 @@ test("GLASS-G10 the Combat Map's edit side, the Map tools drawer and the player'
     await expect(gm.getByRole("link", { name: "← Combat Map" })).toHaveClass(/\bgb-cancel\b/);
     await expect(gm.getByRole("button", { name: "Create pack" })).toHaveClass(/\bgb-confirm\b/);
     for (const viewport of VIEWPORTS) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       await shoot(gm, `packs-gm-${viewport.width}`);
     }
-    await gm.setViewportSize(VIEWPORTS[0]);
+    await setScreen(gm, VIEWPORTS[0]);
     await expectNoSeriousA11yViolations(gm);
 
     // ── The player: "Your character" holds the view card and the token card (player colours) ──
     await player.goto(s.url);
     const mine = s.pcs[0]!;
     for (const viewport of VIEWPORTS) {
-      await player.setViewportSize(viewport);
+      await setScreen(player, viewport);
       await player.goto(s.url);
       await player.getByRole("button", { name: "Your character", exact: true }).click();
       const yours = player.getByRole("complementary", { name: "Your character" });

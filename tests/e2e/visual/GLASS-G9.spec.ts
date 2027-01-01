@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { api } from "../../../convex/_generated/api";
 import { expectNoSeriousA11yViolations } from "../a11y";
 import { gmAndPlayer } from "../live";
-import { TOUCH_FLOOR_ON_SCREEN } from "../zoom";
+import { emulateTouch, TOUCH_FLOOR_ON_SCREEN } from "../zoom";
 
 // Shots for docs/tasks/TASK-GLASS-G9.md (E2E_VISUAL=1): the live encounter tracker on the Adversaries page's Encounters
 // tab as glass buttons in the GM's colours (top bar, instance cards, the actions panel inside the stat block, the
@@ -18,6 +18,54 @@ const VIEWPORTS = [
   { width: 1024, height: 768 },
   { width: 390, height: 844 },
 ] as const;
+
+/** Phone and tablet sizes are touch screens (zoom 1, breakpoints as written, dcm-jkxa); 1440 is a mouse screen at 0.8. */
+const isTouch = (page: Page) => page.viewportSize()!.width <= 1180;
+
+async function setScreen(page: Page, viewport: { width: number; height: number }) {
+  await emulateTouch(page, viewport.width <= 1180);
+  await page.setViewportSize(viewport);
+}
+
+/**
+ * A screenshot that keeps the touch screen. A shot larger than the window (`fullPage`, or a tall element) makes
+ * Chromium drop touch emulation before it paints, so it would show the mouse layout at 0.8 and leave the page there.
+ * On a touch size the window is therefore made tall enough first, with the app's viewport-height units held at the
+ * real window's so a map does not stretch, and put back afterwards.
+ */
+async function capture(target: Page | Locator, options: { path: string; animations?: "disabled"; fullPage?: boolean }) {
+  const page = "goto" in target ? target : target.page();
+  if (!isTouch(page)) {
+    await target.screenshot(options);
+    return;
+  }
+  const viewport = page.viewportSize()!;
+  const { fullPage, ...rest } = options;
+  const needed = async () => {
+    if ("goto" in target) return fullPage ? page.evaluate(() => document.documentElement.scrollHeight) : 0;
+    return Math.ceil((await target.boundingBox())!.height) + 2;
+  };
+  const units = ["--vh", "--dvh", "--svh"];
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const grow = (await needed()) > viewport.height;
+  if (grow) {
+    await page.evaluate(([names, px]) => names.forEach((n) => document.documentElement.style.setProperty(n, px)), [units, `${viewport.height / 100}px`] as const);
+    await page.setViewportSize({ width: viewport.width, height: await needed() });
+    await emulateTouch(page);
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+  }
+  await target.screenshot(rest);
+  if (grow) {
+    await page.evaluate((names) => names.forEach((n) => document.documentElement.style.removeProperty(n)), units);
+    await setScreen(page, viewport);
+    await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+  }
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "still a touch screen after the shot").toBe(true);
+}
+
+/** The 44 px touch floor in screen pixels: 44 itself on a touch screen, 44 x 0.8 on the mouse screen. */
+const touchFloor = (page: Page) => (isTouch(page) ? 44 : TOUCH_FLOOR_ON_SCREEN);
 
 /** A Bandit that always hits (ATK +15), with a 1-Fear action (encounter-actions.spec.ts' scene). */
 const SURE_BANDIT = {
@@ -45,7 +93,7 @@ async function settle(page: Page) {
 
 async function shoot(target: Locator, name: string) {
   await settle(target.page());
-  await target.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled" });
+  await capture(target, { path: `${OUT}/${name}.png`, animations: "disabled" });
 }
 
 /** Keyboard focus on `locator` (Tab into it, so :focus-visible applies). */
@@ -62,7 +110,7 @@ async function expectAtLeast44(buttons: Locator) {
     if (!(await button.isVisible())) continue;
     const box = await button.boundingBox();
     const name = (await button.getAttribute("aria-label")) ?? (await button.textContent()) ?? "";
-    expect(box!.height, name).toBeGreaterThanOrEqual(TOUCH_FLOOR_ON_SCREEN);
+    expect(box!.height, name).toBeGreaterThanOrEqual(touchFloor(button.page()));
   }
 }
 
@@ -95,23 +143,23 @@ test("GLASS-G9 the encounter tracker, its actions panel and dialogs as the GM; t
 
     // ── The tracker as the GM, every width; the player's GM-only note ──
     for (const viewport of VIEWPORTS) {
-      await gm.setViewportSize(viewport);
+      await setScreen(gm, viewport);
       const tracker = await openTracker(gm, campaignId);
       await tracker.getByRole("article", { name: "Bandit", exact: true }).getByRole("button", { name: "Bandit", exact: true }).click();
       await expect(tracker.getByRole("region", { name: "Adversary actions" })).toBeVisible({ timeout: 30_000 });
       await shoot(tracker, `tracker-gm-${viewport.width}`);
       if (viewport.width < 1440) await expectAtLeast44(tracker.locator("button.gb"));
 
-      await player.setViewportSize(viewport);
+      await setScreen(player, viewport);
       await player.goto(`/campaigns/${campaignId}/adversaries`);
       await expect(player.getByRole("heading", { level: 1 }).first()).toBeVisible();
       await expect(player.getByRole("region", { name: "Encounter tracker" })).toHaveCount(0);
       await settle(player);
-      await player.screenshot({ path: `${OUT}/adversaries-player-${viewport.width}.png`, animations: "disabled" });
+      await capture(player, { path: `${OUT}/adversaries-player-${viewport.width}.png`, animations: "disabled" });
     }
 
     const page = gm;
-    await page.setViewportSize(VIEWPORTS[0]);
+    await setScreen(page, VIEWPORTS[0]);
     const tracker = await openTracker(page, campaignId);
     const top = tracker.locator(".trk-top");
 
