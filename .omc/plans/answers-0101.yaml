@@ -155,3 +155,32 @@ waves:
           - no GLASS spec defines its own setScreen, capture or touchFloor
           - each of the nine GLASS specs passes alone with E2E_VISUAL=1, G4 with no axe exclude
           - pnpm lint:web and pnpm typecheck:web pass
+      # USER ANSWERS (2027-01-01, later): the world map's playlist starts on End encounter AND End scene; keep
+      #   100 MB / 2 GB and change the after-upload byte check to read only the file's first bytes.
+      # ORCHESTRATOR READING: every End encounter and End scene runs endScene (convex/combatScenes.ts); ending a
+      #   session (sessions.end, endSceneAreas only) is not one of the two and starts no music.
+      - id: AL2
+        beads: [dcm-tpbk]
+        goal: "When the GM ends an encounter or a scene, the playlist attached to the world map starts for the table by itself (startPlaceMusic with 'world', the same guards as a map going live); and the after-upload byte check reads only the first bytes of a file, so a 100 MB upload is still checked and a refused one deleted."
+        depends_on: [AL1]
+        owns:
+          - convex/combatScenes.ts
+          - convex/lib/files.ts
+          - tests/convex/audio-links.test.ts
+          - tests/convex/lane-u-upload-bytes.test.ts
+          - tests/e2e/audio-player.spec.ts
+          - docs/tasks/TASK-AU1-AUDIO-SERVER.md
+          - docs/tasks/TASK-AU3-AUDIO-LINKS.md
+          - docs/tasks/TASK-AL2-WORLD-MUSIC-BYTES.md
+        reads:
+          - docs/tasks/TASK-AL1-AUDIO-LIMITS-WORLD.md
+          - convex/lib/audio.ts
+          - convex/lib/fileClaims.ts
+          - convex/encounters.ts
+          - convex/scenes.ts
+          - convex/sessions.ts
+          - docs/best-practices.md
+        acceptance:
+          - End encounter and End scene (Combat Map and dashboard) start the world map's playlist; no link, an empty playlist, a soundboard, full layers or a world playlist already playing change nothing; ending a session starts none (convex tests)
+          - the byte check never loads a whole file; a file over 64 MiB with the wrong bytes is refused and deleted, and every existing upload kind is still checked as before (convex tests assert codes, not message text)
+          - touched convex tests, the authz matrix test and tests/e2e/audio-player.spec.ts pass; pnpm lint:web and pnpm typecheck:web pass
