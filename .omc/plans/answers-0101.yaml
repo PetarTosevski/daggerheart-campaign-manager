@@ -1,0 +1,157 @@
+# Builds from the user's answers of 2027-01-01. Format: docs/workflow.md. Extra keys (plan-check ignores them): title, beads.
+#
+# USER ANSWERS (2027-01-01, multiple choice):
+#   - Backstory assistant name: "The Weaver" (option text: "Give the assistant a character name, like the Lorekeeper has,
+#     and use it on the page and in its replies"). Keep the per-campaign GM switch for the private-notes check. Keep the
+#     link from the sheet's story section.
+#   - Universal VTT lights: "Wall torch object" (option text: "Each file light becomes one of the app's existing light
+#     objects (a wall torch) at that position, with the file's range. A torch is drawn on top of the map image").
+#   - Audio upload limits: 100 MB per file, 2 GB per campaign (were 20 MB / 300 MB).
+#   - World map playlist: "Start when combat ends" (option text: "When the GM ends a live combat map, the world map's
+#     playlist starts by itself; the Play button stays too").
+# ORCHESTRATOR READINGS (not the user's words):
+#   - The Weaver: code identifiers, routes (/backstory), table names and error codes keep "backstory". What a person
+#     reads changes: the page heading, the nav entry, the assistant's name in the chat and in its own replies (prompt),
+#     settings and App admin rows. Sentences about the thing a player writes ("a backstory", "Need help planning a
+#     backstory?") keep the word backstory.
+#   - World playlist on combat end follows the same guards as a map going live (convex/combatMaps.ts: nothing changes
+#     when there is no link, the playlist is empty, a soundboard, or a layer with the most layers already playing).
+#   - Doom Track checkboxes (dcm-7acn): the app's convention is a 44 CSS px target.
+title: Answers of 2027-01-01
+plan: answers-0101
+waves:
+  - wave: 1
+    tracers:
+      - id: WV1
+        beads: [dcm-m7zp]
+        goal: "The backstory assistant is called the Weaver wherever a person reads its name: the page heading and nav entry, the chat (its replies are labelled the Weaver's), its own way of speaking of itself (prompt), the campaign settings and App admin rows. Code, routes and error codes keep 'backstory'. The stale e2e specs are brought up to date: backstory.spec.ts follows the current opening, and admin-superadmin.spec.ts calls adminBackstory.settings and adminBackstory.setDailyLimit."
+        depends_on: []
+        owns:
+          - src/components/backstory/**
+          - src/lib/backstory/**
+          - src/app/(gm)/campaigns/[campaignId]/backstory/**
+          - src/components/admin/lorekeeper/**
+          - src/components/admin/overview/text.ts
+          - src/components/config/sections/lorekeeper/**
+          - src/components/lorekeeper/drawer/index.tsx
+          - src/components/app-bar/nav.tsx
+          - src/lib/campaign-sections.ts
+          - src/lib/admin/features.ts
+          - src/lib/admin/config.ts
+          - src/lib/errors/backstory.ts
+          - src/app/(gm)/campaigns/[campaignId]/party/new/steps-5-9.tsx
+          - src/app/(gm)/campaigns/[campaignId]/party/[characterId]/sections/story.tsx
+          - convex/backstory.ts
+          - convex/backstoryRun.ts
+          - convex/backstorySummary.ts
+          - convex/backstoryFlags.ts
+          - convex/lib/backstory/**
+          - tests/unit/backstory/**
+          - tests/unit/backstory-web/**
+          - tests/fixtures/backstory/**
+          - tests/convex/backstory-*.test.ts
+          - tests/e2e/backstory.spec.ts
+          - tests/e2e/admin-superadmin.spec.ts
+          - docs/tasks/TASK-WV1-WEAVER.md
+        reads:
+          - .omc/plans/backstory-assistant.yaml
+          - docs/tasks/TASK-BS3-BACKSTORY-WEB.md
+          - src/components/lorekeeper/**
+        acceptance:
+          - no screen text names the assistant 'Backstory assistant' or uses 'Backstory' as its name; the page heading and nav entry say The Weaver
+          - the talker's prompt names itself the Weaver and still never writes the backstory for the player (unit test on the prompt)
+          - tests/e2e/backstory.spec.ts and tests/e2e/admin-superadmin.spec.ts pass when run alone
+          - pnpm lint:web, pnpm typecheck:web and vitest on the touched tests pass
+          - every test outside owns that asserts the old name is listed in the task file with its line
+      - id: UL1
+        beads: [dcm-p8b1]
+        goal: "A Universal VTT import turns each of the file's lights into one of the app's wall torch objects at the light's position with the file's range, on the imported map; the result message counts them instead of saying they were not imported."
+        depends_on: []
+        owns:
+          - src/lib/domain/combat-map/uvtt.ts
+          - convex/combatMapWalls.ts
+          - convex/lib/combatMapWalls.ts
+          - src/components/combat-map/maps/uvtt-import.tsx
+          - tests/unit/combat-map/uvtt.test.ts
+          - tests/convex/combat-map-uvtt.test.ts
+          - tests/e2e/combat-map-uvtt.spec.ts
+          - docs/tasks/TASK-UL1-UVTT-LIGHTS.md
+        reads:
+          - docs/tasks/TASK-UV1-UVTT-IMPORT.md
+          - src/lib/combat-map/**
+          - convex/combatMapEdit.ts
+          - convex/combatVision.ts
+          - convex/lib/validators/combatMaps.ts
+          - convex/tables/combatMaps.ts
+        acceptance:
+          - a file with lights imports one wall torch per light, moved by map_origin and clamped onto the map like wall points, within the map's object cap (lights over the cap are counted and reported, not silently dropped)
+          - the torch lights the map in vision as a hand-placed wall torch does (convex test)
+          - unit, convex and e2e uvtt tests pass; pnpm lint:web and pnpm typecheck:web pass
+      - id: AL1
+        beads: [dcm-tpbk]
+        goal: "Uploaded audio may be 100 MB per file and 2 GB per campaign, checked after upload as before; and when the GM ends a live combat map, the playlist attached to the world map starts for the table by itself, under the same guards as a map going live, while the world page's Play button stays."
+        depends_on: []
+        owns:
+          - src/lib/domain/audio/index.ts
+          - convex/audio.ts
+          - convex/lib/audio.ts
+          - convex/combatMaps.ts
+          - src/components/audio/**
+          - tests/unit/audio/**
+          - tests/convex/audio.test.ts
+          - tests/convex/audio-links.test.ts
+          - tests/e2e/audio-player.spec.ts
+          - docs/tasks/TASK-AL1-AUDIO-LIMITS-WORLD.md
+        reads:
+          - docs/tasks/TASK-AU1-AUDIO-SERVER.md
+          - docs/tasks/TASK-AU3-AUDIO-LINKS.md
+          - .omc/plans/audio-player-v2.yaml
+          - convex/tables/audio.ts
+          - docs/best-practices.md
+        acceptance:
+          - a 100 MB file is accepted and a larger one refused and deleted; a campaign at 2 GB refuses the next upload (convex tests assert ConvexError.data.code)
+          - ending a live combat map starts the world map's playlist; no link, an empty playlist, a soundboard or a full set of layers changes nothing (convex test)
+          - the screen text that names the limits shows the new numbers
+          - unit and convex audio tests and tests/e2e/audio-player.spec.ts pass; pnpm lint:web and pnpm typecheck:web pass
+      - id: DT1
+        beads: [dcm-7acn]
+        goal: "The Doom Track checkboxes on the Journey to Horizon dashboard have a target of at least 44 CSS px each (the clickable label counts), on touch and mouse screens, so axe target-size passes on them."
+        depends_on: []
+        owns:
+          - src/app/(gm)/campaigns/[campaignId]/trackers/horizon.tsx
+          - tests/e2e/horizon.spec.ts
+          - docs/tasks/TASK-DT1-DOOM-CHECKBOXES.md
+        reads:
+          - docs/tasks/TASK-ZT2-GLASS-TOUCH.md
+          - tests/e2e/visual/GLASS-G4.spec.ts
+          - tests/e2e/a11y.ts
+          - tests/e2e/zoom.ts
+        acceptance:
+          - each Doom Track checkbox's clickable target is at least 44 CSS px high and wide at 390x844 touch, 1024x768 touch and 1440x900 mouse (e2e, measured)
+          - axe target-size has no finding on #doom-1a, #doom-1a1, #doom-1a2, #doom-1a3 at 1440x900 (e2e)
+          - tests/e2e/horizon.spec.ts passes; pnpm lint:web and pnpm typecheck:web pass
+  - wave: 2
+    tracers:
+      - id: ZH1
+        beads: [dcm-jkxa.1]
+        goal: "The touch-safe screenshot helpers (setScreen, capture, touchFloor) live once in tests/e2e/zoom.ts and the nine GLASS specs import them; GLASS-G4's axe check no longer leaves out the Doom Track checkboxes."
+        depends_on: [DT1]
+        owns:
+          - tests/e2e/zoom.ts
+          - tests/e2e/visual/GLASS-G10.spec.ts
+          - tests/e2e/visual/GLASS-G13.spec.ts
+          - tests/e2e/visual/GLASS-G2.spec.ts
+          - tests/e2e/visual/GLASS-G3.spec.ts
+          - tests/e2e/visual/GLASS-G4.spec.ts
+          - tests/e2e/visual/GLASS-G5.spec.ts
+          - tests/e2e/visual/GLASS-G6.spec.ts
+          - tests/e2e/visual/GLASS-G7.spec.ts
+          - tests/e2e/visual/GLASS-G9.spec.ts
+          - docs/tasks/TASK-ZH1-ZOOM-HELPERS.md
+        reads:
+          - docs/tasks/TASK-ZT2-GLASS-TOUCH.md
+          - docs/testing.md
+        acceptance:
+          - no GLASS spec defines its own setScreen, capture or touchFloor
+          - each of the nine GLASS specs passes alone with E2E_VISUAL=1, G4 with no axe exclude
+          - pnpm lint:web and pnpm typecheck:web pass
