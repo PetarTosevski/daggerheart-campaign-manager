@@ -2,8 +2,7 @@
 # master, without pushing). Format: docs/workflow.md.
 # STATE OF THE DATA (checked 2027-01-02): actionLogSnapshots:moveBefore succeeded on dev (108 rows) and prod (37), no row
 # has `before`; outOfRange:unsetTableSetting succeeded on dev (9) and prod (3), no prod campaign has the field.
-# convex/_generated/api.d.ts is owned on purpose: each tracer deletes a finished migration module the file imports, so the
-# worktree does not typecheck until its entry goes. The waves are sequential, so the shared files never conflict.
+# convex/_generated/** is the orchestrator's: it regenerates it at each merge (each tracer deletes a migration module).
 title: Narrow two migrated fields
 plan: narrow-0102
 waves:
@@ -18,7 +17,6 @@ waves:
           - convex/lib/actionLog.ts
           - convex/cleanup.ts
           - convex/migrations/actionLogSnapshots.ts
-          - convex/_generated/api.d.ts
           - tests/convex/action-log.test.ts
           - tests/convex/cleanup.test.ts
           - tests/convex/fear-leaks.test.ts
@@ -42,7 +40,6 @@ waves:
           - convex/lib/validators/campaigns.ts
           - convex/campaignSettings.ts
           - convex/migrations/outOfRange.ts
-          - convex/_generated/api.d.ts
           - src/lib/config/campaign-settings.ts
           - src/lib/rules/registry.ts
           - src/lib/errors/config.ts

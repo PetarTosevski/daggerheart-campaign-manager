@@ -1,6 +1,6 @@
 /**
- * Config R2 (plan config; docs/tasks/TASK-CONFIG-R2.md): out-of-range actions with the table setting
- * `tableSettings.outOfRange: "refuse"` (user answer Q2 a).
+ * Config R2 (plan config; docs/tasks/TASK-CONFIG-R2.md): out-of-range actions with the House rule
+ * `ruleModes.outOfRange: "refuse"` (user answer Q2 a).
  *
  * - Core Rulebook p.103 (Range): "Anything beyond a character's Very Far range is Out of Range and usually can't be
  *   targeted." Whether a target outside the action's own band is refused or asked about is the table's choice.

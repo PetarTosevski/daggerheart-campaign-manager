@@ -261,8 +261,7 @@ export const RULES = [
     title: "Out-of-range targets",
     does: "A player's out-of-range attack waits for the GM to allow or refuse it.",
     refs: [CB(103)],
-    // Q12 a (user 2026-11-09): moved here from Campaign settings > At the table (`tableSettings.outOfRange`: `ask` is
-    // `book`, `refuse` is `refuse`; migrations/outOfRange:copyTableSetting). The book says "usually can't be targeted".
+    // Q12 a (user 2026-11-09): moved here from Campaign settings > At the table. The book says "usually can't be targeted".
     modes: [{ id: "book", label: "Ask the GM", notInBooks: false }, { id: "refuse", label: "Refuse", notInBooks: false }, MANUAL],
   },
 

@@ -305,7 +305,7 @@ export const REFUSALS: Record<RefusalCode, Entry> = {
 
   // --- the other combat codes (no board row; the domain's own words)
   CARD_NOT_IN_LOADOUT: plain("—", "Not in your loadout", combatActionMessages.CARD_NOT_IN_LOADOUT, { hint: "Swap it in from your vault first.", before: ["card-tag"] }),
-  // Config S0 code, thrown by R2 when the GM refuses out-of-range actions (`tableSettings.outOfRange: "refuse"`).
+  // Config S0 code, thrown by R2 when the GM refuses out-of-range actions (`ruleModes.outOfRange: "refuse"`).
   COMBAT_TARGET_OUT_OF_RANGE: plain("—", "Out of range", configMessages.COMBAT_TARGET_OUT_OF_RANGE),
   FEATURE_OFF: plain("—", "Switched off", adminMessages.FEATURE_OFF, { place: "toast" }),
   COMBAT_NOT_YOUR_CHARACTER: plain("—", "Not your character", combatActionMessages.COMBAT_NOT_YOUR_CHARACTER),

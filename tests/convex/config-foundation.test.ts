@@ -29,10 +29,10 @@ describe("config foundation (S0)", () => {
     const { t, gm, player, campaignId } = await withPlayer();
     await t.run((ctx) =>
       ctx.db.patch("campaigns", campaignId as Id<"campaigns">, {
-        tableSettings: { playersSeeFear: false, outOfRange: "refuse", sessionOpensOn: "combatMap" },
+        tableSettings: { playersSeeFear: false, sessionOpensOn: "combatMap" },
       }),
     );
-    const expected = { ...TABLE_SETTING_DEFAULTS, playersSeeFear: false, outOfRange: "refuse", sessionOpensOn: "combatMap" };
+    const expected = { ...TABLE_SETTING_DEFAULTS, playersSeeFear: false, sessionOpensOn: "combatMap" };
     expect((await gm.query(api.campaigns.get, { campaignId }))?.settings).toEqual(expected);
     expect((await player.query(api.campaigns.get, { campaignId }))?.settings).toEqual(expected);
   });

@@ -3,7 +3,6 @@ import { v } from "convex/values";
 import {
   FEAR_AT_START_CHOICES,
   LOREKEEPER_ASK_CHOICES,
-  OUT_OF_RANGE_CHOICES,
   SESSION_OPENS_ON_CHOICES,
 } from "../../../src/lib/config/campaign-settings";
 import { FRAME_IDS } from "../../../src/lib/frames/index";
@@ -34,7 +33,6 @@ export const campaignOptionsValidator = v.object({
   witherPersists: v.boolean(),
 });
 
-export const outOfRangeValidator = v.union(...OUT_OF_RANGE_CHOICES.map((c) => v.literal(c)));
 export const lorekeeperAskValidator = v.union(...LOREKEEPER_ASK_CHOICES.map((c) => v.literal(c)));
 export const fearAtStartValidator = v.union(...FEAR_AT_START_CHOICES.map((c) => v.literal(c)));
 export const sessionOpensOnValidator = v.union(...SESSION_OPENS_ON_CHOICES.map((c) => v.literal(c)));
@@ -42,7 +40,6 @@ export const sessionOpensOnValidator = v.union(...SESSION_OPENS_ON_CHOICES.map((
 /** Every table setting, resolved (`resolveTableSettings` in `src/lib/config/campaign-settings.ts`). */
 export const tableSettingsValidator = v.object({
   playersSeeFear: v.boolean(),
-  outOfRange: outOfRangeValidator,
   spotlightToPlayers: v.boolean(),
   lorekeeperWeb: v.boolean(),
   lorekeeperAsk: lorekeeperAskValidator,
@@ -58,7 +55,6 @@ export const tableSettingsValidator = v.object({
  */
 export const storedTableSettingsValidator = v.object({
   playersSeeFear: v.optional(v.boolean()),
-  outOfRange: v.optional(outOfRangeValidator),
   spotlightToPlayers: v.optional(v.boolean()),
   lorekeeperWeb: v.optional(v.boolean()),
   lorekeeperAsk: v.optional(lorekeeperAskValidator),

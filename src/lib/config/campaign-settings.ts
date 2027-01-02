@@ -6,12 +6,10 @@
  * No clock field: the user kept the day and night clock manual (config Q4 d).
  */
 
-export const OUT_OF_RANGE_CHOICES = ["ask", "refuse"] as const;
 export const LOREKEEPER_ASK_CHOICES = ["everyone", "gm"] as const;
 export const FEAR_AT_START_CHOICES = ["carry", "pcs"] as const;
 export const SESSION_OPENS_ON_CHOICES = ["journal", "combatMap"] as const;
 
-export type OutOfRange = (typeof OUT_OF_RANGE_CHOICES)[number];
 export type LorekeeperAsk = (typeof LOREKEEPER_ASK_CHOICES)[number];
 export type FearAtStart = (typeof FEAR_AT_START_CHOICES)[number];
 export type SessionOpensOn = (typeof SESSION_OPENS_ON_CHOICES)[number];
@@ -20,8 +18,6 @@ export type SessionOpensOn = (typeof SESSION_OPENS_ON_CHOICES)[number];
 export type TableSettings = {
   /** At the table: players see the GM's Fear pool (Q3: off = every pool number shows "?"). */
   playersSeeFear: boolean;
-  /** At the table: a player's out-of-range action asks the GM (today's pending request) or is refused (Q2 a). */
-  outOfRange: OutOfRange;
   /** At the table: players see the Journal's spotlight balance (Q5 a). */
   spotlightToPlayers: boolean;
   /** Lorekeeper: may search the internet when the books don't say (the campaign's gate on `webSearch`). */
@@ -49,7 +45,6 @@ export type TableSettingKey = keyof TableSettings;
 /** The defaults: each one is today's behaviour where the setting already exists in practice. */
 export const TABLE_SETTING_DEFAULTS: Readonly<TableSettings> = Object.freeze({
   playersSeeFear: true,
-  outOfRange: "ask",
   spotlightToPlayers: false,
   lorekeeperWeb: true,
   lorekeeperAsk: "everyone",

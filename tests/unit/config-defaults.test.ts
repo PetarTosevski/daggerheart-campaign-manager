@@ -22,7 +22,6 @@ describe("table settings (config S0)", () => {
   it("defaults keep today's behaviour", () => {
     expect(TABLE_SETTING_DEFAULTS).toEqual({
       playersSeeFear: true,
-      outOfRange: "ask",
       spotlightToPlayers: false,
       lorekeeperWeb: true,
       lorekeeperAsk: "everyone",
@@ -50,10 +49,10 @@ describe("table settings (config S0)", () => {
   });
 
   it("never mutates the defaults", () => {
-    const resolved = resolveTableSettings({ outOfRange: "refuse" });
+    const resolved = resolveTableSettings({ lorekeeperAsk: "gm" });
     resolved.playersSeeFear = false;
     expect(TABLE_SETTING_DEFAULTS.playersSeeFear).toBe(true);
-    expect(TABLE_SETTING_DEFAULTS.outOfRange).toBe("ask");
+    expect(TABLE_SETTING_DEFAULTS.lorekeeperAsk).toBe("everyone");
   });
 });
 
