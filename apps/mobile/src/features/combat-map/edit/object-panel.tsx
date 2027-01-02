@@ -34,7 +34,7 @@ export function CombatObjectPanel({
   const label = sprites.nameOf(object) ?? objectLabel(object.kind);
   const effective = sightOf({ kind: object.kind, sight: object.sight ?? null, traits, open: object.open ?? null });
   const fallback: SightMode = traits?.sight ?? (SIGHT_DEFAULTS as Readonly<Record<string, SightMode>>)[object.kind as ObjectKind] ?? "none";
-  const reach = mapLightReach({ kind: object.kind, traits });
+  const reach = mapLightReach({ kind: object.kind, traits, dimReach: object.dimReach });
   const lit = object.lit !== false;
 
   return (

@@ -7,10 +7,11 @@ import type { Brush, PlaceableKind } from "../../../../../../src/components/comb
 
 export type EditTool = "pan" | "terrain" | "object" | "block" | "eraseTerrain" | "eraseBlock";
 
-const PAINTER_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "object"]);
+/** Tools for a painted map only: an uploaded image has no terrain. Its objects are drawn on it, so their tool works there. */
+const PAINTED_MAP_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["terrain", "eraseTerrain"]);
 
 export function toolFor(tool: EditTool, isImage: boolean): EditTool {
-  return isImage && PAINTER_TOOLS.has(tool) ? "pan" : tool;
+  return isImage && PAINTED_MAP_TOOLS.has(tool) ? "pan" : tool;
 }
 
 export type EditorState = {

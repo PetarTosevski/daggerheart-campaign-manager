@@ -72,3 +72,12 @@ test("picking a setting calls combatMapStyle:setSetting", async () => {
   await fireEvent.press(screen.getByText("Forest"));
   expect(calls).toEqual([{ campaignId: id, mapId: live._id, setting: { builtin: "forest" } }]);
 });
+
+test("an uploaded image map offers the Objects tool, without the terrain tools (dcm-p8b1.3)", async () => {
+  const image = liveLayout({ source: "image", image: { url: "https://example.test/map.png", grid: { cell: 50, offsetX: 0, offsetY: 0 } } });
+  const screen = await renderAsGm(<CombatEditTools campaignId={id} isGm layout={image} view={view} />, { queries: editSlotQueries(image) });
+  expect(screen.queryByRole("button", { name: "Terrain" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Erase terrain" })).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Objects" }));
+  expect(screen.getByTestId("combat-edit-palette")).toBeTruthy();
+});

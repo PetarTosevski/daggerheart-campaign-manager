@@ -28,7 +28,7 @@ import { useSpriteEditing } from "./use-sprite-editing";
 const TOOLS: readonly { tool: EditTool; label: string; painted: boolean }[] = [
   { tool: "pan", label: "Move view", painted: false },
   { tool: "terrain", label: "Terrain", painted: true },
-  { tool: "object", label: "Objects", painted: true },
+  { tool: "object", label: "Objects", painted: false },
   { tool: "block", label: "Block sight", painted: false },
   { tool: "eraseTerrain", label: "Erase terrain", painted: true },
   { tool: "eraseBlock", label: "Clear sight", painted: false },
@@ -104,7 +104,7 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
         <Text accessibilityRole="header" style={editStyles.title}>
           Edit by hand
         </Text>
-        <Text style={editStyles.hint}>Paint terrain, place objects, and edit sight on the map below.</Text>
+        <Text style={editStyles.hint}>{isImage ? "Place objects and edit sight on the map below." : "Paint terrain, place objects, and edit sight on the map below."}</Text>
         <View accessibilityRole="toolbar" style={editStyles.row}>
           {tools.map((t) => (
             <Button

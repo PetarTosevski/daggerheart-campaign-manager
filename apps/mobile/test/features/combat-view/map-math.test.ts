@@ -67,6 +67,15 @@ describe("paint budget inputs (dcm-gdzi.14)", () => {
     expect(paintKey(liveLayout({ seed: 10 }))).not.toBe(paintKey(a));
     expect(paintKey(liveLayout({ source: "image" }))).toBeNull();
   });
+
+  test("an image map with objects repaints when an object changes, and only then (dcm-p8b1.3)", () => {
+    const image = (overrides: Parameters<typeof liveLayout>[0] = {}) =>
+      liveLayout({ source: "image", objects: [{ _id: "o1", kind: "walltorch", x: 1, y: 1, r: 0.5, rot: 0 }] as never, ...overrides });
+    const key = paintKey(image());
+    expect(key).not.toBeNull();
+    expect(paintKey(image({ name: "Renamed", updatedAt: 99 }))).toBe(key);
+    expect(paintKey(image({ objects: [{ _id: "o1", kind: "walltorch", x: 2, y: 1, r: 0.5, rot: 0 }] as never }))).not.toBe(key);
+  });
 });
 
 describe("image maps (dcm-gdzi.11)", () => {

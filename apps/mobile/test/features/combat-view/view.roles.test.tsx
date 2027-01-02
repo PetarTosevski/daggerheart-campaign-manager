@@ -115,6 +115,18 @@ test("a player on an uploaded image map still gets fog, and nothing is painted f
   expect(paintStats.base).toBe(0);
 });
 
+test("an uploaded image map's objects are painted once and drawn over the image (dcm-p8b1.3)", async () => {
+  const image = liveLayout({
+    source: "image",
+    image: { url: "https://example.test/map.png", grid: { cell: 50, offsetX: 0, offsetY: 0 } },
+    objects: [{ _id: "o1", kind: "walltorch", x: 1, y: 1, r: 0.5, rot: 0 }] as never,
+  });
+  const screen = await settle(renderAsGm(screenFor(), { queries: { ...gmQueries, [fn(api.combatMaps.live)]: image } }));
+  await layoutViewport(screen);
+  await waitFor(() => expect(paintStats.base).toBe(1));
+  await waitFor(() => expect(screen.getAllByTestId("skia-image", { includeHiddenElements: true })).toHaveLength(2));
+});
+
 test("a player's view writes markSeen and markExplored once, like the website (dcm-gdzi.12)", async () => {
   const seen = new Uint8Array(64);
   seen[0] = 1;

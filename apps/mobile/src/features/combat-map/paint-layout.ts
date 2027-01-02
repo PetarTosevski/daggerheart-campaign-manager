@@ -1,4 +1,4 @@
-import { paintMap } from "../../../../../src/lib/combat-map/painter";
+import { paintMap, paintObjectsOver } from "../../../../../src/lib/combat-map/painter";
 import { paintMap as paintSpriteMap, mapUrls, prepareMap } from "../../../../../src/lib/combat-map/sprites/painter";
 import { renderShadow, type ShadowCanvas } from "../../../../../src/lib/combat-map/sprites/shadows";
 import { decodeCells } from "../../../../../src/components/combat-map/map-view/cells";
@@ -26,11 +26,11 @@ export function baseCell(w: number, h: number): number {
 
 /**
  * What the painter reads from a layout, as text: equal keys paint the same picture. Tokens, the name, `live`,
- * `updatedAt` and the GM's fog marks are left out, so a token move or a fog brush never repaints the map. Null for
- * an uploaded image map (drawn from its file, not painted).
+ * `updatedAt` and the GM's fog marks are left out, so a token move or a fog brush never repaints the map. An
+ * uploaded image map is drawn from its file and only its objects are painted (dcm-p8b1.3): null when it has none.
  */
 export function paintKey(layout: CombatMapLayout): string | null {
-  if (layout.source === "image") return null;
+  if (layout.source === "image") return layout.objects.length === 0 ? null : JSON.stringify([layout._id, layout.w, layout.h, layout.seed, layout.objects]);
   return JSON.stringify([
     layout._id,
     layout.w,
@@ -48,7 +48,10 @@ export function paintKey(layout: CombatMapLayout): string | null {
   ]);
 }
 
-/** The painted base map: one Skia image of the map's squares only (no fog margin), `cell` pixels a square. */
+/**
+ * The painted base map: one Skia image of the map's squares only (no fog margin), `cell` pixels a square. An uploaded
+ * image map's holds its objects alone and is transparent elsewhere.
+ */
 export type BaseImage = { image: SkImage; cell: number; width: number; height: number };
 
 function solidCanvas(skia: SkiaApi, width: number, height: number, fill: string): SkiaMapCanvas {
@@ -90,13 +93,30 @@ function stubSpriteArt(skia: SkiaApi): SpriteArt {
   };
 }
 
+/** An uploaded image map's objects on a transparent canvas, as the website draws them over the image (dcm-p8b1.3). */
+export async function paintObjectsCanvas(layout: CombatMapLayout): Promise<{ canvas: SkiaMapCanvas; cell: number }> {
+  const skia = await loadSkia();
+  const cell = baseCell(layout.w, layout.h);
+  const canvas = new SkiaMapCanvas(skia, layout.w * cell, layout.h * cell);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Skia surface has no 2d context");
+  paintObjectsOver(ctx as unknown as CanvasRenderingContext2D, toPaintSpec(layout), { cell });
+  return { canvas, cell };
+}
+
 /**
- * Paints the map's terrain and objects once with the website's painters (Classic or Sprites) and returns the result
+ * Paints the map's terrain and objects (an uploaded image map: its objects only) once with the website's painters (Classic or Sprites) and returns the result
  * as a Skia image. The pixels stay in Skia: no copy into JavaScript, and the screen draws the image under a transform
  * every frame without painting again.
  */
 export async function paintBase(layout: CombatMapLayout): Promise<BaseImage> {
   const started = Date.now();
+  if (layout.source === "image") {
+    const { canvas, cell } = await paintObjectsCanvas(layout);
+    paintStats.base += 1;
+    paintStats.lastBaseMs = Date.now() - started;
+    return { image: canvas.snapshot(), cell, width: canvas.width, height: canvas.height };
+  }
   const skia = await loadSkia();
   const cell = baseCell(layout.w, layout.h);
   const canvas = new SkiaMapCanvas(skia, layout.w * cell, layout.h * cell);

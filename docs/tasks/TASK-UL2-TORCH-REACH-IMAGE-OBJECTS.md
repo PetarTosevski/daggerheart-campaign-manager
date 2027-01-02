@@ -7,6 +7,8 @@ and dim light to 8, keeping the app's 1:2 ratio" and "Draw objects, and allow ad
 
 ## Still open (files outside this tracer)
 
+All of these were closed on 2027-01-02 (dcm-p8b1.1, dcm-p8b1.2, dcm-p8b1.3); kept as the record of what was missing.
+
 - **Copy, paste and duplicate drop the reach.** A pasted imported torch gets the standard 6 / 12. The editor re-creates a
   copy from `ObjectSpec` (`specOf`, `src/components/combat-map/editor/history.ts`), which does not list `dimReach`, through
   `addObject`. Needs: `dimReach` in `ObjectSpec` and `specOf`, sent by `use-edit-mutations.ts`, and an optional

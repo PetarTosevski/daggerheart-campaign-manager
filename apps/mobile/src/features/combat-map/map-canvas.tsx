@@ -23,12 +23,14 @@ const NO_WALLS: readonly MapWall[] = [];
 /** Repaints the base map only when the painter's input changes (`paintKey`), never for tokens, fog or gestures. */
 function useBaseImage(layout: CombatMapLayout): BaseImage | null {
   const key = paintKey(layout);
-  const [painted, setPainted] = useState<{ key: string; base: BaseImage } | null>(null);
+  // The image map whose objects a picture holds, or null for a painted map.
+  const over = layout.source === "image" ? layout._id : null;
+  const [painted, setPainted] = useState<{ over: string | null; base: BaseImage } | null>(null);
   useEffect(() => {
     if (key === null) return;
     let cancelled = false;
     void paintBase(layout).then((base) => {
-      if (!cancelled) setPainted({ key, base });
+      if (!cancelled) setPainted({ over, base });
     });
     return () => {
       cancelled = true;
@@ -37,6 +39,8 @@ function useBaseImage(layout: CombatMapLayout): BaseImage | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   if (key === null || painted === null) return null;
+  // A painted map's picture would cover an uploaded image, and one image map's objects do not belong on another.
+  if (painted.over !== over) return null;
   // Keep showing the previous picture until the new one is ready (no flash on a door or object change).
   return painted.base;
 }
@@ -77,8 +81,8 @@ export type CombatMapStageProps = {
 };
 
 /**
- * The live combat map (dcm-gdzi.14): one Skia canvas draws the base map (painted once per layout change), an uploaded
- * image inside its grid, the drawn walls (ME12, painted once per wall change), and the fog image (built once per mask change) under a group transform that follows the
+ * The live combat map (dcm-gdzi.14): one Skia canvas draws the base map (painted once per layout change) or an uploaded
+ * image inside its grid with the map's objects over it, the drawn walls (ME12, painted once per wall change), and the fog image (built once per mask change) under a group transform that follows the
  * shared pan/zoom view; tokens are an RN layer moved by the same shared value. A drag or pinch re-renders nothing.
  */
 export function CombatMapStage({ label, layout, tokens, fog, pad, handlers, overlay, paintOver, walls }: CombatMapStageProps) {
@@ -108,12 +112,12 @@ export function CombatMapStage({ label, layout, tokens, fog, pad, handlers, over
           <Canvas style={StyleSheet.absoluteFill} testID="combat-map-canvas">
             <Group transform={map.transform}>
               <Rect x={0} y={0} width={w} height={h} color={OFF_MAP} />
-              {base ? <Image image={base.image as unknown as RnSkImage} x={0} y={0} width={w} height={h} fit="fill" /> : null}
               {uploaded && imageRect ? (
                 <Group clip={{ x: 0, y: 0, width: w, height: h }}>
                   <Image image={uploaded} x={imageRect.x} y={imageRect.y} width={imageRect.w} height={imageRect.h} fit="fill" />
                 </Group>
               ) : null}
+              {base ? <Image image={base.image as unknown as RnSkImage} x={0} y={0} width={w} height={h} fit="fill" /> : null}
               {wallsPicture ? (
                 <Image
                   image={wallsPicture.image as unknown as RnSkImage}

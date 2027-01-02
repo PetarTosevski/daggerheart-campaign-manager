@@ -91,3 +91,34 @@ test("a drag that starts off every object pans instead, and moves nothing", asyn
   expect(calls.move).toBeUndefined();
   expect(calls.add).toBeUndefined();
 });
+
+test("on an uploaded image map the Objects tool picks an imported torch and adds objects; the panel names the torch's own reach (dcm-p8b1.3)", async () => {
+  const image = liveLayout({
+    source: "image",
+    image: { url: "https://example.test/map.png", grid: { cell: 50, offsetX: 0, offsetY: 0 } },
+    objects: [{ _id: "torch-1" as Id<"combatMapObjects">, kind: "walltorch", x: 1, y: 1, r: 0.5, rot: 0, dimReach: 5 }],
+  });
+  const added: unknown[] = [];
+  const screen = await renderAsGm(<CombatEditTools campaignId={id} isGm layout={image} view={playerViewOk()} />, {
+    queries: editSlotQueries(image),
+    mutations: {
+      [fn(api.combatMapEdit.addObject)]: (args) => {
+        added.push(args);
+        return { objectId: "obj-new" };
+      },
+    },
+  });
+  await fireEvent.press(screen.getByText("Objects"));
+  const tap = async (x: number, y: number) => {
+    const { pan } = mapGestures();
+    await act(async () => {
+      pan.onBegin({ x, y });
+      pan.onEnd({ x, y, translationX: 0, translationY: 0 });
+    });
+  };
+  await tap(1, 1);
+  expect(screen.getByText("At night: clear to 2.5 squares, dim to 5.")).toBeTruthy();
+  await tap(3.4, 3.4);
+  expect(added).toHaveLength(1);
+  expect(added[0]).toMatchObject({ campaignId: id, mapId: image._id });
+});

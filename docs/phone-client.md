@@ -123,6 +123,8 @@ Check on a real iPhone and a mid-range Android phone (not done; no simulator in 
 - [ ] Token initials stay readable at full zoom (the token layer is scaled by a transform).
 - [ ] A player sees fog on a generated map and on an uploaded image map; the image lines up with the tokens'
       squares; explored areas stay after the character walks away and come back after reopening the app.
+- [ ] On an uploaded image map, torches and other objects are drawn on the image (GM and player), sit on the right
+      squares, and the GM can add, drag and delete them with Edit's Objects tool.
 - [ ] The GM sees every token (adversaries included) and no fog.
 - [ ] The dim-light badge shows in dim light with Darkness on Book and not on Manual.
 - [ ] The dock scrolls when panels are open and the map keeps at least 240 pt.
