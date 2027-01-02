@@ -31,6 +31,7 @@ export const tableSettingChangeValidator = v.union(
   v.object({ key: v.literal("sessionOpensOn"), value: sessionOpensOnValidator }),
   v.object({ key: v.literal("autoSessionLog"), value: v.boolean() }),
   v.object({ key: v.literal("backstorySecrets"), value: v.boolean() }),
+  v.object({ key: v.literal("aiEnabled"), value: v.boolean() }),
 );
 
 export type TableSettingChange = Infer<typeof tableSettingChangeValidator>;

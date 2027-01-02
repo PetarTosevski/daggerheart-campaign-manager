@@ -52,6 +52,8 @@ type Props = {
   pending: SettingRef | null;
   onPending: (setting: SettingRef | null) => void;
   disabled: boolean;
+  /** False while the campaign keeps AI off: the first option then doesn't speak of Claude. Default true. */
+  aiOn?: boolean;
 };
 
 /**
@@ -60,7 +62,7 @@ type Props = {
  * with `combatMapStyle.setSetting` (optimistic, D7); before the first map it is kept for the first generation. After
  * a generation that Claude or the keywords chose, the first option reads "Let Claude choose (chose: Forest)".
  */
-export function SettingSelect({ campaignId, mapId, setting, settingPicked, generated, pending, onPending, disabled }: Props) {
+export function SettingSelect({ campaignId, mapId, setting, settingPicked, generated, pending, onPending, disabled, aiOn = true }: Props) {
   const options = useQuery(api.combatMapStyle.settings, { campaignId });
   const [error, setError] = useState<string | null>(null);
   const setSetting = useMutation(api.combatMapStyle.setSetting).withOptimisticUpdate((store, args) => {
@@ -94,7 +96,7 @@ export function SettingSelect({ campaignId, mapId, setting, settingPicked, gener
     <label className="cm-scene-field">
       <span className="cm-lbl">Setting</span>
       <select className="cm-in cm-scene-setting" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        <option value={CLAUDE}>{chose ? `Let Claude choose (chose: ${chose})` : "Let Claude choose"}</option>
+        <option value={CLAUDE}>{!aiOn ? "From the map’s name" : chose ? `Let Claude choose (chose: ${chose})` : "Let Claude choose"}</option>
         {missing ? <option value={missing}>{setting ? (labelOf(setting, options) ?? "Unknown setting") : "Unknown setting"}</option> : null}
         <optgroup label="Settings">
           {builtin.map((s) => (

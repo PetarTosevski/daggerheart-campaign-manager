@@ -30,6 +30,7 @@ import {
 import { SessionTally, Spotlight } from "@/components/journal/tally";
 import { ThreadsRaised } from "@/components/journal/threads";
 import { Card, Chip, SlotBoundary } from "@/components/journal/ui";
+import { useAiOn } from "@/lib/campaign-ai";
 import { frameName } from "@/lib/campaign-display";
 
 import { api } from "../../../../../../convex/_generated/api";
@@ -207,10 +208,12 @@ function JournalBody({ campaign, isGm }: { campaign: CampaignSummary; isGm: bool
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  // The Scribe goes while the campaign keeps AI off (plan ai-switch); `?tab=overseer` then opens Sessions.
+  const aiOn = useAiOn();
   const sessions = useSessionList(campaignId);
   const pageCount = useNotesPageCount(campaignId);
 
-  const tab = parseTab(params.get("tab"), isGm);
+  const tab = parseTab(params.get("tab"), isGm, aiOn);
   const view = parseSessionView(params.get("sv"), isGm);
   const urlId = params.get("s");
   const defaultId = defaultSessionId(sessions);
@@ -255,7 +258,7 @@ function JournalBody({ campaign, isGm }: { campaign: CampaignSummary; isGm: bool
       </header>
       <div className="jr-tabbar">
         <SubTabs
-          tabs={journalTabsFor(isGm)}
+          tabs={journalTabsFor(isGm, aiOn)}
           tab={tab}
           onTab={(next) => navigate({ tab: next === "sessions" ? null : next })}
           sessionCount={sessions?.length}

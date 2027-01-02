@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useId, useState } from "react";
 
 import type { FurnishScope } from "@/lib/combat-map/furnish";
+import { useAiOn } from "@/lib/campaign-ai";
 import { errorMessage } from "@/lib/convex-errors";
 
 import { api } from "../../../../convex/_generated/api";
@@ -18,9 +19,13 @@ export function scopeAfter(box: "floor" | "room", on: boolean): FurnishScope {
 /**
  * The GM's Combat Map setting "AI furnishing" (plan map-editor ME11; user decision 2026-11-13): Furnish always places
  * objects; "Floor" lets it paint the room's floor and "Whole room" also inner walls and doors (it includes the floor,
- * so Floor stays ticked while it is). Campaign-wide, stored on the campaign (`combatMapFurnish.setScope`).
+ * so Floor stays ticked while it is). Gone while the campaign keeps AI off. Campaign-wide, stored on the campaign (`combatMapFurnish.setScope`).
  */
 export function FurnishSetting({ campaignId }: { campaignId: Id<"campaigns"> }) {
+  return useAiOn() ? <Scope campaignId={campaignId} /> : null;
+}
+
+function Scope({ campaignId }: { campaignId: Id<"campaigns"> }) {
   const current = useQuery(api.combatMapFurnish.settings, { campaignId });
   const set = useMutation(api.combatMapFurnish.setScope).withOptimisticUpdate((store, { scope }) => {
     if (store.getQuery(api.combatMapFurnish.settings, { campaignId }) !== undefined) store.setQuery(api.combatMapFurnish.settings, { campaignId }, { scope });

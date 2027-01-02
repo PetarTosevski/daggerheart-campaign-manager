@@ -35,6 +35,11 @@ export type TableSettings = {
    * backstory-assistant, BS2). Off: the notes are not read and no flag is written.
    */
   backstorySecrets: boolean;
+  /**
+   * AI: the campaign uses AI (plan ai-switch; user 2027-01-02). Off: the Lorekeeper, The Weaver, The Scribe, the map
+   * generator and Furnish are hidden and refused. Photo import and ruling matching ignore it.
+   */
+  aiEnabled: boolean;
 };
 
 /** What a campaign stores: any field may be unset. */
@@ -52,6 +57,7 @@ export const TABLE_SETTING_DEFAULTS: Readonly<TableSettings> = Object.freeze({
   sessionOpensOn: "journal",
   autoSessionLog: true,
   backstorySecrets: true,
+  aiEnabled: true,
 });
 
 export const TABLE_SETTING_KEYS = Object.keys(TABLE_SETTING_DEFAULTS) as TableSettingKey[];

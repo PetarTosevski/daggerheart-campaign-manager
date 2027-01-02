@@ -3,7 +3,7 @@ import { v, type Infer } from "convex/values";
 import { appError } from "../src/lib/errors/app-error";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { featureOn, requireFeature } from "./lib/features";
+import { requireWeaver, weaverOn } from "./lib/backstory/settings";
 import { gmMutation, gmQuery } from "./lib/functions";
 
 /**
@@ -45,7 +45,7 @@ export const list = gmQuery({
   args: {},
   returns: v.array(flagView),
   handler: async (ctx) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const flags = await openFlags(ctx, ctx.campaign._id, LISTED);
     return Promise.all(
       flags.map(async ({ _id, userId, conversationId, text, createdAt }): Promise<BackstoryFlagView> => {
@@ -61,7 +61,7 @@ export const list = gmQuery({
 export const count = gmQuery({
   args: {},
   returns: v.number(),
-  handler: async (ctx) => ((await featureOn(ctx, ctx.user, "backstory")) ? (await openFlags(ctx, ctx.campaign._id, COUNT_MAX)).length : 0),
+  handler: async (ctx) => ((await weaverOn(ctx)) ? (await openFlags(ctx, ctx.campaign._id, COUNT_MAX)).length : 0),
 });
 
 /** Takes a flag off the list for every GM of the campaign. One already dismissed stays as it is. */
@@ -69,7 +69,7 @@ export const dismiss = gmMutation({
   args: { flagId: v.id("backstoryFlags") },
   returns: v.null(),
   handler: async (ctx, { flagId }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const flag = await ctx.db.get("backstoryFlags", flagId);
     if (flag === null || flag.campaignId !== ctx.campaign._id) throw appError("NOT_FOUND");
     if (flag.dismissedAt === undefined) await ctx.db.patch("backstoryFlags", flag._id, { dismissedAt: Date.now() });

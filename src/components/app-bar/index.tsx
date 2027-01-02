@@ -13,6 +13,8 @@ import { SoundBarButton } from "@/components/audio/bar-button";
 import { SlotBoundary } from "@/components/party/session/boundary";
 import { SigilIcon } from "@/components/lorekeeper/sigil";
 
+import { useAiOn } from "@/lib/campaign-ai";
+
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CampaignSettingsButton, PreferencesButton } from "./account";
@@ -188,6 +190,7 @@ function useHiddenBar() {
 /** The Combat Map's chrome: the app bar (tablet and desktop), the art header (phone) and the page under them. */
 export function CombatAppBarFrame({ campaignId, isGm, header, onPlayers, settings = true, children }: Props) {
   const { hidden, hide, show, fullScreenButton, showButton } = useHiddenBar();
+  const aiOn = useAiOn();
   return (
     <div className="cab-frame" data-bar-hidden={hidden ? "" : undefined} data-testid="combat-app-frame">
       {hidden ? null : (
@@ -200,9 +203,11 @@ export function CombatAppBarFrame({ campaignId, isGm, header, onPlayers, setting
             <LiveNav campaignId={campaignId} isGm={isGm} />
           </SlotBoundary>
           <span className="ab-r">
-            <SlotBoundary fallback={<LorekeeperLink campaignId={campaignId} />}>
-              <LorekeeperPill campaignId={campaignId} />
-            </SlotBoundary>
+            {aiOn ? (
+              <SlotBoundary fallback={<LorekeeperLink campaignId={campaignId} />}>
+                <LorekeeperPill campaignId={campaignId} />
+              </SlotBoundary>
+            ) : null}
             {/* Plan audio-player-v2 AV2: the sound dock's button (on the map it has no floating pill). */}
             <SoundBarButton />
             <BrandButton ref={fullScreenButton} variant="tool" icon aria-label={FULL_SCREEN_LABEL} onClick={hide}>

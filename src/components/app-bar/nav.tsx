@@ -7,6 +7,7 @@ import { memo, useEffect, useState } from "react";
 
 import { SlotBoundary } from "@/components/party/session/boundary";
 import { CAMPAIGN_SECTIONS, visibleToPlayers, type CampaignSection } from "@/lib/campaign-sections";
+import { useAiOn } from "@/lib/campaign-ai";
 import { useFeature } from "@/lib/use-feature";
 import { cn } from "@/lib/utils";
 
@@ -73,7 +74,8 @@ type NavProps = {
 /**
  * The campaign navigation ('Campaign sections'). Full prefetch of every tab (PF1, user answer Q3) starts once the page
  * is idle, so the tabs' payloads and code do not compete with the open page's own; until then the default prefetch
- * fetches the shell down to the loading boundary. Backstory follows its feature switch; the nav never fails with it.
+ * fetches the shell down to the loading boundary. Backstory follows its feature switch; the nav never fails with it. While
+ * the campaign keeps AI off, the Lorekeeper and Backstory are left out.
  */
 export const CampaignNav = memo(function CampaignNav(props: NavProps) {
   return (
@@ -90,11 +92,12 @@ function FeatureNav(props: NavProps) {
 function NavLinks({ campaignId, isGm, variant, liveMap = false, withBackstory }: NavProps & { withBackstory: boolean }) {
   const pathname = usePathname();
   const fullPrefetch = useAfterIdle();
+  const aiOn = useAiOn();
   const base = `/campaigns/${campaignId}`;
   const bar = variant === "bar";
   return (
     <nav aria-label="Campaign sections" className={bar ? "ab-nav" : "flex flex-wrap gap-1 rounded-xl bg-black/35 p-1"}>
-      {navSections(isGm, { withLorekeeper: !bar, withBackstory }).map((section) => {
+      {navSections(isGm, { withLorekeeper: !bar && aiOn, withBackstory: withBackstory && aiOn }).map((section) => {
         const href = section.slug ? `${base}/${section.slug}` : base;
         const current = pathname === href;
         const live = bar && liveMap && section.slug === COMBAT_MAP_SLUG;

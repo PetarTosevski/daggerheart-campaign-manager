@@ -10,6 +10,10 @@ books in **App admin** (`/admin`, see `docs/deploy.md` "App admin" for naming th
 `docs/tasks/TASK-D13-L0.md` to `TASK-D13-L12.md` and the config tracers (`docs/tasks/TASK-CONFIG-AD6.md`, `AD7`,
 `AD8`, `AD12`, `LB1`, `PDF0`, `AU3`, `AU8`); the tables are in `docs/data-model.md`.
 
+A GM can turn AI off for a whole campaign in **Campaign settings › AI** (`tableSettings.aiEnabled`, on by default).
+The Lorekeeper then disappears there and refuses with `AI_OFF`; its conversations stay stored and return when AI is
+turned on again. Matching a new table ruling to the House rules still runs (user 2027-01-02).
+
 ## What you need
 
 1. The D13 functions deployed (`npx convex dev` for the dev deployment, `npx convex deploy` for production).

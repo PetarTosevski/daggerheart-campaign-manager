@@ -2,7 +2,7 @@
 
 import "../config.css";
 
-import { BookOpen, Check, Clock, FlaskConical, Library, ScrollText, Table2, Users, X, type LucideIcon } from "lucide-react";
+import { BookOpen, Check, Clock, FlaskConical, Library, type LucideIcon, ScrollText, Sparkles, Table2, Users, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Suspense, useEffect, useId, useRef, useState, type ComponentType } from "react";
@@ -11,7 +11,7 @@ import { BrandButton } from "@/components/brand/buttons";
 import { SlotBoundary } from "@/components/party/session/boundary";
 
 import type { CampaignSummary } from "../../../../convex/campaigns";
-import { SETTINGS_FOOTER, SETTINGS_SECTIONS, SETTINGS_TITLE, type SettingsSection, type SettingsSectionProps } from "../slots";
+import { SETTINGS_FOOTER, sectionsFor, SETTINGS_SECTIONS, SETTINGS_TITLE, type SettingsSection, type SettingsSectionProps } from "../slots";
 import { closeSettings, openSettings, useSettingsSection } from "./url";
 
 /** The board's section icons (table, book, people, Lorekeeper book, clock). */
@@ -20,6 +20,7 @@ const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   rules: ScrollText,
   expansions: Library,
   players: Users,
+  ai: Sparkles,
   lorekeeper: BookOpen,
   sessions: Clock,
 };
@@ -44,6 +45,7 @@ const LAZY_SECTION: Record<SettingsSection, () => SectionSlot> = {
   rules: () => dynamic(() => import("../sections/rules").then((m) => m.HouseRulesSection), { loading: SectionLoading }),
   expansions: () => dynamic(() => import("../sections/expansions").then((m) => m.ExpansionsSection), { loading: SectionLoading }),
   players: () => dynamic(() => import("../sections/players").then((m) => m.PlayersSection), { loading: SectionLoading }),
+  ai: () => dynamic(() => import("../sections/ai").then((m) => m.AiSection), { loading: SectionLoading }),
   lorekeeper: () => dynamic(() => import("../sections/lorekeeper").then((m) => m.LorekeeperSection), { loading: SectionLoading }),
   sessions: () => dynamic(() => import("../sections/sessions").then((m) => m.SessionsSection), { loading: SectionLoading }),
 };
@@ -53,6 +55,7 @@ const SECTION_SLOT: Record<SettingsSection, SectionSlot> = {
   rules: LAZY_SECTION.rules(),
   expansions: LAZY_SECTION.expansions(),
   players: LAZY_SECTION.players(),
+  ai: LAZY_SECTION.ai(),
   lorekeeper: LAZY_SECTION.lorekeeper(),
   sessions: LAZY_SECTION.sessions(),
 };
@@ -77,7 +80,10 @@ function focusCurrentSection(dialog: HTMLDialogElement | null) {
 }
 
 function Panel({ campaign }: { campaign: CampaignSummary }) {
-  const section = useSettingsSection();
+  const wanted = useSettingsSection();
+  const sections = sectionsFor(campaign.settings);
+  // A link to a section that AI off hides opens the AI section, which says why.
+  const section = wanted === null || sections.some((s) => s.id === wanted) ? wanted : "ai";
   const open = section !== null;
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -130,7 +136,7 @@ function Panel({ campaign }: { campaign: CampaignSummary }) {
           </div>
           <div className="cfg-setp-b">
             <nav className="cfg-snav" aria-label="Settings sections" data-settings-nav="">
-              {SETTINGS_SECTIONS.map(({ id, label }) => {
+              {sections.map(({ id, label }) => {
                 const Icon = SECTION_ICON[id];
                 return (
                   <button

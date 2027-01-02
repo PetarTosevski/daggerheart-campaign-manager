@@ -13,6 +13,8 @@ export const configMessages = {
   SETTING_INVALID: "That setting can't take that value.",
   /** A player asking the Lorekeeper while the GM keeps it to GMs (`tableSettings.lorekeeperAsk: "gm"`). */
   LOREKEEPER_GM_ONLY: "Only the GM can ask the Lorekeeper in this campaign.",
+  /** An AI feature while the GM keeps AI off in the campaign (`tableSettings.aiEnabled: false`). */
+  AI_OFF: "AI is turned off in this campaign.",
   /** A player's out-of-range action while the GM refuses them (House rules, `ruleModes.outOfRange: "refuse"`, Q2 a). */
   COMBAT_TARGET_OUT_OF_RANGE: "That target is out of range.",
 } as const satisfies Record<string, string>;

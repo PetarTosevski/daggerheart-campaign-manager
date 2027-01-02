@@ -1,0 +1,112 @@
+# A campaign's AI switch and The Weaver's own settings (user 2027-01-02, bead dcm-jh6d.77). Format: docs/workflow.md.
+# ANSWERS 2027-01-02: one switch per campaign in Campaign settings, GM and co-GM, on by default, nobody is asked; OFF hides
+# and blocks the Lorekeeper, The Weaver, The Scribe, the map generator and Furnish. Photo import and ruling matching keep
+# working (the text says so). Notetaker deliveries are still stored, hidden until AI is on again. Nothing is deleted.
+# The Weaver's section: on/off, messages per person per day (at or below the app-wide limit), the private notes check.
+title: AI switch per campaign
+plan: ai-switch
+waves:
+  - wave: 1
+    tracers:
+      - id: AIS1
+        beads: [dcm-jh6d.77.1]
+        goal: "A GM turns AI off in Campaign settings and the Lorekeeper, The Weaver, The Scribe, the map generator and Furnish disappear for everyone at the table, while the server refuses them."
+        depends_on: []
+        owns:
+          - src/lib/config/campaign-settings.ts
+          - src/lib/errors/config.ts
+          - src/lib/campaign-ai.tsx
+          - src/lib/config/ai-text.ts
+          - src/app/(gm)/campaigns/[campaignId]/campaign-shell.tsx
+          - convex/lib/ai.ts
+          - convex/lib/validators/campaigns.ts
+          - convex/campaignSettings.ts
+          - convex/lorekeeper.ts
+          - convex/backstory.ts
+          - convex/backstoryFlags.ts
+          - convex/backstorySummary.ts
+          - convex/lib/backstory/settings.ts
+          - convex/lib/backstory/usage.ts
+          - convex/combatMapGenerate.ts
+          - convex/combatMapFurnish.ts
+          - src/components/config/**
+          - src/components/app-bar/**
+          - src/components/backstory/**
+          - src/components/lorekeeper/drawer/index.tsx
+          - src/components/journal/slots.ts
+          - src/components/combat-map/generate/**
+          - src/components/combat-map/editor/edit-tools-panel.tsx
+          - src/components/combat-map/settings/furnish-setting.tsx
+          - src/app/(gm)/campaigns/[campaignId]/journal/page.tsx
+          - src/app/(gm)/campaigns/[campaignId]/lorekeeper/page.tsx
+          - tests/convex/**
+          - tests/unit/**
+          - tests/e2e/ai-switch.spec.ts
+          - tests/e2e/backstory.spec.ts
+          - docs/data-model.md
+          - docs/lorekeeper.md
+        reads:
+          - convex/overseer.ts
+        acceptance:
+          - "aiEnabled defaults to true; only the GM and co-GMs change it; off refuses ask, editQuestion, every Weaver call, generate and furnish with AI_OFF"
+          - "Off: no nav item, pill, drawer, sheet link, Scribe tab, Scene generator or Furnish tool; an open AI page says AI is off"
+          - "A notetaker delivery is still stored while off; photo import and ruling matching still work"
+          - "pnpm lint, typecheck, unit and Convex tests and the new e2e spec pass"
+  - wave: 2
+    tracers:
+      - id: AIS2
+        beads: [dcm-jh6d.77.2]
+        goal: "The GM turns The Weaver off alone, or sets how many messages a day each person gets, in The Weaver's own settings section."
+        depends_on: [AIS1]
+        owns:
+          - src/lib/config/campaign-settings.ts
+          - src/lib/errors/config.ts
+          - src/lib/campaign-ai.tsx
+          - src/lib/config/ai-text.ts
+          - src/app/(gm)/campaigns/[campaignId]/campaign-shell.tsx
+          - convex/lib/ai.ts
+          - convex/lib/validators/campaigns.ts
+          - convex/campaignSettings.ts
+          - convex/lorekeeper.ts
+          - convex/backstory.ts
+          - convex/backstoryFlags.ts
+          - convex/backstorySummary.ts
+          - convex/lib/backstory/settings.ts
+          - convex/lib/backstory/usage.ts
+          - convex/combatMapGenerate.ts
+          - convex/combatMapFurnish.ts
+          - src/components/config/**
+          - src/components/app-bar/**
+          - src/components/backstory/**
+          - src/components/lorekeeper/drawer/index.tsx
+          - src/components/journal/slots.ts
+          - src/components/combat-map/generate/**
+          - src/components/combat-map/editor/edit-tools-panel.tsx
+          - src/components/combat-map/settings/furnish-setting.tsx
+          - src/app/(gm)/campaigns/[campaignId]/journal/page.tsx
+          - src/app/(gm)/campaigns/[campaignId]/lorekeeper/page.tsx
+          - tests/convex/**
+          - tests/unit/**
+          - tests/e2e/ai-switch.spec.ts
+          - tests/e2e/backstory.spec.ts
+          - docs/data-model.md
+          - docs/lorekeeper.md
+        reads: []
+        acceptance:
+          - "backstoryEnabled off refuses and hides The Weaver only"
+          - "backstoryDaily (1 to the app-wide limit, or the app-wide limit) caps a person's messages in this campaign; the lower of the two limits wins"
+          - "pnpm lint, typecheck, unit and Convex tests pass"
+      - id: AIS3
+        beads: [dcm-jh6d.77.3]
+        goal: "On the phone the GM has the AI switch, and with it off the Lorekeeper and the map generator are gone."
+        depends_on: [AIS1]
+        owns:
+          - apps/mobile/src/**
+          - apps/mobile/test/**
+          - apps/mobile/app/**
+          - docs/phone-client.md
+        reads:
+          - src/lib/config/campaign-settings.ts
+        acceptance:
+          - "More has no Lorekeeper with AI off; its deep link says AI is off; Edit has no Scene generator"
+          - "pnpm --filter @dualityheart/mobile run check passes"

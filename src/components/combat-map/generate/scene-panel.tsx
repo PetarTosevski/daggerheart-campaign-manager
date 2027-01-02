@@ -8,6 +8,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useRef, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
+import { useAiOn } from "@/lib/campaign-ai";
 import { errorMessage } from "@/lib/convex-errors";
 import { DEFAULT_SETTING } from "@/lib/sprite-packs/settings";
 import { useIntent } from "@/lib/use-intent";
@@ -79,8 +80,11 @@ function needsDraftChoice(error: unknown): boolean {
  * - A map with an unpublished draft (map editor MF2, user 2026-11-13): Generate first asks "Discard the draft" (the
  *   layout replaces the published map) or "Generate into the draft" (players keep the published map until Publish).
  *   Without a draft it asks nothing.
+ * - While the campaign keeps AI off (plan ai-switch) nothing here generates: what is left is the map's Setting (the
+ *   editor's sprites follow it), the size and "Use my own map image".
  */
 export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
+  const aiOn = useAiOn();
   const layout = useQuery(api.combatMaps.get, map ? { campaignId, mapId: map._id } : "skip");
   const generate = useAction(api.combatMapGenerate.generate);
   const stop = useMutation(api.combatMapGenerate.stop);
@@ -195,17 +199,19 @@ export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
       <h2 id="cm-scene-h" className="cm-h">
         Scene
       </h2>
-      <label className="cm-scene-field">
-        <span className="cm-lbl">Describe the battlefield</span>
-        <textarea
-          className="cm-ta"
-          placeholder={PLACEHOLDER}
-          maxLength={MAX_PROMPT}
-          value={prompt}
-          onChange={(e) => setDraft({ mapId, text: e.target.value })}
-        />
-      </label>
-      {chips.length > 0 ? (
+      {aiOn ? (
+        <label className="cm-scene-field">
+          <span className="cm-lbl">Describe the battlefield</span>
+          <textarea
+            className="cm-ta"
+            placeholder={PLACEHOLDER}
+            maxLength={MAX_PROMPT}
+            value={prompt}
+            onChange={(e) => setDraft({ mapId, text: e.target.value })}
+          />
+        </label>
+      ) : null}
+      {aiOn && chips.length > 0 ? (
         <div className="cm-row cm-scene-chips" role="group" aria-label="Suggested scenes">
           {chips.map((chip) => (
             <BrandButton
@@ -221,16 +227,19 @@ export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
           ))}
         </div>
       ) : null}
-      <SettingSelect
-        campaignId={campaignId}
-        mapId={mapId}
-        setting={layout?.setting}
-        settingPicked={layout?.settingPicked === true}
-        generated={source === "generated"}
-        pending={pendingSetting}
-        onPending={setPendingSetting}
-        disabled={disabled}
-      />
+      {aiOn || mapId !== null ? (
+        <SettingSelect
+          campaignId={campaignId}
+          mapId={mapId}
+          setting={layout?.setting}
+          settingPicked={layout?.settingPicked === true}
+          generated={source === "generated"}
+          pending={pendingSetting}
+          onPending={setPendingSetting}
+          disabled={disabled}
+          aiOn={aiOn}
+        />
+      ) : null}
       <div className="cm-row cm-scene-sizes" role="group" aria-label="Map size">
         <span className="cm-lbl" aria-hidden="true">
           Size
@@ -250,7 +259,7 @@ export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
         ))}
       </div>
       <div className="cm-row cm-scene-actions">
-        {fills ? (
+        {!aiOn ? null : fills ? (
           <BrandButton type="button" variant="confirm" disabled={disabled} onClick={() => void run({ target: "current", another: false })}>
             ✦ Generate map
           </BrandButton>
@@ -264,13 +273,13 @@ export function ScenePanel({ campaignId, map, onMapCreated }: ScenePanelProps) {
             </BrandButton>
           </>
         ) : null}
-        {!fills ? (
+        {aiOn && !fills ? (
           <BrandButton type="button" variant={source === "image" ? "confirm" : "neutral"} disabled={disabled} onClick={() => void run({ target: "new", another: false })}>
             ＋ Generate new map
           </BrandButton>
         ) : null}
       </div>
-      {asking !== null && asking.mapId === mapId ? (
+      {aiOn && asking !== null && asking.mapId === mapId ? (
         <div className="cm-scene-draft" role="group" aria-label="This map has a draft" data-testid="combat-generate-draft-choice">
           <span className="cm-muted">This map has an unpublished draft. Where should the new layout go?</span>
           <div className="cm-row cm-scene-actions">

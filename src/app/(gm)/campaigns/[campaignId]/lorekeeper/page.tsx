@@ -5,11 +5,13 @@ import "./lorekeeper.css";
 import { Component, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
+import { AiOffNotice } from "@/components/config/ai-off";
 import { ConversationsMenu, LorekeeperChat } from "@/components/lorekeeper/chat";
 import { IndexPill, LorekeeperSide } from "@/components/lorekeeper/side";
 import { Sigil } from "@/components/lorekeeper/sigil";
 import type { LorekeeperChatProps, LorekeeperSideProps } from "@/components/lorekeeper/slots";
 
+import { useAiOn } from "@/lib/campaign-ai";
 import { rootScale } from "@/lib/css-zoom";
 
 import { useCampaign } from "../campaign-shell";
@@ -45,7 +47,22 @@ class SlotBoundary extends Component<{ children: ReactNode; label: string }, { f
   }
 }
 
+/** With the campaign's AI off (plan ai-switch) the page says so and asks the server for nothing. */
 export default function LorekeeperPage() {
+  const campaign = useCampaign();
+  const aiOn = useAiOn();
+  if (!aiOn) {
+    return (
+      <>
+        <title>{`Lorekeeper · ${campaign.name}`}</title>
+        <AiOffNotice title="The Lorekeeper" canChange={campaign.role === "gm" && !campaign.ownerView} />
+      </>
+    );
+  }
+  return <LorekeeperRoom />;
+}
+
+function LorekeeperRoom() {
   const campaign = useCampaign();
   const access = { isGm: campaign.role === "gm" };
   const chat: LorekeeperChatProps = { campaignId: campaign._id, access, variant: "page" };

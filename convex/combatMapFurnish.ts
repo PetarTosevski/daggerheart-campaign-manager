@@ -29,6 +29,7 @@ import { buildPalette } from "../src/lib/sprite-packs/sprite-layout";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { assertAiOn } from "./lib/ai";
 import { refuseArchived } from "./lib/archived";
 import { apiKey, ClaudeFailure, messagesCreate } from "./lib/claude";
 import { editDraft, loadMapAndDraft } from "./lib/combatMapDraft";
@@ -247,6 +248,7 @@ export const context = internalQuery({
   }),
   handler: async (ctx, { userId, campaignId, mapId }) => {
     const campaign = await assertGm(ctx, userId, campaignId);
+    assertAiOn(campaign); // off for the keyword furnisher too (plan ai-switch)
     const { shown } = await shownMap(ctx, campaignId, mapId);
     const sprites = (shown.style ?? "classic") === "sprites";
     const setting = shown.setting ?? { builtin: pickSetting(shown.prompt ?? "", shown.name) };

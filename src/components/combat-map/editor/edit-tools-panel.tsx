@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import { useId, useMemo, useState } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
+import { useAiOn } from "@/lib/campaign-ai";
 import { mapLightReach } from "@/lib/domain/combat-map/light";
 import { SIGHT_DEFAULTS, SIGHT_LABEL, SIGHT_MODES, sightOf, type SightMode } from "@/lib/domain/combat-map/sight";
 import type { ObjectKind } from "@/lib/domain/combat-map/spec";
@@ -78,7 +79,9 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
   const sprites = useSpriteEditing(campaignId, layout);
   const wallList = useQuery(api.combatMapWalls.list, draftKey(campaignId, layout._id));
   const isImage = layout.source === "image";
-  const tools = TOOLS.filter((t) => !isImage || !t.painted);
+  const aiOn = useAiOn();
+  // Furnish is the AI tool (plan ai-switch): with the campaign's AI off it is not offered.
+  const tools = TOOLS.filter((t) => (!isImage || !t.painted) && (aiOn || t.tool !== "furnish"));
   const tool = toolFor(editor.tool, isImage);
   const hasPaint = layout.cells.some((t) => t.layer === "terrain") || (layout.textureCells ?? []).length > 0;
   const resolve = edits.history.resolve;
@@ -218,7 +221,7 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
 
       {tool === "area" ? <AreaToolOptions campaignId={campaignId} layout={layout} /> : null}
 
-      {tool === "furnish" ? <FurnishPanel campaignId={campaignId} layout={layout} /> : null}
+      {tool === "furnish" && aiOn ? <FurnishPanel campaignId={campaignId} layout={layout} /> : null}
 
       {tool === "block" ? (
         <div className="cm-ed-sub">

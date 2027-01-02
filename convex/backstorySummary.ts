@@ -10,6 +10,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { failureCode, send } from "./backstoryRun";
 import { buildSafeContext } from "./lib/backstory/safeContext";
+import { requireWeaver } from "./lib/backstory/settings";
 import { reserveMessage, settleReserved } from "./lib/backstory/usage";
 import {
   backstoryReservedValidator,
@@ -20,7 +21,6 @@ import {
   type SummaryFailure,
 } from "./lib/backstory/validators";
 import { ClaudeFailure, lorekeeperAvailable, SONNET } from "./lib/claude";
-import { requireFeature } from "./lib/features";
 import { campaignMutation, campaignQuery } from "./lib/functions";
 import { bumpCounts, currentJournal, ensureJournal, insertPage, ownsGmJournal } from "./lib/notes";
 import { defaultVisibility, MAX_JOURNAL_ENTRIES, MAX_PAGES, TAPE_COUNT } from "./lib/validators/notes";
@@ -97,7 +97,7 @@ export const request = campaignMutation({
   args: { conversationId: v.id("backstoryConversations") },
   returns: v.null(),
   handler: async (ctx, { conversationId }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const conversation = await ownConversation(ctx, conversationId);
     if (!lorekeeperAvailable()) throw appError("BACKSTORY_UNAVAILABLE");
     if (await busy(ctx)) throw appError("BACKSTORY_BUSY");
@@ -128,7 +128,7 @@ export const status = campaignQuery({
   args: { conversationId: v.id("backstoryConversations") },
   returns: v.union(backstorySummaryValidator, v.null()),
   handler: async (ctx, { conversationId }): Promise<BackstorySummary | null> => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const { summary } = await ownConversation(ctx, conversationId);
     if (summary === undefined) return null;
     const { pageId, ...rest } = summary;

@@ -9,6 +9,8 @@ import { closeLorekeeperDrawer, openLorekeeperDrawer, useLorekeeperDrawerState }
 import { SlotBoundary } from "@/components/party/session/boundary";
 import { useCampaign } from "@/app/(gm)/campaigns/[campaignId]/campaign-shell";
 
+import { useAiOn } from "@/lib/campaign-ai";
+
 import { api } from "../../../../convex/_generated/api";
 import { SigilIcon } from "../sigil";
 import { DRAWER_OPEN_LABEL, DRAWER_PILL_LABEL } from "./labels";
@@ -24,7 +26,7 @@ const DrawerPanel = dynamic(() => import("./panel").then((module) => module.Draw
 /**
  * The Lorekeeper over every campaign page (D13 L7, Q13): a floating pill bottom-right opens the chat column as a
  * 440 px side drawer (full width under 760 px). Mounted by the campaign layout inside the campaign shell; absent on
- * the Lorekeeper page itself and while `lorekeeper.available` is false. Its query sits in an error boundary (CL1).
+ * the Lorekeeper page itself, while the campaign keeps AI off and while `lorekeeper.available` is false. Its query sits in an error boundary (CL1).
  * Anything else can open it with `openLorekeeperDrawer` (re-exported here; the Combat Map's app bar does).
  */
 export function LorekeeperDrawer() {
@@ -44,14 +46,15 @@ function DrawerMount() {
   const onMap = pathname === `/campaigns/${campaign._id}/combat-map`;
   // The Backstory page is a chat of its own: the floating pill would sit on its Send button on a phone.
   const onBackstory = pathname === `/campaigns/${campaign._id}/backstory`;
-  const available = useQuery(api.lorekeeper.available, onPage ? "skip" : { campaignId: campaign._id });
+  const aiOn = useAiOn();
+  const available = useQuery(api.lorekeeper.available, onPage || !aiOn ? "skip" : { campaignId: campaign._id });
   // The drawer is open on the page it was opened on: moving to another page (a link in an answer) closes it. Whether
   // its panel chunk is wanted (someone opened it; kept for reopening) is in the same store.
   const { openAt, wanted } = useLorekeeperDrawerState();
   const pill = useRef<HTMLButtonElement>(null);
   const open = openAt === pathname;
 
-  if (onPage || available !== true) return null;
+  if (onPage || !aiOn || available !== true) return null;
 
   return (
     <>

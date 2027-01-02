@@ -68,14 +68,14 @@ import type { SessionListItem } from "../../../convex/sessionRecords";
 export type JournalTab = "sessions" | "notes" | "overseer";
 export const JOURNAL_TABS: readonly JournalTab[] = ["sessions", "notes", "overseer"];
 
-/** The sub-tabs a viewer gets: players never see Overseer (O-D1). */
-export function journalTabsFor(isGm: boolean): readonly JournalTab[] {
-  return isGm ? JOURNAL_TABS : JOURNAL_TABS.filter((t) => t !== "overseer");
+/** The sub-tabs a viewer gets: players never see Overseer (O-D1), nor does anyone while the campaign keeps AI off. */
+export function journalTabsFor(isGm: boolean, aiOn = true): readonly JournalTab[] {
+  return isGm && aiOn ? JOURNAL_TABS : JOURNAL_TABS.filter((t) => t !== "overseer");
 }
 
 /** The tab a `?tab=` value names among the viewer's tabs; anything else is Sessions. */
-export function parseTab(value: string | null | undefined, isGm = true): JournalTab {
-  return journalTabsFor(isGm).includes(value as JournalTab) ? (value as JournalTab) : "sessions";
+export function parseTab(value: string | null | undefined, isGm = true, aiOn = true): JournalTab {
+  return journalTabsFor(isGm, aiOn).includes(value as JournalTab) ? (value as JournalTab) : "sessions";
 }
 
 /** The Sessions sub-tab's two views (the design's Plan / Log & recap toggle). */

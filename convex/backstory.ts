@@ -7,10 +7,10 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { deleteMessageBatch, isInFlight, WATCHDOG_MS } from "./backstoryRun";
+import { requireWeaver, weaverOn } from "./lib/backstory/settings";
 import { remainingToday, reserveMessage, settleMessage } from "./lib/backstory/usage";
 import { backstoryAboutValidator, backstoryFailureValidator, backstoryRoleValidator, backstoryStatusValidator, IN_FLIGHT } from "./lib/backstory/validators";
 import { lorekeeperAvailable } from "./lib/claude";
-import { featureOn, requireFeature } from "./lib/features";
 import { campaignMutation, campaignQuery } from "./lib/functions";
 import type { Permission } from "./lib/permissions";
 
@@ -169,7 +169,7 @@ export const available = campaignQuery({
   need: "view",
   args: {},
   returns: v.boolean(),
-  handler: async (ctx) => lorekeeperAvailable() && (await featureOn(ctx, ctx.user, "backstory")),
+  handler: async (ctx) => lorekeeperAvailable() && (await weaverOn(ctx)),
 });
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -186,7 +186,7 @@ export const access = campaignQuery({
   returns: v.object({ available: v.boolean(), canAsk: v.boolean(), remaining: v.number(), budgetReached: v.boolean() }),
   handler: async (ctx, { day }) => {
     if (!DAY.test(day)) throw appError("INVALID");
-    const isAvailable = lorekeeperAvailable() && (await featureOn(ctx, ctx.user, "backstory"));
+    const isAvailable = lorekeeperAvailable() && (await weaverOn(ctx));
     const left = await remainingToday(ctx, ctx.user, day);
     return { available: isAvailable, canAsk: isAvailable && !ctx.ownerView && left.remaining > 0 && !left.budgetReached, ...left };
   },
@@ -202,7 +202,7 @@ export const listConversations = campaignQuery({
   args: {},
   returns: v.object({ mine: v.array(conversationView), shared: v.array(conversationView) }),
   handler: async (ctx) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const mine = await ctx.db
       .query("backstoryConversations")
       .withIndex("by_user_campaign_last", (q) => q.eq("userId", ctx.user._id).eq("campaignId", ctx.campaign._id))
@@ -231,7 +231,7 @@ export const getConversation = campaignQuery({
   args: { conversationId: v.id("backstoryConversations") },
   returns: conversationView,
   handler: async (ctx, { conversationId }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     return toConversationView(ctx, await readableConversation(ctx, conversationId));
   },
 });
@@ -243,7 +243,7 @@ export const listMessages = campaignQuery({
   args: { conversationId: v.id("backstoryConversations"), paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(messageView),
   handler: async (ctx, { conversationId, paginationOpts }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const conversation = await readableConversation(ctx, conversationId);
     const result = await ctx.db
       .query("backstoryMessages")
@@ -266,7 +266,7 @@ export const start = campaignMutation({
   args: { message: v.optional(v.string()), sharedWithGm: v.optional(v.boolean()), about: v.optional(backstoryAboutValidator) },
   returns: sentValidator,
   handler: async (ctx, { message, sharedWithGm, about }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const text = message === undefined ? undefined : validMessage(message);
     await assertCanSend(ctx);
     const now = Date.now();
@@ -294,7 +294,7 @@ export const ask = campaignMutation({
   args: { conversationId: v.id("backstoryConversations"), message: v.string() },
   returns: sentValidator,
   handler: async (ctx, { conversationId, message }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const conversation = await ownConversation(ctx, conversationId);
     const text = validMessage(message);
     if (conversation.messageCount + 2 > BACKSTORY_LIMITS.messagesPerConversation) throw appError("BACKSTORY_CONVERSATION_FULL");
@@ -320,7 +320,7 @@ export const stop = campaignMutation({
   args: { answerId: v.id("backstoryMessages") },
   returns: v.null(),
   handler: async (ctx, { answerId }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const row = await ctx.db.get("backstoryMessages", answerId);
     if (row === null || row.campaignId !== ctx.campaign._id || row.userId !== ctx.user._id || row.role !== "assistant") throw appError("BACKSTORY_NOT_FOUND");
     if (!isInFlight(row)) return null;
@@ -336,7 +336,7 @@ export const setSharedWithGm = campaignMutation({
   args: { conversationId: v.id("backstoryConversations"), sharedWithGm: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { conversationId, sharedWithGm }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const row = await ownConversation(ctx, conversationId);
     if (row.sharedWithGm !== sharedWithGm) await ctx.db.patch("backstoryConversations", row._id, { sharedWithGm });
     return null;
@@ -349,7 +349,7 @@ export const rename = campaignMutation({
   args: { conversationId: v.id("backstoryConversations"), title: v.string() },
   returns: v.null(),
   handler: async (ctx, { conversationId, title }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const row = await ownConversation(ctx, conversationId);
     const next = title.replace(/\s+/g, " ").trim();
     if (next === "" || next.length > BACKSTORY_LIMITS.title) throw appError("BACKSTORY_TITLE_INVALID");
@@ -367,7 +367,7 @@ export const removeConversation = campaignMutation({
   args: { conversationId: v.id("backstoryConversations") },
   returns: v.null(),
   handler: async (ctx, { conversationId }) => {
-    await requireFeature(ctx, ctx.user, "backstory");
+    await requireWeaver(ctx);
     const row = await ownConversation(ctx, conversationId);
     if ((await inFlightReply(ctx))?.conversationId === row._id) throw appError("BACKSTORY_BUSY");
     await ctx.db.delete("backstoryConversations", row._id);

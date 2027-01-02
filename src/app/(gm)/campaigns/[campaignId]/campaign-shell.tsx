@@ -15,6 +15,7 @@ import { ViewerProvider, viewerFor } from "@/components/brand/viewer";
 import { OwnerViewBanner } from "@/components/config/owner-view-banner";
 import { HomebrewProvider } from "@/components/homebrew/provider";
 import { ConfigMounts, openSettings } from "@/components/config/shell";
+import { CampaignAiProvider } from "@/lib/campaign-ai";
 import { sessionOpensOnHref } from "@/lib/config/campaign-settings";
 import { SlotBoundary } from "@/components/party/session/boundary";
 import { sessionPlayHref } from "@/components/sessions/session-chip";
@@ -420,6 +421,7 @@ function CampaignShellView({ campaign, children }: { campaign: CampaignSummary |
 
   return (
     <CampaignContext.Provider value={campaign}>
+      <CampaignAiProvider settings={campaign.settings}>
       <OpenTomeContext.Provider value={setTomeChapter}>
       <ViewerProvider viewer={viewer}>
       {/* Plan homebrew HB3: the campaign's homebrew for every page's sheets (subscribed only when it has some). */}
@@ -444,6 +446,7 @@ function CampaignShellView({ campaign, children }: { campaign: CampaignSummary |
       </HomebrewProvider>
       </ViewerProvider>
       </OpenTomeContext.Provider>
+      </CampaignAiProvider>
     </CampaignContext.Provider>
   );
 }

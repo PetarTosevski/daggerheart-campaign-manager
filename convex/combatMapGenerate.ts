@@ -36,6 +36,7 @@ import {
   tokensOnMap,
 } from "./lib/combatMaps";
 import { deleteDraftRows, draftOfMap, ensureDraft } from "./lib/combatMapDraft";
+import { assertAiOn } from "./lib/ai";
 import { refuseArchived } from "./lib/archived";
 import { apiKey, ClaudeFailure, messagesCreate } from "./lib/claude";
 import { enforceClaudeDailyLimit } from "./lib/claudeDailyLimit";
@@ -255,13 +256,14 @@ export function parseSetting(text: string, options: readonly SettingOption[]): S
 // ---------------------------------------------------------------- server side
 
 /** The GM check for `generate` and `save` (the photo import's pattern): NOT_FOUND without access, FORBIDDEN for players. */
-async function assertGm(ctx: QueryCtx, userId: Id<"users">, campaignId: Id<"campaigns">): Promise<void> {
+async function assertGm(ctx: QueryCtx, userId: Id<"users">, campaignId: Id<"campaigns">): Promise<Doc<"campaigns">> {
   const user = await ctx.db.get("users", userId);
   const access = user === null ? null : await campaignAccess(ctx, user, campaignId, "owner");
   if (access === null) throw appError("NOT_FOUND");
   if (access.permission !== "owner") throw appError("FORBIDDEN");
   // Q9 a (dcm-jh6d.64): `generate` writes the map, so an archived campaign stops it before the API call.
   refuseArchived(access.campaign);
+  return access.campaign;
 }
 
 /**
@@ -312,7 +314,8 @@ export const context = internalQuery({
     packs: v.array(packRowValidator),
   }),
   handler: async (ctx, { userId, campaignId, mapId, setting, target }) => {
-    await assertGm(ctx, userId, campaignId);
+    // Off for the whole generator, the keyword layout included (plan ai-switch).
+    assertAiOn(await assertGm(ctx, userId, campaignId));
     const map = await loadCombatMap(ctx, campaignId, mapId);
     // Before the API call: a draft needs the GM's choice (MF2); `save` checks again against the draft it finds then.
     assertTarget(map, await draftOfMap(ctx, map), target);

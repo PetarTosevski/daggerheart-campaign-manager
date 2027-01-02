@@ -116,6 +116,7 @@ import type * as lib_adminAudit from "../lib/adminAudit.js";
 import type * as lib_adversaryActions from "../lib/adversaryActions.js";
 import type * as lib_adversaryFeatures from "../lib/adversaryFeatures.js";
 import type * as lib_adversaryHits from "../lib/adversaryHits.js";
+import type * as lib_ai from "../lib/ai.js";
 import type * as lib_allowlist from "../lib/allowlist.js";
 import type * as lib_allyPickHold from "../lib/allyPickHold.js";
 import type * as lib_allyPicks from "../lib/allyPicks.js";
@@ -458,6 +459,7 @@ declare const fullApi: ApiFromModules<{
   "lib/adversaryActions": typeof lib_adversaryActions;
   "lib/adversaryFeatures": typeof lib_adversaryFeatures;
   "lib/adversaryHits": typeof lib_adversaryHits;
+  "lib/ai": typeof lib_ai;
   "lib/allowlist": typeof lib_allowlist;
   "lib/allyPickHold": typeof lib_allyPickHold;
   "lib/allyPicks": typeof lib_allyPicks;

@@ -8,7 +8,9 @@ import { useMutation, useQuery } from "convex/react";
 import { useId, useState, type ReactNode } from "react";
 
 import { BrandButton } from "@/components/brand/buttons";
+import { AiOffNotice } from "@/components/config/ai-off";
 import { ChatBoundary } from "@/components/lorekeeper/chat/boundary";
+import { useAiOn } from "@/lib/campaign-ai";
 import { usagePeriod } from "@/lib/lorekeeper/composer-model";
 import { featureFlagOn } from "@/lib/use-feature";
 
@@ -30,9 +32,14 @@ type ConversationId = Id<"backstoryConversations">;
  * (`lk-*` classes); only what that lacks is in backstory.css (`bs-*`).
  */
 export function BackstoryView({ campaign }: { campaign: CampaignSummary }) {
+  const aiOn = useAiOn();
   return (
     <ChatBoundary label={BACKSTORY_NAME}>
-      <Gate campaign={campaign} />
+      {aiOn ? (
+        <Gate campaign={campaign} />
+      ) : (
+        <AiOffNotice title={BACKSTORY_NAME} canChange={campaign.role === "gm" && !campaign.ownerView} />
+      )}
     </ChatBoundary>
   );
 }

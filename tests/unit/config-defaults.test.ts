@@ -29,6 +29,7 @@ describe("table settings (config S0)", () => {
       sessionOpensOn: "journal",
       autoSessionLog: true,
       backstorySecrets: true,
+      aiEnabled: true,
     });
     expect(TABLE_SETTING_KEYS).not.toContain("clock");
   });
@@ -115,7 +116,7 @@ describe("UI state (config S0)", () => {
 describe("config error codes (config S0)", () => {
   it("lists the Part A codes, each with a message the client shows", () => {
     expect(Object.keys(configMessages).sort()).toEqual(
-      ["CAMPAIGN_ARCHIVED", "COMBAT_TARGET_OUT_OF_RANGE", "CO_GM_CREATOR_ONLY", "CO_GM_NOT_MEMBER", "LOREKEEPER_GM_ONLY", "SETTING_INVALID"].sort(),
+      ["AI_OFF", "CAMPAIGN_ARCHIVED", "COMBAT_TARGET_OUT_OF_RANGE", "CO_GM_CREATOR_ONLY", "CO_GM_NOT_MEMBER", "LOREKEEPER_GM_ONLY", "SETTING_INVALID"].sort(),
     );
     for (const [code, message] of Object.entries(configMessages)) {
       expect(errorMessage(new ConvexError({ code }))).toBe(message);

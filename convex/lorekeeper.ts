@@ -7,6 +7,7 @@ import { appError } from "../src/lib/errors/app-error";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { aiOn, assertAiOn } from "./lib/ai";
 import { lorekeeperAvailable, modelFor } from "./lib/claude";
 import { featureOn } from "./lib/features";
 import { campaignMutation, campaignQuery } from "./lib/functions";
@@ -167,19 +168,20 @@ function lorekeeperRules(campaign: Doc<"campaigns">, permission: Permission) {
   return { canAsk: settings.lorekeeperAsk === "everyone" || permission === "owner", webAllowed: settings.lorekeeperWeb };
 }
 
-/** LOREKEEPER_GM_ONLY for a player while the GM keeps the Lorekeeper to GMs; first, so a refusal spends nothing. */
+/** AI_OFF while the campaign keeps AI off, then LOREKEEPER_GM_ONLY for a player while the GM keeps the Lorekeeper to GMs; first, so a refusal spends nothing. */
 function assertCanAsk(ctx: CampaignCtx & { permission: Permission }) {
+  assertAiOn(ctx.campaign);
   if (!lorekeeperRules(ctx.campaign, ctx.permission).canAsk) throw appError("LOREKEEPER_GM_ONLY");
 }
 
 // ---------------------------------------------------------------- queries
 
-/** Whether the Lorekeeper can answer on this deployment (a key or the e2e fake model). A boolean only. */
+/** Whether the Lorekeeper can answer here: the campaign uses AI, and the deployment has a key or the e2e fake model. */
 export const available = campaignQuery({
   need: "view",
   args: {},
   returns: v.boolean(),
-  handler: async () => lorekeeperAvailable(),
+  handler: async (ctx) => aiOn(ctx.campaign) && lorekeeperAvailable(),
 });
 
 /**
@@ -192,7 +194,7 @@ export const access = campaignQuery({
   enough: "owner",
   args: {},
   returns: v.object({ available: v.boolean(), canAsk: v.boolean(), webAllowed: v.boolean() }),
-  handler: async (ctx) => ({ available: lorekeeperAvailable(), ...lorekeeperRules(ctx.campaign, ctx.permission) }),
+  handler: async (ctx) => ({ available: aiOn(ctx.campaign) && lorekeeperAvailable(), ...lorekeeperRules(ctx.campaign, ctx.permission) }),
 });
 
 /**
