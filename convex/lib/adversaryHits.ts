@@ -596,11 +596,16 @@ export async function hitKeywordInfoOf(ctx: QueryCtx, row: { campaignId: Id<"cam
 /**
  * The SRD stat block's standard attack with its keyword (dcm-dztv), when the block's attack is still the printed one; an
  * Evolution's new standard attack (`evolvedBlock`, a different name) carries none. Undefined for a custom block. Plan
- * homebrew HB8: the campaign's version of the block (a replacing copy, or a homebrew block under `hb-<key>`).
+ * homebrew HB8: the campaign's version of the block (a replacing copy, or a homebrew block under `hb-<key>`); undefined
+ * too when that version's attack names no keyword.
  */
 function srdAttack(block: { adversaryId: string; attack: { name: string } }, overlay: HomebrewOverlay): { keyword?: DamageKeyword } | undefined {
   const def = resolveAdversary(overlay, block.adversaryId);
   if (!def) return undefined;
+  // A block the GM wrote or copied (the campaign's homebrew row answers) is the SRD's no longer: its attack is known
+  // only when it names a keyword. Untyped, it is "not known", so a guarded target's hit asks the GM (dcm-sk4r), as a
+  // custom block's does while the Homebrew switch is off.
+  if (def.homebrew !== undefined && def.attack.keyword === undefined) return undefined;
   return def.attack.name === block.attack.name ? def.attack : {};
 }
 

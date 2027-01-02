@@ -190,6 +190,22 @@ describe("dcm-sk4r: Fireproof and the GM's ask", () => {
     expect((await a.sheet(a.w.characterA)).hp).toBe(2);
   });
 
+  // A block the GM wrote carries no known keyword, with or without the Homebrew switch: while homebrew is on it is a
+  // homebrew block (`hb-<key>`) the resolver can find, and its untyped attack must still ask (user answer 2026-10-31).
+  for (const homebrew of [false, true]) {
+    it(`a GM-made block's untyped attack asks the GM${homebrew ? " while the Homebrew switch is on" : ""}`, async () => {
+      const a = await arena();
+      if (homebrew) await a.t.run((ctx) => ctx.db.insert("featureSwitches", { key: "homebrew", mode: "everyone", changedAt: 1, changedBy: a.w.users.appOwner }));
+      await a.edit(a.w.characterA, () => EMBERKIN);
+      const adversary = { name: "Bandit", tier: 1, type: "Standard" as const, description: "A road thug.", motives: "Rob", difficulty: 10, thresholds: { major: 5, severe: 10 }, hp: 5, stress: 3, attack: { modifier: 20, name: "Torch", range: "Melee", damage: "1d4+10 phy" }, experiences: [], features: [] };
+      const { customId } = await a.gm.mutation(api.customAdversaries.create, { campaignId: a.w.campaignId, adversary, idempotencyKey: key() });
+      const { instanceIds } = await a.gm.mutation(api.encounters.addAdversary, { campaignId: a.w.campaignId, encounterId: a.ids.encounterId, source: { kind: "custom", customId }, count: 1, summoned: false, idempotencyKey: key() });
+      const { requestId, resolution } = await a.hit(a.w.characterA, { instanceId: instanceIds[0]!, label: "Bandit" }, 11);
+      expect(resolution).toBeNull();
+      expect((await a.row(requestId!)).payload).toMatchObject({ keywordAsk: { keyword: "fire", characterId: a.w.characterA, feature: "Fireproof" } });
+    });
+  }
+
   it("a PC without a guard is never asked", async () => {
     const a = await arena();
     const { requestId } = await a.hit(a.w.characterA, { instanceId: a.ids.box, label: "Box", feature: "Randomized Tactics" }, 10);
