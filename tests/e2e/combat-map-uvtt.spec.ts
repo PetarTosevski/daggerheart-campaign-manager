@@ -167,7 +167,11 @@ test("on an image map the GM adds, moves, turns and deletes an object with the O
   const card = tools.getByRole("region", { name: "Edit by hand" });
   const toolGroup = card.getByRole("group", { name: "Edit tool" });
   await expect(toolGroup.getByRole("button")).toHaveText(["✋ Move view", "⬚ Select", "🌲 Objects", "🧱 Walls", "▦ Block sight", "⌫ Clear sight"]);
-  await toolGroup.getByRole("button", { name: /Objects/ }).click();
+  // The O shortcut picks Objects here too, and the button's tooltip names it (dcm-p8b1.2).
+  const objectsTool = toolGroup.getByRole("button", { name: /Objects/ });
+  await expect(objectsTool).toHaveAttribute("title", /Objects \(O\)$/);
+  await page.keyboard.press("o");
+  await expect(objectsTool).toHaveAttribute("aria-pressed", "true");
 
   // Add: a campfire in square (8, 6).
   await card.getByRole("button", { name: "Campfire", exact: true }).click();
@@ -206,4 +210,11 @@ test("on an image map the GM adds, moves, turns and deletes an object with the O
   await card.getByRole("button", { name: /Undo/ }).click();
   await expect.poll(draftObjects).toEqual([torch]);
   await expect.poll(() => flamePixels(page, 20, 4, 3.9)).toBeGreaterThan(10);
+
+  // Duplicate (Ctrl + D): the copy reaches as far as the imported torch (dcm-p8b1.1).
+  await page.mouse.click(at.x, at.y);
+  await expect(torchPanel).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+d");
+  const reaches = async () => (await client.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!.objects.map((o) => [o.kind, o.dimReach]);
+  await expect.poll(reaches).toEqual([["walltorch", 5], ["walltorch", 5]]);
 });

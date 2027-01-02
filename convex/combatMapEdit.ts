@@ -202,19 +202,26 @@ export const clearPaint = gmMutation({
 
 // ---------------------------------------------------------------- objects
 
+/** INVALID unless a light's own dim edge (`dimReach`, UL2) is absent or a number of squares it may be stored as. */
+function assertDimReach(dimReach: number | undefined): void {
+  if (dimReach !== undefined && cleanDimReach(dimReach) !== dimReach) throw appError("INVALID", `A light reaches at most ${DIM_REACH_MAX} squares.`);
+}
+
 /**
  * GM: places an object at a point (snapped to half squares), at its default size: one of the board's kinds, or a
  * sprite (Sprites style, P9). A sprite's Classic kind and variant come from the catalog (a built-in key, else
  * SPRITE_UNKNOWN) or from the uploaded row (this campaign's, else SPRITE_NOT_FOUND), its radius is max(w, h) / 2
- * (D4). Exactly one of `kind` and `sprite` is required: both is INVALID.
+ * (D4). Exactly one of `kind` and `sprite` is required: both is INVALID. `dimReach` (optional; a pasted torch's,
+ * dcm-p8b1.1): the light's own dim edge in squares, INVALID out of range.
  */
 export const addObject = gmMutation({
-  args: { mapId: v.string(), kind: v.optional(placeableKindValidator), sprite: v.optional(spriteRefValidator), x: v.number(), y: v.number() },
+  args: { mapId: v.string(), kind: v.optional(placeableKindValidator), sprite: v.optional(spriteRefValidator), x: v.number(), y: v.number(), dimReach: v.optional(v.number()) },
   returns: v.object({ objectId: v.id("combatMapObjects") }),
-  handler: async (ctx, { mapId, kind, sprite, x, y }) => {
+  handler: async (ctx, { mapId, kind, sprite, x, y, dimReach }) => {
     const map = await editDraft(ctx, ctx.campaign._id, mapId);
     if (!finite(x) || !finite(y)) throw appError("INVALID", "An object needs a position on the map.");
     if (kind !== undefined && sprite !== undefined) throw appError("INVALID", "Pick an object or a sprite, not both.");
+    assertDimReach(dimReach);
     let placement: SpritePlacement;
     if (sprite !== undefined) placement = await spritePlacement(ctx, ctx.campaign._id, sprite);
     else if (kind !== undefined) placement = { kind, r: PLACEABLE_OBJECTS[kind].r };
@@ -230,6 +237,7 @@ export const addObject = gmMutation({
       r: placement.r,
       rot: 0,
       ...(sprite === undefined ? {} : { sprite }),
+      ...(dimReach === undefined ? {} : { dimReach }),
     });
     return { objectId };
   },
@@ -280,9 +288,7 @@ export const restoreObject = gmMutation({
       throw appError("INVALID", "An object's outline is a list of [x, y] points.");
     }
     if (variant !== undefined && variant.length > MAX_VARIANT_LENGTH) throw appError("INVALID", "That variant is too long.");
-    if (object.dimReach !== undefined && cleanDimReach(object.dimReach) !== object.dimReach) {
-      throw appError("INVALID", `A light reaches at most ${DIM_REACH_MAX} squares.`);
-    }
+    assertDimReach(object.dimReach);
     if (sprite !== undefined) await spritePlacement(ctx, ctx.campaign._id, sprite);
     await assertCanAddObjects(ctx, map._id);
     let copyOf: Id<"combatMapObjects"> | undefined;

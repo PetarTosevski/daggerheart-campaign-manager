@@ -41,6 +41,8 @@ export type ObjectSpec = {
   lit?: boolean;
   sight?: SightMode;
   light?: ObjectLight;
+  /** A light's own dim edge in squares (an imported torch's, UL2). */
+  dimReach?: number;
 };
 
 /** What re-creating a wall run needs (`combatMapWalls.add` takes every field, so a run comes back exactly). */
@@ -209,6 +211,7 @@ export function specOf(o: LayoutObject): ObjectSpec | null {
     ...(o.lit === false ? { lit: false } : {}),
     ...(o.sight === undefined ? {} : { sight: o.sight }),
     ...(o.light === undefined ? {} : { light: o.light }),
+    ...(o.dimReach === undefined ? {} : { dimReach: o.dimReach }),
   };
 }
 

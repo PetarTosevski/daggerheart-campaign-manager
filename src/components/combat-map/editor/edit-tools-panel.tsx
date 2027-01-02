@@ -157,7 +157,6 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
       )}
 
       <div className="cm-ed-tools" role="group" aria-label="Edit tool">
-        {/* The O shortcut is off on an image map (`editor-layer.tsx`), so its button does not name it there. */}
         {tools.map((t) => (
           <BrandButton
             key={t.tool}
@@ -165,7 +164,7 @@ function EditTools({ campaignId, layout }: { campaignId: Id<"campaigns">; layout
             variant="tool"
             size="sm"
             aria-pressed={tool === t.tool}
-            title={t.key && !(isImage && t.tool === "object") ? `${t.label.slice(2)} (${t.key})` : undefined}
+            title={t.key ? `${t.label.slice(2)} (${t.key})` : undefined}
             onClick={() => editor.setTool(t.tool)}
           >
             {t.label}

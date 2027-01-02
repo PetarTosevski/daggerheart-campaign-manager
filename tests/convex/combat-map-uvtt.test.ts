@@ -130,6 +130,16 @@ describe("combatMapWalls.importRuns (UV1)", () => {
     }
   });
 
+  it("a pasted torch keeps its reach: addObject stores a dimReach and refuses one out of range (dcm-p8b1.1)", async () => {
+    const { gm, campaignId, mapId } = await setup();
+    const add = (dimReach?: number) => gm.mutation(api.combatMapEdit.addObject, { campaignId, mapId, kind: "walltorch", x: 3, y: 3, ...(dimReach === undefined ? {} : { dimReach }) });
+    await add(5);
+    await add();
+    for (const dimReach of [0, -1, NaN, DIM_REACH_MAX + 1]) expect(errorCode(await add(dimReach).catch((e) => e))).toBe("INVALID");
+    const { objects } = (await gm.query(api.combatMaps.get, { campaignId, mapId, draft: true }))!;
+    expect(objects.map((o) => o.dimReach)).toEqual([5, undefined]);
+  });
+
   it("stops at the map's object cap, still adds the walls and says how many torches came in (UL1)", async () => {
     const { t, gm, campaignId, mapId, runs } = await setup();
     await t.run(async (ctx) => {

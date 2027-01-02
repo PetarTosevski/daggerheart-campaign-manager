@@ -179,6 +179,7 @@ export function useEditExecutor(): TargetExecutor {
       r: placement.r,
       rot: 0,
       ...(args.sprite ? { sprite: args.sprite } : {}),
+      ...(args.dimReach === undefined ? {} : { dimReach: args.dimReach }),
     };
     store.setQuery(api.combatMaps.get, key, { ...layout, objects: [...layout.objects, object] });
   });
@@ -321,7 +322,7 @@ export function useEditExecutor(): TargetExecutor {
         break;
       case "addObject": {
         const spec = intent.spec;
-        const { objectId } = await addObject({ campaignId, mapId, ...spec.place, x: spec.x, y: spec.y });
+        const { objectId } = await addObject({ campaignId, mapId, ...spec.place, x: spec.x, y: spec.y, ...(spec.dimReach === undefined ? {} : { dimReach: spec.dimReach }) });
         alias(intent.ref, objectId);
         added.push(objectId);
         const layout = local(target).layout;

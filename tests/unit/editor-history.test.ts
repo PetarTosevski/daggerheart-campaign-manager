@@ -471,6 +471,15 @@ describe("history rules", () => {
     expect(map.objects.map((o) => o.kind)).toEqual(["rock"]);
   });
 
+  it("a copied torch keeps its own reach; one without a reach copies without the field (dcm-p8b1.1)", () => {
+    const { map } = setup();
+    map.addObject({ kind: "walltorch", x: 4, y: 4, r: 0.5, rot: 0, dimReach: 5 });
+    map.addObject({ kind: "walltorch", x: 6, y: 4, r: 0.5, rot: 0 });
+    const [imported, placed] = map.snapshot().objects.map(specOf);
+    expect(imported).toMatchObject({ place: { kind: "walltorch" }, dimReach: 5 });
+    expect(placed).not.toHaveProperty("dimReach");
+  });
+
   it("undoing a split or an opening rewrites the run's points: the run keeps its id (MF1)", async () => {
     const { map, runner, perform } = setup();
     const a = map.addWall({ kind: "wall", style: "stone", points: [[0, 0], [6, 0], [6, 4]] });

@@ -75,12 +75,12 @@ type Overlay = {
 };
 
 /**
- * Draws the edit overlay: painted sight blockers (red squares), every object's sight outline on painted maps
- * (solid red = blocks sight, dashed blue = cover only; R7), the selection (gold rings and runs; dashed where a drag
+ * Draws the edit overlay: painted sight blockers (red squares), every object's sight outline (solid red =
+ * blocks sight, dashed blue = cover only; R7; on image maps too, dcm-p8b1.2), the selection (gold rings and runs; dashed where a drag
  * will drop them) and a box being drawn. Vector outlines only, so a full redraw is cheap; the painted map itself is
  * C3's canvas. Drawn at the map canvas's render scale, so it is as sharp as the map under it.
  */
-function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selection, ghost, box, cell, u, traitsOf, extra }: Overlay) {
+export function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selection, ghost, box, cell, u, traitsOf, extra }: Overlay) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   if (canvas.width !== layout.w * cell || canvas.height !== layout.h * cell) {
@@ -96,7 +96,6 @@ function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selectio
     ctx.strokeStyle = COLORS.blockEdge;
     ctx.strokeRect(x * cell + u, y * cell + u, cell - 2 * u, cell - 2 * u);
   }
-  const isImage = layout.source === "image";
   const chosen = new Set(selection.map((s) => `${s.type}:${s.id}`));
   const off = ghost ?? { dx: 0, dy: 0 };
   for (const o of layout.objects) {
@@ -104,7 +103,7 @@ function drawOverlay(canvas: HTMLCanvasElement, { layout, walls, block, selectio
     const x = picked ? o.x + off.dx : o.x;
     const y = picked ? o.y + off.dy : o.y;
     const mode = sightOf({ kind: o.kind, sight: o.sight ?? null, traits: traitsOf(o), open: o.open ?? null });
-    if (!isImage && mode !== "none") {
+    if (mode !== "none") {
       ctx.strokeStyle = mode === "block" ? COLORS.outlineBlock : COLORS.outlineCover;
       ctx.setLineDash(mode === "block" ? [] : [6 * u, 5 * u]);
       ctx.lineWidth = 2 * u;
@@ -491,7 +490,7 @@ export function EditorLayer({ campaignId, map, viewport, onSelectToken }: MapLay
     else if (key === "v") editor.setTool("select");
     else if (key === "h") editor.setTool("pan");
     else if (key === "b" && !isImage) editor.setTool("terrain");
-    else if (key === "o" && !isImage) editor.setTool("object");
+    else if (key === "o") editor.setTool("object");
     else if (key === "w") editor.setTool("wall");
     else if (key === "a" && !isImage) editor.setTool("area");
   });
