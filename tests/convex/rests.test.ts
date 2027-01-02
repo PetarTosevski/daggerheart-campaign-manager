@@ -495,7 +495,7 @@ describe("rests: Undo only while the rest's rows are undoable (dcm-c26, dcm-bxp.
         .query("actionLog")
         .withIndex("by_campaign_at", (q) => q.eq("campaignId", campaignId))
         .collect();
-      for (const r of rows) await ctx.db.patch("actionLog", r._id, { undoable: false, before: undefined });
+      for (const r of rows) await ctx.db.patch("actionLog", r._id, { undoable: false, hasBefore: undefined });
     });
     expect((await gm.query(api.restsReads.current, { campaignId })).last?.undoable).toBe(false);
     expect(await codeOf(gm.mutation(api.rests.undo, { campaignId, restId, idempotencyKey: key() }))).toBe("UNDO_STALE");

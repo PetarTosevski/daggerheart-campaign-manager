@@ -47,7 +47,10 @@ async function finishedRest(w: World) {
 async function featureRow(w: World) {
   return w.t.run(async (ctx) => {
     const sheet = JSON.stringify(storedSheet(readSheet((await ctx.db.get("characters", w.characterA))!.sheet)));
-    return ctx.db.insert("actionLog", { campaignId: w.campaignId, characterId: w.characterA, actorId: w.users.player, kind: "feature", visibility: "public", summary: "Ash uses a feature", before: sheet, fearDelta: 2, undoable: true, at: Date.now() });
+    const at = Date.now();
+    const id = await ctx.db.insert("actionLog", { campaignId: w.campaignId, characterId: w.characterA, actorId: w.users.player, kind: "feature", visibility: "public", summary: "Ash uses a feature", hasBefore: true, fearDelta: 2, undoable: true, at });
+    await ctx.db.insert("actionLogSnapshots", { campaignId: w.campaignId, actionLogId: id, before: sheet, at });
+    return id;
   });
 }
 

@@ -655,8 +655,8 @@ export const sweepOrphanUploads = internalMutation({
 });
 
 /**
- * Strips the undo snapshots (`before`: the row's `actionLogSnapshots` row, or the legacy field of an unmigrated row, and
- * `hasBefore`, dcm-bxp.31 part 3; `adversaryBefore`) from `actionLog` rows older than
+ * Strips the undo snapshots (the row's `actionLogSnapshots` row and its marker `hasBefore`, dcm-bxp.31 part 3;
+ * `adversaryBefore`) from `actionLog` rows older than
  * `ACTION_LOG_SNAPSHOT_TTL_MS` and marks them not undoable (dcm-c26, user 2026-10-22). The rows stay in the feed, which
  * shows no Undo for them (`feed.list` canUndo reads `undoable`). Reads the undoable rows with `at` before `cutoff`
  * through `by_undoable_at` (dcm-bxp.63), `ACTION_LOG_STRIP_BATCH` per run. Rows that carry a snapshot are undoable
@@ -675,7 +675,7 @@ export const stripActionLogSnapshots = internalMutation({
       .withIndex("by_undoable_at", (q) => q.eq("undoable", true).lt("at", cutoff))
       .take(ACTION_LOG_STRIP_BATCH);
     for (const row of rows) {
-      // dcm-bxp.31 part 3: the `before` sheet lives in `actionLogSnapshots` (unmigrated rows: still on the row).
+      // dcm-bxp.31 part 3: the `before` sheet lives in `actionLogSnapshots`.
       if (row.hasBefore === true) {
         const snapshot = await ctx.db
           .query("actionLogSnapshots")
@@ -683,7 +683,7 @@ export const stripActionLogSnapshots = internalMutation({
           .unique();
         if (snapshot !== null) await ctx.db.delete("actionLogSnapshots", snapshot._id);
       }
-      await ctx.db.patch("actionLog", row._id, { before: undefined, hasBefore: undefined, adversaryBefore: undefined, undoable: false });
+      await ctx.db.patch("actionLog", row._id, { hasBefore: undefined, adversaryBefore: undefined, undoable: false });
     }
     if (rows.length === ACTION_LOG_STRIP_BATCH) await ctx.scheduler.runAfter(0, internal.cleanup.stripActionLogSnapshots, { cutoff });
     return null;

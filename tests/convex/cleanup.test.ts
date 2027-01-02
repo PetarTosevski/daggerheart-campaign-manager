@@ -839,23 +839,25 @@ describe("cleanup crons", () => {
       const userId = await user(t);
       const gm = t.withIdentity({ subject: `${userId}|s` });
       const { campaignId } = await gm.mutation(api.campaigns.create, { frameId: "witherwild", name: "Log", idempotencyKey: key() });
+      /** Undoable rows, each with its snapshot row unless `extra` says `hasBefore: undefined`. */
       const log = (count: number, extra: Partial<NewDoc<"actionLog">> = {}) =>
         t.run(async (ctx) => {
           const ids: Id<"actionLog">[] = [];
           for (let i = 0; i < count; i++) {
-            ids.push(
-              await ctx.db.insert("actionLog", {
-                campaignId,
-                actorId: userId,
-                kind: "feature",
-                visibility: "public",
-                summary: `row ${i}`,
-                before: "{}",
-                undoable: true,
-                at: Date.now(),
-                ...extra,
-              }),
-            );
+            const row: NewDoc<"actionLog"> = {
+              campaignId,
+              actorId: userId,
+              kind: "feature",
+              visibility: "public",
+              summary: `row ${i}`,
+              hasBefore: true,
+              undoable: true,
+              at: Date.now(),
+              ...extra,
+            };
+            const id = await ctx.db.insert("actionLog", row);
+            if (row.hasBefore) await ctx.db.insert("actionLogSnapshots", { campaignId, actionLogId: id, before: "{}", at: row.at });
+            ids.push(id);
           }
           return ids;
         });
@@ -867,25 +869,25 @@ describe("cleanup crons", () => {
       const t = makeTest();
       const { gm, campaignId, log } = await campaignWithLog(t);
       const old = await log(ACTION_LOG_STRIP_BATCH + 5);
-      const [combat] = await log(1, { kind: "combat", before: undefined, adversaryBefore: [] });
-      const [plain] = await log(1, { kind: "levelUp", before: undefined, undoable: false });
+      const [combat] = await log(1, { kind: "combat", hasBefore: undefined, adversaryBefore: [] });
+      const [plain] = await log(1, { kind: "levelUp", hasBefore: undefined, undoable: false });
       vi.setSystemTime(NOW + 25 * DAY);
       const recent = await log(1);
       vi.setSystemTime(NOW + 31 * DAY);
 
       await t.mutation(internal.cleanup.stripActionLogSnapshots, {});
       // One batch per run, then it reschedules itself.
-      expect((await rowsOf(t, old)).filter((r) => r!.before === undefined)).toHaveLength(ACTION_LOG_STRIP_BATCH);
+      expect((await rowsOf(t, old)).filter((r) => r!.hasBefore === undefined)).toHaveLength(ACTION_LOG_STRIP_BATCH);
       await t.finishAllScheduledFunctions(vi.runAllTimers);
 
       for (const row of await rowsOf(t, [...old, combat!])) {
         expect(row).not.toBeNull();
-        expect(row).not.toHaveProperty("before");
+        expect(row).not.toHaveProperty("hasBefore");
         expect(row).not.toHaveProperty("adversaryBefore");
         expect(row!.undoable).toBe(false);
       }
       expect((await rowsOf(t, [plain!]))[0]).toMatchObject({ summary: "row 0", undoable: false });
-      expect((await rowsOf(t, recent))[0]).toMatchObject({ before: "{}", undoable: true });
+      expect((await rowsOf(t, recent))[0]).toMatchObject({ hasBefore: true, undoable: true });
 
       // The feed shows no Undo for a stripped row, and undo refuses it.
       const page = await gm.query(api.feed.list, { campaignId, paginationOpts: { numItems: 500, cursor: null } });
@@ -910,36 +912,27 @@ describe("cleanup crons", () => {
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       for (const row of await rowsOf(t, [...ancient, undone!, ...older])) {
         expect(row).toMatchObject({ undoable: false });
-        expect(row).not.toHaveProperty("before");
+        expect(row).not.toHaveProperty("hasBefore");
       }
-      expect((await rowsOf(t, recent))[0]).toMatchObject({ before: "{}", undoable: true });
+      expect((await rowsOf(t, recent))[0]).toMatchObject({ hasBefore: true, undoable: true });
       // Nothing undoable is left before the cutoff, so a rerun reads nothing and schedules nothing.
       await t.mutation(internal.cleanup.stripActionLogSnapshots, {});
       expect(await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.state.kind === "pending"))).toEqual([]);
     });
 
-    it("dcm-bxp.31 part 3: deletes the actionLogSnapshots rows of stripped rows (and legacy fields of unmigrated ones), keeps recent ones", async () => {
+    it("dcm-bxp.31 part 3: deletes the actionLogSnapshots rows of stripped rows, keeps recent ones", async () => {
       const t = makeTest();
       const { campaignId, log } = await campaignWithLog(t);
-      const withSnapshot = async (count: number) => {
-        const ids = await log(count, { before: undefined, hasBefore: true });
-        await t.run(async (ctx) => {
-          for (const id of ids) await ctx.db.insert("actionLogSnapshots", { campaignId, actionLogId: id, before: "{}", at: Date.now() });
-        });
-        return ids;
-      };
-      const old = await withSnapshot(ACTION_LOG_STRIP_BATCH + 3);
-      const legacy = await log(2);
+      const old = await log(ACTION_LOG_STRIP_BATCH + 3);
       vi.setSystemTime(NOW + 25 * DAY);
-      const recent = await withSnapshot(1);
+      const recent = await log(1);
       vi.setSystemTime(NOW + 31 * DAY);
 
       await t.mutation(internal.cleanup.stripActionLogSnapshots, {});
       await t.finishAllScheduledFunctions(vi.runAllTimers);
 
-      for (const row of await rowsOf(t, [...old, ...legacy])) {
+      for (const row of await rowsOf(t, old)) {
         expect(row).toMatchObject({ undoable: false });
-        expect(row).not.toHaveProperty("before");
         expect(row).not.toHaveProperty("hasBefore");
       }
       const snapshots = await t.run((ctx) => ctx.db.query("actionLogSnapshots").withIndex("by_campaign", (q) => q.eq("campaignId", campaignId)).collect());

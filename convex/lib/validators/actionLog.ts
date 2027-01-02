@@ -219,15 +219,8 @@ export const actionLogFields = {
   /** Rows written by one action (a rest, a tag team, a cross-character feature) share it and undo together. */
   groupId: v.optional(v.string()),
   /**
-   * LEGACY (dcm-bxp.31 part 3, widened; narrowed away once `migrations/actionLogSnapshots:moveBefore` ran everywhere):
-   * the character's stored sheet before the change, as JSON. New rows keep it in `actionLogSnapshots` (`hasBefore`);
-   * read it only through `readBefore` (convex/lib/actionLog.ts), which falls back to this field for unmigrated rows.
-   */
-  before: v.optional(v.string()),
-  /**
-   * The row has a `before` snapshot in `actionLogSnapshots` (dcm-bxp.31 part 3, review L8; widened, unmigrated rows have
-   * none and may carry the legacy `before`). Undo restores the snapshot; the feed reads only this marker (`hasBefore`),
-   * never the snapshot. The snapshot strip unsets it when it deletes the snapshot.
+   * The row has a `before` snapshot in `actionLogSnapshots` (dcm-bxp.31 part 3, review L8). Undo restores the
+   * snapshot (`readBefore`, convex/lib/actionLog.ts); the feed reads only this marker, never the snapshot. The snapshot strip unsets it when it deletes the snapshot.
    */
   hasBefore: v.optional(v.literal(true)),
   /** Adversary instances before a combat action (CA0, widened; rows written before it have none). Undo restores them. */

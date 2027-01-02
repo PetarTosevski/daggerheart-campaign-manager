@@ -394,7 +394,7 @@ describe("countdown rolls: the feed button (Q1 (c), D5)", () => {
       const { _id, _creationTime, ...copy } = (await ctx.db.get("actionLog", entryId))!;
       void _id;
       void _creationTime;
-      return ctx.db.insert("actionLog", { ...copy, campaignId: secondId, characterId: undefined, before: undefined });
+      return ctx.db.insert("actionLog", { ...copy, campaignId: secondId, characterId: undefined });
     });
     expect(await codeOf(gm.query(api.countdownRolls.preview, { campaignId: secondId, entryId: foreignRow }))).toBe("ok");
     expect(await codeOf(preview(gm, foreignRow))).toBe("NOT_FOUND");

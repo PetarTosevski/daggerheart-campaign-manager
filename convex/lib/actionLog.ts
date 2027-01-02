@@ -130,14 +130,14 @@ export function groupRolled(group: readonly Pick<Doc<"actionLog">, "roll">[]): b
 /** The groupId prefix of a player's death-move request row (HD4, `deathMoves.choose`). */
 export const DEATH_REQUEST_GROUP_PREFIX = "death-request:";
 
-type UndoRuleRow = Pick<Doc<"actionLog">, "kind" | "roll" | "before" | "hasBefore" | "groupId">;
+type UndoRuleRow = Pick<Doc<"actionLog">, "kind" | "roll" | "hasBefore" | "groupId">;
 
 /**
  * Whether a row restores a sheet on undo: it has a `before` snapshot (dcm-bxp.31 part 3: in `actionLogSnapshots`, marked
- * `hasBefore`; an unmigrated row still carries the legacy `before` field). Reads no snapshot.
+ * `hasBefore`). Reads no snapshot.
  */
-export function hasBefore(row: Pick<Doc<"actionLog">, "before" | "hasBefore">): boolean {
-  return row.hasBefore === true || row.before !== undefined;
+export function hasBefore(row: Pick<Doc<"actionLog">, "hasBefore">): boolean {
+  return row.hasBefore === true;
 }
 
 /** A row's snapshot row in `actionLogSnapshots`, or null. */
@@ -149,28 +149,24 @@ async function snapshotOf(ctx: QueryCtx, actionLogId: Id<"actionLog">): Promise<
 }
 
 /**
- * THE reader of a row's `before` sheet (stored JSON), or undefined when it has none (dcm-bxp.31 part 3): the
- * `actionLogSnapshots` row first, then the legacy `before` field of a row the migration
- * (`migrations/actionLogSnapshots:moveBefore`) has not moved yet. Never read `row.before` directly.
+ * THE reader of a row's `before` sheet (stored JSON), or undefined when it has none (dcm-bxp.31 part 3): its
+ * `actionLogSnapshots` row.
  */
-export async function readBefore(ctx: QueryCtx, row: Pick<Doc<"actionLog">, "_id" | "before" | "hasBefore">): Promise<string | undefined> {
-  if (row.hasBefore === true) {
-    const snapshot = await snapshotOf(ctx, row._id);
-    if (snapshot !== null) return snapshot.before;
-  }
-  return row.before;
+export async function readBefore(ctx: QueryCtx, row: Pick<Doc<"actionLog">, "_id" | "hasBefore">): Promise<string | undefined> {
+  if (row.hasBefore !== true) return undefined;
+  return (await snapshotOf(ctx, row._id))?.before;
 }
 
 /**
  * Sets (or replaces) a logged row's `before` sheet (dcm-bxp.31 part 3): writes its `actionLogSnapshots` row, marks the row
- * `hasBefore` and drops a legacy `before` field. `logAction` and `combatFeatures`' rider path use it.
+ * `hasBefore`. `logAction` and `combatFeatures`' rider path use it.
  */
-export async function writeBefore(ctx: MutationCtx, row: Pick<Doc<"actionLog">, "_id" | "campaignId" | "at" | "hasBefore" | "before">, before: CharacterSheetInput): Promise<void> {
+export async function writeBefore(ctx: MutationCtx, row: Pick<Doc<"actionLog">, "_id" | "campaignId" | "at" | "hasBefore">, before: CharacterSheetInput): Promise<void> {
   const json = JSON.stringify(storedSheet(before));
   const existing = row.hasBefore === true ? await snapshotOf(ctx, row._id) : null;
   if (existing !== null) await ctx.db.patch("actionLogSnapshots", existing._id, { before: json });
   else await ctx.db.insert("actionLogSnapshots", { campaignId: row.campaignId, actionLogId: row._id, before: json, at: row.at });
-  if (row.hasBefore !== true || row.before !== undefined) await ctx.db.patch("actionLog", row._id, { hasBefore: true, before: undefined });
+  if (row.hasBefore !== true) await ctx.db.patch("actionLog", row._id, { hasBefore: true });
 }
 
 /** A player's death-move request row waiting for the GM (HD4): kind death, no roll, no `before`, a `death-request:` group. */
