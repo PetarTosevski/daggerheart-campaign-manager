@@ -1,4 +1,5 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import { withGradleProperties, type ConfigPlugin } from "expo/config-plugins";
 
 /**
  * One identity per EAS build profile (`eas.json` sets `APP_VARIANT`), so a development or preview
@@ -41,6 +42,23 @@ function siteHost(value: string | undefined): string {
 /** The app's background (`colors.ink`); also behind the status bar and the splash. */
 const ink = "#0c0b11";
 
+/**
+ * Keeps the Android build inside an EAS builder's memory (4 vCPUs, 16 GB): the first builds died with "Gradle build
+ * daemon disappeared" while Metro bundled and the native libraries (Skia, worklets) compiled for four ABIs at once.
+ * Phones and tablets are ARM, so only the two ARM ABIs are built (an x86 emulator cannot run these builds), and Gradle
+ * runs at most two workers.
+ */
+const withLeanAndroidBuild: ConfigPlugin = (expo) =>
+  withGradleProperties(expo, (gradle) => {
+    const set = (key: string, value: string) => {
+      gradle.modResults = gradle.modResults.filter((item) => !(item.type === "property" && item.key === key));
+      gradle.modResults.push({ type: "property", key, value });
+    };
+    set("reactNativeArchitectures", "armeabi-v7a,arm64-v8a");
+    set("org.gradle.workers.max", "2");
+    return gradle;
+  });
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   // Read through a local so babel-preset-expo does not inline the `EXPO_PUBLIC_*` values when jest loads this file.
   const env = process.env;
@@ -52,7 +70,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const { bundleId, scheme, name } = variants[variantOf(env.APP_VARIANT)];
   const host = siteHost(env.EXPO_PUBLIC_SITE_URL);
 
-  return {
+  return withLeanAndroidBuild({
     ...config,
     name,
     slug: "dualityheart",
@@ -110,5 +128,5 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // The splash the root layout holds until the brand fonts load (src/shell/splash-gate.ts).
       ["expo-splash-screen", { backgroundColor: ink, image: "./assets/icon.png", imageWidth: 160 }],
     ],
-  };
+  });
 };
