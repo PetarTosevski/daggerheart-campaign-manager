@@ -1,0 +1,60 @@
+# Two narrow steps (rule 7: widen -> migrate -> narrow), approved by the user 2027-01-02 ("yes" to building both on local
+# master, without pushing). Format: docs/workflow.md.
+# STATE OF THE DATA (checked 2027-01-02): actionLogSnapshots:moveBefore succeeded on dev (108 rows) and prod (37), no row
+# has `before`; outOfRange:unsetTableSetting succeeded on dev (9) and prod (3), no prod campaign has the field.
+# convex/_generated/api.d.ts is owned on purpose: each tracer deletes a finished migration module the file imports, so the
+# worktree does not typecheck until its entry goes. The waves are sequential, so the shared files never conflict.
+title: Narrow two migrated fields
+plan: narrow-0102
+waves:
+  - wave: 1
+    tracers:
+      - id: NL1
+        beads: [dcm-bxp.31.1]
+        goal: "An actionLog row can no longer carry a `before` sheet: the field, the fallback that read it and the finished migration are gone, and undo and the daily snapshot strip work from actionLogSnapshots alone."
+        depends_on: []
+        owns:
+          - convex/lib/validators/actionLog.ts
+          - convex/lib/actionLog.ts
+          - convex/cleanup.ts
+          - convex/migrations/actionLogSnapshots.ts
+          - convex/_generated/api.d.ts
+          - tests/convex/action-log.test.ts
+          - tests/convex/cleanup.test.ts
+          - tests/convex/fear-leaks.test.ts
+          - tests/convex/countdown-rolls.test.ts
+          - docs/data-model.md
+          - docs/deploy.md
+        reads:
+          - convex/tables/actionLog.ts
+        acceptance:
+          - "`actionLogFields` has no `before`; no code reads or writes `actionLog.before`"
+          - "Undo and the 30-day strip tests pass on snapshot rows"
+          - "pnpm lint, typecheck and the Convex tests pass"
+  - wave: 2
+    tracers:
+      - id: NT1
+        beads: [dcm-bxp.134.1]
+        goal: "Campaign table settings no longer have outOfRange: it is gone from the stored and resolved settings, their defaults and types, and the finished migrations are removed; House rules alone decide out-of-range targets."
+        depends_on: [NL1]
+        owns:
+          - convex/lib/validators/campaigns.ts
+          - convex/campaignSettings.ts
+          - convex/migrations/outOfRange.ts
+          - convex/_generated/api.d.ts
+          - src/lib/config/campaign-settings.ts
+          - src/lib/rules/registry.ts
+          - src/lib/errors/config.ts
+          - src/lib/errors/refusals.ts
+          - tests/convex/migrations-out-of-range.test.ts
+          - tests/convex/config-foundation.test.ts
+          - tests/convex/out-of-range-refuse.test.ts
+          - tests/unit/config-defaults.test.ts
+          - docs/data-model.md
+          - docs/deploy.md
+        reads:
+          - convex/lib/validators/ruleModes.ts
+        acceptance:
+          - "`storedTableSettingsValidator`, `tableSettingsValidator`, `TableSettings` and the defaults have no `outOfRange`"
+          - "The House rules out-of-range tests pass unchanged"
+          - "pnpm lint, typecheck and the Convex and unit tests pass"
