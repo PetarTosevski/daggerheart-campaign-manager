@@ -1,7 +1,7 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 
 import { api } from "../../convex/_generated/api";
-import { AI_TEXT } from "../../src/lib/config/ai-text";
+import { AI_TEXT, WEAVER_TEXT } from "../../src/lib/config/ai-text";
 import { expectNoSeriousA11yViolations } from "./a11y";
 import { gmAndPlayer } from "./live";
 
@@ -75,6 +75,36 @@ test("the GM turns AI off for the whole table, and on again", async ({ browser }
     await again.click();
     await expect(player.getByRole("region", { name: "The Lorekeeper" })).toBeVisible();
     await expect(nav(player).getByRole("link", { name: "The Weaver" })).toBeVisible();
+  } finally {
+    await table.close();
+  }
+});
+
+test("the GM limits The Weaver to one message a day, then turns it off alone", async ({ browser }) => {
+  const table = await gmAndPlayer(browser);
+  try {
+    const { gm, player, campaignId } = table;
+    const start = player.getByRole("complementary", { name: /^Conversations/ }).getByRole("button", { name: "New conversation" });
+    await player.goto(`/campaigns/${campaignId}/backstory`);
+    await expect(start).toBeEnabled();
+
+    await gm.goto(`/campaigns/${campaignId}?settings=weaver`);
+    const settings = gm.getByTestId("campaign-settings");
+    await settings.getByLabel(WEAVER_TEXT.daily).fill("1");
+    await settings.getByRole("button", { name: WEAVER_TEXT.save, exact: true }).click();
+    await expect(settings.getByText(WEAVER_TEXT.saved)).toBeVisible();
+    await expect(settings.getByRole("button", { name: WEAVER_TEXT.useApp })).toBeVisible();
+    await expectNoSeriousA11yViolations(gm);
+    await gm.screenshot({ path: `${SHOTS}/settings-weaver.png` });
+
+    await start.click();
+    await expect(player.getByText("You've used today's messages. The Weaver is back tomorrow.").first()).toBeVisible();
+
+    await settings.getByRole("switch", { name: WEAVER_TEXT.enabled.label }).click();
+    await expect(player.getByText(WEAVER_TEXT.offNotice)).toBeVisible();
+    await expect(nav(player).getByRole("link", { name: "The Weaver" })).toHaveCount(0);
+    await expect(nav(player).getByRole("link", { name: "Lorekeeper" })).toBeVisible();
+    await expect(player.getByRole("alert").filter({ hasText: /./ })).toHaveCount(0);
   } finally {
     await table.close();
   }

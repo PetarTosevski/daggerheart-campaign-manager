@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CampaignAiProvider } from "@/lib/campaign-ai";
-import { AI_TEXT } from "@/lib/config/ai-text";
+import { AI_TEXT, WEAVER_TEXT } from "@/lib/config/ai-text";
 import { TABLE_SETTING_DEFAULTS } from "@/lib/config/campaign-settings";
 
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -38,6 +38,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@convex-dev/auth/react", () => ({ useAuthActions: () => ({ signOut: () => Promise.resolve() }) }));
 
 const { AiSection } = await import("@/components/config/sections/ai");
+const { WeaverSection } = await import("@/components/config/sections/weaver");
 const { AiOffNotice } = await import("@/components/config/ai-off");
 const { sectionsFor } = await import("@/components/config/slots");
 const { CampaignNav, CombatAppBarFrame, LOREKEEPER_PILL_LABEL } = await import("@/components/app-bar");
@@ -81,6 +82,51 @@ describe("Campaign settings: AI", () => {
     const off = sectionsFor(campaign(false).settings).map((s) => s.id);
     expect(off).toContain("ai");
     expect(off).not.toContain("lorekeeper");
+    expect(off).not.toContain("weaver");
+    expect(sectionsFor(campaign(true).settings, { weaver: false }).map((s) => s.id)).not.toContain("weaver");
+  });
+});
+
+describe("Campaign settings: The Weaver", () => {
+  const show = (settings: Partial<CampaignSummary["settings"]> = {}) => {
+    results["backstory:appDailyLimit"] = 40;
+    return render(<WeaverSection campaign={{ ...campaign(true), settings: { ...TABLE_SETTING_DEFAULTS, ...settings } } as CampaignSummary} />);
+  };
+  const box = () => screen.getByLabelText(WEAVER_TEXT.daily);
+  const press = async (name: string) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
+  const changes = () => calls.map((c) => (c.args as { change: unknown }).change);
+
+  it("turns The Weaver off, and then shows only its switch", async () => {
+    const on = show();
+    await act(async () => void fireEvent.click(screen.getByRole("switch", { name: WEAVER_TEXT.enabled.label })));
+    expect(changes()).toEqual([{ key: "backstoryEnabled", value: false }]);
+    on.unmount();
+    show({ backstoryEnabled: false });
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(screen.queryByLabelText(WEAVER_TEXT.daily)).toBeNull();
+  });
+
+  it("starts at the app's limit, saves a whole number up to it and refuses others", async () => {
+    show();
+    expect(box()).toHaveValue("40");
+    expect(screen.queryByRole("button", { name: WEAVER_TEXT.useApp })).toBeNull();
+    for (const value of ["0", "41", "many", ""]) {
+      fireEvent.change(box(), { target: { value } });
+      await press(WEAVER_TEXT.save);
+      expect(screen.getByRole("alert")).toHaveTextContent(WEAVER_TEXT.dailyBad(40));
+    }
+    expect(calls).toEqual([]);
+    fireEvent.change(box(), { target: { value: "10" } });
+    await press(WEAVER_TEXT.save);
+    expect(changes()).toEqual([{ key: "backstoryDaily", value: 10 }]);
+    expect(screen.getByText(WEAVER_TEXT.saved)).toBeInTheDocument();
+  });
+
+  it("goes back to the app's limit, and shows the app's when it is now the lower one", async () => {
+    show({ backstoryDaily: 60 });
+    expect(box()).toHaveValue("40");
+    await press(WEAVER_TEXT.useApp);
+    expect(changes()).toEqual([{ key: "backstoryDaily", value: null }]);
   });
 });
 
@@ -95,6 +141,18 @@ describe("the website with AI off", () => {
     expect(links()).toContain("Journal");
     expect(links()).not.toContain("Lorekeeper");
     expect(links()).not.toContain("The Weaver");
+  });
+
+  it("with only The Weaver off, leaves the Lorekeeper in the nav and hides The Weaver and its link", () => {
+    render(
+      <CampaignAiProvider settings={{ aiEnabled: true, backstoryEnabled: false }}>
+        <CampaignNav campaignId={C1} isGm variant="header" />
+        <BackstoryLink about="draft" />
+      </CampaignAiProvider>,
+    );
+    expect(links()).toContain("Lorekeeper");
+    expect(links()).not.toContain("The Weaver");
+    expect(screen.queryByRole("link", { name: /Need help planning/ })).toBeNull();
   });
 
   it("takes the Lorekeeper pill off the Combat Map's bar", () => {

@@ -40,6 +40,13 @@ export type TableSettings = {
    * generator and Furnish are hidden and refused. Photo import and ruling matching ignore it.
    */
   aiEnabled: boolean;
+  /** The Weaver: on in this campaign (plan ai-switch). Off hides and refuses it alone; its conversations are kept. */
+  backstoryEnabled: boolean;
+  /**
+   * The Weaver: messages a person may send per day in this campaign; null = the app's own limit. The app's limit, over
+   * all campaigns, still holds (`convex/lib/backstory/usage.ts`).
+   */
+  backstoryDaily: number | null;
 };
 
 /** What a campaign stores: any field may be unset. */
@@ -58,6 +65,8 @@ export const TABLE_SETTING_DEFAULTS: Readonly<TableSettings> = Object.freeze({
   autoSessionLog: true,
   backstorySecrets: true,
   aiEnabled: true,
+  backstoryEnabled: true,
+  backstoryDaily: null,
 });
 
 export const TABLE_SETTING_KEYS = Object.keys(TABLE_SETTING_DEFAULTS) as TableSettingKey[];

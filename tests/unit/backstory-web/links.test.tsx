@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { CampaignSummary } from "../../../convex/campaigns";
+import { WEAVER_TEXT } from "@/lib/config/ai-text";
 import { TABLE_SETTING_DEFAULTS } from "@/lib/config/campaign-settings";
 
 vi.mock("convex/react", async () => (await import("./fake-convex")).convexReact);
@@ -14,7 +15,7 @@ const { fake, resetFake } = await import("./fake-convex");
 const { BackstoryLink } = await import("@/components/backstory/link");
 const { CampaignNav } = await import("@/components/app-bar/nav");
 const { BackstoryCard } = await import("@/components/admin/lorekeeper/backstory-card");
-const { LorekeeperSection, LORE_TEXT } = await import("@/components/config/sections/lorekeeper");
+const { WeaverSection } = await import("@/components/config/sections/weaver");
 
 const CAMPAIGN = "c1" as Id<"campaigns">;
 
@@ -70,20 +71,14 @@ describe("the nav entry", () => {
 });
 
 describe("the campaign switch", () => {
-  const section = () => render(<LorekeeperSection campaign={{ _id: CAMPAIGN, name: "Test", settings: { ...TABLE_SETTING_DEFAULTS } } as unknown as CampaignSummary} />);
+  const section = () => render(<WeaverSection campaign={{ _id: CAMPAIGN, name: "Test", settings: { ...TABLE_SETTING_DEFAULTS } } as unknown as CampaignSummary} />);
 
   it("is on by default and writes its one field", async () => {
     section();
-    const toggle = screen.getByRole("switch", { name: LORE_TEXT.backstory.label });
+    const toggle = screen.getByRole("switch", { name: WEAVER_TEXT.secrets.label });
     expect(toggle).toHaveAttribute("aria-checked", "true");
     await act(async () => void fireEvent.click(toggle));
     expect(fake.calls).toEqual([{ name: "campaignSettings:set", args: { campaignId: "c1", change: { key: "backstorySecrets", value: false } } }]);
-  });
-
-  it("goes with the feature", () => {
-    fake.queries["features:mine"] = { backstory: false };
-    section();
-    expect(screen.queryByRole("switch", { name: LORE_TEXT.backstory.label })).toBeNull();
   });
 });
 

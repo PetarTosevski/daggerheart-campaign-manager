@@ -175,8 +175,8 @@ test("the campaign's switch turns the check off, and a player renames and delete
   const table = await gmAndPlayer(browser);
   try {
     const { gm, player, campaignId } = table;
-    await gm.goto(`/campaigns/${campaignId}?settings=lorekeeper`);
-    const check = gm.getByRole("switch", { name: "The Weaver: check ideas against my private notes" });
+    await gm.goto(`/campaigns/${campaignId}?settings=weaver`);
+    const check = gm.getByRole("switch", { name: "Check ideas against my private notes" });
     await expect(check).toHaveAttribute("aria-checked", "true");
     await check.click();
     await expect(check).toHaveAttribute("aria-checked", "false");

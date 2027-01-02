@@ -16,6 +16,7 @@ import type { CampaignSummary } from "../../../convex/campaigns";
  * | `sections/players/index.tsx`        | U3 (U3p)      | `PlayersSection` (settings, Players: under 'Players')               |
  * | `sections/ai/index.tsx`             | ai-switch     | `AiSection` (settings, AI: under 'AI in your game')                |
  * | `sections/lorekeeper/index.tsx`     | U4 (AU3, AU8) | `LorekeeperSection` (settings, Lorekeeper: under 'Lorekeeper')      |
+ * | `sections/weaver/index.tsx`         | ai-switch     | `WeaverSection` (settings, The Weaver: under 'The Weaver')          |
  * | `sections/sessions/index.tsx`       | U5 (S3)       | `SessionsSection` (settings, Sessions: under 'Sessions')            |
  * | `prefs/index.tsx`                   | U6a           | `PreferenceRows` (Preferences popover, under the account label)    |
  * | `prefs/admin-link.tsx`              | AU6           | `AppAdminLink` (Preferences popover, after the rows; owner only)    |
@@ -27,7 +28,7 @@ import type { CampaignSummary } from "../../../convex/campaigns";
  *
  * Settings panel (design `.setp`, 640 px): a native modal `<dialog>` on the right (focus trapped, Escape and the
  * backdrop close it, no slide with reduced motion). Kicker '<campaign name> · GM only', H2 'Campaign settings', the side
- * nav 'Settings sections' (Table / House rules / Expansions / Players / AI / Lorekeeper / Sessions, the current one `aria-current`), the
+ * nav 'Settings sections' (Table / House rules / Expansions / Players / AI / Lorekeeper / The Weaver / Sessions, the current one `aria-current`), the
  * section (the shell renders the H3 from `SETTINGS_SECTIONS[].title`; the slot renders the rows under it, the board's
  * hint line included) and the footer 'Changes save as you make them and reach every player at once.'. Only the GM
  * (`campaign.role === "gm"`: creator and co-GM) ever gets the panel; a player with `?settings=` in the URL sees nothing.
@@ -37,7 +38,7 @@ import type { CampaignSummary } from "../../../convex/campaigns";
  * `PREFERENCES_SAVED_LABEL`, `PreferenceRows`, `AppAdminLink`, then 'Campaign settings' (GM) and 'Sign out'. Its body
  * renders only while it is open, so the slots' queries run only then.
  *
- * URL state: `?settings=table|rules|expansions|players|ai|lorekeeper|sessions` opens the panel at that section (a bad value opens
+ * URL state: `?settings=table|rules|expansions|players|ai|lorekeeper|weaver|sessions` opens the panel at that section (a bad value opens
  * Table); closing removes the param, every other param stays. The shell writes it with `history.replaceState`, which
  * Next's router syncs into `useSearchParams` without a server round trip.
  *
@@ -57,7 +58,7 @@ import type { CampaignSummary } from "../../../convex/campaigns";
 // ---------------------------------------------------------------- URL state
 
 /** The settings sections, in nav order. */
-export type SettingsSection = "table" | "rules" | "expansions" | "players" | "ai" | "lorekeeper" | "sessions";
+export type SettingsSection = "table" | "rules" | "expansions" | "players" | "ai" | "lorekeeper" | "weaver" | "sessions";
 
 export const SETTINGS_SECTIONS: readonly { id: SettingsSection; label: string; title: string }[] = [
   { id: "table", label: "Table", title: "At the table" },
@@ -66,12 +67,17 @@ export const SETTINGS_SECTIONS: readonly { id: SettingsSection; label: string; t
   { id: "players", label: "Players", title: "Players" },
   { id: "ai", label: "AI", title: "AI in your game" },
   { id: "lorekeeper", label: "Lorekeeper", title: "Lorekeeper" },
+  { id: "weaver", label: "The Weaver", title: "The Weaver" },
   { id: "sessions", label: "Sessions", title: "Sessions" },
 ];
 
-/** The sections a campaign shows: while it keeps AI off, the sections of its AI features go (plan ai-switch). */
-export function sectionsFor(settings: Partial<CampaignSummary["settings"]> | undefined): typeof SETTINGS_SECTIONS {
-  return settings?.aiEnabled !== false ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter((s) => s.id !== "lorekeeper");
+/**
+ * The sections a campaign shows (plan ai-switch): while it keeps AI off, those of its AI features go; The Weaver's also
+ * while the app owner's `backstory` switch is off for the GM (`weaver: false`).
+ */
+export function sectionsFor(settings: Partial<CampaignSummary["settings"]> | undefined, { weaver = true }: { weaver?: boolean } = {}): typeof SETTINGS_SECTIONS {
+  const aiOn = settings?.aiEnabled !== false;
+  return SETTINGS_SECTIONS.filter((s) => (s.id === "lorekeeper" ? aiOn : s.id === "weaver" ? aiOn && weaver : true));
 }
 
 /** The search param that holds the open settings section. */

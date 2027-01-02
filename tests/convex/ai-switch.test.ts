@@ -117,3 +117,71 @@ describe("a campaign's AI switch", () => {
     expect(jobs.some((job) => job.name.includes("lorekeeperRuleMatch") && job.name.includes("run"))).toBe(true);
   });
 });
+
+describe("The Weaver's own settings", () => {
+  async function weaver() {
+    const s = await setup();
+    const { t, gm, player, campaignId } = s;
+    const day = () => usageDay(Date.now());
+    return {
+      ...s,
+      setOn: (value: boolean) => gm.mutation(api.campaignSettings.set, { campaignId, change: { key: "backstoryEnabled", value } }),
+      setDaily: (value: number | null) => gm.mutation(api.campaignSettings.set, { campaignId, change: { key: "backstoryDaily", value } }),
+      setApp: (dailyMessages: number) => s.as("appOwner").mutation(api.adminBackstory.setDailyLimit, { dailyMessages }),
+      start: async () => {
+        const result = await code(player.mutation(api.backstory.start, { campaignId, message: "Hello" }));
+        await stepUntil(async () => (await t.run((ctx) => ctx.db.query("backstoryMessages").collect())).every((m) => m.status === "done"));
+        return result;
+      },
+      remaining: async () => (await player.query(api.backstory.access, { campaignId, day: day() })).remaining,
+    };
+  }
+
+  it("turned off: The Weaver alone refuses; the Lorekeeper stays", async () => {
+    const { gm, player, campaignId, setOn, start } = await weaver();
+    await setOn(false);
+    expect(await start()).toBe("BACKSTORY_OFF");
+    expect(await code(player.query(api.backstory.listConversations, { campaignId }))).toBe("BACKSTORY_OFF");
+    expect(await player.query(api.backstory.available, { campaignId })).toBe(false);
+    expect(await gm.query(api.backstoryFlags.count, { campaignId })).toBe(0);
+    expect(await player.query(api.lorekeeper.available, { campaignId })).toBe(true);
+    await setOn(true);
+    expect(await start()).toBe("ok");
+  });
+
+  it("the campaign's daily limit holds, and null is the app's limit again", async () => {
+    const { setDaily, start, remaining } = await weaver();
+    await setDaily(1);
+    expect(await remaining()).toBe(1);
+    expect(await start()).toBe("ok");
+    expect(await remaining()).toBe(0);
+    expect(await start()).toBe("BACKSTORY_DAILY_LIMIT");
+    await setDaily(null);
+    expect(await remaining()).toBe(39);
+  });
+
+  it("the lower of the two limits wins, and messages in another campaign count only against the app's", async () => {
+    const { t, campaignId, users, setDaily, setApp, remaining } = await weaver();
+    const other = await t.run(async (ctx) => {
+      const campaign = (await ctx.db.get("campaigns", campaignId))!;
+      const copy = Object.fromEntries(Object.entries(campaign).filter(([field]) => !field.startsWith("_"))) as Omit<typeof campaign, "_id" | "_creationTime">;
+      const otherId = await ctx.db.insert("campaigns", { ...copy, name: "Another", nameKey: "another" });
+      await ctx.db.insert("backstoryUsage", { userId: users.player, campaignId: otherId, day: usageDay(Date.now()), messages: 6, costMicros: 0, updatedAt: 1 });
+      return otherId;
+    });
+    expect(other).not.toBe(campaignId);
+    await setDaily(5);
+    expect(await remaining()).toBe(5);
+    await setApp(8);
+    expect(await remaining()).toBe(2);
+  });
+
+  it("takes a whole number from 1 to the app's limit", async () => {
+    const { gm, player, campaignId, setDaily, setApp } = await weaver();
+    await setApp(10);
+    expect(await gm.query(api.backstory.appDailyLimit, { campaignId })).toBe(10);
+    for (const bad of [0, -1, 2.5, 11, Number.NaN]) expect(await code(setDaily(bad))).toBe("SETTING_INVALID");
+    expect(await code(setDaily(10))).toBe("ok");
+    expect(await code(player.mutation(api.campaignSettings.set, { campaignId, change: { key: "backstoryDaily", value: 1 } }))).toBe("FORBIDDEN");
+  });
+});

@@ -10,7 +10,7 @@ import { useId, useState, type ReactNode } from "react";
 import { BrandButton } from "@/components/brand/buttons";
 import { AiOffNotice } from "@/components/config/ai-off";
 import { ChatBoundary } from "@/components/lorekeeper/chat/boundary";
-import { useAiOn } from "@/lib/campaign-ai";
+import { useAiOn, useWeaverOn } from "@/lib/campaign-ai";
 import { usagePeriod } from "@/lib/lorekeeper/composer-model";
 import { featureFlagOn } from "@/lib/use-feature";
 
@@ -33,12 +33,16 @@ type ConversationId = Id<"backstoryConversations">;
  */
 export function BackstoryView({ campaign }: { campaign: CampaignSummary }) {
   const aiOn = useAiOn();
+  const weaverOn = useWeaverOn();
+  const canChange = campaign.role === "gm" && !campaign.ownerView;
   return (
     <ChatBoundary label={BACKSTORY_NAME}>
-      {aiOn ? (
+      {weaverOn ? (
         <Gate campaign={campaign} />
+      ) : aiOn ? (
+        <AiOffNotice title={BACKSTORY_NAME} canChange={canChange} weaver />
       ) : (
-        <AiOffNotice title={BACKSTORY_NAME} canChange={campaign.role === "gm" && !campaign.ownerView} />
+        <AiOffNotice title={BACKSTORY_NAME} canChange={canChange} />
       )}
     </ChatBoundary>
   );

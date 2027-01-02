@@ -11,11 +11,22 @@ import type { TableSettings } from "./config/campaign-settings";
  * refuses by itself (`convex/lib/ai.ts`). Outside a campaign it is on.
  */
 const AiContext = createContext(true);
+const WeaverContext = createContext(true);
 
 export function CampaignAiProvider({ settings, children }: { settings: Partial<TableSettings> | undefined; children: ReactNode }) {
-  return <AiContext.Provider value={settings?.aiEnabled !== false}>{children}</AiContext.Provider>;
+  const aiOn = settings?.aiEnabled !== false;
+  return (
+    <AiContext.Provider value={aiOn}>
+      <WeaverContext.Provider value={aiOn && settings?.backstoryEnabled !== false}>{children}</WeaverContext.Provider>
+    </AiContext.Provider>
+  );
 }
 
 export function useAiOn(): boolean {
   return useContext(AiContext);
+}
+
+/** Whether The Weaver is on in the open campaign: AI is, and the GM has not turned The Weaver off (`backstoryEnabled`). */
+export function useWeaverOn(): boolean {
+  return useContext(WeaverContext);
 }

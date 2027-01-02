@@ -61,6 +61,7 @@ waves:
         owns:
           - src/lib/config/campaign-settings.ts
           - src/lib/errors/config.ts
+          - src/lib/errors/backstory.ts
           - src/lib/campaign-ai.tsx
           - src/lib/config/ai-text.ts
           - src/app/(gm)/campaigns/[campaignId]/campaign-shell.tsx

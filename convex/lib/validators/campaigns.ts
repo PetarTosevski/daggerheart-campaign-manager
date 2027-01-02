@@ -48,6 +48,8 @@ export const tableSettingsValidator = v.object({
   autoSessionLog: v.boolean(),
   backstorySecrets: v.boolean(),
   aiEnabled: v.boolean(),
+  backstoryEnabled: v.boolean(),
+  backstoryDaily: v.union(v.number(), v.null()),
 });
 
 /**
@@ -64,6 +66,8 @@ export const storedTableSettingsValidator = v.object({
   autoSessionLog: v.optional(v.boolean()),
   backstorySecrets: v.optional(v.boolean()),
   aiEnabled: v.optional(v.boolean()),
+  backstoryEnabled: v.optional(v.boolean()),
+  backstoryDaily: v.optional(v.union(v.number(), v.null())),
 });
 
 /** A co-GM (config Q8 b) on a `campaignMembers` row or a `campaignInvites` row; unset = a player. */

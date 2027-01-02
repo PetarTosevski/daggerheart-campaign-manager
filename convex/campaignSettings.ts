@@ -3,6 +3,7 @@ import { v, type Infer } from "convex/values";
 import { resolveTableSettings } from "../src/lib/config/campaign-settings";
 import { appError } from "../src/lib/errors/app-error";
 import { assertCampaignCaps } from "./campaigns";
+import { dailyLimit, validDailyLimit } from "./lib/backstory/settings";
 import { syncLiveCounters } from "./lib/campaignCounters";
 import { creatorMutation, gmMutation } from "./lib/functions";
 import { liveSession } from "./lib/sessions";
@@ -32,6 +33,8 @@ export const tableSettingChangeValidator = v.union(
   v.object({ key: v.literal("autoSessionLog"), value: v.boolean() }),
   v.object({ key: v.literal("backstorySecrets"), value: v.boolean() }),
   v.object({ key: v.literal("aiEnabled"), value: v.boolean() }),
+  v.object({ key: v.literal("backstoryEnabled"), value: v.boolean() }),
+  v.object({ key: v.literal("backstoryDaily"), value: v.union(v.number(), v.null()) }),
 );
 
 export type TableSettingChange = Infer<typeof tableSettingChangeValidator>;
@@ -39,13 +42,17 @@ export type TableSettingChange = Infer<typeof tableSettingChangeValidator>;
 /**
  * The GM (and, once config G1 lands, a co-GM) changes one table setting. Patches only that field of
  * `campaigns.tableSettings`; a value equal to the resolved one (the stored value, or the default when unset) writes
- * nothing. An archived campaign is refused by G1's wrapper guard (CAMPAIGN_ARCHIVED).
+ * nothing. The Weaver's daily messages are a whole number from 1 to the app's own limit, or null for that limit
+ * (SETTING_INVALID otherwise). An archived campaign is refused by G1's wrapper guard (CAMPAIGN_ARCHIVED).
  */
 export const set = gmMutation({
   args: { change: tableSettingChangeValidator },
   returns: v.null(),
   handler: async (ctx, { change }) => {
     const campaign = ctx.campaign;
+    if (change.key === "backstoryDaily" && change.value !== null && (!validDailyLimit(change.value) || change.value > (await dailyLimit(ctx)))) {
+      throw appError("SETTING_INVALID");
+    }
     const stored = campaign.tableSettings ?? {};
     if (resolveTableSettings(stored)[change.key] === change.value) return null;
     await ctx.db.patch("campaigns", campaign._id, { tableSettings: { ...stored, [change.key]: change.value } });

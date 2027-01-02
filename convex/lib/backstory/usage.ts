@@ -10,12 +10,13 @@ import { readAppConfig } from "../appConfig";
 import { appConfigRow, isAppOwner } from "../appOwner";
 import { SONNET } from "../claude";
 import { SPEND_ALERT_SHARE, UNCAPPED_LEFT, usageDay, usageMonth } from "../lorekeeper/caps";
-import { dailyLimit } from "./settings";
+import { campaignDailyLimit, dailyLimit } from "./settings";
 import type { BackstoryReserved } from "./validators";
 
 /**
  * The backstory assistant's counters (plan backstory-assistant, BS1). A message counts on its own `backstoryUsage` row
- * (person, day, campaign), against the daily limit; its cost counts there and on the app's monthly counter, the
+ * (person, day, campaign), against the app's daily limit over all campaigns and the GM's own for this one (the lower
+ * wins); its cost counts there and on the app's monthly counter, the
  * Lorekeeper's `lorekeeperUsage` row of kind "deployment", so one monthly budget covers both. The Lorekeeper's
  * per-campaign and per-person counters, and its question count, are never touched.
  *
@@ -40,12 +41,14 @@ export function messageReserveMicros(): number {
 /** A person's rows of one day: one per campaign they wrote in that day. */
 const DAY_ROWS = 200;
 
-async function sentOn(ctx: QueryCtx, userId: Id<"users">, day: string): Promise<number> {
+/** The messages a person sent on a day: over all their campaigns, and in `campaignId`. */
+async function sentOn(ctx: QueryCtx, userId: Id<"users">, day: string, campaignId: Id<"campaigns">): Promise<{ all: number; here: number }> {
   const rows = await ctx.db
     .query("backstoryUsage")
     .withIndex("by_user_day_campaign", (q) => q.eq("userId", userId).eq("day", day))
     .take(DAY_ROWS);
-  return rows.reduce((sum, r) => sum + r.messages, 0);
+  const sum = (list: typeof rows) => list.reduce((total, r) => total + r.messages, 0);
+  return { all: sum(rows), here: sum(rows.filter((r) => r.campaignId === campaignId)) };
 }
 
 function monthRow(ctx: QueryCtx, month: string): Promise<Doc<"lorekeeperUsage"> | null> {
@@ -59,11 +62,13 @@ async function monthlyLimitMicros(ctx: QueryCtx): Promise<number> {
   return Math.round((await readAppConfig(ctx)).lorekeeper.monthlyUsd * 1_000_000);
 }
 
-/** What `user` may still send on `day`: the messages left, and whether the app's monthly budget is used up. */
-export async function remainingToday(ctx: QueryCtx, user: Doc<"users">, day: string): Promise<{ remaining: number; budgetReached: boolean }> {
+/** What `user` may still send in `campaign` on `day`: the messages left, and whether the app's monthly budget is used up. */
+export async function remainingToday(ctx: QueryCtx, user: Doc<"users">, campaign: Doc<"campaigns">, day: string): Promise<{ remaining: number; budgetReached: boolean }> {
   if (await isAppOwner(ctx, user)) return { remaining: UNCAPPED_LEFT, budgetReached: false };
-  const [limit, sent, row, budget] = await Promise.all([dailyLimit(ctx), sentOn(ctx, user._id, day), monthRow(ctx, day.slice(0, 7)), monthlyLimitMicros(ctx)]);
-  return { remaining: Math.max(0, limit - sent), budgetReached: (row?.costMicros ?? 0) + messageReserveMicros() > budget };
+  const [limit, sent, row, budget] = await Promise.all([dailyLimit(ctx), sentOn(ctx, user._id, day, campaign._id), monthRow(ctx, day.slice(0, 7)), monthlyLimitMicros(ctx)]);
+  const own = campaignDailyLimit(campaign);
+  const left = Math.min(limit - sent.all, own === null ? Number.POSITIVE_INFINITY : own - sent.here);
+  return { remaining: Math.max(0, left), budgetReached: (row?.costMicros ?? 0) + messageReserveMicros() > budget };
 }
 
 /**
@@ -110,14 +115,14 @@ async function alertOwner(ctx: MutationCtx, month: string, spentMicros: number):
 }
 
 /** Counts one message and books its worst case, or throws BACKSTORY_DAILY_LIMIT / LOREKEEPER_CAP_DEPLOYMENT. */
-export async function reserveMessage(ctx: MutationCtx, user: Doc<"users">, campaignId: Id<"campaigns">, now: number): Promise<BackstoryReserved> {
+export async function reserveMessage(ctx: MutationCtx, user: Doc<"users">, campaign: Doc<"campaigns">, now: number): Promise<BackstoryReserved> {
   const day = usageDay(now);
   const month = usageMonth(now);
-  const { remaining, budgetReached } = await remainingToday(ctx, user, day);
+  const { remaining, budgetReached } = await remainingToday(ctx, user, campaign, day);
   if (remaining <= 0) throw appError("BACKSTORY_DAILY_LIMIT");
   if (budgetReached) throw appError("LOREKEEPER_CAP_DEPLOYMENT");
   const micros = messageReserveMicros();
-  await bumpOwn(ctx, user._id, campaignId, day, { messages: 1, micros: 0 });
+  await bumpOwn(ctx, user._id, campaign._id, day, { messages: 1, micros: 0 });
   await bumpMonth(ctx, month, micros);
   return { micros, day, month };
 }

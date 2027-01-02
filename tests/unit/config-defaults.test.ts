@@ -30,6 +30,8 @@ describe("table settings (config S0)", () => {
       autoSessionLog: true,
       backstorySecrets: true,
       aiEnabled: true,
+      backstoryEnabled: true,
+      backstoryDaily: null,
     });
     expect(TABLE_SETTING_KEYS).not.toContain("clock");
   });

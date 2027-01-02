@@ -14,3 +14,21 @@ export const AI_TEXT = {
   offNoticeGm: "You can turn it on in Campaign settings, under AI.",
   openSettings: "Open AI settings",
 } as const;
+
+/** The Weaver's section of Campaign settings (plan ai-switch). */
+export const WEAVER_TEXT = {
+  enabled: { label: "Use The Weaver in this campaign", hint: "It asks players questions that help them write their own backstory. Turned off, its conversations are kept." },
+  secrets: {
+    label: "Check ideas against my private notes",
+    hint: "When a player's idea clashes with your private notes or the hidden parts of the frame, only you are told. Players are never shown that material.",
+  },
+  daily: "Messages per person per day",
+  dailyHint: (app: number) => `From 1 to ${app}, the app's own limit for a person across all campaigns.`,
+  dailyBad: (app: number) => `Give a whole number from 1 to ${app}.`,
+  save: "Save",
+  saved: "Saved.",
+  useApp: "Use the app's limit",
+  offNotice: "The Weaver is turned off in this campaign.",
+  offNoticeGm: "You can turn it on in Campaign settings, under The Weaver.",
+  openSettings: "Open The Weaver's settings",
+} as const;

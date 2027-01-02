@@ -4,14 +4,14 @@ import { ExternalLink } from "lucide-react";
 import { useParams } from "next/navigation";
 
 import { SlotBoundary } from "@/components/party/session/boundary";
-import { useAiOn } from "@/lib/campaign-ai";
+import { useWeaverOn } from "@/lib/campaign-ai";
 import { useFeature } from "@/lib/use-feature";
 
 import { BACKSTORY_LINK } from "./copy";
 
 /**
  * "Need help planning a backstory?" on the character wizard and the sheet: opens the campaign's Backstory page in a new
- * tab, so an unfinished wizard stays open. Nothing while the feature, or the campaign's AI, is off. Its own error boundary (CL1): a failed
+ * tab, so an unfinished wizard stays open. Nothing while the feature, or The Weaver in this campaign, is off. Its own error boundary (CL1): a failed
  * feature query hides the link and leaves the form alone.
  */
 export function BackstoryLink({ about }: { about: string }) {
@@ -24,8 +24,8 @@ export function BackstoryLink({ about }: { about: string }) {
 
 /** `about`: "draft" for the character being created in the wizard, else the sheet's character id. */
 function OpenLink({ about }: { about: string }) {
-  const aiOn = useAiOn();
-  const on = useFeature("backstory") && aiOn;
+  const weaverOn = useWeaverOn();
+  const on = useFeature("backstory") && weaverOn;
   const params = useParams<{ campaignId?: string }>();
   const campaignId = params?.campaignId;
   if (!on || !campaignId) return null;

@@ -113,7 +113,7 @@ export const request = campaignMutation({
     if (journal !== null && journal.entryCount >= MAX_JOURNAL_ENTRIES) throw appError("NOTE_JOURNAL_FULL");
 
     const at = Date.now();
-    const reserved = await reserveMessage(ctx, ctx.user, ctx.campaign._id, at);
+    const reserved = await reserveMessage(ctx, ctx.user, ctx.campaign, at);
     await ctx.db.patch("backstoryConversations", conversation._id, { summary: { status: "pending", at } });
     const job: Job = { conversationId: conversation._id, at, userId: ctx.user._id, campaignId: ctx.campaign._id, reserved };
     const releaseId = await ctx.scheduler.runAfter(RELEASE_MS, internal.backstorySummary.release, { job });

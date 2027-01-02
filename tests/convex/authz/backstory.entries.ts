@@ -34,6 +34,7 @@ const area: Area = {
   entries: [
     { fn: api.backstory.available, access: "view", expect: MEMBERS },
     { fn: api.backstory.access, access: "view", args: () => ({ day: "2026-12-15" }), expect: MEMBERS },
+    { fn: api.backstory.appDailyLimit, access: "gm", expect: { grantee: "FORBIDDEN", otherPlayer: "FORBIDDEN" } },
     { fn: api.backstory.listConversations, access: "view", expect: MEMBERS },
     { fn: api.backstory.getConversation, access: "view", expect: PLAYER_ONLY },
     { fn: api.backstory.listMessages, access: "view", expect: PLAYER_ONLY },

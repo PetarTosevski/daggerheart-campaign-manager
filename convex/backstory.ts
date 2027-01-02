@@ -7,11 +7,11 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { deleteMessageBatch, isInFlight, WATCHDOG_MS } from "./backstoryRun";
-import { requireWeaver, weaverOn } from "./lib/backstory/settings";
+import { dailyLimit, requireWeaver, weaverOn } from "./lib/backstory/settings";
 import { remainingToday, reserveMessage, settleMessage } from "./lib/backstory/usage";
 import { backstoryAboutValidator, backstoryFailureValidator, backstoryRoleValidator, backstoryStatusValidator, IN_FLIGHT } from "./lib/backstory/validators";
 import { lorekeeperAvailable } from "./lib/claude";
-import { campaignMutation, campaignQuery } from "./lib/functions";
+import { campaignMutation, campaignQuery, gmQuery } from "./lib/functions";
 import type { Permission } from "./lib/permissions";
 
 /**
@@ -187,9 +187,16 @@ export const access = campaignQuery({
   handler: async (ctx, { day }) => {
     if (!DAY.test(day)) throw appError("INVALID");
     const isAvailable = lorekeeperAvailable() && (await weaverOn(ctx));
-    const left = await remainingToday(ctx, ctx.user, day);
+    const left = await remainingToday(ctx, ctx.user, ctx.campaign, day);
     return { available: isAvailable, canAsk: isAvailable && !ctx.ownerView && left.remaining > 0 && !left.budgetReached, ...left };
   },
+});
+
+/** The GM's settings section: the app's own daily limit per person, the most a campaign's limit can be. */
+export const appDailyLimit = gmQuery({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => dailyLimit(ctx),
 });
 
 const LISTED = 30;
@@ -270,7 +277,7 @@ export const start = campaignMutation({
     const text = message === undefined ? undefined : validMessage(message);
     await assertCanSend(ctx);
     const now = Date.now();
-    const reserved = await reserveMessage(ctx, ctx.user, ctx.campaign._id, now);
+    const reserved = await reserveMessage(ctx, ctx.user, ctx.campaign, now);
     const conversationId = await ctx.db.insert("backstoryConversations", {
       campaignId: ctx.campaign._id,
       userId: ctx.user._id,
@@ -300,7 +307,7 @@ export const ask = campaignMutation({
     if (conversation.messageCount + 2 > BACKSTORY_LIMITS.messagesPerConversation) throw appError("BACKSTORY_CONVERSATION_FULL");
     await assertCanSend(ctx);
     const now = Date.now();
-    const reserved = await reserveMessage(ctx, ctx.user, ctx.campaign._id, now);
+    const reserved = await reserveMessage(ctx, ctx.user, ctx.campaign, now);
     const unnamed = conversation.messageCount === 1 && conversation.title === NEW_CONVERSATION_TITLE;
     await ctx.db.patch("backstoryConversations", conversation._id, {
       messageCount: conversation.messageCount + 2,

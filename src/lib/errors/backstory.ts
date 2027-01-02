@@ -6,6 +6,8 @@
 export const backstoryMessages = {
   /** No ANTHROPIC_API_KEY on the deployment (and no e2e fake model). */
   BACKSTORY_UNAVAILABLE: "The Weaver isn't set up on this server.",
+  /** The GM keeps The Weaver off in this campaign (`tableSettings.backstoryEnabled: false`). */
+  BACKSTORY_OFF: "The Weaver is turned off in this campaign.",
   /** An empty message or one over 1,500 characters. */
   BACKSTORY_MESSAGE_INVALID: "Write a message of at most 1,500 characters.",
   /** An empty title or one over 80 characters. */
