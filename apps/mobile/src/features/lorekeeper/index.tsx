@@ -1,7 +1,9 @@
 import { Text, View } from "react-native";
 
+import { AI_TEXT } from "../../../../../src/lib/config/ai-text";
 import { LOREKEEPER_NAME, LOREKEEPER_SUBTITLE } from "../../../../../src/lib/lorekeeper/copy";
-import { useCampaign } from "../../shell/campaign-provider";
+import { useAiOn, useCampaign } from "../../shell/campaign-provider";
+import { Empty } from "../../ui/empty";
 import { LorekeeperChat } from "./chat";
 import { ConversationsMenu } from "./conversations-menu";
 import { IndexPill } from "./library";
@@ -9,7 +11,14 @@ import { LorekeeperSlotBoundary } from "./query-boundary";
 import { LorekeeperSide } from "./side";
 import { lkStyles } from "./styles";
 
+/** A link here while the campaign keeps AI off (plan ai-switch) says so and subscribes to nothing. */
 export function LorekeeperScreen() {
+  const aiOn = useAiOn();
+  const campaign = useCampaign();
+  if (!aiOn) {
+    const gm = campaign.role === "gm" && !campaign.ownerView;
+    return <Empty message={gm ? `${AI_TEXT.offNotice} You can turn it on in Settings.` : AI_TEXT.offNotice} title={LOREKEEPER_NAME} />;
+  }
   return (
     <LorekeeperSlotBoundary label="Lorekeeper">
       <LorekeeperBody />

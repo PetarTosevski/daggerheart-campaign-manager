@@ -8,6 +8,7 @@ import type {
   LorekeeperAsk,
   SessionOpensOn,
 } from "../../../../../src/lib/config/campaign-settings";
+import { AI_TEXT } from "../../../../../src/lib/config/ai-text";
 import { errorMessage } from "../../../../../src/lib/convex-errors";
 import { api, type Id } from "../../convex";
 import { useCampaign } from "../../shell/campaign-provider";
@@ -77,8 +78,8 @@ function useSetTableSetting(campaignId: Id<"campaigns">) {
 }
 
 /**
- * `/campaign/<id>/settings`: Campaign settings for the GM and co-GMs (the website's gear: At the table, Lorekeeper and
- * Sessions rows, each saving one field with `campaignSettings.set`), then the account's Preferences for everyone (the
+ * `/campaign/<id>/settings`: Campaign settings for the GM and co-GMs (the website's gear: At the table, AI, Lorekeeper
+ * (gone while AI is off) and Sessions rows, each saving one field with `campaignSettings.set`), then the account's Preferences for everyone (the
  * website's avatar popover). A player sees only Preferences, as the website gives the panel to GMs only.
  */
 export function CampaignSettingsScreen() {
@@ -136,21 +137,37 @@ function TableSettings({ campaign }: { campaign: ReturnType<typeof useCampaign> 
         />
       </View>
       <View style={controlStyles.block}>
-        <SectionTitle>{T.lorekeeper}</SectionTitle>
+        <SectionTitle>{AI_TEXT.title}</SectionTitle>
+        <Text style={controlStyles.hint}>{AI_TEXT.question}</Text>
         <SwitchRow
-          {...T.web}
-          checked={settings.lorekeeperWeb}
+          checked={settings.aiEnabled}
           disabled={!writes}
-          onChange={(value) => change({ key: "lorekeeperWeb", value })}
+          hint={AI_TEXT.hint}
+          label={AI_TEXT.label}
+          onChange={(value) => change({ key: "aiEnabled", value })}
         />
-        <ChoiceRow
-          choices={ASK}
-          disabled={!writes}
-          label={T.whoCanAsk}
-          onChange={(value) => change({ key: "lorekeeperAsk", value })}
-          value={settings.lorekeeperAsk}
-        />
+        <Text style={controlStyles.hint}>{`${AI_TEXT.offTitle}: ${AI_TEXT.off.join(", ")}.`}</Text>
+        <Text style={controlStyles.hint}>{AI_TEXT.stays}</Text>
+        <Text style={controlStyles.hint}>{AI_TEXT.kept}</Text>
       </View>
+      {settings.aiEnabled ? (
+        <View style={controlStyles.block}>
+          <SectionTitle>{T.lorekeeper}</SectionTitle>
+          <SwitchRow
+            {...T.web}
+            checked={settings.lorekeeperWeb}
+            disabled={!writes}
+            onChange={(value) => change({ key: "lorekeeperWeb", value })}
+          />
+          <ChoiceRow
+            choices={ASK}
+            disabled={!writes}
+            label={T.whoCanAsk}
+            onChange={(value) => change({ key: "lorekeeperAsk", value })}
+            value={settings.lorekeeperAsk}
+          />
+        </View>
+      ) : null}
       <View style={controlStyles.block}>
         <SectionTitle>{T.sessions}</SectionTitle>
         <ChoiceRow

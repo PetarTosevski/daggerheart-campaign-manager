@@ -4,14 +4,18 @@ import { Share } from "react-native";
 
 import { resetMotionTest } from "../../theme/mock-reanimated";
 
+import { AI_TEXT } from "../../../../../src/lib/config/ai-text";
+import { TABLE_SETTING_DEFAULTS } from "../../../../../src/lib/config/campaign-settings";
 import { configMessages } from "../../../../../src/lib/errors/config";
 import { CAP_USER_TEXT, COMPOSER_LABEL, WEB_TOGGLE_GROUP_LABEL, WEB_TOGGLE_ON, questionsLeftLabel } from "../../../../../src/lib/lorekeeper/copy";
 import { api } from "../../../src/convex";
+import { LorekeeperScreen } from "../../../src/features/lorekeeper";
 import { LorekeeperChat } from "../../../src/features/lorekeeper/chat";
 import { resetSelectionForTests } from "../../../src/features/lorekeeper/selection";
 import type { LorekeeperChatProps } from "../../../src/features/lorekeeper/slots";
+import { CampaignProvider, CampaignScreen } from "../../../src/shell/campaign-provider";
 import { fn, renderAsGm, renderAsPlayer } from "../../harness";
-import { campaignId, conversationId, lorekeeperQueries } from "./fixture";
+import { campaignId, campaignRecord, conversationId, lorekeeperQueries } from "./fixture";
 
 beforeEach(() => {
   resetMotionTest();
@@ -113,4 +117,19 @@ test("Copy opens the share sheet with the answer", async () => {
   expect((share.mock.calls[0]?.[0] as { message: string }).message).toContain("Melee is adjacent.");
   await waitFor(() => expect(screen.getByText("Shared")).toBeTruthy());
   share.mockRestore();
+});
+
+test("with the campaign's AI off, the Lorekeeper's screen says so and asks the server for nothing", async () => {
+  const off = { ...campaignRecord("player"), settings: { ...TABLE_SETTING_DEFAULTS, aiEnabled: false } };
+  const screen = await renderAsPlayer(
+    <CampaignProvider campaignId={campaignId}>
+      <CampaignScreen>
+        <LorekeeperScreen />
+      </CampaignScreen>
+    </CampaignProvider>,
+    { queries: lorekeeperQueries("player", { [fn(api.campaigns.get)]: off }) },
+  );
+  expect(screen.getByText(AI_TEXT.offNotice)).toBeTruthy();
+  expect(screen.queryByLabelText(COMPOSER_LABEL)).toBeNull();
+  expect(screen.client.subscribed).toEqual([fn(api.campaigns.get)]);
 });

@@ -54,10 +54,14 @@ export function tabItems(): PhoneDestination[] {
   return TAB_ORDER.map((slug) => ({ slug, label: sectionLabel(slug) }));
 }
 
-/** More destinations. Adversaries is included only when `isGm` is true (`visibleToPlayers`). */
-export function moreItems(isGm: boolean): PhoneDestination[] {
+/**
+ * More destinations. Adversaries is included only when `isGm` is true (`visibleToPlayers`), the Lorekeeper only while the
+ * campaign uses AI (plan ai-switch).
+ */
+export function moreItems(isGm: boolean, aiOn = true): PhoneDestination[] {
   const sections = CAMPAIGN_SECTIONS.filter((section) => PHONE_PLACEMENT[section.slug] === "more")
     .filter((section) => isGm || visibleToPlayers(section))
+    .filter((section) => aiOn || section.slug !== "lorekeeper")
     .map((section) => ({ slug: section.slug, label: section.label }));
   return [...sections, ...MORE_EXTRAS];
 }

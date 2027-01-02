@@ -16,6 +16,7 @@ import { errorMessage } from "../../../../../../src/lib/convex-errors";
 import { api } from "../../../convex";
 import type { Id } from "../../../convex";
 import { Button } from "../../../ui/button";
+import { useAiOn } from "../../../shell/campaign-provider";
 import type { CombatSlotProps } from "../contract";
 import { DraftBar } from "./draft-bar";
 import { useEditActions } from "./edit-actions";
@@ -43,6 +44,8 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
   const settings = useQuery(api.combatMapStyle.settings, { campaignId });
 
   const isImage = layout.source === "image";
+  // The campaign's AI switch (plan ai-switch): off, nothing here generates.
+  const aiOn = useAiOn();
   const tools = TOOLS.filter((t) => !isImage || !t.painted);
   const tool = toolFor(editor.tool, isImage);
   const selected = layout.objects.find((o) => o._id === editor.selectedObjectId) ?? null;
@@ -210,7 +213,7 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
           <Text style={editStyles.label}>Setting</Text>
           <View style={editStyles.row}>
             <Button onPress={() => edits.setSetting(null)} variant="outline">
-              Let Claude choose
+              {aiOn ? "Let Claude choose" : "From the map’s name"}
             </Button>
             {settingOptions.builtin.map((s) => (
               <Button key={s.id} onPress={() => edits.setSetting({ builtin: s.id })} variant="outline">
@@ -221,7 +224,7 @@ function EditToolsBody({ campaignId, layout }: { campaignId: Id<"campaigns">; la
         </View>
       ) : null}
 
-      {!isImage ? (
+      {!isImage && aiOn ? (
         <View style={editStyles.panel}>
           <Text style={editStyles.title}>Scene</Text>
           <TextInput

@@ -41,6 +41,13 @@ test("More lists the shared destinations, and Adversaries only for the GM", () =
   ]);
 });
 
+test("the Lorekeeper leaves More while the campaign keeps AI off", () => {
+  for (const isGm of [true, false]) {
+    const labels = moreItems(isGm, false).map((item) => item.label);
+    expect(labels).toEqual(moreItems(isGm).map((item) => item.label).filter((label) => label !== "Lorekeeper"));
+  }
+});
+
 test("a section hidden by visibleToPlayers stays out of the player More list and the tabs", () => {
   const playerLabels = new Set([...tabItems(), ...moreItems(false)].map((item) => item.label));
   const gmLabels = new Set([...tabItems(), ...moreItems(true)].map((item) => item.label));

@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from "@jest/globals";
 import { fireEvent, waitFor } from "@testing-library/react-native";
 
 import { resetMotionTest } from "../../theme/mock-reanimated";
+import { AI_TEXT } from "../../../../../src/lib/config/ai-text";
 import { TABLE_SETTING_DEFAULTS } from "../../../../../src/lib/config/campaign-settings";
 import { api } from "../../../src/convex";
 import { CampaignSettingsScreen } from "../../../src/features/settings/campaign-settings";
@@ -83,6 +84,31 @@ test("the GM changes each table setting with one single-field intent", async () 
       { campaignId, change: { key: "autoSessionLog", value: false } },
     ]),
   );
+});
+
+test("the AI switch asks its question and saves one field; off, the Lorekeeper's rows go", async () => {
+  const changes: unknown[] = [];
+  const mutations = {
+    [fn(api.campaignSettings.set)]: (args: unknown) => {
+      changes.push(args);
+      return null;
+    },
+  };
+  const on = await renderAsGm(inCampaign("gm", <CampaignSettingsScreen />), {
+    queries: { [fn(api.campaigns.get)]: campaign("gm"), [fn(api.preferences.get)]: prefs },
+    mutations,
+  });
+  expect(on.getByText(AI_TEXT.question)).toBeTruthy();
+  await fireEvent.press(on.getByRole("switch", { name: AI_TEXT.label }));
+  await waitFor(() => expect(changes).toEqual([{ campaignId: "campaign-1", change: { key: "aiEnabled", value: false } }]));
+  await on.unmount();
+
+  const off = await renderAsGm(inCampaign("gm", <CampaignSettingsScreen />), {
+    queries: { [fn(api.campaigns.get)]: campaign("gm", { settings: { ...TABLE_SETTING_DEFAULTS, aiEnabled: false } }), [fn(api.preferences.get)]: prefs },
+    mutations,
+  });
+  expect(off.getByRole("switch", { name: AI_TEXT.label }).props.accessibilityState).toEqual({ checked: false, disabled: false });
+  expect(off.queryByRole("switch", { name: "Search the internet when the books don’t say" })).toBeNull();
 });
 
 test("a refused change shows an alert", async () => {

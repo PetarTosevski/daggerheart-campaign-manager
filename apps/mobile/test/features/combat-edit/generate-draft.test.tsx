@@ -6,7 +6,9 @@ import { ConvexError } from "convex/values";
 import { resetMotionTest } from "../../theme/mock-reanimated";
 import { CombatEditTools } from "../../../src/features/combat-map/edit/edit-tools";
 import { api, type Id } from "../../../src/convex";
+import { CampaignProvider } from "../../../src/shell/campaign-provider";
 import { fn, renderAsGm } from "../../harness";
+import { campaignSummary } from "../../harness/records";
 import { campaignId, editSlotQueries, liveLayout, playerViewOk } from "./fixtures";
 
 // dcm-5rhs.22 (MF2 on the phone): Huge in every size list, and the draft choice before generating on a map with a draft.
@@ -108,4 +110,15 @@ test("COMBAT_MAP_HAS_DRAFT (a draft started after the click) shows the same choi
   await fireEvent.press(screen.getByRole("button", { name: "Generate into the draft" }));
   await waitFor(() => expect(calls).toHaveLength(2));
   expect(calls[1]).toMatchObject({ target: "draft" });
+});
+
+test("with the campaign's AI off, Edit has no generator and keeps hand editing", async () => {
+  const campaign = campaignSummary({ _id: id, name: "The Table", role: "gm" as const, settings: { aiEnabled: false } });
+  const screen = await renderAsGm(<CampaignProvider campaignId={id}>{editor()}</CampaignProvider>, {
+    queries: { ...editSlotQueries(live), [fn(api.combatMapDraft.status)]: null, [fn(api.campaigns.get)]: campaign },
+  });
+  expect(screen.getByRole("button", { name: "Terrain" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Generate map" })).toBeNull();
+  expect(screen.queryByLabelText("Describe the battlefield")).toBeNull();
+  expect(screen.queryByText("Let Claude choose")).toBeNull();
 });

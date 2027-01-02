@@ -89,6 +89,15 @@ export function useCampaignState(): CampaignState {
   return state;
 }
 
+/**
+ * Whether the open campaign uses AI (`settings.aiEnabled`, plan ai-switch): off hides the Lorekeeper and the map
+ * generator. The server refuses them by itself. True outside a campaign and while it loads.
+ */
+export function useAiOn(): boolean {
+  const state = useContext(CampaignContext);
+  return state?.status !== "ready" || state.campaign.settings?.aiEnabled !== false;
+}
+
 /** The loaded campaign. The role is `campaigns.get`'s `role`. */
 export function useCampaign(): LoadedCampaign {
   const state = useCampaignState();

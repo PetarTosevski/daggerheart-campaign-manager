@@ -57,6 +57,7 @@ Screens, in the bottom bar and the More menu:
 - Sign-in, home, settings, join, and new campaign.
 - Campaign dashboard, party and character sheet, combat map, and sessions.
 - World, Characters and Locations, notes, Lorekeeper, and the campaign tome.
+- The campaign's AI switch is in Settings (GM). Off, the Lorekeeper leaves More and Edit has no map generator.
 - GM only: adversaries, sprite packs, combat tools, and combat and world editing.
 - The table's music, layers and one-shot sounds, on every campaign screen (AV3, `apps/mobile/src/features/audio`): a
   row above the tab bar with what plays, mute and this phone's own volume. The GM's controls are on the website. It
