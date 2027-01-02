@@ -34,7 +34,7 @@ const connectCard = (page: Page) => page.getByRole("complementary", { name: "Not
 async function openOverseer(page: Page) {
   await page.goto(journal("?tab=overseer"));
   await expect(page.getByRole("heading", { level: 1, name: "Journal" })).toBeVisible();
-  await expect(tabs(page).getByRole("tab", { name: "Overseer" })).toHaveAttribute("aria-selected", "true");
+  await expect(tabs(page).getByRole("tab", { name: "The Scribe" })).toHaveAttribute("aria-selected", "true");
 }
 
 /** The token inside a dh1. code (base64url JSON { url, token }; src/lib/validation/overseer.ts connectionCode). */
@@ -62,19 +62,19 @@ async function deliver(delivery: Record<string, unknown>, token = decodeCode(cod
   });
 }
 
-test("the GM sees the Overseer sub-tab with its empty state", async () => {
+test("the GM sees The Scribe sub-tab with its empty state", async () => {
   const { gm } = table;
   await openOverseer(gm);
   await expect(gm.getByRole("heading", { name: "No notetaker sessions yet" })).toBeVisible();
   await expect(connectCard(gm).getByRole("button", { name: "Connect notetaker" })).toBeVisible();
 });
 
-test("a player has no Overseer sub-tab, and ?tab=overseer opens Sessions", async () => {
+test("a player has no Scribe sub-tab, and ?tab=overseer opens Sessions", async () => {
   const { player } = table;
   await player.goto(journal("?tab=overseer"));
   await expect(player.getByRole("heading", { level: 1, name: "Journal" })).toBeVisible();
   await expect(tabs(player).getByRole("tab", { name: /^Sessions/ })).toHaveAttribute("aria-selected", "true");
-  await expect(tabs(player).getByRole("tab", { name: "Overseer" })).toHaveCount(0);
+  await expect(tabs(player).getByRole("tab", { name: "The Scribe" })).toHaveCount(0);
   await expect(player.getByRole("complementary", { name: "Notetaker sessions" })).toHaveCount(0);
 });
 

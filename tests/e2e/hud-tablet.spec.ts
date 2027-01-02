@@ -341,7 +341,7 @@ test("the Journal's Overseer at tablet width: no sideways scroll, touch-size con
     for (const size of [TABLET, { width: 768, height: 1024 }]) {
       await gm.setViewportSize(size);
       await gm.goto(`/campaigns/${campaignId}/journal?tab=overseer`);
-      await expect(gm.getByRole("tablist", { name: "Journal" }).getByRole("tab", { name: "Overseer" })).toHaveAttribute("aria-selected", "true");
+      await expect(gm.getByRole("tablist", { name: "Journal" }).getByRole("tab", { name: "The Scribe" })).toHaveAttribute("aria-selected", "true");
       const aside = gm.getByRole("complementary", { name: "Notetaker sessions" });
       await expect(gm.getByRole("list", { name: "Transcript" }).getByRole("listitem")).toHaveCount(1, { timeout: 30_000 });
       await expect(gm.getByRole("region", { name: "Live notes" })).toContainText("The camp.");

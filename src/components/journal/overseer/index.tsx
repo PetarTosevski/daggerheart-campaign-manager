@@ -16,7 +16,7 @@ import { journalHref, type JournalPageProps } from "../slots";
 import { Card, Chip, Parchment, SlotBoundary } from "../ui";
 
 /**
- * The Overseer sub-tab (plan `.omc/plans/overseer.yaml`, O2; GM only, O-D1): sessions the desktop notetaker pushed
+ * The Overseer sub-tab, shown as "The Scribe" (plan `.omc/plans/overseer.yaml`, O2; GM only, O-D1): sessions the desktop notetaker pushed
  * (convex/overseer.ts). No board exists for it, so it reuses the Journal's look (reference/designs/journal): the
  * Sessions layout, a left list ('Notetaker sessions', then 'Connect notetaker'), the session heading, the transcript in
  * the centre like the session log, and the notes and the summary on the right (the summary on parchment, like the

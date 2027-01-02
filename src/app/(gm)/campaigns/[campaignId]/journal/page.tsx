@@ -46,7 +46,8 @@ import { useCampaign } from "../campaign-shell";
  * and the tally (Q5, dcm-z9rz.25), never the toggle; the server decides what each reads.
  */
 
-const TAB_LABEL: Record<JournalTab, string> = { sessions: "Sessions", notes: "Notes", overseer: "Overseer" };
+/** "The Scribe" is the Overseer's name for people (user 2027-01-02, dcm-comj); code, `?tab=` and error codes keep `overseer`. */
+const TAB_LABEL: Record<JournalTab, string> = { sessions: "Sessions", notes: "Notes", overseer: "The Scribe" };
 const tabId = (tab: JournalTab) => `jr-tab-${tab}`;
 const TAB_PANEL = "jr-tab-panel";
 const viewId = (view: SessionView) => `jr-view-${view}`;
@@ -263,7 +264,7 @@ function JournalBody({ campaign, isGm }: { campaign: CampaignSummary; isGm: bool
       </div>
       <div role="tabpanel" id={TAB_PANEL} aria-labelledby={tabId(tab)} className="jr-band">
         {tab === "overseer" ? (
-          <SlotBoundary label="Overseer">
+          <SlotBoundary label={TAB_LABEL.overseer}>
             <OverseerTab {...page} selectedId={params.get("o")} onSelect={(o) => navigate({ tab: "overseer", o })} />
           </SlotBoundary>
         ) : tab === "notes" ? (
