@@ -23,6 +23,7 @@ waves:
           - tests/convex/cleanup.test.ts
           - tests/convex/fear-leaks.test.ts
           - tests/convex/countdown-rolls.test.ts
+          - tests/convex/rests.test.ts
           - docs/data-model.md
           - docs/deploy.md
         reads:
